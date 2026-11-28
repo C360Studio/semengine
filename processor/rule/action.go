@@ -2,6 +2,7 @@ package rule
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,13 +14,15 @@ import (
 
 // The built-in action types. A product adds its own through NewHandlers.
 const (
-	// ActionTypePublish publishes a message to a NATS subject.
+	// ActionTypePublish publishes the rule envelope to a NATS subject.
 	ActionTypePublish = "publish"
-	// ActionTypeAddTriple creates a relationship triple in the graph.
+	// ActionTypeAddTriple adds a rule statement to an existing entity.
 	ActionTypeAddTriple = "add_triple"
-	// ActionTypeRemoveTriple removes a relationship triple from the graph.
+	// ActionTypeRemoveTriple clears the rule statements of a predicate,
+	// leaving other writers' statements.
 	ActionTypeRemoveTriple = "remove_triple"
-	// ActionTypeUpdateTriple updates metadata on an existing triple.
+	// ActionTypeUpdateTriple makes one statement the rule statement of a
+	// predicate, leaving other writers' statements.
 	ActionTypeUpdateTriple = "update_triple"
 	// ActionTypeReconcilePredicates replaces, or clears, the selected
 	// predicate through the rule pack's bound projection target, which
@@ -181,28 +184,44 @@ func decodeAction(body []byte) (Action, error) {
 	}, nil
 }
 
-// ActionHandler checks the actions of one type when a rule loads. Check reads
-// only the action, never a dependency, and does no I/O; it refuses a body the
-// type cannot run.
+// ActionHandler checks and runs the actions of one type. Check runs when a
+// rule loads: it reads only the action, never a dependency, and does no I/O;
+// it refuses a body the type cannot run. Run runs the action when its rule
+// fires, with the execution context of that evaluation, and changes the world
+// only through out, which publishes and adds triples for it (see Outputs). An
+// error Run returns reaches the rule processor wrapped, naming the rule and
+// the type, so errors.Is and errors.As still find it: a *DenyVerdict, or an
+// error classified transient, keeps its meaning.
 type ActionHandler interface {
 	Check(a Action) error
+	Run(ctx context.Context, a Action, ec *ExecutionContext, out Outputs) error
+}
+
+// HandlerConfig holds the settings a handler set is built with. Its zero
+// value writes no triples.
+type HandlerConfig struct {
+	// TripleWrites lets the set's actions write the graph. Off, Load refuses
+	// every add_triple, remove_triple and update_triple action, and a product
+	// handler's Outputs.AddTriple fails when it runs.
+	TripleWrites bool
 }
 
 // Handlers is the set of action types a rule may use, with the handler for
-// each. NewHandlers is the only way to build one; a zero Handlers is not a
-// set.
+// each, and whether its actions may write triples. NewHandlers is the only
+// way to build one; a zero Handlers is not a set.
 type Handlers struct {
-	byType map[string]ActionHandler
+	byType       map[string]ActionHandler
+	tripleWrites bool
 }
 
-// NewHandlers builds the handler set: the built-in types plus the product's.
-// It refuses a product type named exactly as a built-in one, an empty name
-// and a nil handler, classified invalid and naming the type. Later changes
-// to product do not change the set.
-func NewHandlers(product map[string]ActionHandler) (Handlers, error) {
+// NewHandlers builds the handler set: the built-in types plus the product's,
+// with the settings in cfg. It refuses a product type named exactly as a
+// built-in one, an empty name and a nil handler, classified invalid and
+// naming the type. Later changes to product do not change the set.
+func NewHandlers(product map[string]ActionHandler, cfg HandlerConfig) (Handlers, error) {
 	byType := make(map[string]ActionHandler, len(builtinActionTypes)+len(product))
 	for _, name := range builtinActionTypes {
-		byType[name] = builtinHandler{actionType: name}
+		byType[name] = builtinHandler{actionType: name, tripleWrites: cfg.TripleWrites}
 	}
 	names := make([]string, 0, len(product))
 	for name := range product {
@@ -225,5 +244,5 @@ func NewHandlers(product map[string]ActionHandler) (Handlers, error) {
 		}
 		byType[name] = handler
 	}
-	return Handlers{byType: byType}, nil
+	return Handlers{byType: byType, tripleWrites: cfg.TripleWrites}, nil
 }

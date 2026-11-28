@@ -35,9 +35,10 @@ type classifiedRequester interface {
 
 // tripleWriter writes the rule processor's statements through graph-ingest's
 // mutation operations, the only writer of domain entities. Each statement
-// carries source rule_engine, the time it is written and confidence 1; the
-// rule ID passed with each call names the rule the write is for. Safe for
-// concurrent use.
+// carries source rule_engine, the time it is written and confidence 1. Each
+// call is handed the ID of the rule the write is for; the writer does not read
+// it, and its errors leave naming the rule to the action runner, which wraps
+// them. Safe for concurrent use.
 type tripleWriter struct {
 	mutations *graphmutation.Client
 	reader    *graph.ExactEntityReader
@@ -58,9 +59,9 @@ func newTripleWriter(requester classifiedRequester) (*tripleWriter, error) {
 // add appends one rule statement to the existing entity subject, sending one
 // request whatever it meets: an append that failed may still have landed. An
 // append that adds nothing succeeds.
-func (w *tripleWriter) add(ctx context.Context, ruleID, subject, predicate string, object any) error {
+func (w *tripleWriter) add(ctx context.Context, _, subject, predicate string, object any) error {
 	if err := checkTripleTarget(subject, predicate); err != nil {
-		return fmt.Errorf("rule %q: add %s to %s: %w", ruleID, predicate, subject, err)
+		return fmt.Errorf("add %s to %s: %w", predicate, subject, err)
 	}
 	response, err := w.mutations.Append(ctx, graph.AppendTriplesRequest{
 		Triples: []message.Triple{ruleStatement(subject, predicate, object)},
@@ -70,7 +71,7 @@ func (w *tripleWriter) add(ctx context.Context, ruleID, subject, predicate strin
 		err = graphmutation.AppendResultError(subject, response.Results[0])
 	}
 	if err != nil {
-		return fmt.Errorf("rule %q: add %s to %s: %w", ruleID, predicate, subject, err)
+		return fmt.Errorf("add %s to %s: %w", predicate, subject, err)
 	}
 	return nil
 }
@@ -80,8 +81,8 @@ func (w *tripleWriter) add(ctx context.Context, ruleID, subject, predicate strin
 // refused, classified invalid, naming them, with nothing written: the action
 // asked to clear a value it cannot. A predicate holding nothing succeeds with
 // nothing written.
-func (w *tripleWriter) remove(ctx context.Context, ruleID, subject, predicate string) error {
-	return w.reconcile(ctx, ruleID, "remove", subject, predicate, func(entity *graph.EntityState) ([]message.Triple, bool, error) {
+func (w *tripleWriter) remove(ctx context.Context, _, subject, predicate string) error {
+	return w.reconcile(ctx, "remove", subject, predicate, func(entity *graph.EntityState) ([]message.Triple, bool, error) {
 		rules, others := statementsBySource(entity, predicate)
 		if rules > 0 {
 			return nil, true, nil
@@ -96,8 +97,8 @@ func (w *tripleWriter) remove(ctx context.Context, ruleID, subject, predicate st
 
 // replace makes object the one rule statement of predicate on subject, in one
 // write, and leaves every other source's.
-func (w *tripleWriter) replace(ctx context.Context, ruleID, subject, predicate string, object any) error {
-	return w.reconcile(ctx, ruleID, "update", subject, predicate, func(*graph.EntityState) ([]message.Triple, bool, error) {
+func (w *tripleWriter) replace(ctx context.Context, _, subject, predicate string, object any) error {
+	return w.reconcile(ctx, "update", subject, predicate, func(*graph.EntityState) ([]message.Triple, bool, error) {
 		return []message.Triple{ruleStatement(subject, predicate, object)}, true, nil
 	})
 }
@@ -109,21 +110,21 @@ func (w *tripleWriter) replace(ctx context.Context, ruleID, subject, predicate s
 // Any other failure, a commit that may have landed included, returns at once.
 func (w *tripleWriter) reconcile(
 	ctx context.Context,
-	ruleID, verb, subject, predicate string,
+	verb, subject, predicate string,
 	desired func(*graph.EntityState) (statements []message.Triple, send bool, err error),
 ) error {
 	if err := checkTripleTarget(subject, predicate); err != nil {
-		return fmt.Errorf("rule %q: %s %s on %s: %w", ruleID, verb, predicate, subject, err)
+		return fmt.Errorf("%s %s on %s: %w", verb, predicate, subject, err)
 	}
 	var mismatch error
 	for range replaceAttempts {
 		exact, err := w.reader.ReadExactEntity(ctx, subject)
 		if err != nil {
-			return fmt.Errorf("rule %q: %s %s on %s: read: %w", ruleID, verb, predicate, subject, err)
+			return fmt.Errorf("%s %s on %s: read: %w", verb, predicate, subject, err)
 		}
 		statements, send, err := desired(exact.Entity)
 		if err != nil {
-			return fmt.Errorf("rule %q: %s %s on %s: %w", ruleID, verb, predicate, subject, err)
+			return fmt.Errorf("%s %s on %s: %w", verb, predicate, subject, err)
 		}
 		if !send {
 			return nil
@@ -136,12 +137,12 @@ func (w *tripleWriter) reconcile(
 			return nil
 		}
 		if !errors.Is(err, errs.ErrRevisionMismatch) {
-			return fmt.Errorf("rule %q: %s %s on %s: %w", ruleID, verb, predicate, subject, err)
+			return fmt.Errorf("%s %s on %s: %w", verb, predicate, subject, err)
 		}
 		mismatch = err
 	}
-	return fmt.Errorf("rule %q: %s %s on %s: entity changed under each of %d attempts: %w",
-		ruleID, verb, predicate, subject, replaceAttempts, mismatch)
+	return fmt.Errorf("%s %s on %s: entity changed under each of %d attempts: %w",
+		verb, predicate, subject, replaceAttempts, mismatch)
 }
 
 // checkTripleTarget refuses, classified invalid, a subject that is not a

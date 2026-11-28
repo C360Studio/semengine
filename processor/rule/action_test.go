@@ -2,6 +2,7 @@ package rule
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -19,6 +20,8 @@ import (
 type productHandler struct{}
 
 func (productHandler) Check(Action) error { return nil }
+
+func (productHandler) Run(context.Context, Action, *ExecutionContext, Outputs) error { return nil }
 
 func handlerTypes(h Handlers) []string {
 	names := make([]string, 0, len(h.byType))
@@ -39,7 +42,7 @@ func TestNewHandlers(t *testing.T) {
 
 	t.Run("no product handlers", func(t *testing.T) {
 		for _, product := range []map[string]ActionHandler{nil, {}} {
-			h, err := NewHandlers(product)
+			h, err := NewHandlers(product, HandlerConfig{})
 			require.NoError(t, err)
 			assert.Equal(t, builtins, handlerTypes(h))
 		}
@@ -47,7 +50,7 @@ func TestNewHandlers(t *testing.T) {
 
 	t.Run("product handlers join the built-ins", func(t *testing.T) {
 		product := map[string]ActionHandler{"publish_agent": productHandler{}, "Publish": productHandler{}}
-		h, err := NewHandlers(product)
+		h, err := NewHandlers(product, HandlerConfig{})
 		require.NoError(t, err)
 		want := append([]string{"Publish", "publish_agent"}, builtins...)
 		sort.Strings(want)
@@ -71,7 +74,7 @@ func TestNewHandlers(t *testing.T) {
 	}
 	for _, tc := range refusals {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
-			h, err := NewHandlers(tc.product)
+			h, err := NewHandlers(tc.product, HandlerConfig{})
 			require.Error(t, err)
 			assert.True(t, errs.IsInvalid(err), "classified invalid: %v", err)
 			assert.Contains(t, err.Error(), tc.names)
@@ -108,7 +111,7 @@ func TestActionBody(t *testing.T) {
 	})
 
 	declareTestPredicates()
-	h, err := NewHandlers(nil)
+	h, err := NewHandlers(nil, HandlerConfig{})
 	require.NoError(t, err)
 	const rule = `{"id": "r1", "type": "expression",
 	  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2},

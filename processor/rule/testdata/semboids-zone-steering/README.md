@@ -3,7 +3,8 @@
 A rule pack that uses only built-in action types: six rules publish a steering message when a boid enters or leaves a
 zone, and one moves a boid that lingers in a predator zone to the `culled` phase with `lifecycle_transition`.
 `TestSemboidsPackLoads` in `load_test.go` decodes every rule in these files and loads it with the handler set
-`NewHandlers(nil)` builds, so a change to the built-in checks that would refuse a product's working pack fails there.
+`NewHandlers` builds with no product handlers, so a change to the built-in checks that would refuse a product's working
+pack fails there.
 
 The files are copied unchanged from the semboids repository, <https://github.com/C360Studio/semboids>, at commit
 `ab4e0fbc1b382c4fda10bae988662ae0e0bc1e5c`, from `configs/rules/zone-steering/`:

@@ -1,0 +1,69 @@
+package rule
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/c360studio/semengine/pkg/errs"
+)
+
+// executorDeps are what the executor's outputs send through: the publisher,
+// and the triple writer exactly when the handler set writes triples.
+type executorDeps struct {
+	publisher publisher
+	triples   graphWriter
+}
+
+// actionExecutor runs one action of one rule through the handler its type has
+// in the set. It is built once and changes nothing after; runs may be
+// concurrent.
+type actionExecutor struct {
+	handlers Handlers
+	deps     executorDeps
+}
+
+// newActionExecutor builds the executor. It refuses, classified invalid, a set
+// NewHandlers did not build, no publisher, and a set and writer that disagree:
+// triple writes on with no writer, or a writer with them off.
+func newActionExecutor(h Handlers, deps executorDeps) (*actionExecutor, error) {
+	refuse := func(cause string) (*actionExecutor, error) {
+		return nil, errs.Classified(errs.ErrorInvalid, errors.New("rule action executor: "+cause))
+	}
+	switch {
+	case h.byType == nil:
+		return refuse("the handler set was not built by NewHandlers")
+	case deps.publisher == nil:
+		return refuse("no publisher")
+	case h.tripleWrites && deps.triples == nil:
+		return refuse("the handler set writes triples and no triple writer is given")
+	case !h.tripleWrites && deps.triples != nil:
+		return refuse("a triple writer is given and the handler set writes no triples")
+	}
+	return &actionExecutor{handlers: h, deps: deps}, nil
+}
+
+// run runs a, an action of the rule ruleID, with ec: it calls Run on the
+// handler for a's type with outputs bound to ruleID. A nil ctx, a nil ec and a
+// type the set does not hold are refused, classified invalid, with no handler
+// called. A handler's error returns wrapped, naming the rule and the type.
+func (e *actionExecutor) run(ctx context.Context, ruleID string, a Action, ec *ExecutionContext) error {
+	refuse := func(cause string) error {
+		return errs.Classified(errs.ErrorInvalid, fmt.Errorf("rule %q: %s action: %s", ruleID, a.Type, cause))
+	}
+	if ctx == nil {
+		return refuse("nil context")
+	}
+	if ec == nil {
+		return refuse("nil execution context")
+	}
+	handler, ok := e.handlers.byType[a.Type]
+	if !ok {
+		return refuse("the type is not in the handler set")
+	}
+	out := &ruleOutputs{ruleID: ruleID, publisher: e.deps.publisher, triples: e.deps.triples}
+	if err := handler.Run(ctx, a, ec, out); err != nil {
+		return fmt.Errorf("rule %q: %s action: %w", ruleID, a.Type, err)
+	}
+	return nil
+}

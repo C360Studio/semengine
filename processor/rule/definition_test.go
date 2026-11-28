@@ -326,7 +326,7 @@ func FuzzDecodeDefinition(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
-	handlers, err := NewHandlers(nil)
+	handlers, err := NewHandlers(nil, HandlerConfig{TripleWrites: true})
 	if err != nil {
 		f.Fatal(err)
 	}

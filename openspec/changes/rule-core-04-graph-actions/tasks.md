@@ -68,17 +68,17 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   append; remove and replace an exact read and a conditional replace under `rule_engine`, re-read and retried on a
   revision mismatch up to five attempts, never on commit-unknown; the rule ID it writes for is passed per call. Not
   carried: `MutationTimeout`, `revisionTracker`.
-- [ ] 2.4 `Outputs` and the framework's value, built per run with the rule ID (D2, D8): `Publish` refuses the reserved
+- [x] 2.4 `Outputs` and the framework's value, built per run with the rule ID (D2, D8): `Publish` refuses the reserved
   subject through `inReservedUserResponseFamily` before the publisher; `AddTriple` delegates to the writer and refuses
   with no writer; remove and replace are unexported methods the built-ins reach by type assertion.
-- [ ] 2.5 `Run` on `ActionHandler`; the executor, its one constructor and `run` (D3); no logger, no setters.
-- [ ] 2.6 `builtinHandler.Run` for `publish`, `add_triple`, `remove_triple`, `update_triple` from `actions.go:913-1311`
+- [x] 2.5 `Run` on `ActionHandler`; the executor, its one constructor and `run` (D3); no logger, no setters.
+- [x] 2.6 `builtinHandler.Run` for `publish`, `add_triple`, `remove_triple`, `update_triple` from `actions.go:913-1311`
   (D5, D7, D8), filling with the one scan (`ec.substitute`) and refusing unfilled tokens; the five types PR 5 brings
   return an error naming their type. Not carried: the closed switch, `ExecuteAddTriple`, `ExecuteRemoveTriple`,
   `ParseTTL`, the predicate fill, the Debug lines, `related_id`.
-- [ ] 2.7 `NewHandlers(product, cfg HandlerConfig)` with `TripleWrites` (D9); the key sets lose `ttl` (add, update),
+- [x] 2.7 `NewHandlers(product, cfg HandlerConfig)` with `TripleWrites` (D9); the key sets lose `ttl` (add, update),
   `properties` (update) and `object` (remove) (D6); every caller (`git grep -n 'NewHandlers('`: 12) updated.
-- [ ] 2.8 `deny.go` carried with its three tests (`actions_test.go:3131-3188`) as `TestDenyVerdict` (D10).
+- [x] 2.8 `deny.go` carried with its three tests (`actions_test.go:3131-3188`) as `TestDenyVerdict` (D10).
 - [ ] 2.9 Carry the tests of inventory § 1's Carried column, rewritten to the harness rules (`t.Context()`,
   `internal/harness/semantictest`), actions built by decoding JSON, the executor through its one constructor; the
   substitution cases at `actions_test.go:2651-2874` join `execution_context_test.go` where PR 3's tests lack them,

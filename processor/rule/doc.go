@@ -56,7 +56,7 @@
 // classified invalid and names the rule ID, the source, the position (such as
 // `on_enter[1].when[0]`) and the cause:
 //
-//	handlers, err := rule.NewHandlers(productHandlers)
+//	handlers, err := rule.NewHandlers(productHandlers, rule.HandlerConfig{TripleWrites: true})
 //	if err != nil {
 //	    return err
 //	}

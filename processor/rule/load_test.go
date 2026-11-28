@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,9 +25,11 @@ func decodeTestRule(t *testing.T, rule string) Definition {
 	return def
 }
 
+// builtinHandlers is the handler set with no product handlers and triple
+// writes on, so a rule with a triple action loads.
 func builtinHandlers(t *testing.T) Handlers {
 	t.Helper()
-	h, err := NewHandlers(nil)
+	h, err := NewHandlers(nil, HandlerConfig{TripleWrites: true})
 	require.NoError(t, err)
 	return h
 }
@@ -296,7 +299,7 @@ func TestLoadRefuses(t *testing.T) {
 	})
 
 	t.Run("a product handler's refusal names the position", func(t *testing.T) {
-		product, err := NewHandlers(map[string]ActionHandler{"page_oncall": refusingHandler{}})
+		product, err := NewHandlers(map[string]ActionHandler{"page_oncall": refusingHandler{}}, HandlerConfig{})
 		require.NoError(t, err)
 		def := decodeTestRule(t, `{"id": "r1", "type": "expression",
 		  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
@@ -396,6 +399,10 @@ func TestLoadRefusesReservedSubject(t *testing.T) {
 type refusingHandler struct{}
 
 func (refusingHandler) Check(Action) error { return errors.New("no rota named") }
+
+func (refusingHandler) Run(context.Context, Action, *ExecutionContext, Outputs) error {
+	return errors.New("refused at load")
+}
 
 func assertLoadRefusal(t *testing.T, err error, ruleID, position, cause string) {
 	t.Helper()

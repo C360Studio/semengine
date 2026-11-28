@@ -10,7 +10,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   and replace privately through it), with the executor unexported and a remove clearing only what rules wrote, the
   right exported dispatch surface and graph-write rule?" (`design.md` D2, D3, D4), or the owner declines that read.
   Done: APPROVE on PR #782 (comment 7238866089); its one gap ruled by the owner (comment 7238878634) and folded.
-- [ ] 1.3 Start implementation once 1.1 and 1.2 are done; merge `origin/main` into this branch first if it moved.
+- [x] 1.3 Start implementation once 1.1 and 1.2 are done; merge `origin/main` into this branch first if it moved.
 
 ## 2. Port
 

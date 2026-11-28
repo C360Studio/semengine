@@ -59,7 +59,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   - `TestBuiltinCheck` gains: `ttl` on add and update, `properties` on update, `object` on remove refused naming the
     key (D6); each triple type refused with triple writes off and accepted with them on (D9). The cases at
     `builtin_test.go:58`, `:65`, `:71` change to match.
-- [ ] 2.2 Move `classifiedAppendFailure` and the entity-not-found case (`pkg/projection/mutation_client.go:219-228`,
+- [x] 2.2 Move `classifiedAppendFailure` and the entity-not-found case (`pkg/projection/mutation_client.go:219-228`,
   `:518-527`) into `internal/graphmutation` as `AppendResultError(entityID string, result graph.AppendSubjectResult)
   error` (nil for applied and unchanged); `pkg/projection` calls it (D4). Check: `go test ./pkg/projection/...
   ./internal/graphmutation/...`.

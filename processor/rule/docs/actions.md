@@ -15,7 +15,8 @@ A string setting can hold template tokens such as `$entity.id`, `$entity.triple.
 (the full list is in [syntax.md](syntax.md), "Template values in a condition"). Each setting is filled in one read
 of its text. If any token cannot be filled (the entity holds no such triple, the message has no such field), the
 action fails before anything is sent or written: the error is classified invalid and names the setting (`subject`,
-`object`, `properties.<key>`) and every token that did not fill. Nothing is logged; the error is the report. The
+`object`, `properties.<key>`) and every token that did not fill. Nothing is logged; the error is the report. In
+the settings a built-in fills (a triple's subject and object, a publish subject, top-level string properties), the
 literal text of a token never reaches a subject, a property or the graph.
 
 ## Graph writes
@@ -152,7 +153,8 @@ The name may not reuse a built-in type's. A handler has two methods:
   refuses what the type cannot run. It does no I/O.
 - `Run(ctx, a, ec, out) error` runs the action when its rule fires. `ec` is the execution context of that firing
   (the entity, the message, the rule's state); treat it as read-only. `ec.SubstituteVariablesWith` fills the
-  handler's templates with the same tokens the built-ins use.
+  handler's templates with the same tokens the built-ins use, but it leaves a token that cannot be filled as written
+  and logs a warning, so a handler that must not send that text checks for it before it calls `out`.
 
 `out` is the handler's way to change the world, and it is the easiest one to use:
 

@@ -5373,7 +5373,7 @@
     platform field and logger, the revision tracker, the predicate fill, related_id in the envelope, the Debug lines,
     the graph-event publisher and graph_event_identity.go (dropped by ruling). Moved: the processor's publisher (PR
     8), publishRuleEvent (PR 9), the own-write skip and triple_mutator_revision_integration_test.go (PR 10),
-    action_failure_metrics_test.go (PR 7). Changed from the pin: no publisher or writer is refused, never a silent
+    action_failure_metrics_test.go (PR 7). Changed from the pin: a missing publisher or writer is refused, never a silent
     skip; ttl on add and update, update's properties and remove's object are refused at load; a remove clears only
     what rules wrote; an update is one conditional replace, not a remove then an add; a mismatch retries; an
     unfilled object, property or publish subject fails the action; the envelope's time is UTC. Port refactor

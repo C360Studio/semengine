@@ -2277,8 +2277,8 @@
 - source_path: internal/graphmutation
   source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
   consumer_purpose: >-
-    the graph.mutation.> request protocol and client used by pkg/projection and pkg/lifecycle
-    (design D1)
+    the graph.mutation.> request protocol and client used by pkg/projection, pkg/lifecycle and processor/rule's
+    triple writer (design D1; rule-core-04-graph-actions D4)
   destination: internal/graphmutation
   contract: >-
     protocol constants, SubjectFamily (protocol.go:16; design D20), and client request/reply and
@@ -2293,7 +2293,11 @@
     decision on graph-mutation ports, called by internal/flowgraph and processor/graph-ingest; a port is a
     member when its interface type is InterfaceType or any one of its NATS subjects starts with
     graph.mutation., and valid when it is also a required nats-request port on exactly SubjectFamily with
-    InterfaceType at InterfaceVersion
+    InterfaceType at InterfaceVersion. Added by rule-core-04-graph-actions: AppendResultError(entityID, result), the
+    one reading of an append's per-subject result, shared by pkg/projection and processor/rule: nil for applied and
+    unchanged, an entity graph-ingest does not hold is invalid with code entity_not_found, a failed subject keeps
+    its reply's class and code (an unknown class read as fatal), and a result with no known outcome, or a failure
+    with no error, is commit unknown, never success
   dependencies_and_side_effects: >-
     component, graph, natsclient, pkg/errs (in-set); stdlib; NATS requests on graph.mutation.>; no goroutine
   known_risks: >-
@@ -2301,6 +2305,8 @@
   proving_tests: >-
     internal/graphmutation/protocol_test.go (TestSubjectAdmitsOnlyFourCanonicalOperations,
     TestInterfaceTypeNamesSemEngine), internal/graphmutation/port_test.go (TestClassifyPort),
+    internal/graphmutation/append_result_test.go (TestAppendResultError,
+    TestAppendResultErrorRefusesAnUnreadableResult),
     internal/graphmutation/client_test.go
     (TestClientReportsRefusalBeforeSendingAsUnavailable, TestClientRefusesNilContext,
     TestClientRefusesUnencodableAndEntitylessRequests, and pin client tests)
@@ -2405,7 +2411,8 @@
     ended before it was sent is not committed with class transient; (5) MutationReceipt carries no
     commit state: a failing method returns a zero receipt, and the commit state is on the
     *MutationError; (6) every ReadAuthoritative failure, Reconcile's own read included, is not
-    committed with operation read-authoritative (#267)
+    committed with operation read-authoritative (#267). Changed by rule-core-04-graph-actions: Append reads its
+    per-subject result through graphmutation.AppendResultError, the reading processor/rule shares
   dependencies_and_side_effects: >-
     graph, internal/graphmutation, message, natsclient, pkg/errs, pkg/projection/contract, pkg/types
     (in-set); NATS requests on graph.mutation.> and exact-entity reads; no goroutine
@@ -2420,7 +2427,8 @@
   proving_tests: >-
     pkg/projection/classify_mutation_error_test.go, mutation_client_refusals_test.go,
     mutation_client_requests_test.go, commit_ambiguity_test.go,
-    conditional_reconcile_test.go, mutation_client_test.go, contract_test.go, and
+    conditional_reconcile_test.go, mutation_client_test.go, contract_test.go,
+    internal/graphmutation/append_result_test.go (TestAppendResultError), and
     processor/graph-ingest/commit_ambiguity_integration_test.go
   owner: setup-04a-02-ingest-kernel developer
   disposition: repair-before-port
@@ -5233,6 +5241,27 @@
   owner: rule-core-06-expression-rules developer
   disposition: adapt
 
+- source_path: processor/rule/docs/actions.md
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the rule-author guide to what an action does when its rule fires, for rule JSON authors and product handler
+    authors in semteams and semboids; carried with processor/rule's executor (rule-core-04-graph-actions D10)
+  destination: processor/rule/docs/actions.md
+  contract: >-
+    describes the add_triple, remove_triple, update_triple and publish sections as the code runs them: template
+    filling with an unfilled token failing the action, the shared triple checks and stamps, add appending, remove
+    clearing only rule statements and failing over only another writer's, update as one conditional replace with
+    its retry, the publish envelope; plus a product's action type, Run and its Outputs
+  dependencies_and_side_effects: none; a document
+  known_risks: >-
+    rewritten where the pin's text and code disagreed: no TTL, no atomic remove-and-add update, the envelope as
+    sent (no rule ID or entity snapshot), no ${entity.type} syntax; a remove leaves another writer's value. Not
+    carried: update_kv (PR 5), the community and clustering sections, best practices, debugging commands and
+    limitations, which describe code not here
+  proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/3.1.md of the change)
+  owner: rule-core-04-graph-actions developer
+  disposition: adapt
+
 # Change rule-core-02-definitions (PR #758, epic #9): processor/rule ported in part as adapt, PR 2 of the rule-core
 # split plan (owner approval PR #758 comment 7168133081; watch-bucket ruling on PR #758; Fable APPROVE 7168081578).
 
@@ -5246,7 +5275,8 @@
     execution_context.go, entity_substitution.go, message_substitution.go, typed_substitution.go,
     lifecycle_substitution.go, state_tracker.go from PR 3, rewritten, with a pin-order scan in place of the pin's
     nine passes; matches.go and message_match.go from PR 6, rewritten from expression_factory.go, matches.go and
-    payload_projection.go, with docs/syntax.md). PRs 4-12 add the action executor and graph actions (4), state and lifecycle
+    payload_projection.go, with docs/syntax.md; executor.go, outputs.go, builtin_run.go, triple_writer.go and deny.go
+    from PR 4, rewritten from actions.go, triple_mutator.go and deny.go, with docs/actions.md). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5284,11 +5314,33 @@
     refused. The message match reads only the fields a payload declares through message.RuleReadable; an
     unreadable payload is no match, no error and one Warn per loaded rule and payload type. Load refuses, at
     conditions[<i>], enabled or not, a $entity. field or value in a rule with no entity.pattern and a $message.
-    one in a rule with one
+    one in a rule with one. Added by rule-core-04-graph-actions (the rule-actions spec, two requirements in
+    rule-definitions), with #27's adapt item: the core compiles with no agentic or governance import; a product's
+    action type is a handler in the set. ActionHandler gains Run(ctx, action, execution context, outputs); the
+    unexported executor, built once from a NewHandlers set, a publisher and the triple writer exactly when the set
+    writes triples, runs an action through its type's handler, refusing a nil context, a nil execution context and
+    a type the set lacks, classified invalid, and returns a handler's error wrapped with %w, so a *DenyVerdict and a
+    class pass through. Outputs, built per run for the rule, publishes (a user.response.> subject refused before
+    sending) and adds a triple; the built-ins also remove and replace through it and refuse any other Outputs.
+    NewHandlers(product, cfg HandlerConfig): with TripleWrites off every triple type is refused at load and a
+    product's AddTriple fails at fire, classified invalid. The built-ins publish, add_triple, remove_triple and
+    update_triple run: each fills its templates with the one scan and an unfilled token fails the action, naming
+    field and token, nothing sent or logged; a triple action writes to the firing entity unless it names one, the
+    predicate as written, a whole-token object keeping its type; publish sends the envelope entity_id, subject,
+    timestamp (RFC 3339 with nanoseconds, UTC), source rule_engine and properties (top-level strings filled, null
+    when absent). The triple writer checks the subject (six-part ID) and predicate (declared) before sending,
+    stamps source rule_engine, the time and confidence 1, adds with one append, and removes or updates with an exact
+    read and a conditional replace under rule_engine: a remove clears the rules' statements and leaves another
+    writer's, failing, classified invalid and naming predicate and sources, when only another writer's are there;
+    an update leaves the one new rule statement beside other writers'. A revision mismatch re-reads and retries, at
+    most five attempts, the last returned (errs.ErrRevisionMismatch); a commit-unknown failure returns at once.
+    DenyVerdict and ErrDenyVerdict carried as at the pin
   dependencies_and_side_effects: >-
     natsclient (key validators; KVStore for StateTracker), pkg/errs, pkg/types (pattern validator and matcher),
     pkg/lifecycle (phase constants), graph (EntityState), message (RuleReadable), processor/rule/expression,
-    vocabulary, crypto/sha256, encoding/json, reflect, log/slog, sync; StateTracker reads and writes the rule-state
+    vocabulary, internal/graphmutation (the triple writer), crypto/sha256, encoding/json, reflect, log/slog, sync;
+    a triple action sends NATS requests to graph-ingest's exact read and graph.mutation.> operations, a publish
+    action one publish, both bounded by natsclient.DefaultRequestTimeout and the caller's context; StateTracker reads and writes the rule-state
     records in its bucket; substitution and the matches have no goroutine and no I/O beyond one LifecycleManager
     lookup per context and the firing match's one for its lifecycle fields; the unreadable report is the one state a
     match writes, a set on the loaded rule; no package state beyond the declared-key sets
@@ -5315,7 +5367,18 @@
     absent required field, and false for a rule with no pattern or an entity outside it; a malformed entity ID is an
     error; the firing match fails on an unfilled value template where the pin compared it as text; the message
     match has no empty-payload return. Shortcuts: the firing match ignores a failed lifecycle lookup, leaving the
-    lifecycle fields absent (PR 7 decides); the unreadable report is a log line with no metric (PR 8). Uncovered:
+    lifecycle fields absent (PR 7 decides); the unreadable report is a log line with no metric (PR 8). PR 4, not
+    carried: the four executor constructors and their setters, the closed action-type switch, ExecuteAddTriple,
+    ExecuteRemoveTriple, ParseTTL, MutationTimeout, the TripleMutator and Publisher interfaces, the executor's
+    platform field and logger, the revision tracker, the predicate fill, related_id in the envelope, the Debug lines,
+    the graph-event publisher and graph_event_identity.go (dropped by ruling). Moved: the processor's publisher (PR
+    8), publishRuleEvent (PR 9), the own-write skip and triple_mutator_revision_integration_test.go (PR 10),
+    action_failure_metrics_test.go (PR 7). Changed from the pin: a missing publisher or writer is refused, never a silent
+    skip; ttl on add and update, update's properties and remove's object are refused at load; a remove clears only
+    what rules wrote; an update is one conditional replace, not a remove then an add; a mismatch retries; an
+    unfilled object, property or publish subject fails the action; the envelope's time is UTC. Port refactor
+    class:port-refactor #27 (publish_agent leaves the core; the import guard holds it) is retired here; #25 stays
+    open until the processor wiring (PR 7). Uncovered:
     exactly one unreadable Warn against a check-then-store report set survives at -cpu 1 (notes/2.4.md of
     rule-core-06-expression-rules). The cover floor (80%) is unchanged
   proving_tests: >-
@@ -5332,10 +5395,20 @@
     (TestMessageMatch, TestMessageMatchVerdicts, TestUnreadableReportedOnce), entity_match_test.go
     (TestTripleValueCondition, TestNumericCompareOfTextObjects, TestEntityMatchLifecycle), matches_prop_test.go
     (TestFiringAndAskingAgree), matches_lifecycle_integration_test.go (TestEntityMatchRealManagerOrdinaryRule), two
-    TestLoadRefuses cases; notes/2.1.md, 2.5.md and 2.6.md of change rule-core-02-definitions, notes/2.1.md, 2.2.md
-    and 2.4.md of change rule-core-03-context and notes/2.1.md, 2.3.md, 2.4.md and 2.6.md of change
-    rule-core-06-expression-rules record failing-first output, mutation checks and the generated run
-  owner: rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer
+    TestLoadRefuses cases; PR 4: internal/harness/contract/ruledeps_test.go
+    (TestRuleReachesNoAgenticOrGovernancePackage and its sensitivity test), executor_test.go (TestRunDispatch,
+    TestNewActionExecutorRefuses, TestRunConcurrent), outputs_test.go (TestOutputsPublish,
+    TestOutputsAddTripleWritesOff, TestBuiltinTripleRunWritesOff), builtin_run_test.go (TestPublishAction, TestUnfilledNameStopsAction,
+    TestTripleActionFields), triple_writer_test.go (TestTripleWriterRefusesBeforeSending, TestTripleWriterRetries),
+    triple_writer_integration_test.go (TestTripleWriter), deny_test.go (TestDenyVerdict), execution_context_test.go
+    (TestSubstituteMixedTemplates), TestBuiltinCheck's new cases, and
+    internal/graphmutation/append_result_test.go (TestAppendResultError); notes/2.1.md, 2.5.md and 2.6.md of
+    change rule-core-02-definitions, notes/2.1.md, 2.2.md and 2.4.md of change rule-core-03-context, notes/2.1.md,
+    2.3.md, 2.4.md and 2.6.md of change rule-core-06-expression-rules and notes/2.1.md and 2.9.md of change
+    rule-core-04-graph-actions record failing-first output, mutation checks and the generated run
+  owner: >-
+    rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
+    rule-core-04-graph-actions developer
   disposition: adapt
 
 # Change rule-core-03-context (PR #759, epic #9): ADR-048 carried with the substitution code.

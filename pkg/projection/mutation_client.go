@@ -216,14 +216,8 @@ func (c *MutationClient) Append(ctx context.Context, request AppendMutation) (Mu
 	if err != nil {
 		return mutationFailure(MutationOperationAppend, err)
 	}
-	// The wire client has refused any other outcome, so the rest is applied or unchanged.
 	result := response.Results[0]
-	switch result.Outcome {
-	case graph.MutationFailed:
-		return mutationFailure(MutationOperationAppend, classifiedAppendFailure(result.Error))
-	case graph.MutationEntityNotFound:
-		err := errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeEntityNotFound,
-			fmt.Errorf("entity not found: %s", request.EntityID))
+	if err := graphmutation.AppendResultError(request.EntityID, result); err != nil {
 		return mutationFailure(MutationOperationAppend, err)
 	}
 	return MutationReceipt{KVRevision: result.KVRevision}, nil
@@ -511,17 +505,4 @@ func isDefiniteFailure(err error) bool {
 		return false
 	}
 	return graphmutation.IsDefinitelyNotCommitted(err) || natsclient.IsNoResponders(err)
-}
-
-// classifiedAppendFailure treats a class it does not recognise as fatal, the
-// same answer errs.Classify gives an unclassified error.
-func classifiedAppendFailure(failure *graph.MutationFailure) error {
-	class := errs.ErrorFatal
-	switch failure.Class {
-	case errs.ErrorInvalid.String():
-		class = errs.ErrorInvalid
-	case errs.ErrorTransient.String():
-		class = errs.ErrorTransient
-	}
-	return errs.ClassifiedCode(class, failure.Code, fmt.Errorf("append failed: %s", failure.Code))
 }

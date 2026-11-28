@@ -34,7 +34,7 @@ func declareTestPredicates() {
 
 func TestBuiltinCheck(t *testing.T) {
 	declareTestPredicates()
-	h, err := NewHandlers(nil)
+	h, err := NewHandlers(nil, HandlerConfig{TripleWrites: true})
 	require.NoError(t, err)
 
 	// Each accepted body carries every key the type reads, written out from
@@ -55,20 +55,19 @@ func TestBuiltinCheck(t *testing.T) {
 		},
 		{
 			ActionTypeAddTriple,
-			`{"type": "add_triple", "subject": "$entity.id", "predicate": "test.alert.active", "object": "true", "ttl": "5m"}`,
+			`{"type": "add_triple", "subject": "$entity.id", "predicate": "test.alert.active", "object": "true"}`,
 			`{"type": "add_triple", "predicat": "test.alert.active", "predicate": "test.alert.active", "object": "true"}`,
 			"predicat",
 		},
 		{
 			ActionTypeRemoveTriple,
-			`{"type": "remove_triple", "subject": "$entity.id", "predicate": "test.alert.active", "object": "true"}`,
+			`{"type": "remove_triple", "subject": "$entity.id", "predicate": "test.alert.active"}`,
 			`{"type": "remove_triple", "predicate": "test.alert.active", "ttl": "5m"}`,
 			"ttl",
 		},
 		{
 			ActionTypeUpdateTriple,
-			`{"type": "update_triple", "subject": "$entity.id", "predicate": "test.alert.active", "object": "true",
-			  "ttl": "5m", "properties": {"source": "rule"}}`,
+			`{"type": "update_triple", "subject": "$entity.id", "predicate": "test.alert.active", "object": "true"}`,
 			`{"type": "update_triple", "predicate": "test.alert.active", "merge": true}`,
 			"merge",
 		},
@@ -128,6 +127,9 @@ func TestBuiltinCheck(t *testing.T) {
 		{"a dynamic predicate", `{"type": "add_triple", "predicate": "$message.predicate", "object": "x"}`, "declared literal"},
 		{"an undeclared predicate", `{"type": "update_triple", "predicate": "` + undeclaredPredicate + `"}`, "not declared"},
 		{"a predicate that is not three parts", `{"type": "remove_triple", "predicate": "alert"}`, "alert"},
+		{"an add with no predicate", `{"type": "add_triple", "object": "x"}`, "add_triple action predicate"},
+		{"a remove with no predicate", `{"type": "remove_triple"}`, "remove_triple action predicate"},
+		{"an update with no predicate", `{"type": "update_triple", "object": "x"}`, "update_triple action predicate"},
 		{"a key of the wrong JSON type", `{"type": "update_kv", "bucket": "B", "merge": "yes"}`, "merge"},
 		{"a key spelt with another case", `{"type": "publish", "Subject": "alerts.raised"}`, `"Subject"`},
 	}
@@ -139,6 +141,51 @@ func TestBuiltinCheck(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.cause)
 		})
 	}
+
+	// Settings no code acts on are refused like a misspelt one.
+	unread := []struct {
+		body, key string
+	}{
+		{`{"type": "add_triple", "predicate": "test.alert.active", "object": "true", "ttl": "5m"}`, "ttl"},
+		{`{"type": "update_triple", "predicate": "test.alert.active", "object": "true", "ttl": "5m"}`, "ttl"},
+		{`{"type": "update_triple", "predicate": "test.alert.active", "object": "true", "properties": {"k": "v"}}`, "properties"},
+		{`{"type": "remove_triple", "predicate": "test.alert.active", "object": "true"}`, "object"},
+	}
+	for _, tc := range unread {
+		a := decodeTestAction(t, tc.body)
+		t.Run("refuses "+tc.key+" on "+a.Type, func(t *testing.T) {
+			err := h.byType[a.Type].Check(a)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `"`+tc.key+`"`)
+		})
+	}
+
+	// With triple writes off every triple type is refused, and with them on
+	// the same body is accepted.
+	noWrites, err := NewHandlers(nil, HandlerConfig{})
+	require.NoError(t, err)
+	for _, body := range []string{
+		`{"type": "add_triple", "predicate": "test.alert.active", "object": "true"}`,
+		`{"type": "remove_triple", "predicate": "test.alert.active"}`,
+		`{"type": "update_triple", "predicate": "test.alert.active", "object": "true"}`,
+	} {
+		a := decodeTestAction(t, body)
+		t.Run(a.Type+" with triple writes off", func(t *testing.T) {
+			err := noWrites.byType[a.Type].Check(a)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "the rule processor writes no triples")
+			assert.NoError(t, h.byType[a.Type].Check(a), "accepted with triple writes on")
+		})
+	}
+	t.Run("Load names the action with triple writes off", func(t *testing.T) {
+		def, err := DecodeDefinition([]byte(`{"id": "r1", "type": "expression",
+		  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+		  "on_enter": [{"type": "publish", "subject": "a.b"},
+		               {"type": "add_triple", "predicate": "test.alert.active", "object": "true"}]}`), loadSource)
+		require.NoError(t, err)
+		_, err = Load(def, loadSource, noWrites)
+		assertLoadRefusal(t, err, "r1", "on_enter[1]", "the rule processor writes no triples")
+	})
 
 	t.Run("accepts a subject next to the reserved family", func(t *testing.T) {
 		for _, subject := range []string{"user.response", "user.responses.x", "users.response.x"} {

@@ -27,12 +27,27 @@
 // reads Body itself, so a product's action type gets its settings untouched.
 // Build an action by decoding its JSON, never as a Go literal.
 //
-// An ActionHandler checks the actions of one type. NewHandlers builds the
-// handler set: the nine built-in types (ActionTypePublish and the others)
-// plus a product's own, refusing a product type that reuses a built-in name.
-// A built-in handler refuses a body key its type does not read, a `publish`
-// subject in the reserved `user.response.>` family, and a triple predicate
-// that is substituted or not declared.
+// An ActionHandler checks and runs the actions of one type. NewHandlers
+// builds the handler set: the nine built-in types (ActionTypePublish and the
+// others) plus a product's own, refusing a product type that reuses a
+// built-in name, with the settings in HandlerConfig. A built-in handler
+// refuses a body key its type does not read, a `publish` subject in the
+// reserved `user.response.>` family, a triple predicate that is substituted
+// or not declared, and, with triple writes off, any triple action.
+//
+// When a rule fires, its action runs through the handler for its type:
+// Check ran at load, and Run now gets the action, the execution context of
+// that firing and an Outputs, bound to the rule, through which it publishes
+// and adds triples. The built-ins `publish`, `add_triple`, `remove_triple`
+// and `update_triple` run; the other five built-in types fail naming their
+// type. Each built-in fills its templates in one read and fails, naming the
+// setting and the token, when a token does not fill, before anything is sent.
+// The triple actions write through graph-ingest with source `rule_engine`: a
+// remove clears only what rules wrote, and fails when the predicate holds only
+// another writer's statements; an update leaves one rule statement beside
+// other writers'. A handler's error comes back wrapped, naming the rule and
+// the type, so errors.As still finds a *DenyVerdict. docs/actions.md is the
+// rule author's guide to each action.
 //
 // An action's `max_iterations` is its firing cap: the most times the rule
 // processor that runs rules may fire it for one rule and entity match
@@ -56,7 +71,7 @@
 // classified invalid and names the rule ID, the source, the position (such as
 // `on_enter[1].when[0]`) and the cause:
 //
-//	handlers, err := rule.NewHandlers(productHandlers)
+//	handlers, err := rule.NewHandlers(productHandlers, rule.HandlerConfig{TripleWrites: true})
 //	if err != nil {
 //	    return err
 //	}
@@ -69,7 +84,9 @@
 //	    return err
 //	}
 //
-// Nothing in this package runs a rule: Load is where a rule source checks its
-// rules before any of them fires. An enabled cron rule is refused, as nothing
-// yet fires one on its schedule.
+// Nothing in this package fires a rule yet: the code that watches entities
+// and messages, decides that a rule's conditions changed and runs its actions
+// is the rule processor, which is not here. Load is where a rule source
+// checks its rules before any of them fires. An enabled cron rule is refused,
+// as nothing yet fires one on its schedule.
 package rule

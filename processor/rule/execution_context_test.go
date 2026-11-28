@@ -292,6 +292,41 @@ func TestStateTokens(t *testing.T) {
 	assert.Equal(t, []string{"$state.iteration"}, log.unresolved(t), "a context with no state leaves the token")
 }
 
+// A template mixing token kinds fills each in its one read and reports only
+// what did not fill.
+func TestSubstituteMixedTemplates(t *testing.T) {
+	log := captureWarnings(t)
+	id := droneID(t)
+	role := semantictest.Predicate(t, "test", "agent", "role")
+	battery := semantictest.Predicate(t, "test", "status", "battery")
+	ec := &ExecutionContext{
+		EntityID: id,
+		State:    &MatchState{Iteration: 2, MaxIterations: 5},
+		Entity: entityWith(id,
+			message.Triple{Predicate: role, Object: "architect"},
+			message.Triple{Predicate: battery, Object: "low"}),
+	}
+
+	t.Run("two triples in one template", func(t *testing.T) {
+		assert.Equal(t, "Role: architect, Battery: low",
+			ec.SubstituteVariables(t.Context(), "Role: $entity.triple."+role+", Battery: $entity.triple."+battery))
+		assert.Nil(t, log.unresolved(t))
+	})
+
+	t.Run("every kind filled logs nothing", func(t *testing.T) {
+		assert.Equal(t, id+"|2|architect",
+			ec.SubstituteVariables(t.Context(), "$entity.id|$state.iteration|$entity.triple."+role))
+		assert.Nil(t, log.unresolved(t))
+	})
+
+	t.Run("an absent triple and an absent state are named in one warning", func(t *testing.T) {
+		noState := &ExecutionContext{EntityID: id, Entity: entityWith(id)}
+		template := "key.$entity.triple.agent.loop.task iter=$state.iteration"
+		assert.Equal(t, template, noState.SubstituteVariables(t.Context(), template))
+		assert.Equal(t, []string{"$entity.triple.agent.loop.task", "$state.iteration"}, log.unresolved(t))
+	})
+}
+
 func TestNowToken(t *testing.T) {
 	log := captureWarnings(t)
 	ec := &ExecutionContext{}

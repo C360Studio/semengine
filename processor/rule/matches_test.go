@@ -459,7 +459,7 @@ func TestUnresolvedValueTemplate(t *testing.T) {
 		} {
 			vocabulary.Register(p)
 		}
-		handlers, err := NewHandlers(map[string]ActionHandler{"publish_agent": productHandler{}})
+		handlers, err := NewHandlers(map[string]ActionHandler{"publish_agent": productHandler{}}, HandlerConfig{})
 		require.NoError(t, err)
 
 		plan := semantictest.EntityID(t, "c360", "ops", "agentic-loop", "agent", "execution", "plan1")

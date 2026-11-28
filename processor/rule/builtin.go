@@ -23,9 +23,9 @@ var coreActionKeys = []string{"type", "when", "id", "max_iterations"}
 // runs.
 var builtinBodyKeys = map[string][]string{
 	ActionTypePublish:             {"subject", "properties"},
-	ActionTypeAddTriple:           {"subject", "predicate", "object", "ttl"},
-	ActionTypeRemoveTriple:        {"subject", "predicate", "object"},
-	ActionTypeUpdateTriple:        {"subject", "predicate", "object", "ttl", "properties"},
+	ActionTypeAddTriple:           {"subject", "predicate", "object"},
+	ActionTypeRemoveTriple:        {"subject", "predicate"},
+	ActionTypeUpdateTriple:        {"subject", "predicate", "object"},
 	ActionTypeReconcilePredicates: {"subject", "predicate", "object", "ttl", "projection_contract", "projection_group"},
 	ActionTypeUpdateKV:            {"bucket", "key", "payload", "merge"},
 	ActionTypeLifecycleTransition: {"workflow", "phase", "reason", "set"},
@@ -54,15 +54,16 @@ type builtinSettings struct {
 	Set                map[string]any `json:"set"`
 }
 
-// builtinHandler checks the actions of one built-in type.
+// builtinHandler checks and runs the actions of one built-in type.
 type builtinHandler struct {
-	actionType string
+	actionType   string
+	tripleWrites bool
 }
 
 // Check refuses a body key that neither the core nor the type reads, naming
 // the key, and a value of the wrong JSON type. A publish action may not
-// declare a subject in user.response.>, and a triple action's predicate
-// must be a declared literal.
+// declare a subject in user.response.>; a triple action is refused with
+// triple writes off, and its predicate must be a declared literal.
 func (h builtinHandler) Check(a Action) error {
 	if err := checkBodyKeys(h.actionType, a.Body, builtinBodyKeys[h.actionType]); err != nil {
 		return err
@@ -78,6 +79,10 @@ func (h builtinHandler) Check(a Action) error {
 				settings.Subject, reservedUserResponseSubjectFamily)
 		}
 	case ActionTypeAddTriple, ActionTypeRemoveTriple, ActionTypeUpdateTriple:
+		if !h.tripleWrites {
+			return fmt.Errorf("%s action: %s: the handler set was built with triple writes off",
+				h.actionType, noTripleWritesText)
+		}
 		if strings.Contains(settings.Predicate, "$") {
 			return fmt.Errorf("%s action predicate %q must be a declared literal; a predicate is never substituted",
 				h.actionType, settings.Predicate)

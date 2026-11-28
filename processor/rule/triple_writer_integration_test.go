@@ -148,7 +148,7 @@ func TestTripleWriter(t *testing.T) {
 		held := s.statementsOf(t, id, declaredPredicate)
 		require.Len(t, held, 1)
 		assert.Equal(t, "on", held[0].Object)
-		assert.Equal(t, ruleSource, held[0].Source)
+		assert.Equal(t, "rule_engine", held[0].Source)
 		assert.Equal(t, 1.0, held[0].Confidence)
 		assert.False(t, held[0].Timestamp.Before(before.Truncate(time.Second)), "timestamp %s is set", held[0].Timestamp)
 
@@ -211,7 +211,7 @@ func TestTripleWriter(t *testing.T) {
 		for _, statement := range s.statementsOf(t, id, declaredPredicate) {
 			bySource[statement.Source] = append(bySource[statement.Source], statement.Object)
 		}
-		assert.Equal(t, map[string][]any{ruleSource: {"new"}, otherSource: {"theirs"}}, bySource)
+		assert.Equal(t, map[string][]any{"rule_engine": {"new"}, otherSource: {"theirs"}}, bySource)
 		got := updated.Entity.GetTriple(declaredPredicate)
 		require.NotNil(t, got)
 		assert.Equal(t, "new", got.Object)

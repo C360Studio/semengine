@@ -209,7 +209,7 @@ func TestTripleWriterRetries(t *testing.T) {
 			assert.Equal(t, uint64(12), requester.reconciled[1].ExpectedRevision, "the retry is bound to the second read")
 			for _, sent := range requester.reconciled {
 				assert.Equal(t, id, sent.EntityID)
-				assert.Equal(t, ruleSource, sent.Source)
+				assert.Equal(t, "rule_engine", sent.Source)
 				assert.Equal(t, []string{declaredPredicate}, sent.Predicates)
 			}
 		})
@@ -294,13 +294,14 @@ func TestTripleWriterRetries(t *testing.T) {
 }
 
 // assertRuleStatement checks the metadata the writer stamps on every statement:
-// the rule source, confidence 1 and a write time no earlier than before.
+// the rule source, written out from the rule-actions spec, confidence 1 and a
+// write time no earlier than before.
 func assertRuleStatement(t *testing.T, got message.Triple, subject string, object any, before time.Time) {
 	t.Helper()
 	assert.Equal(t, subject, got.Subject)
 	assert.Equal(t, declaredPredicate, got.Predicate)
 	assert.Equal(t, object, got.Object)
-	assert.Equal(t, ruleSource, got.Source)
+	assert.Equal(t, "rule_engine", got.Source)
 	assert.Equal(t, 1.0, got.Confidence)
 	assert.False(t, got.Timestamp.Before(before), "timestamp %s is the write time", got.Timestamp)
 }

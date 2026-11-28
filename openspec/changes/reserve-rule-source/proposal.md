@@ -1,6 +1,6 @@
 # Proposal: reserve-rule-source
 
-Approved-by:
+Approved-by: cglusky (2026-11-28) <https://github.com/C360Studio/semengine/pull/784#issuecomment-7242485990> sha256:975bade56bc4
 
 Track: `quick`. Closes #783.
 

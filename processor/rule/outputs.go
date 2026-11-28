@@ -12,6 +12,8 @@ import (
 // runs. The rule processor hands every Run its own Outputs, bound to the rule
 // the action belongs to, so a handler that publishes and writes through it
 // gets the framework's checks and stamps instead of a connection of its own.
+// The Outputs a Run is handed is valid only while that Run executes; a handler
+// does not keep it for later.
 //
 // Products call Outputs and never implement it outside tests: a test of a
 // product's handler passes a stand-in. Outputs gains a method when a product

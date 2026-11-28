@@ -44,6 +44,8 @@ type tripleWriter struct {
 	reader    *graph.ExactEntityReader
 }
 
+var _ graphWriter = (*tripleWriter)(nil)
+
 func newTripleWriter(requester classifiedRequester) (*tripleWriter, error) {
 	mutations, err := graphmutation.NewClient(requester, natsclient.DefaultRequestTimeout)
 	if err != nil {

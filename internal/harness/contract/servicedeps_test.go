@@ -69,29 +69,47 @@ func TestServiceReachesNoAgenticPackageSensitivity(t *testing.T) {
 // serviceDepViolations lists every agentic package go list -deps reports for pkg in root.
 func serviceDepViolations(t *testing.T, root, pkg string) []string {
 	t.Helper()
+	return agenticServiceDeps(listDeps(t, root, pkg))
+}
+
+// agenticServiceDeps reads go list -deps output and names each path with an agentic element.
+func agenticServiceDeps(deps []string) []string {
+	return forbiddenDeps(deps, "service", serviceDepsRule, isAgenticElement)
+}
+
+// listDeps returns the import paths go list -deps reports for pkg in root: the packages pkg is built
+// from, its tests' imports left out.
+func listDeps(t *testing.T, root, pkg string) []string {
+	t.Helper()
 	cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg)
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list -deps %s: %v", pkg, err)
 	}
-	return agenticServiceDeps(strings.Fields(string(out)))
+	return strings.Fields(string(out))
 }
 
-// agenticServiceDeps reads go list -deps output and names each path with an agentic element: one
-// named agentic, or agentic- and a suffix, such as processor/agentic-tools.
-func agenticServiceDeps(deps []string) []string {
+// forbiddenDeps names each path in deps with an element forbidden reports, as "<who> reaches <path>
+// <rule>". An empty deps is a violation: a check that saw nothing is not a pass.
+func forbiddenDeps(deps []string, who, rule string, forbidden func(element string) bool) []string {
 	if len(deps) == 0 {
-		return []string{"go list -deps listed no package; a check that saw nothing is not a pass " + serviceDepsRule}
+		return []string{"go list -deps listed no package; a check that saw nothing is not a pass " + rule}
 	}
 	var violations []string
 	for _, dep := range deps {
 		for _, element := range strings.Split(dep, "/") {
-			if element == "agentic" || strings.HasPrefix(element, "agentic-") {
-				violations = append(violations, "service reaches "+dep+" "+serviceDepsRule)
+			if forbidden(element) {
+				violations = append(violations, who+" reaches "+dep+" "+rule)
 				break
 			}
 		}
 	}
 	return violations
+}
+
+// isAgenticElement reports an import path element named agentic, or agentic- and a suffix, such as
+// processor/agentic-tools.
+func isAgenticElement(element string) bool {
+	return element == "agentic" || strings.HasPrefix(element, "agentic-")
 }

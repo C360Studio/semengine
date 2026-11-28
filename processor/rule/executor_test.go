@@ -21,15 +21,20 @@ type published struct {
 	data    []byte
 }
 
-// standInPublisher records every publish. Safe for concurrent use.
+// standInPublisher records every publish, or fails each with fail when it is
+// set. Safe for concurrent use.
 type standInPublisher struct {
 	mu   sync.Mutex
 	sent []published
+	fail error
 }
 
 func (p *standInPublisher) Publish(_ context.Context, subject string, data []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.fail != nil {
+		return p.fail
+	}
 	p.sent = append(p.sent, published{subject: subject, data: append([]byte(nil), data...)})
 	return nil
 }
@@ -47,15 +52,20 @@ type tripleCall struct {
 	object                           any
 }
 
-// standInTriples records every triple write. Safe for concurrent use.
+// standInTriples records every triple write, or fails each with fail when it
+// is set. Safe for concurrent use.
 type standInTriples struct {
 	mu    sync.Mutex
 	calls []tripleCall
+	fail  error
 }
 
 func (s *standInTriples) record(call tripleCall) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
 	s.calls = append(s.calls, call)
 	return nil
 }

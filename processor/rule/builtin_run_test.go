@@ -3,6 +3,7 @@ package rule
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	gtypes "github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/message"
+	"github.com/c360studio/semengine/pkg/errs"
 )
 
 // envelopeOf decodes a publish action's message into its top-level keys, as
@@ -128,6 +130,51 @@ func TestPublishAction(t *testing.T) {
 		assert.Equal(t, "rule_engine", rawString(t, envelope["source"]))
 	})
 
+	// A rule answering a refused tool call builds the reply's subject and its
+	// properties from the message that fired it.
+	t.Run("the subject and string properties are filled from the message", func(t *testing.T) {
+		executor, err := run(t, `{"type": "publish", "subject": "agent.toolcall.rejected.$message.execution_id",
+		  "properties": {"decision": "rejected", "request_id": "$message.request_id", "call_id": "$message.call_id",
+		                 "loop_id": "$message.loop_id", "tool_name": "$message.tool_name",
+		                 "reason": "writes outside worktree blocked", "priority": 3, "sticky": true}}`,
+			map[string]any{
+				"loop_id": "loop-abc", "request_id": "request-001", "execution_id": "tool-exec-001",
+				"call_id": "call-001", "tool_name": "bash",
+			})
+		require.NoError(t, err)
+		sent := executor.publisher.messages()
+		require.Len(t, sent, 1)
+		assert.Equal(t, "agent.toolcall.rejected.tool-exec-001", sent[0].subject)
+		assert.JSONEq(t, `{"decision": "rejected", "request_id": "request-001", "call_id": "call-001",
+		  "loop_id": "loop-abc", "tool_name": "bash", "reason": "writes outside worktree blocked",
+		  "priority": 3, "sticky": true}`, string(envelopeOf(t, sent[0].data)["properties"]))
+	})
+
+	t.Run("a subject naming the firing entity", func(t *testing.T) {
+		executor, err := run(t, `{"type": "publish", "subject": "events.$entity.id"}`, nil)
+		require.NoError(t, err)
+		sent := executor.publisher.messages()
+		require.Len(t, sent, 1)
+		assert.Equal(t, "events."+entity, sent[0].subject)
+	})
+
+	t.Run("an action with no subject is refused", func(t *testing.T) {
+		executor, err := run(t, `{"type": "publish", "properties": {"level": 1}}`, nil)
+		requireInvalidNaming(t, err, "subject")
+		assert.Empty(t, executor.publisher.messages(), "nothing is published")
+	})
+
+	t.Run("a publisher's failure returns, naming the subject", func(t *testing.T) {
+		executor := newTestExecutor(t, writingHandlers(t, nil))
+		failure := errors.New("nats: connection closed")
+		executor.publisher.fail = failure
+		err := executor.run(t.Context(), "r1", decodeTestAction(t, `{"type": "publish", "subject": "alerts.raised"}`),
+			&ExecutionContext{EntityID: entity})
+		require.ErrorIs(t, err, failure)
+		assert.ErrorContains(t, err, `"alerts.raised"`)
+		assert.ErrorContains(t, err, `"r1"`)
+	})
+
 	t.Run("a subject filled into the reserved family is refused", func(t *testing.T) {
 		executor, err := run(t, `{"type": "publish", "subject": "$message.reply"}`,
 			map[string]any{"reply": "user.response.x"})
@@ -163,6 +210,8 @@ func TestUnfilledNameStopsAction(t *testing.T) {
 		  "object": "$entity.triple.coordinator.decision.reason"}`, "object", "$entity.triple.coordinator.decision.reason"},
 		{"an update's object", `{"type": "update_triple", "predicate": "` + declaredPredicate + `",
 		  "object": "set by $message.who"}`, "object", "$message.who"},
+		{"an update's subject", `{"type": "update_triple", "subject": "$entity.triple.agent.loop.parent",
+		  "predicate": "` + declaredPredicate + `", "object": "on"}`, "subject", "$entity.triple.agent.loop.parent"},
 		{"a remove's subject", `{"type": "remove_triple", "subject": "$entity.triple.agent.run.entity-id",
 		  "predicate": "` + declaredPredicate + `"}`, "subject", "$entity.triple.agent.run.entity-id"},
 		{"a publish subject", `{"type": "publish", "subject": "alerts.$message.zone"}`, "subject", "$message.zone"},
@@ -233,6 +282,7 @@ func TestTripleActionFields(t *testing.T) {
 			{"no subject writes to the firing entity", "", firing},
 			{"an empty subject writes to the firing entity", `"subject": "", `, firing},
 			{"a filled subject writes to the entity it names", `"subject": "$entity.triple.` + runPredicate + `", `, other},
+			{"a literal subject writes to the entity it names", `"subject": "` + other + `", `, other},
 		}
 		for _, sc := range subjects {
 			t.Run(tt.actionType+"/"+sc.name, func(t *testing.T) {
@@ -254,6 +304,35 @@ func TestTripleActionFields(t *testing.T) {
 				&ExecutionContext{})
 			requireInvalidNaming(t, err, "subject")
 			assert.Empty(t, calls)
+		})
+
+		t.Run(tt.actionType+"/a writer's failure returns, keeping its class", func(t *testing.T) {
+			executor := newTestExecutor(t, writingHandlers(t, nil))
+			failure := errs.Classified(errs.ErrorTransient, errors.New("graph-ingest unavailable"))
+			executor.triples.fail = failure
+			err := executor.run(t.Context(), "r1",
+				decodeTestAction(t, `{"type": "`+tt.actionType+`", "predicate": "`+declaredPredicate+`"`+tt.object+`}`),
+				&ExecutionContext{EntityID: firing})
+			require.ErrorIs(t, err, failure)
+			assert.True(t, errs.IsTransient(err), "still transient: %v", err)
+			assert.ErrorContains(t, err, tt.actionType)
+		})
+
+		// A subject that fills to nothing is no entity: the writer refuses it
+		// before sending anything, rather than writing to the firing entity.
+		t.Run(tt.actionType+"/a subject that fills to nothing is refused before sending", func(t *testing.T) {
+			requester := &standInRequester{}
+			executor, err := newActionExecutor(writingHandlers(t, nil), executorDeps{
+				publisher: &standInPublisher{}, triples: newStandInWriter(t, requester),
+			})
+			require.NoError(t, err)
+			err = executor.run(t.Context(), "r1",
+				decodeTestAction(t, `{"type": "`+tt.actionType+`", "subject": "$message.target", "predicate": "`+
+					declaredPredicate+`"`+tt.object+`}`),
+				&ExecutionContext{EntityID: firing, MessageData: map[string]any{"target": ""}})
+			require.Error(t, err)
+			assert.True(t, errs.IsInvalid(err), "classified invalid: %v", err)
+			assert.Zero(t, requester.requests(), "nothing is sent")
 		})
 	}
 

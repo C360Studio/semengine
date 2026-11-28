@@ -127,6 +127,9 @@ func TestBuiltinCheck(t *testing.T) {
 		{"a dynamic predicate", `{"type": "add_triple", "predicate": "$message.predicate", "object": "x"}`, "declared literal"},
 		{"an undeclared predicate", `{"type": "update_triple", "predicate": "` + undeclaredPredicate + `"}`, "not declared"},
 		{"a predicate that is not three parts", `{"type": "remove_triple", "predicate": "alert"}`, "alert"},
+		{"an add with no predicate", `{"type": "add_triple", "object": "x"}`, "add_triple action predicate"},
+		{"a remove with no predicate", `{"type": "remove_triple"}`, "remove_triple action predicate"},
+		{"an update with no predicate", `{"type": "update_triple", "object": "x"}`, "update_triple action predicate"},
 		{"a key of the wrong JSON type", `{"type": "update_kv", "bucket": "B", "merge": "yes"}`, "merge"},
 		{"a key spelt with another case", `{"type": "publish", "Subject": "alerts.raised"}`, `"Subject"`},
 	}

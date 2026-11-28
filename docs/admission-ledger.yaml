@@ -5241,6 +5241,27 @@
   owner: rule-core-06-expression-rules developer
   disposition: adapt
 
+- source_path: processor/rule/docs/actions.md
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the rule-author guide to what an action does when its rule fires, for rule JSON authors and product handler
+    authors in semteams and semboids; carried with processor/rule's executor (rule-core-04-graph-actions D10)
+  destination: processor/rule/docs/actions.md
+  contract: >-
+    describes the add_triple, remove_triple, update_triple and publish sections as the code runs them: template
+    filling with an unfilled token failing the action, the shared triple checks and stamps, add appending, remove
+    clearing only rule statements and failing over only another writer's, update as one conditional replace with
+    its retry, the publish envelope; plus a product's action type, Run and its Outputs
+  dependencies_and_side_effects: none; a document
+  known_risks: >-
+    rewritten where the pin's text and code disagreed: no TTL, no atomic remove-and-add update, the envelope as
+    sent (no rule ID or entity snapshot), no ${entity.type} syntax; a remove leaves another writer's value. Not
+    carried: update_kv (PR 5), the community and clustering sections, best practices, debugging commands and
+    limitations, which describe code not here
+  proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/3.1.md of the change)
+  owner: rule-core-04-graph-actions developer
+  disposition: adapt
+
 # Change rule-core-02-definitions (PR #758, epic #9): processor/rule ported in part as adapt, PR 2 of the rule-core
 # split plan (owner approval PR #758 comment 7168133081; watch-bucket ruling on PR #758; Fable APPROVE 7168081578).
 
@@ -5377,7 +5398,7 @@
     TestLoadRefuses cases; PR 4: internal/harness/contract/ruledeps_test.go
     (TestRuleReachesNoAgenticOrGovernancePackage and its sensitivity test), executor_test.go (TestRunDispatch,
     TestNewActionExecutorRefuses, TestRunConcurrent), outputs_test.go (TestOutputsPublish,
-    TestOutputsAddTripleWritesOff), builtin_run_test.go (TestPublishAction, TestUnfilledNameStopsAction,
+    TestOutputsAddTripleWritesOff, TestBuiltinTripleRunWritesOff), builtin_run_test.go (TestPublishAction, TestUnfilledNameStopsAction,
     TestTripleActionFields), triple_writer_test.go (TestTripleWriterRefusesBeforeSending, TestTripleWriterRetries),
     triple_writer_integration_test.go (TestTripleWriter), deny_test.go (TestDenyVerdict), execution_context_test.go
     (TestSubstituteMixedTemplates), TestBuiltinCheck's new cases, and

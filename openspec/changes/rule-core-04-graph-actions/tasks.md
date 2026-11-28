@@ -104,12 +104,12 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 3. Docs
 
-- [ ] 3.1 Port `processor/rule/docs/actions.md`'s `add_triple`, `remove_triple`, `update_triple` and `publish` sections
+- [x] 3.1 Port `processor/rule/docs/actions.md`'s `add_triple`, `remove_triple`, `update_triple` and `publish` sections
   corrected to the code (inventory F15: no TTL, no "atomic remove+add" claim, the real envelope, no `${entity.type}`;
   a remove leaves another writer's value, and fails when that is all there is),
   plus a section on a product's action type and its outputs; update `syntax.md`'s key table (`:210-212`) and
   `doc.go`'s Actions section. Check: `task docs:check`.
-- [ ] 3.2 Update the `processor/rule/` row of `docs/repository-map.md`: actions run; the processor and its inputs are
+- [x] 3.2 Update the `processor/rule/` row of `docs/repository-map.md`: actions run; the processor and its inputs are
   not present. Check: `task docs:check`.
 
 ## 4. Land

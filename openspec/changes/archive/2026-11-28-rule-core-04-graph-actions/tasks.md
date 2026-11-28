@@ -93,7 +93,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   its proving tests name the new test. The `pkg/projection` row: its contract says the append result is read through
   `graphmutation.AppendResultError`. Keep the `scripts/cover-check.sh` floor. Check: `task ledger:check`,
   `task cover:check`.
-- [ ] 2.12 The PR body states the carried pin lines, production and test, as `sed -n a,bp | wc -l` ranges, and its
+- [x] 2.12 The PR body states the carried pin lines, production and test, as `sed -n a,bp | wc -l` ranges, and its
   adopter section says: a product handler implements `Run` with the `Outputs` argument and publishes and adds triples
   through it, not its own connection; with triple writes off its `AddTriple` fails at fire with a typed error, which
   the handler handles; `NewActionExecutorFull`, `NewActionExecutor`, `SetLifecycleManager` and `Execute` are gone, so
@@ -114,5 +114,5 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 4. Land
 
-- [ ] 4.1 Sync `openspec/specs/rule-actions/` and `rule-definitions/` and archive the change as the PR's last content
+- [x] 4.1 Sync `openspec/specs/rule-actions/` and `rule-definitions/` and archive the change as the PR's last content
   commit. Check: `task spec:check`.

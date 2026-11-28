@@ -63,7 +63,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   `:518-527`) into `internal/graphmutation` as `AppendResultError(entityID string, result graph.AppendSubjectResult)
   error` (nil for applied and unchanged); `pkg/projection` calls it (D4). Check: `go test ./pkg/projection/...
   ./internal/graphmutation/...`.
-- [ ] 2.3 The triple writer from `triple_mutator.go` (D4): both constructor errors returned; the request timeout is
+- [x] 2.3 The triple writer from `triple_mutator.go` (D4): both constructor errors returned; the request timeout is
   `natsclient.DefaultRequestTimeout`; entry validation; source `rule_engine`, clock time, confidence 1; add one
   append; remove and replace an exact read and a conditional replace under `rule_engine`, re-read and retried on a
   revision mismatch up to five attempts, never on commit-unknown; the rule ID it writes for is passed per call. Not

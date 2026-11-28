@@ -79,13 +79,13 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 - [x] 2.7 `NewHandlers(product, cfg HandlerConfig)` with `TripleWrites` (D9); the key sets lose `ttl` (add, update),
   `properties` (update) and `object` (remove) (D6); every caller (`git grep -n 'NewHandlers('`: 12) updated.
 - [x] 2.8 `deny.go` carried with its three tests (`actions_test.go:3131-3188`) as `TestDenyVerdict` (D10).
-- [ ] 2.9 Carry the tests of inventory § 1's Carried column, rewritten to the harness rules (`t.Context()`,
+- [x] 2.9 Carry the tests of inventory § 1's Carried column, rewritten to the harness rules (`t.Context()`,
   `internal/harness/semantictest`), actions built by decoding JSON, the executor through its one constructor; the
   substitution cases at `actions_test.go:2651-2874` join `execution_context_test.go` where PR 3's tests lack them,
   `$related.*` and `$schedule.*` cases dropped. Check: `go doc ./processor/rule` lists no name without a reader outside
   the package or a spec line.
-- [ ] 2.10 Comments: inventory F19's 14 history lines keep their reason and lose the history.
-- [ ] 2.11 Ledger (`docs/admission-ledger.yaml`). The `processor/rule` row: what this PR adds and does not carry
+- [x] 2.10 Comments: inventory F19's 14 history lines keep their reason and lose the history.
+- [x] 2.11 Ledger (`docs/admission-ledger.yaml`). The `processor/rule` row: what this PR adds and does not carry
   (inventory § 1), with #27's `adapt` item: contract "the core compiles with no agentic or governance import; a
   product's action type is a handler in the set", proving tests `TestRuleReachesNoAgenticOrGovernancePackage` and
   `TestRunDispatch`, `known_risks` naming `class:port-refactor`. The `internal/graphmutation` row: `consumer_purpose`

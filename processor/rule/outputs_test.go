@@ -64,3 +64,25 @@ func TestOutputsAddTripleWritesOff(t *testing.T) {
 	assert.ErrorIs(t, err, product.addErr, "the handler decided to return it")
 	assert.Empty(t, executor.publisher.messages())
 }
+
+// Load refuses a triple action with triple writes off, so a built-in reaches
+// its run with them off only when it is run without loading; it still sends
+// nothing.
+func TestBuiltinTripleRunWritesOff(t *testing.T) {
+	declareTestPredicates()
+	h, err := NewHandlers(nil, HandlerConfig{})
+	require.NoError(t, err)
+	for _, body := range []string{
+		`{"type": "add_triple", "predicate": "` + declaredPredicate + `", "object": "on"}`,
+		`{"type": "remove_triple", "predicate": "` + declaredPredicate + `"}`,
+		`{"type": "update_triple", "predicate": "` + declaredPredicate + `", "object": "on"}`,
+	} {
+		a := decodeTestAction(t, body)
+		t.Run(a.Type, func(t *testing.T) {
+			executor := newTestExecutor(t, h)
+			err := executor.run(t.Context(), "r1", a, &ExecutionContext{EntityID: droneID(t)})
+			requireInvalidNaming(t, err, "the rule processor writes no triples")
+			assert.Empty(t, executor.publisher.messages())
+		})
+	}
+}

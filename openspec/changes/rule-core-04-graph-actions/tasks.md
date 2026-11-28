@@ -14,7 +14,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 2. Port
 
-- [ ] 2.1 Tests come before the code, each seen to fail first; after 2.7, run `task mutate:check` on each refusal and
+- [x] 2.1 Tests come before the code, each seen to fail first; after 2.7, run `task mutate:check` on each refusal and
   on the retry bound, and record detected or survived in `notes/2.1.md`, with why generated checks are not used
   (`design.md` D10).
   - `TestRuleReachesNoAgenticOrGovernancePackage` and its sensitivity test (D10): the fixture module reaches

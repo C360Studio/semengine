@@ -17,11 +17,6 @@ import (
 	"github.com/c360studio/semengine/vocabulary"
 )
 
-// ruleSource is the source of every statement the rule processor writes. A
-// remove and an update touch only statements under it, so a value another
-// writer set stays.
-const ruleSource = "rule_engine"
-
 // replaceAttempts bounds the reads and conditional replaces of one remove or
 // update. A revision mismatch commits nothing, so reading again and retrying
 // is safe; the bound stops a busy entity from holding the action for ever.
@@ -132,7 +127,7 @@ func (w *tripleWriter) reconcile(
 			return nil
 		}
 		_, err = w.mutations.Reconcile(ctx, graph.ReconcilePredicatesRequest{
-			EntityID: subject, ExpectedRevision: exact.KVRevision, Source: ruleSource,
+			EntityID: subject, ExpectedRevision: exact.KVRevision, Source: graph.SourceRule,
 			Predicates: []string{predicate}, Desired: statements,
 		})
 		if err == nil {
@@ -163,7 +158,7 @@ func checkTripleTarget(subject, predicate string) error {
 func ruleStatement(subject, predicate string, object any) message.Triple {
 	return message.Triple{
 		Subject: subject, Predicate: predicate, Object: object,
-		Source: ruleSource, Timestamp: time.Now(), Confidence: 1,
+		Source: graph.SourceRule, Timestamp: time.Now(), Confidence: 1,
 	}
 }
 
@@ -174,7 +169,7 @@ func statementsBySource(entity *graph.EntityState, predicate string) (rules int,
 		if statement.Predicate != predicate {
 			continue
 		}
-		if statement.Source == ruleSource {
+		if statement.Source == graph.SourceRule {
 			rules++
 		} else if !slices.Contains(others, statement.Source) {
 			others = append(others, statement.Source)

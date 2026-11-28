@@ -188,7 +188,7 @@ func TestTripleWriterRefusesBeforeSending(t *testing.T) {
 func TestTripleWriterRetries(t *testing.T) {
 	declareTestPredicates()
 	id := droneID(t)
-	held := message.Triple{Predicate: declaredPredicate, Object: "old", Source: ruleSource}
+	held := message.Triple{Predicate: declaredPredicate, Object: "old", Source: "rule_engine"}
 	// Each read answers a revision one higher than the last, so a replace
 	// that re-read carries the revision of the read just before it.
 	readAtRising := func(n int) ([]byte, error) { return entityReply(t, id, uint64(10+n), held), nil }

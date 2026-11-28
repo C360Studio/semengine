@@ -35,7 +35,7 @@ type statementRefusal struct {
 func (r *statementRefusal) Error() string {
 	switch r.reason {
 	case statementReasonReservedSource:
-		return fmt.Sprintf("triple[%d] source %q is reserved: graph-ingest and the lifecycle manager write under it", r.index, r.source)
+		return fmt.Sprintf("triple[%d] source %q is reserved: graph-ingest, the lifecycle manager and the rule processor write under it", r.index, r.source)
 	case statementReasonNoStatement:
 		return "the message carries no statement: the statements graph-ingest derives take their time from the message's own"
 	}

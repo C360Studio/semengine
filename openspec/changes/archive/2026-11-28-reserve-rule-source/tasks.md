@@ -20,5 +20,5 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 3. Land
 
-- [ ] 3.1 Sync `openspec/specs/graph-entity-writes/` and archive the change as the PR's last content commit. Check:
+- [x] 3.1 Sync `openspec/specs/graph-entity-writes/` and archive the change as the PR's last content commit. Check:
   `task spec:check`.

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -108,7 +109,7 @@ func runPublish(ctx context.Context, a Action, subjectTemplate string, ec *Execu
 		EntityID:   ec.EntityID,
 		Subject:    subject,
 		Timestamp:  time.Now().UTC().Format(time.RFC3339Nano),
-		Source:     ruleSource,
+		Source:     graph.SourceRule,
 		Properties: properties,
 	})
 	if err != nil {

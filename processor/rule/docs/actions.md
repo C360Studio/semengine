@@ -73,7 +73,8 @@ Keys: `subject`, `predicate`. There is no `object`: a remove clears every rule s
 its value, and `Load` refuses an `object` key.
 
 A remove clears only statements with source `rule_engine`. A value of the same predicate written by another writer
-(a sensor feed, an operator, a lifecycle step) stays. Three cases:
+(a sensor feed, an operator, a lifecycle step) stays. No other writer can use `rule_engine`: graph-ingest refuses a
+stream message that carries it. Three cases:
 
 - The predicate holds rule statements: they are cleared, and any other writer's stay.
 - The predicate holds nothing: the remove succeeds and writes nothing.

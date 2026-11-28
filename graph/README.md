@@ -19,8 +19,9 @@ transport"; `TestGraphImportsNoTransport`).
 - **The single-value reads.** A predicate may hold statements from several sources. `EntityState.GetTriple` and
   `EntityState.GetPropertyValue` pick the same statement every time: the latest `Timestamp`; on equal timestamps, the
   `Source` that sorts first; on equal sources, the first stored. A reader that wants another choice reads `Triples`.
-- **The reserved sources.** `SourceIndexingProfile`, `SourceHierarchy` and `SourceLifecycle` are the names
-  graph-ingest and `pkg/lifecycle` write their own statements under; `IsReservedSource` recognises them.
+- **The reserved sources.** `SourceIndexingProfile`, `SourceHierarchy`, `SourceLifecycle` and `SourceRule` are the
+  names graph-ingest, `pkg/lifecycle` and the rule processor write their own statements under; `IsReservedSource`
+  recognises them.
 - **The state contract.** `MarshalEntityState` is the validating encoder for stored entities and
   `UnmarshalEntityState` the validating decoder. `StateContractError` carries the "graph state reset required" failure
   across a request and its reply, and `IsStateContractError` recognises it. Entity-ID prefixes and the predicate token

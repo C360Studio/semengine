@@ -301,7 +301,7 @@ func (e *Evaluator) evaluateTransition(entityState *gtypes.EntityState, stateFie
 	}
 
 	// Check that current value matches the target ("to") value
-	if compareValues(currentValue, condition.Value) != 0 {
+	if !valuesEqual(currentValue, condition.Value) {
 		return false, nil
 	}
 
@@ -317,7 +317,7 @@ func (e *Evaluator) evaluateTransition(entityState *gtypes.EntityState, stateFie
 	if condition.From != nil {
 		fromSlice := normalizeToSlice(condition.From)
 		for _, allowed := range fromSlice {
-			if compareValues(prevValue, allowed) == 0 {
+			if valuesEqual(prevValue, allowed) {
 				return true, nil
 			}
 		}
@@ -327,7 +327,7 @@ func (e *Evaluator) evaluateTransition(entityState *gtypes.EntityState, stateFie
 
 	// From is nil — any change to the target value counts as a valid transition
 	// (but the previous value must differ from current to be a real transition)
-	return compareValues(prevValue, currentValue) != 0, nil
+	return !valuesEqual(prevValue, currentValue), nil
 }
 
 // normalizeToSlice converts a value that may be a single item or a slice into []interface{}.
@@ -365,43 +365,31 @@ func fieldValues(entityState *gtypes.EntityState, field string) ([]interface{}, 
 // Operator implementations
 
 func operatorEqual(fieldValue, compareValue interface{}) (bool, error) {
-	return compareValues(fieldValue, compareValue) == 0, nil
+	return valuesEqual(fieldValue, compareValue), nil
 }
 
 func operatorNotEqual(fieldValue, compareValue interface{}) (bool, error) {
-	return compareValues(fieldValue, compareValue) != 0, nil
+	return !valuesEqual(fieldValue, compareValue), nil
 }
 
 func operatorLessThan(fieldValue, compareValue interface{}) (bool, error) {
-	cmp, err := compareValuesWithError(fieldValue, compareValue)
-	if err != nil {
-		return false, err
-	}
-	return cmp < 0, nil
+	cmp, ordered := compareValues(fieldValue, compareValue)
+	return ordered && cmp < 0, nil
 }
 
 func operatorLessThanEqual(fieldValue, compareValue interface{}) (bool, error) {
-	cmp, err := compareValuesWithError(fieldValue, compareValue)
-	if err != nil {
-		return false, err
-	}
-	return cmp <= 0, nil
+	cmp, ordered := compareValues(fieldValue, compareValue)
+	return ordered && cmp <= 0, nil
 }
 
 func operatorGreaterThan(fieldValue, compareValue interface{}) (bool, error) {
-	cmp, err := compareValuesWithError(fieldValue, compareValue)
-	if err != nil {
-		return false, err
-	}
-	return cmp > 0, nil
+	cmp, ordered := compareValues(fieldValue, compareValue)
+	return ordered && cmp > 0, nil
 }
 
 func operatorGreaterThanEqual(fieldValue, compareValue interface{}) (bool, error) {
-	cmp, err := compareValuesWithError(fieldValue, compareValue)
-	if err != nil {
-		return false, err
-	}
-	return cmp >= 0, nil
+	cmp, ordered := compareValues(fieldValue, compareValue)
+	return ordered && cmp >= 0, nil
 }
 
 func operatorContains(fieldValue, compareValue interface{}) (bool, error) {
@@ -452,7 +440,7 @@ func operatorIn(fieldValue, compareValue interface{}) (bool, error) {
 		return false, fmt.Errorf("in operator requires array value, got %T", compareValue)
 	}
 	for _, item := range arr {
-		if compareValues(fieldValue, item) == 0 {
+		if valuesEqual(fieldValue, item) {
 			return true, nil
 		}
 	}
@@ -594,7 +582,7 @@ func operatorLengthLte(fieldValue, compareValue interface{}) (bool, error) {
 }
 
 // operatorArrayContains reports whether the array fieldValue contains
-// an item equal to compareValue. Equality is compareValues == 0 to
+// an item equal to compareValue. Equality is valuesEqual, to
 // match the cross-type-coercion semantics the rest of the evaluator
 // uses for `in` / `eq`. Scalar fieldValue degenerates to a
 // single-element array (so a rule that expects one specific value can
@@ -603,7 +591,7 @@ func operatorLengthLte(fieldValue, compareValue interface{}) (bool, error) {
 func operatorArrayContains(fieldValue, compareValue interface{}) (bool, error) {
 	arr := normalizeToSlice(fieldValue)
 	for _, item := range arr {
-		if compareValues(item, compareValue) == 0 {
+		if valuesEqual(item, compareValue) {
 			return true, nil
 		}
 	}
@@ -612,23 +600,33 @@ func operatorArrayContains(fieldValue, compareValue interface{}) (bool, error) {
 
 // Helper functions for value comparison
 
-func compareValues(a, b interface{}) int {
-	result, _ := compareValuesWithError(a, b)
-	return result
+// valuesEqual reports whether a and b compare equal. A float NaN equals
+// nothing, itself included.
+func valuesEqual(a, b interface{}) bool {
+	cmp, ordered := compareValues(a, b)
+	return ordered && cmp == 0
 }
 
-func compareValuesWithError(a, b interface{}) (int, error) {
+// compareValues returns -1, 0 or 1 as a is less than, equal to or greater
+// than b. ordered is false when either side is a float NaN: a NaN means "no
+// number", so it is neither equal to, less than nor greater than anything,
+// and must not fall back to text, where it would equal "NaN".
+func compareValues(a, b interface{}) (cmp int, ordered bool) {
+	if isNaN(a) || isNaN(b) {
+		return 0, false
+	}
+
 	// Try numeric comparison first
 	aNum, aIsNum := toFloat64(a)
 	bNum, bIsNum := toFloat64(b)
 
 	if aIsNum && bIsNum {
 		if aNum < bNum {
-			return -1, nil
+			return -1, true
 		} else if aNum > bNum {
-			return 1, nil
+			return 1, true
 		}
-		return 0, nil
+		return 0, true
 	}
 
 	// Fallback to string comparison
@@ -636,17 +634,28 @@ func compareValuesWithError(a, b interface{}) (int, error) {
 	bStr := fmt.Sprintf("%v", b)
 
 	if aStr < bStr {
-		return -1, nil
+		return -1, true
 	} else if aStr > bStr {
-		return 1, nil
+		return 1, true
 	}
-	return 0, nil
+	return 0, true
+}
+
+func isNaN(v interface{}) bool {
+	switch val := v.(type) {
+	case float64:
+		return math.IsNaN(val)
+	case float32:
+		return math.IsNaN(float64(val))
+	}
+	return false
 }
 
 // toFloat64 coerces v to a float64: any numeric Go type, a json.Number, or a
 // string strconv.ParseFloat accepts. A json.Number or string spelling NaN or
 // an infinity is not a number; a float32 or float64 NaN or infinity is
-// returned as it is. It returns false otherwise.
+// returned as it is, and compareValues treats a NaN before calling it. It
+// returns false otherwise.
 //
 // Numeric strings compare as numbers because producers sometimes stamp a
 // number as text, and as text "9.9" sorts after "10.0". The cost: two strings
@@ -694,7 +703,7 @@ func toFloat64(v interface{}) (float64, bool) {
 		// Empty string is never numeric — ParseFloat would error and
 		// we'd return (0, false), but the empty check makes the intent
 		// explicit and avoids a tight-loop allocation in
-		// compareValuesWithError when both sides are empty strings.
+		// compareValues when both sides are empty strings.
 		if val == "" {
 			return 0, false
 		}
@@ -703,11 +712,8 @@ func toFloat64(v interface{}) (float64, bool) {
 			return 0, false
 		}
 		// NaN/Inf rejection: ParseFloat accepts "NaN", "Inf",
-		// "infinity" (case-insensitive). NaN is especially dangerous
-		// because every comparison (==, <, >) returns false, which
-		// compareValuesWithError converts to `return 0, nil` — silently
-		// equivalent to "equal". Treat both as "not numeric" so the
-		// fallback string-compare path handles them deterministically.
+		// "infinity" (case-insensitive). Text spelling them is text, not
+		// a number, so it compares byte by byte like any other text.
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return 0, false
 		}

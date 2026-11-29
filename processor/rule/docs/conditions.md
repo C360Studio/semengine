@@ -67,6 +67,11 @@ Comparison operators (`eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `between`) and the e
   as a number. Text or a `json.Number` spelling `NaN` or an infinity counts as text, not a number.
 - Otherwise both are turned into text (`fmt` `%v`) and compared byte by byte. `true` equals `"true"`; `"apple"` is
   less than `"banana"`.
+- A Go `float32` or `float64` NaN on either side means "no number": it equals nothing, another NaN and the text
+  `"NaN"` included, and is neither less nor greater than anything. So `eq`, `lt`, `lte`, `gt`, `gte` and `between` are
+  false with it, and `ne` is true. A NaN list entry matches nothing, but the list's other entries still can:
+  `5 not_in [NaN, 5]` is false. A `transition` whose current value is NaN does not fire. JSON cannot carry a NaN;
+  only a Go producer can send one.
 
 Comparison never fails: there is no type check and no coercion error. Text that looks numeric compares as a number,
 so `"9.9"` is less than `"10.0"`, and the version `"1.10"` is less than `"1.9"`. A rule that needs text order uses

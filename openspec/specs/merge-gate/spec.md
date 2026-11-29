@@ -9,9 +9,7 @@ runs of one commit get the same Ubuntu release. It also covers the merge check: 
 required check `Merge check`. That gate, not this repository, states the rules it applies (the up-to-date rule, no
 open known flake the pull request leaves open, and for a code pull request that is not a draft an approving record at
 its head by a different, not-weaker agent); this specification covers how the gate is wired and pinned.
-
 ## Requirements
-
 ### Requirement: Varied and repeated unit runs
 
 `task test:unit` SHALL run `go test -race -count=1 -cpu 1 -timeout 5m` over the unit packages (every package
@@ -281,7 +279,7 @@ follows; no open `class:flake` issue it leaves open.
 #### Scenario: Documents-only pull request
 
 - **WHEN** every changed file ends in `.md`, or in `.yml`, `.yaml` or `.json` under `openspec/`, and none is under
-  `.claude/agents/`, `.agents/contracts/` or `.agents/skills/review-pr/`
+  `.claude/agents/`, `.agents/contracts/`, `.agents/skills/review-pr/` or `.claude/skills/review-pr/`
 - **THEN** the review check passes without reading the attestation lines
 
 ### Requirement: The merge-check workflow
@@ -439,3 +437,4 @@ gate's first rule reads that ruleset on every run.
 
 - **WHEN** the `main` ruleset no longer requires `Merge check`
 - **THEN** the next `Merge check` run fails its first rule naming the missing check
+

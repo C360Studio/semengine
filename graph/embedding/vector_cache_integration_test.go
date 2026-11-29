@@ -90,12 +90,14 @@ func stacksIn(frame string) string {
 
 // backloggedBucket is a bucket whose Watch opens the real watch, waits until nats.go's delivery
 // is blocked on the full updates buffer, tells the test so on blocked, and hands the watcher over
-// only once the watch's context has ended. The cache therefore reads the watch only after the
-// test's cancel, as a cache whose context ends while the watch is backlogged does (the shape of
-// natsclient/storagereport's backloggedWatchStore).
+// only when the test sends on release, after it has ended Run's context. The cache therefore
+// reads the watch only after the test's cancel, as a cache whose context ends while the watch is
+// backlogged does (the shape of natsclient/storagereport's backloggedWatchStore). The view ends
+// the watch's own context only after Watch returns, so Watch cannot wait for that instead.
 type backloggedBucket struct {
 	jetstream.KeyValue
 	blocked chan error
+	release chan struct{}
 }
 
 func (b *backloggedBucket) Watch(ctx context.Context, keys string, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error) {
@@ -105,7 +107,7 @@ func (b *backloggedBucket) Watch(ctx context.Context, keys string, opts ...jetst
 		return nil, err
 	}
 	b.blocked <- natsfixture.AwaitNativeDeliveryBlocked(ctx, cacheWaitBound)
-	<-ctx.Done()
+	<-b.release
 	return watcher, nil
 }
 
@@ -121,7 +123,7 @@ func TestVectorCacheRunLeavesNoWatchDelivery(t *testing.T) {
 	client := fixtureClient(t)
 	index := createBucket(t, client, cacheBucket)
 	putRecords(t, index, 600)
-	bucket := &backloggedBucket{KeyValue: index, blocked: make(chan error, 1)}
+	bucket := &backloggedBucket{KeyValue: index, blocked: make(chan error, 1), release: make(chan struct{})}
 	cache := NewVectorCache(NewStorage(client.NewKVStore(bucket), nil), cacheIdentity)
 	if err := cache.Run(nil); err == nil {
 		t.Fatal("Run(nil) = nil; want a refusal")
@@ -135,6 +137,7 @@ func TestVectorCacheRunLeavesNoWatchDelivery(t *testing.T) {
 			t.Fatalf("cycle %d: %v", cycle, err)
 		}
 		cancel()
+		bucket.release <- struct{}{}
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("cycle %d: Run returned %v; want context.Canceled", cycle, err)
 		}

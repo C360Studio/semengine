@@ -41,6 +41,15 @@ type publisher interface {
 	Publish(ctx context.Context, subject string, data []byte) error
 }
 
+// kvWriter writes JSON documents into buckets that already exist; natsKVWriter
+// implements it over NATS KV. put replaces the document at key; merge sets
+// fields' top-level keys in it, keeping the others, with a compare-and-set
+// update.
+type kvWriter interface {
+	put(ctx context.Context, bucket, key string, doc map[string]any) error
+	merge(ctx context.Context, bucket, key string, fields map[string]any) error
+}
+
 // graphWriter makes the graph writes of an action, each for the rule
 // ruleID; tripleWriter implements them over graph-ingest.
 type graphWriter interface {
@@ -54,10 +63,12 @@ type graphWriter interface {
 const noTripleWritesText = "the rule processor writes no triples"
 
 // ruleOutputs are the framework's Outputs for one run of one rule's action.
-// The built-ins also remove and replace through them.
+// The built-ins also remove and replace triples and write KV documents
+// through them.
 type ruleOutputs struct {
 	ruleID    string
 	publisher publisher
+	kv        kvWriter
 	triples   graphWriter // nil with triple writes off
 }
 

@@ -41,10 +41,10 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   (`kvcatalog.go:10-12`, `:26`) and `graph/README.md:195` updated; an amendment line under ADR-110's Status names the
   check (D2, D6). Check: `git grep -n 'IsFrameworkOwnedBucket\|FrameworkOwnedWriteRefusal' -- '*.go' '*.md'
   ':!docs/adr/*' ':!openspec/changes/archive/*'`: 0.
-- [ ] 2.3 The KV writer from `kv_writer.go` (D3): unexported, over `*natsclient.Client`, must-exist through
+- [x] 2.3 The KV writer from `kv_writer.go` (D3): unexported, over `*natsclient.Client`, must-exist through
   `GetKeyValueBucket`, `CheckGenericWrite` before every open, a concurrency-safe handle per opened bucket, no logger,
   no cache constructor; put through `KVStore.Put`, merge through `KVStore.UpdateJSON`.
-- [ ] 2.4 The executor takes the KV writer, required, refused when absent (`TestNewActionExecutorRefuses` gains the
+- [x] 2.4 The executor takes the KV writer, required, refused when absent (`TestNewActionExecutorRefuses` gains the
   case); `update_kv`'s `Check` and `Run` from `actions.go:2250-2339` and `config_validation.go:382-386` (D2, D3), `Run`
   calling `CheckGenericWrite` after filling and before the writer; every caller of `newActionExecutor`
   (`git grep -n 'newActionExecutor('`: 6) updated.

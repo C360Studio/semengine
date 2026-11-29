@@ -9,9 +9,11 @@ import (
 )
 
 // executorDeps are what the executor's outputs send through: the publisher,
-// and the triple writer exactly when the handler set writes triples.
+// the KV writer, and the triple writer exactly when the handler set writes
+// triples.
 type executorDeps struct {
 	publisher publisher
+	kv        kvWriter
 	triples   graphWriter
 }
 
@@ -24,8 +26,10 @@ type actionExecutor struct {
 }
 
 // newActionExecutor builds the executor. It refuses, classified invalid, a set
-// NewHandlers did not build, no publisher, and a set and writer that disagree:
-// triple writes on with no writer, or a writer with them off.
+// NewHandlers did not build, no publisher, no KV writer, and a set and writer
+// that disagree: triple writes on with no writer, or a writer with them off.
+// The KV writer is required so that an update_kv action never succeeds
+// having written nothing.
 func newActionExecutor(h Handlers, deps executorDeps) (*actionExecutor, error) {
 	refuse := func(cause string) (*actionExecutor, error) {
 		return nil, errs.Classified(errs.ErrorInvalid, errors.New("rule action executor: "+cause))
@@ -35,6 +39,8 @@ func newActionExecutor(h Handlers, deps executorDeps) (*actionExecutor, error) {
 		return refuse("the handler set was not built by NewHandlers")
 	case deps.publisher == nil:
 		return refuse("no publisher")
+	case deps.kv == nil:
+		return refuse("no KV writer")
 	case h.tripleWrites && deps.triples == nil:
 		return refuse("the handler set writes triples and no triple writer is given")
 	case !h.tripleWrites && deps.triples != nil:
@@ -61,7 +67,7 @@ func (e *actionExecutor) run(ctx context.Context, ruleID string, a Action, ec *E
 	if !ok {
 		return refuse("the type is not in the handler set")
 	}
-	out := &ruleOutputs{ruleID: ruleID, publisher: e.deps.publisher, triples: e.deps.triples}
+	out := &ruleOutputs{ruleID: ruleID, publisher: e.deps.publisher, kv: e.deps.kv, triples: e.deps.triples}
 	if err := handler.Run(ctx, a, ec, out); err != nil {
 		return fmt.Errorf("rule %q: %s action: %w", ruleID, a.Type, err)
 	}

@@ -88,19 +88,58 @@ func (s *standInTriples) writes() []tripleCall {
 	return append([]tripleCall(nil), s.calls...)
 }
 
+// kvCall is one write a stand-in KV writer received.
+type kvCall struct {
+	verb, bucket, key string
+	doc               map[string]any
+}
+
+// standInKV records every KV write, or fails each with fail when it is set.
+// Safe for concurrent use.
+type standInKV struct {
+	mu    sync.Mutex
+	calls []kvCall
+	fail  error
+}
+
+func (s *standInKV) record(call kvCall) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	s.calls = append(s.calls, call)
+	return nil
+}
+
+func (s *standInKV) put(_ context.Context, bucket, key string, doc map[string]any) error {
+	return s.record(kvCall{verb: "put", bucket: bucket, key: key, doc: doc})
+}
+
+func (s *standInKV) merge(_ context.Context, bucket, key string, fields map[string]any) error {
+	return s.record(kvCall{verb: "merge", bucket: bucket, key: key, doc: fields})
+}
+
+func (s *standInKV) writes() []kvCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]kvCall(nil), s.calls...)
+}
+
 // testExecutor is an executor over stand-ins, with what they received.
 type testExecutor struct {
 	*actionExecutor
 	publisher *standInPublisher
+	kv        *standInKV
 	triples   *standInTriples // nil when the set writes no triples
 }
 
 // newTestExecutor builds the executor for h through its one constructor, with
-// a stand-in writer exactly when h writes triples.
+// a stand-in triple writer exactly when h writes triples.
 func newTestExecutor(t *testing.T, h Handlers) testExecutor {
 	t.Helper()
-	te := testExecutor{publisher: &standInPublisher{}}
-	deps := executorDeps{publisher: te.publisher}
+	te := testExecutor{publisher: &standInPublisher{}, kv: &standInKV{}}
+	deps := executorDeps{publisher: te.publisher, kv: te.kv}
 	if h.tripleWrites {
 		te.triples = &standInTriples{}
 		deps.triples = te.triples
@@ -266,7 +305,7 @@ func TestRunDispatch(t *testing.T) {
 	t.Run("a built-in type with no runner yet fails naming its type", func(t *testing.T) {
 		executor := newTestExecutor(t, writingHandlers(t, nil))
 		for _, actionType := range []string{
-			ActionTypeReconcilePredicates, ActionTypeUpdateKV,
+			ActionTypeReconcilePredicates,
 			ActionTypeLifecycleTransition, ActionTypeLifecycleComplete, ActionTypeLifecycleFail,
 		} {
 			err := executor.run(t.Context(), "r1", decodeTestAction(t, `{"type": "`+actionType+`"}`),
@@ -310,6 +349,7 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 	noWrites, err := NewHandlers(nil, HandlerConfig{})
 	require.NoError(t, err)
 	publisher := &standInPublisher{}
+	kv := &standInKV{}
 	writer := &standInTriples{}
 
 	cases := []struct {
@@ -318,10 +358,11 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 		deps     executorDeps
 		cause    string
 	}{
-		{"a zero handler set", Handlers{}, executorDeps{publisher: publisher}, "NewHandlers"},
-		{"no publisher", noWrites, executorDeps{}, "publisher"},
-		{"triple writes on and no writer", writes, executorDeps{publisher: publisher}, "triple"},
-		{"a writer with triple writes off", noWrites, executorDeps{publisher: publisher, triples: writer}, "triple"},
+		{"a zero handler set", Handlers{}, executorDeps{publisher: publisher, kv: kv}, "NewHandlers"},
+		{"no publisher", noWrites, executorDeps{kv: kv}, "publisher"},
+		{"no KV writer", noWrites, executorDeps{publisher: publisher}, "KV writer"},
+		{"triple writes on and no writer", writes, executorDeps{publisher: publisher, kv: kv}, "triple"},
+		{"a writer with triple writes off", noWrites, executorDeps{publisher: publisher, kv: kv, triples: writer}, "triple"},
 	}
 	for _, tc := range cases {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
@@ -332,10 +373,10 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 	}
 
 	t.Run("accepts a set and a writer that agree", func(t *testing.T) {
-		executor, err := newActionExecutor(noWrites, executorDeps{publisher: publisher})
+		executor, err := newActionExecutor(noWrites, executorDeps{publisher: publisher, kv: kv})
 		require.NoError(t, err)
 		assert.NotNil(t, executor)
-		executor, err = newActionExecutor(writes, executorDeps{publisher: publisher, triples: writer})
+		executor, err = newActionExecutor(writes, executorDeps{publisher: publisher, kv: kv, triples: writer})
 		require.NoError(t, err)
 		assert.NotNil(t, executor)
 	})

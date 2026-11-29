@@ -323,7 +323,7 @@ func TestTripleActionFields(t *testing.T) {
 		t.Run(tt.actionType+"/a subject that fills to nothing is refused before sending", func(t *testing.T) {
 			requester := &standInRequester{}
 			executor, err := newActionExecutor(writingHandlers(t, nil), executorDeps{
-				publisher: &standInPublisher{}, triples: newStandInWriter(t, requester),
+				publisher: &standInPublisher{}, kv: &standInKV{}, triples: newStandInWriter(t, requester),
 			})
 			require.NoError(t, err)
 			err = executor.run(t.Context(), "r1",

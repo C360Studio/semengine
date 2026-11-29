@@ -2,10 +2,13 @@ package rule
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
+	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/vocabulary"
 )
 
@@ -63,7 +66,10 @@ type builtinHandler struct {
 // Check refuses a body key that neither the core nor the type reads, naming
 // the key, and a value of the wrong JSON type. A publish action may not
 // declare a subject in user.response.>; a triple action is refused with
-// triple writes off, and its predicate must be a declared literal.
+// triple writes off, and its predicate must be a declared literal. An
+// update_kv action needs a bucket and a key, and a literal bucket must be one
+// no framework component owns; a templated bucket is checked once it is
+// filled, when the action runs.
 func (h builtinHandler) Check(a Action) error {
 	if err := checkBodyKeys(h.actionType, a.Body, builtinBodyKeys[h.actionType]); err != nil {
 		return err
@@ -89,6 +95,19 @@ func (h builtinHandler) Check(a Action) error {
 		}
 		if err := vocabulary.RequireDeclaredPredicate(settings.Predicate); err != nil {
 			return fmt.Errorf("%s action predicate: %w", h.actionType, err)
+		}
+	case ActionTypeUpdateKV:
+		if settings.Bucket == "" {
+			return errs.Classified(errs.ErrorInvalid, errors.New("update_kv action has no bucket"))
+		}
+		if settings.Key == "" {
+			return errs.Classified(errs.ErrorInvalid, errors.New("update_kv action has no key"))
+		}
+		// A NATS bucket name holds no "$", so one that does is a template.
+		if !strings.Contains(settings.Bucket, "$") {
+			if err := kvcatalog.CheckGenericWrite(settings.Bucket); err != nil {
+				return fmt.Errorf("update_kv action bucket: %w", err)
+			}
 		}
 	}
 	return nil

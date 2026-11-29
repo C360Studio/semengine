@@ -5,6 +5,7 @@ package rule
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -28,6 +29,17 @@ func storedDoc(t *testing.T, client *natsclient.Client, bucket, key string) stri
 	entry, err := kv.Get(t.Context(), key)
 	require.NoError(t, err)
 	return string(entry.Value())
+}
+
+// exactDoc decodes doc keeping every number's digits, so a comparison sees a
+// change a float64 round trip would hide.
+func exactDoc(t *testing.T, doc string) map[string]any {
+	t.Helper()
+	decoder := json.NewDecoder(strings.NewReader(doc))
+	decoder.UseNumber()
+	var out map[string]any
+	require.NoError(t, decoder.Decode(&out), doc)
+	return out
 }
 
 // bucketNames lists every KV bucket on the server.
@@ -92,6 +104,38 @@ func TestKVWriter(t *testing.T) {
 		// A merge into a key with no document starts from the empty one.
 		require.NoError(t, writer.merge(t.Context(), productBucket, "plan.2", map[string]any{"b": 2}))
 		assert.JSONEq(t, `{"b": 2}`, storedDoc(t, client, productBucket, "plan.2"))
+	})
+
+	t.Run("a merge keeps stored numbers to the digit, nested ones too", func(t *testing.T) {
+		writer, client := newWriter(t)
+		kv, err := client.CreateKeyValueBucket(t.Context(), jetstream.KeyValueConfig{Bucket: productBucket})
+		require.NoError(t, err)
+		_, err = kv.Put(t.Context(), "plan.1",
+			[]byte(`{"id": 9007199254740993, "nested": {"n": 12345678901234567890, "f": 0.1}, "list": [9007199254740995]}`))
+		require.NoError(t, err)
+
+		require.NoError(t, writer.merge(t.Context(), productBucket, "plan.1", map[string]any{"status": "ready"}))
+		assert.Equal(t, map[string]any{
+			"id":     json.Number("9007199254740993"),
+			"nested": map[string]any{"n": json.Number("12345678901234567890"), "f": json.Number("0.1")},
+			"list":   []any{json.Number("9007199254740995")},
+			"status": "ready",
+		}, exactDoc(t, storedDoc(t, client, productBucket, "plan.1")))
+	})
+
+	t.Run("a stored value that is not an object fails the merge and stays", func(t *testing.T) {
+		writer, client := newWriter(t)
+		kv, err := client.CreateKeyValueBucket(t.Context(), jetstream.KeyValueConfig{Bucket: productBucket})
+		require.NoError(t, err)
+		for i, stored := range []string{`null`, `[1, 2]`, `"text"`, `5`, `{"a": 1} {"b": 2}`} {
+			key := fmt.Sprintf("plan.%d", i)
+			_, err := kv.Put(t.Context(), key, []byte(stored))
+			require.NoError(t, err)
+
+			err = writer.merge(t.Context(), productBucket, key, map[string]any{"status": "ready"})
+			requireInvalidNaming(t, err, `"`+key+`"`)
+			assert.Equal(t, stored, storedDoc(t, client, productBucket, key), "the stored value is unchanged")
+		}
 	})
 
 	t.Run("a framework bucket is refused before any bucket is opened or created", func(t *testing.T) {

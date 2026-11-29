@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,18 +56,66 @@ func (w *natsKVWriter) put(ctx context.Context, bucket, key string, doc map[stri
 
 // merge sets fields' top-level keys in the document at key in bucket, keeping
 // its other keys, through a compare-and-set update; a key with no document
-// starts from the empty one.
+// starts from the empty one. The stored document is decoded keeping each
+// number's digits, so a key the merge does not set is written back as it was
+// stored. A stored value that is not one JSON object, null included, fails the
+// merge and stays as it is.
 func (w *natsKVWriter) merge(ctx context.Context, bucket, key string, fields map[string]any) error {
 	store, err := w.store(ctx, bucket)
 	if err != nil {
 		return err
 	}
-	return store.UpdateJSON(ctx, key, func(current map[string]any) error {
+	return store.UpdateWithRetry(ctx, key, func(stored []byte) ([]byte, error) {
+		current := map[string]any{}
+		if len(stored) > 0 {
+			doc, err := decodeStoredObject(stored)
+			if err != nil {
+				return nil, errs.Classified(errs.ErrorInvalid, fmt.Errorf("merge into key %q of bucket %q: %w", key, bucket, err))
+			}
+			current = doc
+		}
 		for k, v := range fields {
 			current[k] = v
 		}
-		return nil
+		return json.Marshal(current)
 	})
+}
+
+// decodeStoredObject decodes stored as one JSON object, its numbers as
+// json.Number.
+func decodeStoredObject(stored []byte) (map[string]any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(stored))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, fmt.Errorf("the stored value is not JSON: %w", err)
+	}
+	if decoder.More() {
+		return nil, errors.New("the stored value holds more than one JSON value")
+	}
+	doc, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("the stored value is %s, not a JSON object", jsonKind(value))
+	}
+	return doc, nil
+}
+
+// jsonKind names the kind of a decoded JSON value.
+func jsonKind(value any) string {
+	switch value.(type) {
+	case nil:
+		return "null"
+	case []any:
+		return "an array"
+	case string:
+		return "a string"
+	case json.Number:
+		return "a number"
+	case bool:
+		return "a boolean"
+	default:
+		return fmt.Sprintf("%T", value)
+	}
 }
 
 // store returns the handle for bucket, opening the bucket the first time.

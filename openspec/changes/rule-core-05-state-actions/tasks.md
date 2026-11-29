@@ -36,7 +36,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   - `TestKVWriter` (D2, D3), integration on the package's shared NATS server (`natsfixture.Open`): a put to an absent
     bucket fails and `GetKeyValueBucket` still finds none; put then merge on an existing product bucket keep the merged
     keys; `ENTITY_STATES` and a config-family member are refused before any bucket is opened or created.
-- [ ] 2.2 `kvcatalog.CheckGenericWrite(bucket string) error` with the wording of `FrameworkOwnedWriteRefusal`;
+- [x] 2.2 `kvcatalog.CheckGenericWrite(bucket string) error` with the wording of `FrameworkOwnedWriteRefusal`;
   `IsFrameworkOwnedBucket` and `FrameworkOwnedWriteRefusal` removed; `graph/constants.go:64` and the package comment
   (`kvcatalog.go:10-12`, `:26`) and `graph/README.md:195` updated; an amendment line under ADR-110's Status names the
   check (D2, D6). Check: `git grep -n 'IsFrameworkOwnedBucket\|FrameworkOwnedWriteRefusal' -- '*.go' '*.md'

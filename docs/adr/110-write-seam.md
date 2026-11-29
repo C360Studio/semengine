@@ -12,6 +12,11 @@ is never ported: anomaly detection, its only user, is not ported now or later (o
 6768832111), and `ANOMALY_INDEX` left the bucket catalog. Q1's "anomaly store" cost no longer applies. The other sites
 in that list are unchanged; #141 stays open for spatial and temporal.
 
+**Amendment, 2026-11-29 (rule-core-05-state-actions, PR #796, #294).** Decision 1's refusal is now one check,
+`kvcatalog.CheckGenericWrite(bucket) error`, which replaces `IsFrameworkOwnedBucket` and `FrameworkOwnedWriteRefusal`
+(the predicate and its wording, named below). Its three sites are the ones Decision 1 names: `update_kv`'s load check
+on a literal bucket, its run after filling, and the rule processor's KV writer before it opens a bucket.
+
 Lines in this repository are cited on `main` at `9d1dd87` or on PR #93's branch at `3d66c91`
 (`claude/setup-04a-02-ingest-kernel`, change 2, not yet merged), which establishes the seam; design D15, D21 and D23
 and `entity_writes.go` were read at that head and are re-checked if they change before this record merges.

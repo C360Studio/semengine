@@ -45,7 +45,7 @@ const (
 	// durable tier: `(entityID/streamName) → (stream generation, last-applied
 	// stream sequence)`.
 	// Created and owned exclusively by graph-ingest (processor/graph-ingest);
-	// a member of FrameworkOwnedBuckets so a generic rule update_kv cannot forge
+	// owner-only in the bucket catalog so a generic rule update_kv cannot forge
 	// a sequence stamp and silently reopen the redelivery overwrite the guard
 	// closes. It is correctness-critical no-eviction state, so the retention sweep
 	// covers it.
@@ -59,9 +59,8 @@ const (
 	// must never be evicted and must never be forged.
 	//
 	// config.Manager is its only acquirer. It is still owner-only, because
-	// ownership is about who may NOT write: the rule engine, not in SemEngine
-	// yet, is to refuse a generic update_kv into any member through
-	// kvcatalog.IsFrameworkOwnedBucket.
+	// ownership is about who may NOT write: the rule engine refuses a generic
+	// update_kv into any member through kvcatalog.CheckGenericWrite.
 	BucketSemEngineConfig = "semengine_config"
 
 	// BucketGraphStatus is the ADR-083 readiness distribution bucket. Producers

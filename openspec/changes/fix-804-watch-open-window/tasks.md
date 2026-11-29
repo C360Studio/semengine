@@ -16,8 +16,9 @@ Gates per code task: `task verify` on a clean tree.
   `graphview.View.Run` uses it. The same test then passes, 0 of 200, on that patched nats.go and on the real one.
 - [x] 2.3 `kvwatch.Open`'s unit tests are shown able to fail: opening under the caller's context fails
   `TestOpenKeepsTheWatchOpenWhileItOpens`; dropping the hand-off of the caller's end fails
-  `TestOpenEndsTheWatchWithItsContext`.
-- [ ] 2.4 A follow-up issue lists the other watch openers for `kvwatch.Open`.
+  `TestOpenEndsTheWatchWithItsContext`. `TestRunJoinsWatcherAcquisition`'s held `WatchAll` no longer waits for its
+  context to end; it now fails on the old view code, whose watch context ended while `WatchAll` ran.
+- [x] 2.4 A follow-up issue lists the other watch openers for `kvwatch.Open`: #806.
 
 ## 3. Land
 

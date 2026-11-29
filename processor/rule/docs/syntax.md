@@ -179,8 +179,8 @@ is never compared with the unfilled text.
 {"field": "openspec.change.validated", "operator": "eq", "value": "$entity.triple.openspec.change.revision.value"}
 ```
 
-On an entity without `openspec.change.revision` the value fills with `""` and the condition is false; nothing is
-logged.
+On an entity without `openspec.change.revision` the value fills with `""`, so the condition is false unless
+`openspec.change.validated` is `""` too; nothing is logged.
 
 `Matches`, which answers whether a loaded rule matches an entity with no rule processor running, has no match state
 and no lifecycle lookup, so a value holding `$state.` or `$entity.lifecycle.` does not resolve there and is an error.

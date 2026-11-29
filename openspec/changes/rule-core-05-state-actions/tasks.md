@@ -84,7 +84,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 4. Unit C: lifecycle actions
 
-- [ ] 4.1 Tests first, each seen to fail first; after 4.3 run `task mutate:check` on the switch refusal and the `set`
+- [x] 4.1 Tests first, each seen to fail first; after 4.3 run `task mutate:check` on the switch refusal and the `set`
   check, recorded in `notes/2.1.md`.
   - `TestLifecycleActions` (D5): the pin's 19 tests (`actions_lifecycle_test.go:237-723`) rewritten over one fake
     manager (main's `fakeLifecycleManager` gains the four methods; the pin's `Get`, `Create`, `Transition` are not

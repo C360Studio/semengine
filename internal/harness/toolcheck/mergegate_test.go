@@ -303,7 +303,7 @@ func TestVerifyGroups(t *testing.T) {
 // job has a time limit", "CI runs verify as two parallel jobs", "The merge-check workflow" and
 // "Pinned runner image". .github/workflows/ci.yml is held to these facts: no permission anywhere
 // in the workflow is a write; required needs checks and integration; checks' limit is 15 minutes
-// and integration's 20; each of the two needs no job and ends with its own task verify -- <group>
+// and integration's 40; each of the two needs no job and ends with its own task verify -- <group>
 // line; required runs under if: always(), and its step, which takes its results from
 // needs.*.result, exits 0 only when every needed job succeeded; the pull_request trigger lists
 // exactly four activity types; every job runs on the one label ubuntu-24.04; checks' checkout
@@ -321,7 +321,7 @@ var (
 		run   string
 	}{
 		{"checks", 15, "task verify -- checks"},
-		{"integration", 20, "task verify -- integration"},
+		{"integration", 40, "task verify -- integration"},
 	}
 	mergeCheckPermissions = map[string]string{"contents": "read", "issues": "read", "pull-requests": "read"}
 	// The probe also reads the head's Merge check check run: ateam v0.4.0 answers awaiting=false
@@ -394,7 +394,7 @@ jobs:
       - run: task verify -- checks
   integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: task verify -- integration
@@ -500,8 +500,8 @@ jobs:
 			[]string{"ci.yml", "job checks", "issues: write"}},
 		{"checks limit changed", "timeout-minutes: 15", "timeout-minutes: 30",
 			[]string{"job checks", "30", "15 minutes"}},
-		{"integration limit changed", "timeout-minutes: 20", "timeout-minutes: 15",
-			[]string{"job integration", "15", "20 minutes"}},
+		{"integration limit changed", "timeout-minutes: 40", "timeout-minutes: 15",
+			[]string{"job integration", "15", "40 minutes"}},
 		// "CI runs verify as two parallel jobs": a job loses its group, both run one group, a step
 		// follows the run line, or either job needs the other.
 		{"integration runs verify with no group", "      - run: task verify -- integration\n", "      - run: task verify\n",
@@ -525,8 +525,8 @@ jobs:
 			[]string{"ci.yml", "workflow", "write-all"}},
 		{"checks limit removed", "    timeout-minutes: 15\n", "",
 			[]string{"job checks", "15 minutes"}},
-		{"integration limit removed", "    timeout-minutes: 20\n", "",
-			[]string{"job integration", "20 minutes"}},
+		{"integration limit removed", "    timeout-minutes: 40\n", "",
+			[]string{"job integration", "40 minutes"}},
 		// The three planted workflows added to tasks.md 7.4 after implementation: required must run
 		// whatever its needed jobs did, and its step must fail on anything but success from all of them.
 		{"required without if: always()", "    if: always()\n", "",

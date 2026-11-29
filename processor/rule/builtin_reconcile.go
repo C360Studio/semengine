@@ -12,6 +12,7 @@ import (
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
+	"github.com/c360studio/semengine/vocabulary"
 )
 
 // reconcileSettings are the body keys a reconcile_predicates action reads
@@ -46,6 +47,8 @@ func decodeReconcile(body json.RawMessage) (reconcileSettings, error) {
 		return refuse("has no predicate")
 	case strings.Contains(settings.Predicate, "$"):
 		return refuse(fmt.Sprintf("predicate %q must be a literal; a predicate is never filled", settings.Predicate))
+	case !vocabulary.IsValidPredicate(settings.Predicate):
+		return refuse(fmt.Sprintf("predicate %q must be a domain.category.property predicate", settings.Predicate))
 	}
 	return settings, nil
 }

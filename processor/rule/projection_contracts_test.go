@@ -91,8 +91,8 @@ func cloneContracts(in []projection.Contract) []projection.Contract {
 }
 
 // Requirements: rule-actions/"A pack's projection contracts come from its
-// rules", "Undeclared contracts are derived and never widened" and "Declared
-// contracts cover every reconcile action".
+// rules", "A pack gives each rule ID once", "Undeclared contracts are derived
+// and never widened" and "Declared contracts cover every reconcile action".
 func TestProjectionContracts(t *testing.T) {
 	declareDerivePredicates()
 
@@ -267,6 +267,25 @@ func TestProjectionContracts(t *testing.T) {
 		for _, other := range []string{`rule "b"`, "actions[0]"} {
 			assert.NotContains(t, err.Error(), other)
 		}
+	})
+
+	t.Run("a malformed predicate is refused naming its action", func(t *testing.T) {
+		defs := decodeDefinitions(t,
+			ruleJSON("a", derivePattern, map[string][]string{"on_enter": {reconcileBody("c", "state", "notapredicate", "")}}),
+		)
+		_, err := projectionContracts(defs, nil)
+		requireInvalidNaming(t, err, `rule "a" on_enter[0]`, "notapredicate")
+	})
+
+	t.Run("a rule ID given twice is refused, the least such ID named", func(t *testing.T) {
+		body := reconcileBody("c", "state", deriveAlpha, "")
+		rule := func(id string) string {
+			return ruleJSON(id, derivePattern, map[string][]string{"on_enter": {body}})
+		}
+		defs := decodeDefinitions(t, rule("z"), rule("b"), rule("z"), rule("b"), rule("a"))
+		_, err := projectionContracts(defs, nil)
+		requireInvalidNaming(t, err, `"b"`)
+		assert.NotContains(t, err.Error(), `"z"`)
 	})
 
 	t.Run("pattern containment", func(t *testing.T) {

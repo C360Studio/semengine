@@ -153,13 +153,25 @@ stored document with a compare-and-set update when `merge` is true, and SHALL re
 
 The rule package SHALL work out a pack's projection contracts from all its rules' `reconcile_predicates` actions,
 reading their bodies only through the reconcile action's own decode. The contracts SHALL NOT depend on the order of the
-rules, and a refusal SHALL name the least failing action by rule ID, then list (`on_enter`, `on_exit`, `while_true`,
-`on_recovery`, `actions`), then position.
+rules. A refusal of an action SHALL name the least failing one by rule ID, then list (`on_enter`, `on_exit`,
+`while_true`, `on_recovery`, `actions`), then position; a derived contract the contract check refuses whole is named
+by contract.
 
 #### Scenario: Rule order does not matter
 
 - **WHEN** the same rules are given in a shuffled order
 - **THEN** the derivation returns equal contracts, or the same refusal naming the same action
+- **AND** the test that verifies this is `TestProjectionContracts`
+
+### Requirement: A pack gives each rule ID once
+
+The derivation of a pack's projection contracts SHALL refuse, classified invalid, a pack that gives one rule ID more
+than once, naming the least such ID, since its refusals are ordered by rule ID.
+
+#### Scenario: A rule ID given twice
+
+- **WHEN** a pack gives rule IDs `z`, `b`, `z`, `b` and `a`
+- **THEN** the derivation is refused, classified invalid, naming `b`
 - **AND** the test that verifies this is `TestProjectionContracts`
 
 ### Requirement: Undeclared contracts are derived and never widened

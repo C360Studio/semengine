@@ -64,6 +64,11 @@ type placedRefusal struct {
 // and position is named, so the result does not depend on the order of defs.
 // Every refusal is classified invalid.
 func projectionContracts(defs []Definition, declared []projection.Contract) ([]projection.Contract, error) {
+	// Places are ordered by rule ID, so the named refusal is the same in any
+	// rule order only while each ID is given once.
+	if err := refuseRepeatedRuleIDs(defs); err != nil {
+		return nil, err
+	}
 	obligations, refusals := reconcileObligations(defs)
 	if declared != nil {
 		effective := make([]projection.Contract, len(declared))
@@ -92,6 +97,23 @@ func projectionContracts(defs []Definition, declared []projection.Contract) ([]p
 		return nil, errs.Classified(errs.ErrorInvalid, fmt.Errorf("derived projection contracts: %w", err))
 	}
 	return contracts, nil
+}
+
+// refuseRepeatedRuleIDs refuses a pack giving one rule ID twice, naming the
+// least such ID.
+func refuseRepeatedRuleIDs(defs []Definition) error {
+	seen := make(map[string]bool, len(defs))
+	var repeated []string
+	for _, def := range defs {
+		if seen[def.ID] {
+			repeated = append(repeated, def.ID)
+		}
+		seen[def.ID] = true
+	}
+	if len(repeated) == 0 {
+		return nil
+	}
+	return errs.Classified(errs.ErrorInvalid, fmt.Errorf("rule ID %q is given more than once", slices.Min(repeated)))
 }
 
 // reconcileObligations reads every reconcile action of defs, sorted by place,

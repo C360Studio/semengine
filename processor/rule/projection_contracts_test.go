@@ -285,69 +285,80 @@ func TestProjectionContracts(t *testing.T) {
 		}
 	})
 
-	// The law: the contracts do not depend on the order of the rules. Each
-	// generated pack is derived as drawn and in a shuffled order, and the two
-	// results must be equal contracts or the same refusal. Named witnesses
-	// run both outcomes first, so each comparison runs on every test run.
-	declared := []projection.Contract{
-		{Name: "c1", EntityPattern: "c360.platform1.robotics.mav1.*.*",
-			Groups: []projection.PredicateGroup{reconcileGroupOf("g1", deriveAlpha), reconcileGroupOf("g2", deriveBeta)}},
-		{Name: "c2", EntityPattern: derivePattern, Groups: []projection.PredicateGroup{
-			reconcileGroupOf("g1", deriveAlpha, deriveBeta),
-			{Name: "g2", Mode: projection.ModeAppend, Predicates: []string{deriveGamma}},
-		}},
-	}
-	accepted := decodeDefinitions(t,
-		ruleJSON("r2", derivePattern, map[string][]string{"on_exit": {reconcileBody("c1", "g1", deriveAlpha, "")}}),
-		ruleJSON("r1", derivePattern, map[string][]string{"on_enter": {reconcileBody("c1", "g2", deriveBeta, "")}}),
-	)
-	refused := decodeDefinitions(t,
-		ruleJSON("r2", "", map[string][]string{"on_enter": {reconcileBody("c1", "g1", deriveAlpha, "")}}),
-		ruleJSON("r1", derivePattern, map[string][]string{"actions": {reconcileBody("c1", "g1", deriveAlpha, "$message.x")}}),
-	)
-	checkRuleOrderLaw(t, accepted, reversed(accepted), nil, wantContracts)
-	checkRuleOrderLaw(t, refused, reversed(refused), nil, wantRefusal)
-	checkRuleOrderLaw(t, accepted, reversed(accepted), declared, wantContracts)
+	// The law: the contracts do not depend on the order of the rules. It runs
+	// in its own subtest, so a failed example above does not stop it.
+	t.Run("rule order does not matter", func(t *testing.T) {
+		// Each generated pack is derived as drawn and in a shuffled order, and
+		// the two results must be equal contracts or the same refusal. Named
+		// witnesses run both outcomes first, so each comparison runs on every
+		// test run; the refusing ones hold refused actions in two rules, given
+		// greatest first.
+		declared := []projection.Contract{
+			{Name: "c1", EntityPattern: "c360.platform1.robotics.mav1.*.*",
+				Groups: []projection.PredicateGroup{reconcileGroupOf("g1", deriveAlpha), reconcileGroupOf("g2", deriveBeta)}},
+			{Name: "c2", EntityPattern: derivePattern, Groups: []projection.PredicateGroup{
+				reconcileGroupOf("g1", deriveAlpha, deriveBeta),
+				{Name: "g2", Mode: projection.ModeAppend, Predicates: []string{deriveGamma}},
+			}},
+		}
+		accepted := decodeDefinitions(t,
+			ruleJSON("r2", derivePattern, map[string][]string{"on_exit": {reconcileBody("c1", "g1", deriveAlpha, "")}}),
+			ruleJSON("r1", derivePattern, map[string][]string{"on_enter": {reconcileBody("c1", "g2", deriveBeta, "")}}),
+		)
+		templated := decodeDefinitions(t,
+			ruleJSON("r2", "", map[string][]string{"on_enter": {reconcileBody("c1", "g1", deriveAlpha, "")}}),
+			ruleJSON("r1", derivePattern, map[string][]string{"actions": {reconcileBody("c1", "g1", deriveAlpha, "$message.x")}}),
+		)
+		noContract := `{"type": "reconcile_predicates", "projection_group": "g1", "predicate": "` + deriveAlpha + `"}`
+		unreadable := decodeDefinitions(t,
+			ruleJSON("r2", derivePattern, map[string][]string{"on_enter": {noContract}}),
+			ruleJSON("r1", derivePattern, map[string][]string{"actions": {noContract}}),
+		)
+		checkRuleOrderLaw(t, accepted, reversed(accepted), nil, wantContracts)
+		checkRuleOrderLaw(t, templated, reversed(templated), nil, wantRefusal)
+		checkRuleOrderLaw(t, unreadable, reversed(unreadable), nil, wantRefusal)
+		checkRuleOrderLaw(t, accepted, reversed(accepted), declared, wantContracts)
 
-	subjects := []string{"", "", "$entity.id", "c360.platform1.robotics.mav1.drone.007", "$message.target", "c360.too.short"}
-	patterns := []string{"", derivePattern, derivePattern, "c360.platform1.robotics.mav1.rover.*"}
-	// Reconcile actions that may be accepted are drawn most often, so that
-	// packs that derive contracts are common; one with no contract and a
-	// publish action are drawn too.
-	reconcile := rapid.Custom(func(rt *rapid.T) string {
-		return reconcileBody(
-			rapid.SampledFrom([]string{"c1", "c2"}).Draw(rt, "contract"),
-			rapid.SampledFrom([]string{"g1", "g2"}).Draw(rt, "group"),
-			rapid.SampledFrom([]string{deriveAlpha, deriveBeta, deriveGamma}).Draw(rt, "predicate"),
-			rapid.SampledFrom(subjects).Draw(rt, "subject"))
-	})
-	action := rapid.OneOf(reconcile, reconcile, reconcile, reconcile,
-		rapid.Just(`{"type": "reconcile_predicates", "projection_group": "g1", "predicate": "`+deriveAlpha+`"}`),
-		rapid.Just(`{"type": "publish", "subject": "alerts.raised"}`),
-	)
-	outcomes := map[bool]int{} // derived contracts or not, logged after the run
-	rapid.Check(t, func(rt *rapid.T) {
-		ids := rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"a", "b", "c", "d", "e"}), 1, 4,
-			rapid.ID[string]).Draw(rt, "ids")
-		rules := make([]string, 0, len(ids))
-		for _, id := range ids {
-			lists := make(map[string][]string)
-			for _, list := range actionListNames {
-				lists[list] = rapid.SliceOfN(action, 0, 1).Draw(rt, list)
+		subjects := []string{"", "", "$entity.id", "c360.platform1.robotics.mav1.drone.007", "$message.target", "c360.too.short"}
+		patterns := []string{"", derivePattern, derivePattern, "c360.platform1.robotics.mav1.rover.*"}
+		// Reconcile actions that may be accepted are drawn most often, so that
+		// packs that derive contracts are common; one with no contract and a
+		// publish action are drawn too.
+		reconcile := rapid.Custom(func(rt *rapid.T) string {
+			return reconcileBody(
+				rapid.SampledFrom([]string{"c1", "c2"}).Draw(rt, "contract"),
+				rapid.SampledFrom([]string{"g1", "g2"}).Draw(rt, "group"),
+				rapid.SampledFrom([]string{deriveAlpha, deriveBeta, deriveGamma}).Draw(rt, "predicate"),
+				rapid.SampledFrom(subjects).Draw(rt, "subject"))
+		})
+		action := rapid.OneOf(reconcile, reconcile, reconcile, reconcile,
+			rapid.Just(`{"type": "reconcile_predicates", "projection_group": "g1", "predicate": "`+deriveAlpha+`"}`),
+			rapid.Just(`{"type": "publish", "subject": "alerts.raised"}`),
+		)
+		outcomes := map[bool]int{} // derived contracts or not, logged after the run
+		rapid.Check(t, func(rt *rapid.T) {
+			ids := rapid.SliceOfNDistinct(rapid.SampledFrom([]string{"a", "b", "c", "d", "e"}), 1, 4,
+				rapid.ID[string]).Draw(rt, "ids")
+			rules := make([]string, 0, len(ids))
+			for _, id := range ids {
+				lists := make(map[string][]string)
+				for _, list := range actionListNames {
+					lists[list] = rapid.SliceOfN(action, 0, 1).Draw(rt, list)
+				}
+				rules = append(rules, ruleJSON(id, rapid.SampledFrom(patterns).Draw(rt, "pattern"), lists))
 			}
-			rules = append(rules, ruleJSON(id, rapid.SampledFrom(patterns).Draw(rt, "pattern"), lists))
-		}
-		defs := decodeDefinitions(rt, rules...)
-		var packDeclared []projection.Contract
-		switch rapid.IntRange(0, 2).Draw(rt, "declared") {
-		case 1:
-			packDeclared = []projection.Contract{}
-		case 2:
-			packDeclared = declared
-		}
-		outcomes[checkRuleOrderLaw(rt, defs, rapid.Permutation(defs).Draw(rt, "shuffled"), packDeclared, eitherOutcome)]++
+			defs := decodeDefinitions(rt, rules...)
+			var packDeclared []projection.Contract
+			switch rapid.IntRange(0, 2).Draw(rt, "declared") {
+			case 1:
+				packDeclared = []projection.Contract{}
+			case 2:
+				packDeclared = declared
+			}
+			outcomes[checkRuleOrderLaw(rt, defs, rapid.Permutation(defs).Draw(rt, "shuffled"), packDeclared, eitherOutcome)]++
+		})
+		t.Logf("generated packs: %d derived contracts, %d refused", outcomes[true], outcomes[false])
 	})
-	t.Logf("generated packs: %d derived contracts, %d refused", outcomes[true], outcomes[false])
 }
 
 // reversed returns defs in the opposite order.

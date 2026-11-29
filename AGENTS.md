@@ -156,6 +156,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `spec:check+review` | OpenSpec changes and specs are well formed and truthful against code | "Where state lives" below |
 | `spec:check+review` | Every OpenSpec task can be ticked by the archive commit; a hold is `Hold:` inside the unticked task it stops | `protocol`; `spec-queue` spec; `rev` |
 | `review` | Clarify declares the track (`quick` or `design`); `proposal.md` stays one page, lists the owner's decisions under `## Decisions you are making by approving`, with `Approved-by:` the owner fills; its first task holds `OPEN-Q` until then | `protocol`; `arch` |
+| `spec:check+review` | With `hold_my_beer` on, a judge rules only the coordinator contract's gates, writing `Judged-by:`, never `Approved-by:`; gate files and releases stay the owner's | `protocol`; coordinator, judge contracts |
 | `review` | After the squash merge the claimer removes its worktree and remote branch (`ateam state prune`); never another agent's, dirty or unpushed | `protocol` |
 | `review` | Conclusions/handoffs end with the skipped/residual-risk footer; a deliberate limit is marked `// shortcut: <limit>, <when to upgrade>` | `protocol`; ponytail skill |
 | `verify+review` | A step ends at a local clean-tree `task verify` pass; pushes batch at review/end; CI checked once before merge; reviewer `PASS` cites commit + local verify, never CI (#171) | `dev`, `rev`; `protocol` |
@@ -168,7 +169,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `review` | Role-agent briefs carry the owner's intent and the artifact, not a paraphrase; resume for continuity, fresh for mechanics | `.agents/README.md` |
 | `verify+review` | Architect/developer/reviewer: frontier tier, effort `medium`/`medium`/`high` (the first two `high` for cross-cutting concurrency/boundary work or failed reviews); writer: `sonnet`/`flash`, `low`/`medium`; adapters pin both (#224, #225) | `.agents/README.md`; `harness-boundaries` spec |
 | `verify+review` | `AGENTS.md` < 24,000 bytes, matching `.agents/rules-index.md` in domains and row counts (`verify`), row for row (`review`); adapters match contracts (#224, #225) | `task ateam:doctor`; `.agents/README.md`; `harness-boundaries` spec |
-| `merge:check+review` | Code PRs (any file not `.md` or `openspec/` `.yml`/`.yaml`/`.json`, or in `.claude/agents/`, `.agents/contracts/`, `.agents/skills/review-pr/`) need an approving head record by a not-weaker non-committing agent; docs-only commits: any agent's reviewer (#64, #66, #225) | `protocol`; `rev`; `merge-gate` spec |
+| `merge:check+review` | Code PRs (any file not `.md` or `openspec/` `.yml`/`.yaml`/`.json`, or in `.claude/agents/`, `.agents/contracts/`, `{.agents,.claude}/skills/review-pr/`) need an approving head record by a not-weaker non-committing agent; docs-only commits: any agent's reviewer (#64, #66, #225) | `protocol`; `rev`; `merge-gate` spec |
 | `review` | Pushed claim branches update by merging `origin/main`, never rebase or force-push | `protocol` |
 | `review` | Evidence in a PR or task opens on another machine; git-ignored paths named local only | `protocol`; `.agents/skills/preflight` |
 | `review` | Docs are for a working developer: coined terms defined at first use, no jargon, no marketing | `writer`, `rev` |
@@ -202,12 +203,15 @@ never become a pointer:
   Enjoy desktop sessions `move_to_worktree` under `.worktrees/<branch>`). No draft PR, no claim.
 - **Merge:** `Required` and `Merge check` green on a head up to date with `main`; no open `class:flake` issue unless
   the PR closes every open one; `task merge:check -- <n>` just before merging (`GITHUB_ACTIONS` unset);
-  `implemented-by: <agent> (<model>, <effort>)` in the PR body; archive/spec sync as the last content commit; squash
-  merge. A code PR (any file the gate does not call a document) also needs another agent's approving review record at
-  its head and `reviewed-by:` in the PR body: until a record or that line exists `Merge check` is absent, which
-  blocks the merge, and without an approving record it fails.
+  `implemented-by: <agent> (<model>, <effort>)` in the PR body; after the approving record, archive/spec sync in one
+  documents-only commit, then squash auto-merge. A code PR (any file the gate does not call a document) also needs
+  another agent's approving review record at its head and `reviewed-by:` naming that record's run in the PR body:
+  until a record or that line exists `Merge check` is absent, which blocks the merge, and without an approving record
+  it fails.
 - **Close:** the squash merge of a PR that declared `Closes #n` is the authorization. A close with no merged PR behind
   it takes the owner's word on the issue.
+
+In hold-my-beer mode a judge rules some owner gates (Roles).
 
 Agents mutate only this repository. SemStreams and other sister repositories are read-only inventory.
 
@@ -220,5 +224,7 @@ Role agents are the default path for nontrivial work; contracts: `.agents/contra
 - `semengine-reviewer` reviews every nontrivial change independently before integration; read-only. A code PR's
   review of record is another agent's (`.agents/protocol.md`, "Cross-agent review").
 - `semengine-technical-writer` updates current docs and task truth with the approved code.
+- Hold-my-beer mode: a coordinator routes work; a judge rules the gates the coordinator contract lists
+  (`Judged-by:`, never `Approved-by:`); gate files and releases stay the owner's.
 
 Binding rulings stay with the owner, on the issue. Provenance and license rules: `docs/provenance.md`.

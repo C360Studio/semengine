@@ -17,7 +17,7 @@ import (
 // `ateam doctor --check` (task ateam:doctor) does not check, held by a unit test and its sensitivity
 // test: the SemEngine contracts' base-contract pointer, the role adapters, and the adopter skills'
 // Claude adapters (existence, link, size). Doctor owns CLAUDE.md, the AGENTS.md size, rule-row parity,
-// and ateam's six canonical skills and their adapters. Expected roles, tool
+// and ateam's seven canonical skills and their adapters. Expected roles, tool
 // lists, sandbox modes, model/effort pins, and caps are constants here rather than read from
 // .agents/README.md.
 const (
@@ -44,11 +44,11 @@ var (
 	}
 	readOnlyClaudeTools = []string{"Read", "Bash", "Grep", "Glob", "Skill"}
 	writeClaudeTools    = []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob", "Skill"}
-	// ateamCanonicalSkills are the six skills ateam init writes and doctor checks in full. Every
+	// ateamCanonicalSkills are the seven skills ateam init writes and doctor checks in full. Every
 	// other directory under .agents/skills/ is an adopter skill, which doctor reports only when an
 	// adapter's link dangles: a missing adapter, one pointing at another skill, or one that does not
 	// say to read the skill fully passes it, so this test checks them.
-	ateamCanonicalSkills = []string{"design", "handoff", "pickup", "ponytail", "preflight", "review-pr"}
+	ateamCanonicalSkills = []string{"coordinate", "design", "handoff", "pickup", "ponytail", "preflight", "review-pr"}
 )
 
 // adopterSkills lists the skill directories under .agents/skills/ that are not ateam's.

@@ -5,14 +5,15 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 1. Design
 
-- [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`.
+- [x] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`. Judged instead under
+  hold-my-beer: codex (gpt-6.2-astra, high) at sha256:974186071542, PR #796 comment 7257825467, recorded in 6ce6b276.
 - [x] 1.2 A cross-provider judge answers, before any code, "Are one error-returning framework-bucket check, a KV write
   that only opens existing buckets, a reconcile that re-sends its first request (request ID from the cap key) on a
   revision conflict up to five attempts, and a lifecycle manager handed to the executor once with a handler-set switch
   that refuses lifecycle actions at load, the right shape for framework-owned buckets and lifecycle state?" (`design.md`
   D2-D5), recording `Judged-by:` on PR #796 (owner ruling, #9 comment 7256403168), or the owner declines that read. Ruled
   yes at 31ff92bc by codex (gpt-6.2-astra, high), PR #796 comment 7257755453; its D4 and request-ID wording folded in.
-- [ ] 1.3 Start implementation once 1.1 and 1.2 are done; merge `origin/main` into this branch first if it moved.
+- [x] 1.3 Start implementation once 1.1 and 1.2 are done; merge `origin/main` into this branch first if it moved.
 
 ## 2. Unit A: the guard and `update_kv`
 

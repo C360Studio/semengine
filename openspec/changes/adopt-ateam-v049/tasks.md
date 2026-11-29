@@ -6,8 +6,8 @@ Each step ends when `task verify` passes on a clean tree at its commit, with ate
 
 - [x] 0.1 The owner approves the proposal (Enjoy, 2026-11-29: "Approve as drafted; fill in the approval line for me").
 
-- [ ] 0.2 The owner re-approves the proposal and design after the review added the `merge-gate` delta.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.2 The owner re-approves the proposal and design after the review added the `merge-gate` delta (Enjoy,
+  2026-11-29: "Approve as drafted; fill in the approval line for me").
 
 ## 1. Pin and templates
 

@@ -4,12 +4,11 @@ Each step ends when `task verify` passes on a clean tree at its commit, with ate
 
 ## 0. Approval
 
-- [ ] 0.1 The proposal is approved.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.1 The owner approves the proposal (PR #808 comment 7264212379, 2026-11-29, at `sha256:c01b38d0bd94`).
 
 ## 1. Pin and template
 
-- [ ] 1.1 Pin `v0.4.10` in both workflows, the merge-gate tool tests, `Taskfile.yml`, `.agents/ateam.json` and
+- [x] 1.1 Pin `v0.4.10` in both workflows, the merge-gate tool tests, `Taskfile.yml`, `.agents/ateam.json` and
   `.agents/README.md`; copy v0.4.10's `.agents/contracts/judge.md` unedited. Accept: `ateam doctor --check`,
   `TestAteamTemplatesUnchanged` and `TestAteamPinParity` pass.
 

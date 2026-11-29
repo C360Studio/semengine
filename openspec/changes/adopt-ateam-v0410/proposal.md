@@ -22,7 +22,7 @@ the alpha.9 coordinator conversation ("You can pin latest ateam to get fix"). v0
 unread)` (ateam#507). At v0.4.10 a sync here took 4.9 s and `next` names #25. `ateam review compare` and `review
 request` now rank runs by `main`'s committed review policy, the copy the merge check reads (ateam#509).
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-29) sha256:c01b38d0bd94
 
 ## What Changes
 

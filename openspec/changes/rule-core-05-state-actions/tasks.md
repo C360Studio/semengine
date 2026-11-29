@@ -96,7 +96,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   - `TestLifecycleTransitionAction` (D5), integration, a real manager and graph-ingest on the shared server: a
     transition with a `set` field moves the phase and writes the field in one revision; a `set` on a
     non-writable field changes nothing.
-- [ ] 4.2 `LifecycleManager` gains `TransitionWith`, `Complete`, `Fail`, `AssertRuleWritable` (PR 3 D5); its doc says
+- [x] 4.2 `LifecycleManager` gains `TransitionWith`, `Complete`, `Fail`, `AssertRuleWritable` (PR 3 D5); its doc says
   what each caller uses; `var _ LifecycleManager = (*lifecycle.Manager)(nil)` stays.
 - [ ] 4.3 `HandlerConfig.LifecycleActions`; the executor takes the manager; the three handlers from
   `actions_lifecycle.go` (D5), filling with the one scan; the pin's regex, `requireLifecycleManager` and Debug lines not

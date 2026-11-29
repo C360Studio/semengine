@@ -20,12 +20,20 @@ import (
 // $entity.lifecycle.* names), "An unresolved token stays and is reported" and
 // "Lifecycle names read the context's lifecycle manager".
 
-// fakeParticipant is a lifecycle participant the fake manager returns.
+// fakeParticipant is a lifecycle participant the fake manager returns. Its
+// exported fields are the ones a lifecycle action's set can write, by JSON
+// name.
 type fakeParticipant struct {
 	entityID string
 	workflow string
 	phase    string
 	terminal bool
+
+	Owner    string  `json:"owner"`
+	Counter  int     `json:"counter"`
+	UCounter uint32  `json:"u_counter"`
+	Pct      float64 `json:"pct"`
+	Secret   string  `json:"secret"`
 }
 
 func (p *fakeParticipant) EntityID() string       { return p.entityID }
@@ -34,26 +42,56 @@ func (p *fakeParticipant) Phase() string          { return p.phase }
 func (p *fakeParticipant) IsTerminal() bool       { return p.terminal }
 func (p *fakeParticipant) ParentEntityID() string { return "" }
 
-// fakeLifecycleManager answers the two calls substitution makes from maps the
-// test fills, and counts lookups and records the context each one got. Each
-// test builds its own.
+// fakeLifecycleManager answers the calls substitution and the lifecycle
+// actions make from maps the test fills, and records each call. Each test
+// builds its own.
 type fakeLifecycleManager struct {
 	participants map[string]*fakeParticipant // entity ID -> participant
 	workflowDefs map[string]lifecycle.WorkflowDef
-	lookups      int
-	lookupCtx    context.Context
+	// writable holds, per workflow, the fields AssertRuleWritable allows;
+	// seed allows owner, counter, u_counter and pct, never secret.
+	writable  map[string]map[string]bool
+	lookups   int
+	lookupCtx context.Context
+
+	asserts     []string // the field names AssertRuleWritable was asked about
+	transitions []transitionCall
+	completes   []lifecycleCall
+	fails       []lifecycleCall
+}
+
+// transitionCall is one TransitionWith call the fake received.
+type transitionCall struct {
+	workflow, entityID, phase string
+	source                    lifecycle.TransitionSource
+	note                      string
+	hadMutator                bool
+}
+
+// lifecycleCall is one Complete or Fail call; reason is empty for Complete.
+type lifecycleCall struct {
+	workflow, entityID, reason string
 }
 
 func newFakeManager() *fakeLifecycleManager {
 	return &fakeLifecycleManager{
 		participants: make(map[string]*fakeParticipant),
 		workflowDefs: make(map[string]lifecycle.WorkflowDef),
+		writable:     make(map[string]map[string]bool),
 	}
 }
 
 func (m *fakeLifecycleManager) seed(workflow string, p *fakeParticipant) {
 	p.workflow = workflow
 	m.participants[p.entityID] = p
+	if m.writable[workflow] == nil {
+		m.writable[workflow] = map[string]bool{"owner": true, "counter": true, "u_counter": true, "pct": true}
+	}
+}
+
+// calls counts every call the fake received.
+func (m *fakeLifecycleManager) calls() int {
+	return m.lookups + len(m.asserts) + len(m.transitions) + len(m.completes) + len(m.fails)
 }
 
 func (m *fakeLifecycleManager) LookupByEntityID(ctx context.Context, entityID string) (lifecycle.Participant, error) {
@@ -71,6 +109,73 @@ func (m *fakeLifecycleManager) GetWorkflowDefinition(workflow string) (lifecycle
 		return lifecycle.WorkflowDef{}, fmt.Errorf("workflow not registered: %s", workflow)
 	}
 	return def, nil
+}
+
+func (m *fakeLifecycleManager) AssertRuleWritable(workflow, fieldJSONName string) error {
+	m.asserts = append(m.asserts, fieldJSONName)
+	allowed, ok := m.writable[workflow]
+	if !ok {
+		return fmt.Errorf("%w: %q", lifecycle.ErrWorkflowNotRegistered, workflow)
+	}
+	if !allowed[fieldJSONName] {
+		return fmt.Errorf("%w: workflow=%q field=%q", lifecycle.ErrFieldNotOperatorWritable, workflow, fieldJSONName)
+	}
+	return nil
+}
+
+// participant returns the participant at entityID under workflow.
+func (m *fakeLifecycleManager) participant(workflow, entityID string) (*fakeParticipant, error) {
+	p, ok := m.participants[entityID]
+	if !ok || p.workflow != workflow {
+		return nil, fmt.Errorf("%w: %s/%s", lifecycle.ErrEntityNotFound, workflow, entityID)
+	}
+	return p, nil
+}
+
+// TransitionWith runs mutator on a copy of the participant and keeps the copy
+// only when mutator succeeds, so a failed mutator changes nothing, as one
+// update in the real manager does.
+func (m *fakeLifecycleManager) TransitionWith(_ context.Context, workflow, entityID, newPhase string,
+	source lifecycle.TransitionSource, note string, mutator func(lifecycle.Participant) error) error {
+	m.transitions = append(m.transitions, transitionCall{
+		workflow: workflow, entityID: entityID, phase: newPhase, source: source, note: note, hadMutator: mutator != nil,
+	})
+	p, err := m.participant(workflow, entityID)
+	if err != nil {
+		return err
+	}
+	next := *p
+	if mutator != nil {
+		if err := mutator(&next); err != nil {
+			return err
+		}
+	}
+	next.phase = newPhase
+	*p = next
+	return nil
+}
+
+func (m *fakeLifecycleManager) Complete(_ context.Context, workflow, entityID string) error {
+	m.completes = append(m.completes, lifecycleCall{workflow: workflow, entityID: entityID})
+	p, err := m.participant(workflow, entityID)
+	if err != nil {
+		return err
+	}
+	p.phase, p.terminal = "completed", true
+	return nil
+}
+
+func (m *fakeLifecycleManager) Fail(_ context.Context, workflow, entityID, reason string) error {
+	m.fails = append(m.fails, lifecycleCall{workflow: workflow, entityID: entityID, reason: reason})
+	if reason == "" {
+		return errors.New("fail: empty reason")
+	}
+	p, err := m.participant(workflow, entityID)
+	if err != nil {
+		return err
+	}
+	p.phase, p.terminal = "failed", true
+	return nil
 }
 
 func lifecycleEntityID(t *testing.T, instance string) string {

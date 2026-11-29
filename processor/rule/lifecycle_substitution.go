@@ -25,15 +25,36 @@ import (
 
 const lifecyclePrefix = "$entity.lifecycle."
 
-// LifecycleManager is what substitution asks a lifecycle manager:
-// *lifecycle.Manager implements it. An interface, so a context can be built
-// without a running manager.
+// LifecycleManager is what the rule engine asks of a lifecycle manager:
+// *lifecycle.Manager implements it. Substitution and entity matching read the
+// entity's participant and its workflow's definition; the lifecycle actions
+// find the workflow, check each field they set and move the participant. An
+// interface, so a context or an executor can be built without a running
+// manager.
 type LifecycleManager interface {
 	// LookupByEntityID returns the participant entityID is, under the first
-	// workflow whose entity pattern it matches.
+	// workflow whose entity pattern it matches. Substitution, entity matching
+	// and a lifecycle action that names no workflow call it.
 	LookupByEntityID(ctx context.Context, entityID string) (lifecycle.Participant, error)
-	// GetWorkflowDefinition returns the definition of a registered workflow.
+	// GetWorkflowDefinition returns the definition of a registered workflow,
+	// for $entity.lifecycle.workflow_def.
 	GetWorkflowDefinition(workflow string) (lifecycle.WorkflowDef, error)
+	// AssertRuleWritable returns nil when a rule may set the field of
+	// workflow's participant named fieldJSONName, as an operator may.
+	// lifecycle_transition calls it for each key of its set before it moves
+	// anything.
+	AssertRuleWritable(workflow, fieldJSONName string) error
+	// TransitionWith moves entityID to newPhase and applies what mutator
+	// changes on the participant, in one update. lifecycle_transition calls
+	// it.
+	TransitionWith(ctx context.Context, workflow, entityID, newPhase string, source lifecycle.TransitionSource,
+		note string, mutator func(lifecycle.Participant) error) error
+	// Complete moves entityID to the first terminal phase its current phase
+	// leads to. lifecycle_complete calls it.
+	Complete(ctx context.Context, workflow, entityID string) error
+	// Fail moves entityID to the workflow's failed phase, recording reason.
+	// lifecycle_fail calls it.
+	Fail(ctx context.Context, workflow, entityID, reason string) error
 }
 
 var _ LifecycleManager = (*lifecycle.Manager)(nil)

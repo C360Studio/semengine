@@ -54,8 +54,8 @@ func NewVectorCache(storage *Storage, identity func() EmbedderIdentity) *VectorC
 // ADR-113). Each Run builds a new graphview.View of the bucket and runs it, so it starts from an
 // empty cache, which answers once the watch's initial snapshot has been applied.
 //
-// The view stops as graphview.View.Run says: it watches under a context derived from ctx, ends
-// it, and stops the watch through kvwatch.Stop, which reads the update channel until nats.go
+// The view stops as graphview.View.Run says: it watches under a context that ends with ctx but
+// not while the watch opens, ends it, and stops the watch through kvwatch.Stop, which reads the update channel until nats.go
 // closes it, for at most kvwatch.DrainBudget (TestVectorCacheRunLeavesNoWatchDelivery drives a
 // backlogged delivery). nats.go's own goroutine that unsubscribes the watch when its context ends
 // is released, not joined: TestVectorCacheRunReportsLostWatch waits for it to go after Run

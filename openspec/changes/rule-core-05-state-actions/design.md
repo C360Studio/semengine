@@ -58,9 +58,10 @@ its type, an unfilled one failing (P4); source `rule_engine`, time, confidence 1
 write keeps it (ADR-111 Decision 5); the client stores it as each statement's `Context`
 (`pkg/projection/mutation_client.go:371-373`), part of triple identity, so it carries the loaded action's key (the
 executor's `run` is handed it). `ttl` refused at load (PR 4 D6). Only `rule_engine`'s statements change
-(`projection-mutation` spec); the pin replaced every writer's (PR 4 P8). Retry: (a, recommended) a revision conflict,
-not committed, re-sends the same request, never refilled (the pin's no-replay test holds), at most `replaceAttempts`
-(`triple_writer.go:23`); commit-unknown returns at once (ADR-110 D2, ADR-111 D3). The loop is not
+(`projection-mutation` spec); the pin replaced every writer's (PR 4 P8). Retry: (a, recommended; judge, PR #796 comment
+7257755453) only a revision conflict known to have committed nothing re-sends the same request, never refilled (the
+pin's no-replay test holds), for five attempts total (`replaceAttempts`, `triple_writer.go:23`); a commit-unknown
+error returns at once, unretried (ADR-110 D2, ADR-111 D3). The loop is not
 `tripleWriter.reconcile` (`:108-143`), which reads exactly and rebuilds its statements from that read; here the client
 reads and the statements stay fixed. ADR-091's no-retry yields as for PR 4. Trigger: semteams' `autoresearch/04a`-`05`
 reconcile a run-loop entity other rules and the lifecycle manager write. (b) one attempt. Proof:

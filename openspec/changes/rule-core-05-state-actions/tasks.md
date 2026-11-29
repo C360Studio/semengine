@@ -7,11 +7,12 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 - [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`.
   Hold: OPEN-Q proposal awaits owner approval
-- [ ] 1.2 A cross-provider judge answers, before any code, "Are one error-returning framework-bucket check, a KV write
+- [x] 1.2 A cross-provider judge answers, before any code, "Are one error-returning framework-bucket check, a KV write
   that only opens existing buckets, a reconcile that re-sends its first request (request ID from the cap key) on a
   revision conflict up to five attempts, and a lifecycle manager handed to the executor once with a handler-set switch
   that refuses lifecycle actions at load, the right shape for framework-owned buckets and lifecycle state?" (`design.md`
-  D2-D5), recording `Judged-by:` on PR #796 (owner ruling, #9 comment 7256403168), or the owner declines that read.
+  D2-D5), recording `Judged-by:` on PR #796 (owner ruling, #9 comment 7256403168), or the owner declines that read. Ruled
+  yes at 31ff92bc by codex (gpt-6.2-astra, high), PR #796 comment 7257755453; its D4 and request-ID wording folded in.
 - [ ] 1.3 Start implementation once 1.1 and 1.2 are done; merge `origin/main` into this branch first if it moved.
 
 ## 2. Unit A: the guard and `update_kv`
@@ -117,7 +118,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 - [ ] 5.4 The PR body states the carried pin lines, production and test, as `sed -n a,bp | wc -l` ranges, and its
   adopter section says: from PR 8 a product hands its lifecycle manager to the rule registration or its lifecycle
   rules are refused at boot; a reconcile with a templated subject needs a declared envelope; a reconcile retries a
-  conflict up to five times; a KV write needs an existing bucket and a valid key; `LifecycleManager` has six methods.
+  conflict, five attempts in all; a KV write needs an existing bucket and a valid key; `LifecycleManager` has six methods.
 
 ## 6. Land
 

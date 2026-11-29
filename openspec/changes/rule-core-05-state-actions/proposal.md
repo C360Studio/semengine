@@ -39,7 +39,7 @@ Approving accepts the recommended option of each decision unless you name anothe
   message, then fails naming it, instead of creating a new bucket no reader looks in. No product rule writes KV
   today; a product that adds one creates its bucket first. The other way creates the bucket on first write, as
   SemStreams does.
-- **A reconcile that meets a concurrent change tries again, up to five times (recommended).** It re-sends what it
+- **A reconcile that meets a concurrent change tries again, five attempts in all (recommended).** It re-sends what it
   worked out the first time, never a refilled value, and a write that may have landed is never retried. semteams'
   research rules reconcile a run entity that other rules and the lifecycle manager also write; a lost reconcile is
   not rerun. This matches what you approved for remove and update. The other way fails on the first conflict.

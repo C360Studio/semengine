@@ -210,12 +210,20 @@ confidence 1. Only `rule_engine`'s statements of the group SHALL change.
 ### Requirement: A reconcile's request ID names its firing
 
 A `reconcile_predicates` action's request ID SHALL be built from the rule ID, the entity, the match iteration and the
-action's firing-cap key, so every send of one firing carries the same ID and a firing of an edited action another.
+action's firing-cap key, so every send of one firing carries the same ID. At the same rule, entity and iteration,
+editing the body of an action with no `id` changes its hash-derived cap key and so its request ID; an action with an
+explicit `id` keeps its cap key and request ID.
 
 #### Scenario: The request ID of a firing
 
 - **WHEN** a reconcile action of rule `r` fires on an entity at iteration 2
 - **THEN** its request ID is `rule:r:<entity>:2:<cap key>`, the cap key being the action's firing-cap key
+- **AND** the test that verifies this is `TestReconcileRun`
+
+#### Scenario: An edited action
+
+- **WHEN** a reconcile action's body is edited and it fires again at the same rule, entity and iteration
+- **THEN** with no `id` its request ID differs from the first firing's, and with an explicit `id` it is the same
 - **AND** the test that verifies this is `TestReconcileRun`
 
 ### Requirement: A lifecycle action moves its participant through the manager

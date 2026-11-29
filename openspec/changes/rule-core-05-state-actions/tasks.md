@@ -112,7 +112,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   place of the pair; the `processor/rule/docs/
   actions.md` row drops "Not carried: update_kv (PR 5)"; the `pkg/lifecycle` row's `consumer_purpose` adds the rule
   actions. Keep the `scripts/cover-check.sh` floors (`:33`, `:78`). Check: `task ledger:check`, `task cover:check`.
-- [ ] 5.3 Docs: `processor/rule/docs/actions.md` gains `update_kv`, `reconcile_predicates` (with the pack's contracts)
+- [x] 5.3 Docs: `processor/rule/docs/actions.md` gains `update_kv`, `reconcile_predicates` (with the pack's contracts)
   and the lifecycle sections, checked against the code; `syntax.md`'s key table (`:211`) loses `ttl`; `doc.go`'s
   Actions section; the `processor/rule/` row of `docs/repository-map.md`. Check: `task docs:check`.
 - [ ] 5.4 The PR body states the carried pin lines, production and test, as `sed -n a,bp | wc -l` ranges, and its

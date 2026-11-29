@@ -38,16 +38,24 @@
 // When a rule fires, its action runs through the handler for its type:
 // Check ran at load, and Run now gets the action, the execution context of
 // that firing and an Outputs, bound to the rule, through which it publishes
-// and adds triples. The built-ins `publish`, `add_triple`, `remove_triple`
-// and `update_triple` run; the other five built-in types fail naming their
-// type. Each built-in fills its templates in one read and fails, naming the
-// setting and the token, when a token does not fill, before anything is sent.
+// and adds triples. All nine built-in types run. Each built-in fills its
+// templates in one read and fails, naming the setting and the token, when a
+// token does not fill, before anything is sent.
 // The triple actions write through graph-ingest with source `rule_engine`: a
 // remove clears only what rules wrote, and fails when the predicate holds only
 // another writer's statements; an update leaves one rule statement beside
-// other writers'. A handler's error comes back wrapped, naming the rule and
-// the type, so errors.As still finds a *DenyVerdict. docs/actions.md is the
-// rule author's guide to each action.
+// other writers'. `update_kv` writes a JSON document into a bucket that
+// exists and that no framework component owns, at a valid key. A
+// `reconcile_predicates` action names a reconcile-mode group of the rule
+// pack's projection contracts, and a set NewHandlers builds holds none, so
+// Load refuses every reconcile action in it; the rule processor builds the
+// set with its pack's contracts. A reconcile retries a conflict that
+// committed nothing, five attempts in all. The three `lifecycle_*` actions
+// move the firing entity through the lifecycle manager, and need
+// HandlerConfig.LifecycleActions: Load refuses them with it off. A handler's
+// error comes back wrapped, naming the rule and the type, so errors.As still
+// finds a *DenyVerdict. docs/actions.md is the rule author's guide to each
+// action.
 //
 // An action's `max_iterations` is its firing cap: the most times the rule
 // processor that runs rules may fire it for one rule and entity match

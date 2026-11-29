@@ -2,9 +2,9 @@
 
 An action is what a rule does when its conditions start to match, stop matching, keep matching or still match after
 a restart (the `on_enter`, `on_exit`, `while_true` and `on_recovery` lists of [syntax.md](syntax.md)). This guide
-covers the four built-in actions that run today, `publish`, `add_triple`, `remove_triple` and `update_triple`, and
-how a product adds an action type of its own. The other five built-in types (`reconcile_predicates`, `update_kv`
-and the three `lifecycle_*` types) load but do not run yet: running one fails with an error naming its type.
+covers the nine built-in actions, `publish`, `add_triple`, `remove_triple`, `update_triple`, `update_kv`,
+`reconcile_predicates`, `lifecycle_transition`, `lifecycle_complete` and `lifecycle_fail`, and how a product adds an
+action type of its own.
 
 The code that decides when a rule fires, the rule processor, is not in this package yet. What this guide describes
 is what one action does once its rule has fired.
@@ -137,6 +137,140 @@ the number 7 sends `"7"`. Every other value (a number, a boolean, `null`, a nest
 written, and templates inside a nested value are not filled.
 
 A publish whose send fails returns the publisher's error, naming the subject.
+
+## update_kv
+
+Writes a JSON document into a NATS key-value bucket:
+
+```json
+{
+  "type": "update_kv",
+  "bucket": "BOID_STATE",
+  "key": "$entity.id",
+  "payload": {"status": "culled", "seen_by": "$message.boid_id"},
+  "merge": true
+}
+```
+
+Keys: `bucket`, `key`, `payload`, `merge`. `bucket` and `key` are required. The bucket, the key and every string
+in `payload`, at any depth, are filled as templates; if a token does not fill, the action fails and writes nothing.
+The error names the setting, such as `payload.seen_by` or `payload.tags[1]`.
+
+- Without `merge` (or with `false`), the payload replaces the document stored at the key.
+- With `merge: true`, the payload's top-level keys are set in the stored document and its other keys stay. The
+  update applies only if the document has not changed since it was read. A key with no document yet starts from an
+  empty one.
+- A missing or `null` payload writes `{}`. With `merge` that changes nothing in a document that exists.
+- Numbers in the payload are stored as written, so a number too large for a 64-bit float keeps its digits.
+
+The write is refused, classified invalid, and nothing is written when:
+
+- the bucket is one a framework component owns (graph-ingest's entity bucket, for one), whose writes belong to that
+  component. `Load` refuses a literal bucket of this kind; a templated bucket is checked once filled, when the rule
+  fires, and the writer checks again before it opens the bucket;
+- the key is not a literal KV key, for instance one holding a space, `*` or `>`. `Load` refuses a literal key of this
+  kind; a templated key is checked once filled.
+
+The bucket must already exist: the action never creates one. A write to a bucket that does not exist fails,
+classified transient, naming the bucket, since the product that owns the bucket may create it later.
+
+## reconcile_predicates
+
+Makes the rule's statements of one group of predicates match what the rule says now, on one entity:
+
+```json
+{
+  "type": "reconcile_predicates",
+  "projection_contract": "boid-state",
+  "projection_group": "boid-status",
+  "predicate": "boid.state.status",
+  "object": "$message.status"
+}
+```
+
+Keys: `subject`, `predicate`, `object`, `projection_contract`, `projection_group`. `projection_contract`,
+`projection_group` and `predicate` are required, and `predicate` is a literal three-part predicate, never a
+template. `subject` and `object` work as for `add_triple` (the subject defaults to the entity the rule fired for, a
+whole-token object keeps its type). `ttl` is refused at load.
+
+A projection contract is a named list of predicate groups for the entities matching one entity pattern. A group
+has a mode and a list of predicates; a reconcile action may name only a group in `reconcile` mode that holds its
+predicate. The pack's projection contracts are the contracts of all the rules in one rule pack, and the rule
+processor works them out when it builds its handler set, in one of two ways:
+
+- Derived: one contract per `projection_contract` name, with one `reconcile` group per `projection_group`, from the
+  actions themselves. Its entity pattern is the action's literal `subject`, or, when the action has none or uses
+  `$entity.id`, the rule's `entity.pattern`. A rule with no `entity.pattern` and an action whose subject is a
+  template cannot be derived, and neither can two patterns under one contract name; the pack is refused rather
+  than given a contract that matches every entity.
+- Declared: the product hands over its contracts, and every reconcile action must be covered by them: the
+  contract, the group in `reconcile` mode, the predicate and, for an action with a literal subject or a rule
+  pattern, an entity pattern that contains it. Declare contracts when a subject is a template.
+
+When a pack is refused, the error names the first action by rule ID, then list (`on_enter`, `on_exit`,
+`while_true`, `on_recovery`, `actions`) and position, so the answer does not depend on the order the rules are
+given in. A rule ID given twice is refused.
+
+A handler set a product builds with `NewHandlers` holds no contracts, so `Load` refuses every
+`reconcile_predicates` action in it. Only the rule processor's own build, which is not in this package yet, gives a
+set its pack's contracts.
+
+When the rule fires, the action sends one reconcile of its group for the subject:
+
+- With an `object`, the rule's statements of the group become one statement: the predicate, the object, source
+  `rule_engine`, the write time and confidence 1. An unfilled token in the object or subject fails the action.
+- With no `object`, or an empty one as written, the rule's statements of every predicate in the group are cleared.
+- Only statements with source `rule_engine` change. Another writer's value of the same predicate stays.
+- The request carries an ID built from the rule ID, the entity, the match iteration and the action's firing-cap
+  key, so each send of one firing, a retry included, carries the same ID.
+
+If the entity changed under the reconcile and nothing was committed, the action reads again and sends the same
+request, up to five attempts in all, and then returns the last conflict. Any other failure, including one that
+leaves unknown whether the reconcile landed, returns at once.
+
+## Lifecycle actions
+
+A lifecycle action moves the entity the rule fired for through its workflow, using the lifecycle manager (the
+`pkg/lifecycle` type that owns a workflow's phases and transitions). The three types are:
+
+```json
+{"type": "lifecycle_transition", "workflow": "boid", "phase": "culled", "reason": "$message.cause",
+ "set": {"culled_by": "$entity.id", "retries": {"op": "increment"}}}
+{"type": "lifecycle_complete", "workflow": "boid"}
+{"type": "lifecycle_fail", "workflow": "boid", "reason": "no heartbeat"}
+```
+
+| Type | Keys | What it does |
+| --- | --- | --- |
+| `lifecycle_transition` | `workflow`, `phase`, `reason`, `set` | moves the entity to `phase` and applies `set` in the same update; source `rule` |
+| `lifecycle_complete` | `workflow` | moves the entity to the first terminal phase its current phase can reach |
+| `lifecycle_fail` | `workflow`, `reason` | moves the entity to its workflow's `failed` phase, keeping `reason` |
+
+`workflow` is optional: without it the manager finds the entity's workflow. An action needs an entity, so it fails,
+classified invalid, when the execution context names none. `workflow`, `phase`, `reason` and each string in `set`
+are filled as templates and trimmed of surrounding space before the manager is called; if a token does not fill,
+nothing is called. A `phase` (for a transition) or `reason` (for a fail) that is empty after filling, or a
+`workflow` that fills to nothing, fails the action when it runs. A manager's error comes back naming the workflow and
+the entity.
+
+`set` changes fields of the workflow's participant, keyed by the field's JSON name. A key is accepted only if the
+workflow lets rules write that field: the field is not the entity ID or the phase and is tagged
+`operator_writable`. Otherwise the action fails naming the key, and nothing is applied. A value is one of:
+
+- a string, number or boolean, assigned to the field (`null` sets the field's zero value);
+- `{"op": "set", "value": v}`, the same as writing `v`;
+- `{"op": "increment"}` or `{"op": "decrement"}`, adding or subtracting one on a numeric field; an unsigned field
+  stops at zero.
+
+A string value is filled as text: a lone token such as `$message.count` does not keep its type, so it fails to
+assign to a number field. A number goes to a numeric field converted, so `2.7` into an integer field stores `2`. A
+field the participant lacks, an unknown `op` or a value the field cannot hold fails the action, and nothing is
+applied.
+
+These actions need lifecycle actions switched on for the handler set, `HandlerConfig{LifecycleActions: true}`, and
+a lifecycle manager to run through. With the switch off (the zero value), `Load` refuses every lifecycle action,
+saying the rule processor has no lifecycle manager. The rule processor, which is not in this package yet, sets the
+switch when a lifecycle manager is registered with it.
 
 ## A product's action type
 

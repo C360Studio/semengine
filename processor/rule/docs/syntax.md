@@ -208,7 +208,7 @@ An action is a JSON object with a `type`. Every action may carry `when` (a list 
 | `add_triple` | `subject`, `predicate`, `object` |
 | `remove_triple` | `subject`, `predicate` |
 | `update_triple` | `subject`, `predicate`, `object` |
-| `reconcile_predicates` | `subject`, `predicate`, `object`, `ttl`, `projection_contract`, `projection_group` |
+| `reconcile_predicates` | `subject`, `predicate`, `object`, `projection_contract`, `projection_group` |
 | `update_kv` | `bucket`, `key`, `payload`, `merge` |
 | `lifecycle_transition` | `workflow`, `phase`, `reason`, `set` |
 | `lifecycle_complete` | `workflow` |
@@ -217,8 +217,9 @@ An action is a JSON object with a `type`. Every action may carry `when` (a list 
 A built-in action refuses a key its type does not read. A product adds its own types through `NewHandlers`; its
 handler checks its actions' keys. An `add_triple`, `remove_triple` or `update_triple` action's `predicate` must be a
 declared literal, never a template, and with triple writes off (`HandlerConfig`'s zero value) `Load` refuses every
-triple action. A `publish` subject may not be in `user.response.>`. What each of the four built-ins that run today
-does when its rule fires is in [actions.md](actions.md).
+triple action. A `publish` subject may not be in `user.response.>`. The three `lifecycle_*` types are refused unless
+the handler set was built with lifecycle actions on, and a `reconcile_predicates` action must name a group of the
+rule pack's projection contracts. What each built-in does when its rule fires is in [actions.md](actions.md).
 
 ## Cooldown
 

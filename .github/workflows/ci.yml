@@ -70,7 +70,9 @@ jobs:
   integration:
     name: Integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Twice the slowest green run measured (14.9 to 19.9 minutes, median 16.4, over 68 runs), so a
+    # slow runner cannot cancel a job whose tests passed; go test -timeout still ends a hung test sooner.
+    timeout-minutes: 40
     # The same setup steps as checks; only the last line differs.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -96,8 +96,9 @@ context to stop.
   is failed.
 - **A `WatcherSource`'s `WatchAll` must return on its own.** The context `Run` passes it does not end while the
   call runs, neither on cancel nor on a deadline, so a `WatchAll` that waits for that context to end holds `Run`
-  until it returns. `Run` does not bound that wait. A `jetstream.KeyValue` returns within nats.go's own request
-  timeout (5 s by default; nats.go's setting, not this package's).
+  until it returns. `Run` does not bound that wait. In a `jetstream.KeyValue`'s `WatchAll` only the consumer-create
+  request has nats.go's request timeout (5 s by default); a client trace handler that runs after the reply is not
+  bounded.
 
 `Run` returns only after every subscription's goroutine and every hook call made by an attach or detach has
 returned, and after the watch's delivery has closed, for at most `kvwatch.DrainBudget` (5 s) after the watcher's

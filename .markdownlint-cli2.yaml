@@ -11,13 +11,17 @@ ignores:
   - openspec/specs/**
   - "**/.enjoy-logs/**"
   - .agents/contracts/architect.md
+  - .agents/contracts/coordinator.md
   - .agents/contracts/developer.md
+  - .agents/contracts/judge.md
   - .agents/contracts/reviewer.md
+  - .agents/skills/coordinate/SKILL.md
   - .agents/skills/design/SKILL.md
   - .agents/skills/handoff/SKILL.md
   - .agents/skills/pickup/SKILL.md
   - .agents/skills/ponytail/SKILL.md
   - .agents/skills/review-pr/SKILL.md
+  - .claude/skills/coordinate/SKILL.md
   - .claude/skills/design/SKILL.md
   - .claude/skills/handoff/SKILL.md
   - .claude/skills/pickup/SKILL.md

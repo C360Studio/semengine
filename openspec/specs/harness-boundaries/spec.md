@@ -6,9 +6,7 @@ Harness boundaries are the machine-checked rules that keep test machinery out of
 Docker names and cleanup narrow enough that they never select another repository's resources, keep every reused
 SemStreams file traceable in the admission ledger, and hold the machine-checked shape rules over ported production
 code, such as the one spelling of a deployment's authority.
-
 ## Requirements
-
 ### Requirement: Import graph
 
 No non-test Go file outside `internal/harness/` SHALL import `internal/harness/...`, `testcontainers-go`, `testing`, or
@@ -1072,7 +1070,7 @@ method value) a policy entry point (`ConsumeInternalStreamWithConfig`, `ConsumeS
 
 `scripts/verify.sh` SHALL run `task ateam:doctor` first, and `task ateam:doctor` SHALL run `scripts/ateam doctor
 --check` with the session variables (`ATEAM_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `GEMINI_SESSION_ID`)
-unset so it never takes the writer lease. The ateam release is pinned as `v0.4.5` in `.github/workflows/ci.yml`,
+unset so it never takes the writer lease. The ateam release is pinned as `v0.4.9` in `.github/workflows/ci.yml`,
 `merge-check.yml`, `Taskfile.yml`, and `.agents/ateam.json`, compared by `scripts/doctor.sh` and `TestAteamPinParity`.
 
 #### Scenario: Doctor violation fails verify
@@ -1246,3 +1244,4 @@ SHALL have no baseline and no allowlist, and SHALL fail when it scanned no test 
 
 - **WHEN** neither `.tools/bin/ateam` nor `ateam` on `PATH` exists
 - **THEN** `scripts/ateam` exits 127 with a message on standard error naming `task tools:ateam`
+

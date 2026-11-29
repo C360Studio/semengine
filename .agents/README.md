@@ -27,9 +27,12 @@ thin and must point to exactly one canonical contract. Adapted from SemStreams a
   - Codex: `.codex/agents/semengine-technical-writer.toml`
   - Gemini (Antigravity): `define_subagent` (`name = "semengine-technical-writer"`, `enable_write_tools = true`)
 
-SemStreams also has explorer and judge contracts. They are deliberately left out for now: the plan names four roles,
-and their cost and independence rules (judge model routing, inventory files written by an explorer) have no SemEngine
-work to justify them yet. Add one only with a recorded owner decision.
+ateam's coordinator and judge contracts (`contracts/coordinator.md`, `contracts/judge.md`) are taken unedited from
+the pinned release and have no SemEngine contract or adapter. They run only in hold-my-beer mode, while
+`.agents/review-policy.json` sets `"hold_my_beer": true`: the coordinator routes a milestone's work through the
+[coordinate](skills/coordinate/SKILL.md) skill, and a judge answers, in the owner's place, the questions the coordinator
+contract lists (`.agents/protocol.md`, "Hold-my-beer mode"). SemStreams also has an explorer contract, left out: no
+SemEngine work needs one yet. Add a role only with a recorded owner decision.
 
 ## Model routing
 
@@ -53,6 +56,10 @@ reviewer runs on a weaker model tier than the developer.
   per ready diff as the independent audit against the repository's review-only rules. Run `semengine-technical-writer`
   at `low` or `medium` effort. The tracked `.claude/agents/` and `.codex/agents/` adapter files pin these defaults and
   are checked by `TestAgentSetupParity` (`internal/harness/contract/agentsetup_test.go`).
+- **Coordinator and judge:** frontier tier at `high` effort, ateam's default for both. With no adapter to pin them,
+  the session that starts a coordinator or a judge names its model and effort, and each records them in its handoff
+  or ruling. While `cross_provider` is `true` a judge's agent differs from the author's: a judge ruling on Claude's work
+  is Codex `gpt-6-astra` at `high`. Fable is not used for either role.
 
 On Gemini (Antigravity), role subagents are registered with `define_subagent` pointing at the matching
 `.agents/contracts/semengine-*.md` contract and invoked with `invoke_subagent`; `Model` defaults to `"inherit"` (for
@@ -107,10 +114,11 @@ domain-grouped rule summary in `AGENTS.md`.
 Canonical skills live in `skills/`. Read the relevant `SKILL.md` fully; the platform adapters add discovery
 metadata and argument handling, not another rule set. Repository protocol and role contracts remain authoritative.
 
-- ateam's six canonical skills, written by `ateam init` at the pin (v0.4.5): [pickup](skills/pickup/SKILL.md),
+- ateam's seven canonical skills, written by `ateam init` at the pin (v0.4.9): [pickup](skills/pickup/SKILL.md),
   [handoff](skills/handoff/SKILL.md), [preflight](skills/preflight/SKILL.md), [ponytail](skills/ponytail/SKILL.md),
-  [review-pr](skills/review-pr/SKILL.md) and [design](skills/design/SKILL.md). Claude commands `/<name>`. `preflight`
-  keeps SemEngine's gate table and evidence rules; the other five are ateam's text, unedited.
+  [review-pr](skills/review-pr/SKILL.md), [design](skills/design/SKILL.md) and [coordinate](skills/coordinate/SKILL.md).
+  Claude commands `/<name>`. `preflight` keeps SemEngine's gate table and evidence rules; the other six are ateam's
+  text, unedited.
 - [semengine-status](skills/semengine-status/SKILL.md): report Slice 04A package port status, audit milestone/issue
   hygiene, and sync the GitHub Project tracker. Claude command `/semengine-status`.
 
@@ -138,7 +146,7 @@ rule-row parity with `.agents/rules-index.md`. `TestAteamTemplatesUnchanged` (`i
 byte-identical to the pinned release. `TestAgentSetupParity` and `TestAgentSetupParitySensitivity`
 (`internal/harness/contract/agentsetup_test.go`, `task test:unit`) check what neither does: each role adapter's
 contract pointer, tools, sandbox mode, size and model and effort pins against the table above, and, for every skill
-under `skills/` that is not one of ateam's six, that its Claude adapter exists, links to it, says to read it fully,
+under `skills/` that is not one of ateam's seven, that its Claude adapter exists, links to it, says to read it fully,
 and stays within 25 lines with no checkbox. After changing a contract, adapter, or routing rule, also walk the
 fixtures below; a structurally valid adapter does not prove its instructions make the right decisions.
 

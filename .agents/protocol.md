@@ -4,19 +4,19 @@ Canonical. `CLAUDE.md` and `AGENTS.md` point to this file and carry the four gat
 inline; edit the protocol here only. Read it before taking, landing, or closing work; the pickup and handoff skills
 read it.
 
-ateam's base contracts and skills (`.agents/contracts/{architect,developer,reviewer}.md`, `.agents/skills/`) cite
-ateam's numbered protocol, which this file replaces. Read their citations this way: § 1 is the list of state homes
-below; § 2 is [Work lifecycle](#work-lifecycle), whose steps 1 to 5 are **Clarify**, **Take work** (claim), the change
-itself under [Bounded port scope](#bounded-port-scope), **Land** with [Verification](#verification), and **Close**;
-§ 3 and *Test-to-spec attribution* are [Verification](#verification) and `docs/testing.md`; § 4 is
+ateam's base contracts and skills (`.agents/contracts/{architect,developer,reviewer,coordinator,judge}.md`,
+`.agents/skills/`) cite ateam's numbered protocol, which this file replaces. Read their citations this way: § 1 is the
+list of state homes below; § 2 is [Work lifecycle](#work-lifecycle), whose steps 1 to 5 are **Clarify**, **Take work**
+(claim), the change itself under [Bounded port scope](#bounded-port-scope), **Land** with [Verification](#verification),
+and **Close**; § 3 and *Test-to-spec attribution* are [Verification](#verification) and `docs/testing.md`; § 4 is
 **Cross-agent review**.
 
 State that all agents must see lives in the repository's tools, never in a prose document or an agent's private
 memory. Each question has one home, and each home is a `gh` or `task` query. There is no `/tickets` state.
 
 - **What is wanted, what kind, is it decided:** a GitHub issue with labels `type:epic`, `status:needs-decision`,
-  `status:blocked`. `status:needs-decision` is the owner's docket; a ruling is posted as an issue comment and the
-  label removed. `status:blocked` names its blocker in a comment.
+  `status:blocked`. `status:needs-decision` is the owner's docket (a judge's in hold-my-beer mode, below); a ruling
+  is posted as an issue comment and the label removed. `status:blocked` names its blocker in a comment.
 - **An epic:** a tracking issue labeled `type:epic` whose body carries a task list of `#n` children. GitHub renders
   the progress; there is no separate epic document.
 - **What gates a release:** a GitHub milestone. Setup work (SETUP 01 to 03B) shares one milestone; each provisional
@@ -26,10 +26,11 @@ memory. Each question has one home, and each home is a `gh` or `task` query. The
   Design-phase work claims the same way; the OpenSpec change is its
   first content commit. A stop-point goes in the PR description.
 - **Target state, task truth, holds:** the OpenSpec change inside that PR; `task spec:queue`, run in the claim's
-  worktree, shows its holds. The archive (`openspec archive <id>` + spec sync) is the landing PR's last commit,
-  reviewed with the code. Every task can be ticked in or before the archive commit. No task may assert a post-merge
-  fact ("CI green", "merge-ready") or wait on a step that follows the archive (the check of the archive, undraft, the
-  final CI run, the merge): such a task strands the change, and those steps are recorded on the PR. A hold is written
+  worktree, shows its holds. The archive (`openspec archive <id>` + spec sync) is the landing PR's last commit, one
+  commit touching only documents made after the approving review record ("Land" below). Every task can be ticked in
+  or before the archive commit. No task may assert a post-merge fact ("CI green", "merge-ready") or wait on a step
+  that follows the archive (arming auto-merge, the final CI run, the merge): such a task strands the change, and
+  those steps are recorded on the PR. A hold is written
   in the unticked task it stops, on any of its lines, as `Hold:` followed by what it waits for (an issue or PR number,
   or the owner's ruling). The queue reads every line of an unticked task and prints each hold from `Hold:` on. A hold
   in a heading or a paragraph outside every task does not show, and `task spec:check` fails on it. Proposal approval
@@ -38,7 +39,11 @@ memory. Each question has one home, and each home is a `gh` or `task` query. The
   the owner makes by approving, in plain words (`task spec:check` fails a change with a `design.md` and no bullet
   there, and warns on one without), and carries `Approved-by:`, empty until the owner fills
   `<name> (<YYYY-MM-DD>) sha256:<12 hex>`, the digest of `proposal.md` and `design.md` that `task spec:queue` prints;
-  a link to the issue comment where the owner ruled may sit before the digest, which ends the line.
+  a link to the issue comment where the owner ruled may sit before the digest, which ends the line. Each open
+  question in `proposal.md` or `design.md` names a recommended option, and the decisions section opens with
+  `Approving accepts the recommended option of each decision unless you name another.`, so one approval at one
+  digest carries every ruling; when the owner names another option, the developer writes it into the document and
+  the owner approves its new digest.
   `task spec:check` fails once either file changes after approval, and warns on a line without a digest. The first
   task holds
   `Hold: OPEN-Q proposal awaits owner approval` until the owner approves; the owner removes the hold in the same edit
@@ -122,7 +127,8 @@ on optional maintenance.
   and `task` gates), and (4) **Stop boundary** (pause after inventory/design for an owner decision vs run through to a
   ready PR). When a prompt leaves any of the four ambiguous, stop first, propose a concise 3–4 bullet recommended
   Definition of Done the owner can approve or adjust in one reply, and ask at most 1–3 targeted questions; once set,
-  run autonomously to that stop boundary without pausing on routine steps. Then declare the change's track: `quick`
+  run autonomously to that stop boundary without pausing on routine steps. Each question put to the owner names the
+  recommended option first. Then declare the change's track: `quick`
   (proposal and tasks) or `design` (plus `design.md`, drafted through the [design](skills/design/SKILL.md) skill).
   `design` is required when the change adds a spec Requirement or touches more than one capability under
   `openspec/specs/`.
@@ -170,23 +176,25 @@ on optional maintenance.
   the record. An unmeasured cost becomes a *Declared cost* section in the design. Of the rest, only an architectural
   finding (it crosses files, would need its evidence re-collected to re-derive, or changes what someone should not do
   next) becomes an issue. Ask the owner before filing when placement is a genuine scheduling call.
-- **Land:** implementation review (another agent's for a code pull request: "Cross-agent review" below), then, for a
-  documents-only change, the owner-run cross-agent round where the owner asks for it, then fixes and re-review, then
-  archive as the final content commit, then a narrow reviewer check of the archive/spec sync (any agent's reviewer),
-  then undraft, then `Required` and `Merge check` green on a head that is up to date with `main` and with **no known
-  flake open** ("Known flakes" below), then `task merge:check -- <n>` immediately before merging, in a shell where
-  `GITHUB_ACTIONS` is not set, then squash merge. A green run while a known flake is open is not a fix: a re-run or a
-  new push only rolls the dice again. Fix the flake; there is no other way past it. A correction after archive re-enters
-  reconciliation and final review; no later content commit bypasses the archive/spec-sync check. State `implemented-by:`
-  in the PR body, naming the implementing agent with the word `claude`, `codex`, or `gemini` and its model and effort as
+- **Land:** undraft with the change still under `openspec/changes/<id>/`, its last task (the archive) open and its
+  `OPEN-Q` hold gone; then implementation review (another agent's for a code pull request: "Cross-agent review" below),
+  then, for a documents-only change, the owner-run cross-agent round where the owner asks for it, then fixes and
+  re-review, a `REQUEST CHANGES` round appending its tasks to the change. Once the latest review record approves,
+  archive in one commit touching only documents, which on GitHub needs no new record, and only then arm auto-merge
+  (`gh pr merge --squash --auto`); it fires on `Required` and `Merge check` green on a head that is up to date
+  with `main` and with **no known flake open** ("Known flakes" below). Run `task merge:check -- <n>` in a shell where
+  `GITHUB_ACTIONS` is not set, immediately before arming it. A green run while a known flake is open is not a fix: a
+  re-run or a new push only rolls the dice again. Fix the flake; there is no other way past it. A code commit after the
+  archive needs a new record ("A record covers the commit it names" below). State `implemented-by:` in the PR body,
+  naming the implementing agent with the word `claude`, `codex`, or `gemini` and its model and effort as
   `.agents/review-policy.json` lists them (`implemented-by: claude (opus, medium)`). Bring a pushed branch up to date by
   merging `origin/main` into it; do not rebase or force-push it. A review record names the commit it read, and a rebase
-  leaves that record pointing at a commit the branch no longer has. The squash merge keeps `main` linear either way.
-  The developer's notes for an implementation review, the choices a task made that its design does not spell out, are
-  a file per task, `openspec/changes/<id>/notes/<task>.md`, with a one-line pull request comment that links it
-  (developer contract § Handoff); they archive with the change. Evidence cited in a PR or task opens on another
-  machine: output pasted into the PR, or a CI run. A path git ignores (such as `coverage/` or `.ateam/`) exists only
-  on the host that wrote it: name it as local only, and never make it a task's only proof.
+  leaves that record pointing at a commit the branch no longer has. The squash merge keeps `main` linear either way. The
+  developer's notes for an implementation review, the choices a task made that its design does not spell out, are a file
+  per task, `openspec/changes/<id>/notes/<task>.md`, with a one-line pull request comment that links it (developer
+  contract § Handoff); they archive with the change. Evidence cited in a PR or task opens on another machine: output
+  pasted into the PR, or a CI run. A path git ignores (such as `coverage/` or `.ateam/`) exists only on the host that
+  wrote it: name it as local only, and never make it a task's only proof.
 - **Report:** a conclusion or a handoff ends with one or two lines on what was skipped or not checked and what risk
   remains (the Ponytail footer; the session-start hook injects the ladder, [ponytail](skills/ponytail/SKILL.md)). A
   deliberate limit in code is marked `// shortcut: <the limit>, <when to upgrade>`, which `ateam state debt` lists.
@@ -194,26 +202,25 @@ on optional maintenance.
   2026-10-28 on #447, item 8).
 - **Cross-agent review:** on a code pull request the implementation review, and the re-review of a fix that changes
   code, are done by an agent that wrote none of the commits under review, as the pull request's `implemented-by:` line
-  records; the re-review of a fix that changes documents only, and the check of the archive/spec sync, are any agent's
-  reviewer's (the bullet "A record covers the commit it names" below). The owner ruled on 2026-10-02 (issue #64) that
-  Codex's `semengine-reviewer` reviews what Claude sessions implement, that it works both ways (Claude's reviewer for
-  what Codex implements), and that the rule is enforced for code and waived for a documents-only pull request. A pull
-  request is documents only when every file it changes ends in `.md`, or is a `.yml`, `.yaml` or `.json` file under
-  `openspec/`, and none is a role adapter under `.claude/agents/`, a canonical role contract under
-  `.agents/contracts/`, or the reviewer's skill under `.agents/skills/review-pr/`: the classifier of
-  `ateam review gate`, which the merge check runs. Any other changed file makes
-  it a code pull request: a `.go` file, the harness included; `go.mod`; a script; `Taskfile.yml`; a CI workflow;
-  `docs/admission-ledger.yaml`; `.agents/review-policy.json`; `.claude/agents/*`; `.codex/agents/*`;
-  `.agents/contracts/*`; `.agents/skills/review-pr/*`. If multiple agents wrote commits, the owner names the reviewer
-  on the issue. A pull request no agent wrote (a dependency bot's) is reviewed by any agent's reviewer, and the
-  record names which; the gate provides
-  for this only when GitHub reports the author as a bot. A code change the owner would write by hand is given to an
-  agent session to make: the commits are then that agent's, `implemented-by:` names it truthfully, and another agent
-  reviews. The ruleset on `main` lets nobody merge past a failed `Merge check`, and editing the ruleset is a waiver this
-  rule does not give. For a code pull request this replaces the owner-run round; the owner need not ask. A
-  documents-only pull request keeps SemEngine's own reviewer. The rule applies to every pull request not yet merged, one
-  already open included. The implementing session may run its own reviewer as it works; those reviews find defects early
-  and are not the gate. The pull request carries both halves of the review:
+  records; the re-review of a fix that changes documents only is any agent's reviewer's, and the archive commit needs no
+  review of its own (the bullet "A record covers the commit it names" below). The owner ruled on 2026-10-02 (issue #64)
+  that Codex's `semengine-reviewer` reviews what Claude sessions implement, that it works both ways (Claude's reviewer
+  for what Codex implements), and that the rule is enforced for code and waived for a documents-only pull request. A
+  pull request is documents only when every file it changes ends in `.md`, or is a `.yml`, `.yaml` or `.json` file under
+  `openspec/`, and none is a role adapter under `.claude/agents/`, a canonical role contract under `.agents/contracts/`,
+  or the reviewer's skill under `.agents/skills/review-pr/` or `.claude/skills/review-pr/`: the classifier of
+  `ateam review gate`, which the merge check runs. Any other changed file makes it a code pull request: a `.go` file,
+  the harness included; `go.mod`; a script; `Taskfile.yml`; a CI workflow; `docs/admission-ledger.yaml`;
+  `.agents/review-policy.json`; `.claude/agents/*`; `.codex/agents/*`; `.agents/contracts/*`;
+  `.agents/skills/review-pr/*`; `.claude/skills/review-pr/*`. If multiple agents wrote commits, the owner names the
+  reviewer on the issue. A pull request no agent wrote (a dependency bot's) is reviewed by any agent's reviewer, and the
+  record names which; the gate provides for this only when GitHub reports the author as a bot. A code change the owner
+  would write by hand is given to an agent session to make: the commits are then that agent's, `implemented-by:` names
+  it truthfully, and another agent reviews. The ruleset on `main` lets nobody merge past a failed `Merge check`, and
+  editing the ruleset is a waiver this rule does not give. For a code pull request this replaces the owner-run round;
+  the owner need not ask. A documents-only pull request keeps SemEngine's own reviewer. The rule applies to every pull
+  request not yet merged, one already open included. The implementing session may run its own reviewer as it works;
+  those reviews find defects early and are not the gate. The pull request carries both halves of the review:
   - The implementer asks with a PR comment headed `Review request`. It names the kind of review (the lane), the commit
     SHA to read, the diff range, the implementer's `task verify` result on that commit (run on a clean tree), and the
     issue or ruling the change answers. It does not say what the reviewer should conclude.
@@ -241,15 +248,17 @@ on optional maintenance.
     before asking, and the record does not rest on one: the CI run before merge is the check (owner ruling of
     2026-10-10, issue #171). A check the reviewer could not run and CI does not run is recorded as not run.
   - A record covers the commit it names. A later commit that changes code (any file the classifier above does not
-    call a document) needs a new record from the reviewing agent. A later commit that changes documents only, and a
-    merge of `origin/main` that touches no file the pull request changes, carry the record over; the documents-only
-    re-review and the check of the archive/spec sync are any agent's reviewer's, and the record names which (owner
+    call a document) needs a new record from the reviewing agent. A later commit that changes documents only (the
+    archive among them), and a merge of `origin/main` that touches no file the pull request changes, carry the record
+    over; a documents-only re-review is any agent's reviewer's, and the record names which (owner
     ruling of 2026-10-03, #66 comment 5968737070: cross-agent review is for code, not for process). When `main`
     changed a file the pull request also changes, the merge needs a new record.
   - The reviewer does not write on the branch. Findings go back to the implementer, who keeps write ownership. If
     the agents disagree on a finding, it goes to the owner on the issue, labelled `status:needs-decision`.
   - The PR body carries `implemented-by: <agent> (<model>, <effort>)`, written by the implementer, and, after an
-    approving record, `reviewed-by: <agent> (<model>, <effort>)`, added by the reviewer (review-pr § 5). That
+    approving record, `reviewed-by: <agent> (<model>, <effort>)`, added by the reviewer (review-pr § 5), naming
+    exactly the run of the record's own `reviewed-by:` line: one agent and one model and effort pair, which the merge
+    check compares with the record. That
     description edit reruns `Merge check` on the `edited` event; no manual rerun is needed.
   - The check: `scripts/merge-check.sh` runs `ateam review gate` at the release pinned in the workflows, from
     `.github/workflows/merge-check.yml` (on the base commit, so a pull request cannot loosen the gate judging it) and
@@ -261,6 +270,15 @@ on optional maintenance.
     so the gate cannot tell who wrote a commit, a description or a comment); the record's scope and content; that the
     owner named the reviewer when multiple agents wrote commits; and a pull request that changes `ci.yml` or
     `merge-check.yml`, which runs its own copy.
+- **Hold-my-beer mode:** while `.agents/review-policy.json` sets `"hold_my_beer": true`, a coordinator
+  ([contract](contracts/coordinator.md), [coordinate](skills/coordinate/SKILL.md) skill) routes a milestone's work and,
+  instead of asking the owner, starts a judge ([contract](contracts/judge.md)) for each gate the coordinator contract
+  lists: a proposal awaiting approval, a design or developer question, a third `Verdict: REQUEST CHANGES` on one pull
+  request, milestone scope and order, a `status:needs-decision` issue, and a `status:blocked` issue whose dependencies
+  are all closed. A judge approving a proposal writes `Judged-by: <agent> (<model>, <effort>) sha256:<12 hex>` below
+  `Approved-by:` and removes the `OPEN-Q` hold; it never writes `Approved-by:`, which stays the owner's and wins when
+  both are filled. `task spec:check` fails a `Judged-by:` line while the mode is off. A change touching a gate file and
+  a release still stop for the owner, as does any judge's "cannot decide".
 - **Known flakes:** a known flake is an open issue labelled `class:flake`. The label is for a failure that a pull
   request in this repository can end: a test or check that passes and fails on the same tree. A network fetch that did
   not answer is not one. Record it as a comment on the pull request it hit, with the run's link, and re-run when the

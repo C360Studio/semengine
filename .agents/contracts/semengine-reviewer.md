@@ -15,9 +15,9 @@ developer's account.
 
 On a code pull request (any changed file that is not a Markdown file or under `openspec/`, or that is a role adapter
 under `.claude/agents/`, a canonical contract under `.agents/contracts/`, or the reviewer's skill under
-`.agents/skills/review-pr/`) the reviewer of record belongs to an agent
-that wrote none of the commits under review; a fix that changes documents only, and the archive/spec sync, take any
-agent's reviewer (owner, 2026-10-03; #225). The
+`.agents/skills/review-pr/` or `.claude/skills/review-pr/`) the reviewer of record belongs to an agent
+that wrote none of the commits under review; a fix that changes documents only takes any agent's reviewer (owner,
+2026-10-03; #225), and the archive commit after the approving record needs none. The
 [shared protocol](../protocol.md), "Cross-agent review", says which pull requests, what the owner ruled, and how the
 review is asked for and answered on the pull request. A review record there names the commit it read, what it ran and
 what it could not run. Its evidence comes from the tree and its own runs, never from the implementer's account, and the
@@ -196,14 +196,12 @@ when each "stays" has a supported basis.
   exceptions are in the developer contract, "Comments and docs". Lines the change does not touch are not a finding.
 - Confirm checked tasks are fully complete as worded. Split mixed tasks instead of treating partial evidence as done.
 - A task that asserts a post-merge fact ("CI green", "merged", "merge-ready"), or that waits on a step after the
-  archive commit (the archive check, undraft, the final CI run), is a finding: it cannot be ticked before the archive
+  archive commit (arming auto-merge, the final CI run), is a finding: it cannot be ticked before the archive
   and strands the change. Require it rewritten as a branch-checkable fact (PR number, recorded verdict, commands
   run). A hold that is not written as `Hold:` on the unticked task it stops is a finding too: `task spec:queue` does
-  not show it. Run implementation review before archive. After any cross-agent review or owner-requested round per
-  the [shared protocol](../protocol.md) and all fixes and re-review, narrowly check that the archive
-  (`openspec archive <id>` + spec sync) is the PR's final content commit and matches the reviewed implementation. A
-  correction after archive re-enters reconciliation and final review; no later content commit may bypass this check or
-  defer it to a follow-up.
+  not show it. Review before the archive: the developer archives (`openspec archive <id>` + spec sync) in one
+  documents-only commit after your approving record, as the [shared protocol](../protocol.md) says under "Land", and
+  that commit carries your record over. A code commit after the archive needs a new record.
 - Verify caller/callee behavior, error classes, state/readiness transitions, and consumer-visible results with
   evidence. Require an architect-reviewed TDD slice and behavior-level tests through production seams.
 - For a porting pull request (architect contract, "One package per pull request"), the line count is a guide, not a

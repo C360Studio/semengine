@@ -5,7 +5,6 @@ Gates per code task: `task verify` on a clean tree.
 ## 1. Approve
 
 - [ ] 1.1 The owner fills `Approved-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Change
 

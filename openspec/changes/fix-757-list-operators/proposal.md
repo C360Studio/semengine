@@ -1,6 +1,7 @@
 # Proposal: fix-757-list-operators
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:02587ebd3225
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: `rule-conditions`
 does not say which Go types count as a list, and the list rules are documented in `processor/rule/docs/conditions.md`.

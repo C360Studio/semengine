@@ -32,6 +32,7 @@ type fakeParticipant struct {
 	Owner    string  `json:"owner"`
 	Counter  int     `json:"counter"`
 	UCounter uint32  `json:"u_counter"`
+	Big      uint64  `json:"big"`
 	Pct      float64 `json:"pct"`
 	Secret   string  `json:"secret"`
 }
@@ -85,7 +86,7 @@ func (m *fakeLifecycleManager) seed(workflow string, p *fakeParticipant) {
 	p.workflow = workflow
 	m.participants[p.entityID] = p
 	if m.writable[workflow] == nil {
-		m.writable[workflow] = map[string]bool{"owner": true, "counter": true, "u_counter": true, "pct": true}
+		m.writable[workflow] = map[string]bool{"owner": true, "counter": true, "u_counter": true, "big": true, "pct": true}
 	}
 }
 

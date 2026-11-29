@@ -95,16 +95,26 @@ func TestLifecycleActions(t *testing.T) {
 		name, set string
 		counter   int
 		uCounter  uint32
+		big       uint64
 	}{
-		{"the largest uint32", `{"u_counter": 4294967295}`, 0, 4294967295},
-		{"the largest int, to the digit", `{"counter": 9223372036854775807}`, 9223372036854775807, 0},
-		{"an integer past 2^53, to the digit", `{"counter": 9007199254740993}`, 9007199254740993, 0},
-		{"a fraction, truncated", `{"counter": 2.7, "u_counter": {"op": "set", "value": 3.9}}`, 2, 3},
-		{"the smallest int", `{"counter": -9223372036854775808}`, -9223372036854775808, 0},
-		{"an integer past 2^53 with an exponent", `{"counter": 9007199254740993e0}`, 9007199254740993, 0},
-		{"an integer past 2^53 with a decimal point", `{"counter": 9007199254740993.0}`, 9007199254740993, 0},
-		{"the largest uint32 with a fraction, truncated", `{"u_counter": 4294967295.9}`, 0, 4294967295},
-		{"the smallest int with a decimal point", `{"counter": -9223372036854775808.0}`, -9223372036854775808, 0},
+		{"the largest uint32", `{"u_counter": 4294967295}`, 0, 4294967295, 0},
+		{"the largest uint32 with an exponent", `{"u_counter": 4.294967295e9}`, 0, 4294967295, 0},
+		{"the largest uint32 with a fraction, truncated", `{"u_counter": 4294967295.9}`, 0, 4294967295, 0},
+		{"the largest uint64", `{"big": 18446744073709551615}`, 0, 0, 18446744073709551615},
+		{"the largest uint64 with a decimal point", `{"big": 18446744073709551615.0}`, 0, 0, 18446744073709551615},
+		{"an unsigned integer past 2^53, to the digit", `{"big": 9007199254740993}`, 0, 0, 9007199254740993},
+		{"an unsigned integer past 2^53 with an exponent", `{"big": 9007199254740993e0}`, 0, 0, 9007199254740993},
+		{"an unsigned integer past 2^53 with a decimal point", `{"big": 9007199254740993.0}`, 0, 0, 9007199254740993},
+		{"the largest int, to the digit", `{"counter": 9223372036854775807}`, 9223372036854775807, 0, 0},
+		{"the largest int with an exponent", `{"counter": 9.223372036854775807e18}`, 9223372036854775807, 0, 0},
+		{"an integer past 2^53, to the digit", `{"counter": 9007199254740993}`, 9007199254740993, 0, 0},
+		{"an integer past 2^53 with an exponent", `{"counter": 9007199254740993e0}`, 9007199254740993, 0, 0},
+		{"an integer past 2^53 with a decimal point", `{"counter": 9007199254740993.0}`, 9007199254740993, 0, 0},
+		{"a fraction, truncated", `{"counter": 2.7, "u_counter": {"op": "set", "value": 3.9}}`, 2, 3, 0},
+		{"a negative fraction, truncated toward zero", `{"counter": -2.7}`, -2, 0, 0},
+		{"the smallest int", `{"counter": -9223372036854775808}`, -9223372036854775808, 0, 0},
+		{"the smallest int with a decimal point", `{"counter": -9223372036854775808.0}`, -9223372036854775808, 0, 0},
+		{"the smallest int with an exponent", `{"counter": -9.223372036854775808e18}`, -9223372036854775808, 0, 0},
 	} {
 		t.Run("set assigns "+tc.name, func(t *testing.T) {
 			e, id := setup(t, "m-n", "planning", nil)
@@ -114,6 +124,7 @@ func TestLifecycleActions(t *testing.T) {
 			p := e.lifecycle.participants[id]
 			assert.Equal(t, tc.counter, p.Counter)
 			assert.Equal(t, tc.uCounter, p.UCounter)
+			assert.Equal(t, tc.big, p.Big)
 			assert.Equal(t, "flying", p.phase)
 		})
 	}
@@ -128,6 +139,13 @@ func TestLifecycleActions(t *testing.T) {
 		{"one below the smallest int with a decimal point", `{"counter": -9223372036854775809.0}`, "counter"},
 		{"one past the largest int with an exponent", `{"counter": 9.223372036854775808e18}`, "counter"},
 		{"one past the largest uint32 with a decimal point", `{"u_counter": 4294967296.0}`, "u_counter"},
+		{"one past the largest uint32 with an exponent", `{"u_counter": 4.294967296e9}`, "u_counter"},
+		{"one past the largest uint64", `{"big": 18446744073709551616}`, "big"},
+		{"one past the largest uint64 with a decimal point", `{"big": 18446744073709551616.0}`, "big"},
+		{"one past the largest uint64 with an exponent", `{"big": 1.8446744073709551616e19}`, "big"},
+		{"a negative number with an exponent into an unsigned field", `{"big": -1e0}`, "big"},
+		{"one below the smallest int with an exponent", `{"counter": -9.223372036854775809e18}`, "counter"},
+		{"one past the largest int with a decimal point", `{"counter": 9223372036854775808.0}`, "counter"},
 	} {
 		t.Run("set refuses "+tc.name, func(t *testing.T) {
 			e, id := setup(t, "m-o", "planning", func(p *fakeParticipant) { p.Counter, p.UCounter = 5, 3 })

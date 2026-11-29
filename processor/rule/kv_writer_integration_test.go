@@ -129,12 +129,15 @@ func TestKVWriter(t *testing.T) {
 		require.NoError(t, err)
 		for i, stored := range []string{`null`, `[1, 2]`, `"text"`, `5`, `{"a": 1} {"b": 2}`, `{"id": 1}}`, `{"id": 1}]`} {
 			key := fmt.Sprintf("plan.%d", i)
-			_, err := kv.Put(t.Context(), key, []byte(stored))
+			revision, err := kv.Put(t.Context(), key, []byte(stored))
 			require.NoError(t, err)
 
 			err = writer.merge(t.Context(), productBucket, key, map[string]any{"status": "ready"})
 			requireInvalidNaming(t, err, `"`+key+`"`)
-			assert.Equal(t, stored, storedDoc(t, client, productBucket, key), "the stored value is unchanged")
+			entry, err := kv.Get(t.Context(), key)
+			require.NoError(t, err)
+			assert.Equal(t, stored, string(entry.Value()), "the stored value is unchanged")
+			assert.Equal(t, revision, entry.Revision(), "nothing was written")
 		}
 	})
 

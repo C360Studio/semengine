@@ -1,6 +1,6 @@
 # Proposal: fix-804-watch-open-window
 
-Approved-by:
+Approved-by: cglusky (2026-11-29) <https://github.com/C360Studio/semengine/pull/805#issuecomment-7262385490> sha256:2a3916085cde
 
 Track: `quick`. One capability changes (`graph-view-subscription`: one existing requirement's text and two new
 scenarios); no `design.md`. Closes #804.

@@ -161,7 +161,8 @@ The error names the setting, such as `payload.seen_by` or `payload.tags[1]`.
   update applies only if the document has not changed since it was read. A key with no document yet starts from an
   empty one.
 - A missing or `null` payload writes `{}`. With `merge` that changes nothing in a document that exists.
-- Numbers in the payload are stored as written, so a number too large for a 64-bit float keeps its digits.
+- Numbers in the payload are stored as written, so a number too large for a 64-bit float keeps its digits. A merge
+  keeps the stored document's numbers the same way, nested ones included.
 
 The write is refused, classified invalid, and nothing is written when:
 
@@ -169,7 +170,9 @@ The write is refused, classified invalid, and nothing is written when:
   component. `Load` refuses a literal bucket of this kind; a templated bucket is checked once filled, when the rule
   fires, and the writer checks again before it opens the bucket;
 - the key is not a literal KV key, for instance one holding a space, `*` or `>`. `Load` refuses a literal key of this
-  kind; a templated key is checked once filled.
+  kind; a templated key is checked once filled;
+- with `merge`, the value stored at the key is not one JSON object: `null`, an array, a string, a number or a
+  boolean. The stored value stays as it was.
 
 The bucket must already exist: the action never creates one. A write to a bucket that does not exist fails,
 classified transient, naming the bucket, since the product that owns the bucket may create it later.
@@ -260,12 +263,13 @@ workflow lets rules write that field: the field is not the entity ID or the phas
 - a string, number or boolean, assigned to the field (`null` sets the field's zero value);
 - `{"op": "set", "value": v}`, the same as writing `v`;
 - `{"op": "increment"}` or `{"op": "decrement"}`, adding or subtracting one on a numeric field; an unsigned field
-  stops at zero.
+  stops at zero, and a step past the field's largest or a signed field's smallest value fails.
 
-A string value is filled as text: a lone token such as `$message.count` does not keep its type, so it fails to
-assign to a number field. A number goes to a numeric field converted, so `2.7` into an integer field stores `2`. A
-field the participant lacks, an unknown `op` or a value the field cannot hold fails the action, and nothing is
-applied.
+A string value is filled as text: a lone token such as `$message.count` does not keep its type, so it fails to assign to
+a number field. A number goes to a numeric field converted, so `2.7` into an integer field stores `2`; its digits are
+kept, so an integer past 2^53 is stored exactly. A number past the field's range, or a negative one into an unsigned
+field, is a value the field cannot hold. A field the participant lacks, an unknown `op` or a value the field cannot hold
+fails the action, and nothing is applied.
 
 These actions need lifecycle actions switched on for the handler set, `HandlerConfig{LifecycleActions: true}`, and
 a lifecycle manager to run through. With the switch off (the zero value), `Load` refuses every lifecycle action,

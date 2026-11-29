@@ -149,6 +149,18 @@ stored document with a compare-and-set update when `merge` is true, and SHALL re
 - **THEN** the stored document is `{"a": 1, "b": 2}`
 - **AND** the test that verifies this is `TestKVWriter`
 
+#### Scenario: A merge keeps stored numbers to the digit
+
+- **WHEN** a document `{"id": 9007199254740993}` is stored and a merge writes `{"status": "ready"}` to it
+- **THEN** the stored `id` is still `9007199254740993`, and numbers nested in the document keep their digits too
+- **AND** the test that verifies this is `TestKVWriter`
+
+#### Scenario: A merge into a stored value that is not an object
+
+- **WHEN** the value stored at the key is `null`, an array, a string or a number, and a merge writes to it
+- **THEN** the action fails, classified invalid and naming the key, and the stored value is unchanged
+- **AND** the test that verifies this is `TestKVWriter`
+
 ### Requirement: A pack's projection contracts come from its rules
 
 The rule package SHALL work out a pack's projection contracts from all its rules' `reconcile_predicates` actions,
@@ -251,6 +263,13 @@ be refused.
 - **WHEN** a `lifecycle_transition` action moves an entity to a new phase and sets an operator-writable field
 - **THEN** the entity's phase and the field change in one revision
 - **AND** the test that verifies this is `TestLifecycleTransitionAction`
+
+#### Scenario: A number the field cannot hold
+
+- **WHEN** a `lifecycle_transition` action sets `4294967296` or `-1` into a `uint32` field, or increments an `int`
+  field already at its largest value
+- **THEN** the action fails, classified invalid and naming the field, and neither the field nor the phase changes
+- **AND** the test that verifies this is `TestLifecycleActions`
 
 #### Scenario: A field rules may not write
 

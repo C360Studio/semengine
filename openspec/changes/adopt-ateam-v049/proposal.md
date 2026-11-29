@@ -25,7 +25,7 @@ ateam built from the process SemEngine runs by hand (Enjoy, 2026-11-29). Nothing
 `ATEAM_REQUIRED_CHECKS` ourselves, so v0.4.9's `Gate files` pin does not apply; our recent `reviewed-by:` lines match
 their records; there is no open change, and no `Judged-by:` line.
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-11-29) sha256:d1e8ec69ae19
 
 ## What Changes
 

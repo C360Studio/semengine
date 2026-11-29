@@ -9,7 +9,9 @@ runs of one commit get the same Ubuntu release. It also covers the merge check: 
 required check `Merge check`. That gate, not this repository, states the rules it applies (the up-to-date rule, no
 open known flake the pull request leaves open, and for a code pull request that is not a draft an approving record at
 its head by a different, not-weaker agent); this specification covers how the gate is wired and pinned.
+
 ## Requirements
+
 ### Requirement: Varied and repeated unit runs
 
 `task test:unit` SHALL run `go test -race -count=1 -cpu 1 -timeout 5m` over the unit packages (every package
@@ -396,14 +398,14 @@ stays the full gate (owner ruling of 2026-11-11, #599).
 
 ### Requirement: Each CI job has a time limit
 
-In `.github/workflows/ci.yml` the job `checks` SHALL have a limit of 15 minutes and the job `integration` a limit of
-20 minutes, each about twice its estimated normal run time: on `ubuntu-24.04` with 4 cores, the single job's step
-timings put `checks` at 4 to 7 minutes and `integration` at 8 to 10 minutes, setup included; these are starting budgets,
-not measurements of the split jobs (owner ruling of 2026-11-11, #599).
+In `.github/workflows/ci.yml` the job `checks` SHALL have a limit of 15 minutes, about twice its estimated 4 to 7
+minutes on `ubuntu-24.04` with 4 cores (owner ruling of 2026-11-11, #599), and the job `integration` a limit of 40
+minutes, twice its slowest measured run: its 68 green runs from 2026-11-26 to 2026-11-29 took 14.9 to 19.9 minutes,
+median 16.4 (owner ruling of 2026-11-29, #799).
 
 #### Scenario: A limit changed
 
-- **WHEN** the `checks` job has a limit other than 15 minutes, or the `integration` job one other than 20 minutes
+- **WHEN** the `checks` job has a limit other than 15 minutes, or the `integration` job one other than 40 minutes
 - **THEN** the contract test fails naming the job and the limit
 
 #### Scenario: A limit removed
@@ -437,4 +439,3 @@ gate's first rule reads that ruleset on every run.
 
 - **WHEN** the `main` ruleset no longer requires `Merge check`
 - **THEN** the next `Merge check` run fails its first rule naming the missing check
-

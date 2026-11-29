@@ -1,6 +1,7 @@
 # Proposal: tests-797-timer-waits
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:1236e9f11e27
 
 Track: `quick`. Test files only: no spec Requirement is added, no capability under `openspec/specs/` changes, and no
 production file changes. Closes #797.

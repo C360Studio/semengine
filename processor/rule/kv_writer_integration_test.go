@@ -127,7 +127,7 @@ func TestKVWriter(t *testing.T) {
 		writer, client := newWriter(t)
 		kv, err := client.CreateKeyValueBucket(t.Context(), jetstream.KeyValueConfig{Bucket: productBucket})
 		require.NoError(t, err)
-		for i, stored := range []string{`null`, `[1, 2]`, `"text"`, `5`, `{"a": 1} {"b": 2}`} {
+		for i, stored := range []string{`null`, `[1, 2]`, `"text"`, `5`, `{"a": 1} {"b": 2}`, `{"id": 1}}`, `{"id": 1}]`} {
 			key := fmt.Sprintf("plan.%d", i)
 			_, err := kv.Put(t.Context(), key, []byte(stored))
 			require.NoError(t, err)

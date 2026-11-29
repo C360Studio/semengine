@@ -157,7 +157,8 @@ stored document with a compare-and-set update when `merge` is true, and SHALL re
 
 #### Scenario: A merge into a stored value that is not an object
 
-- **WHEN** the value stored at the key is `null`, an array, a string or a number, and a merge writes to it
+- **WHEN** the value stored at the key is `null`, an array, a string, a number or an object followed by more text,
+  and a merge writes to it
 - **THEN** the action fails, classified invalid and naming the key, and the stored value is unchanged
 - **AND** the test that verifies this is `TestKVWriter`
 
@@ -266,8 +267,8 @@ be refused.
 
 #### Scenario: A number the field cannot hold
 
-- **WHEN** a `lifecycle_transition` action sets `4294967296` or `-1` into a `uint32` field, or increments an `int`
-  field already at its largest value
+- **WHEN** a `lifecycle_transition` action sets `4294967296`, `4294967296.0` or `-1` into a `uint32` field, sets
+  `-9223372036854775809.0` into an `int` field, or increments an `int` field already at its largest value
 - **THEN** the action fails, classified invalid and naming the field, and neither the field nor the phase changes
 - **AND** the test that verifies this is `TestLifecycleActions`
 

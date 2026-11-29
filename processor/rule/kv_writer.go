@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -90,8 +91,10 @@ func decodeStoredObject(stored []byte) (map[string]any, error) {
 	if err := decoder.Decode(&value); err != nil {
 		return nil, fmt.Errorf("the stored value is not JSON: %w", err)
 	}
-	if decoder.More() {
-		return nil, errors.New("the stored value holds more than one JSON value")
+	// A second decode must find the end: More would miss a stray closing
+	// brace or bracket after the value.
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("the stored value goes on after its first JSON value")
 	}
 	doc, ok := value.(map[string]any)
 	if !ok {

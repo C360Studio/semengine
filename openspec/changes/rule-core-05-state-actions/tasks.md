@@ -17,7 +17,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 2. Unit A: the guard and `update_kv`
 
-- [ ] 2.1 Tests first, each seen to fail first; after 2.4 run `task mutate:check` on the guard's three call sites and the
+- [x] 2.1 Tests first, each seen to fail first; after 2.4 run `task mutate:check` on the guard's three call sites and the
   key check, and record detected or survived in `notes/2.1.md`, with why examples suffice outside the derivation
   (`design.md` D7).
   - `TestCheckGenericWrite` (D2), in `graph/kvcatalog`: each catalog bucket named by its literal string (not read from

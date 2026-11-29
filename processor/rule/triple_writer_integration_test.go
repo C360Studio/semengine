@@ -21,6 +21,7 @@ import (
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
+	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
 	"github.com/c360studio/semengine/types"
@@ -33,9 +34,10 @@ const otherSource = "sensor-feed"
 var writerTestEntityType = message.Type{Domain: "test", Category: "drone", Version: "v1"}
 
 // graphStack is a real graph-ingest on the package's shared server, the writer
-// under test, and the mutation client and exact reader the test seeds and reads
-// entities with.
+// under test, the mutation client and exact reader the test seeds and reads
+// entities with, and the connection they share.
 type graphStack struct {
+	client    *natsclient.Client
 	writer    *tripleWriter
 	mutations *graphmutation.Client
 	reader    *graph.ExactEntityReader
@@ -80,7 +82,7 @@ func startGraphStack(t *testing.T) graphStack {
 	require.NoError(t, err)
 	reader, err := graph.NewExactEntityReader(client, 0)
 	require.NoError(t, err)
-	return graphStack{writer: writer, mutations: mutations, reader: reader}
+	return graphStack{client: client, writer: writer, mutations: mutations, reader: reader}
 }
 
 // create births id holding the given statements, each under otherSource, and

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/projection"
 )
 
 // Outputs is what an action handler changes the world through when its action
@@ -63,13 +64,15 @@ type graphWriter interface {
 const noTripleWritesText = "the rule processor writes no triples"
 
 // ruleOutputs are the framework's Outputs for one run of one rule's action.
-// The built-ins also remove and replace triples and write KV documents
-// through them.
+// The built-ins also remove and replace triples, reconcile predicate groups
+// and write KV documents through them.
 type ruleOutputs struct {
-	ruleID    string
-	publisher publisher
-	kv        kvWriter
-	triples   graphWriter // nil with triple writes off
+	ruleID     string
+	capKey     string // the firing-cap key of the action being run
+	publisher  publisher
+	kv         kvWriter
+	triples    graphWriter                    // nil with triple writes off
+	reconciler projection.PredicateReconciler // nil when the set holds no projection contracts
 }
 
 func (o *ruleOutputs) Publish(ctx context.Context, subject string, data []byte) error {
@@ -109,4 +112,31 @@ func (o *ruleOutputs) replaceTriple(ctx context.Context, subject, predicate stri
 func noTripleWrites() error {
 	return errs.Classified(errs.ErrorInvalid,
 		errors.New(noTripleWritesText+": the handler set was built with triple writes off"))
+}
+
+// reconcile sends request through the predicate reconciler. A revision
+// conflict known to have committed nothing sends the same request again, up to
+// replaceAttempts in all, and then returns the last conflict: the reconciler
+// reads the entity again for each, and the request is never filled again. Any
+// other failure, a commit that may have landed included, returns at once.
+func (o *ruleOutputs) reconcile(ctx context.Context, request projection.ReconcileMutation) error {
+	if o.reconciler == nil {
+		return errs.Classified(errs.ErrorInvalid, errors.New("the rule processor has no predicate reconciler"))
+	}
+	target := fmt.Sprintf("reconcile group %q of projection contract %q on %s",
+		request.Group, request.Contract, request.EntityID)
+	var conflict error
+	for range replaceAttempts {
+		_, err := o.reconciler.Reconcile(ctx, request)
+		if err == nil {
+			return nil
+		}
+		var mutation *projection.MutationError
+		if !errors.As(err, &mutation) || mutation.Kind != projection.MutationRevisionConflict ||
+			mutation.Commit != projection.CommitNotCommitted {
+			return fmt.Errorf("%s: %w", target, err)
+		}
+		conflict = err
+	}
+	return fmt.Errorf("%s: entity changed under each of %d attempts: %w", target, replaceAttempts, conflict)
 }

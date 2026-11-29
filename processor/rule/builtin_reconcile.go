@@ -1,12 +1,17 @@
 package rule
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/projection"
 )
 
 // reconcileSettings are the body keys a reconcile_predicates action reads
@@ -43,4 +48,59 @@ func decodeReconcile(body json.RawMessage) (reconcileSettings, error) {
 		return refuse(fmt.Sprintf("predicate %q must be a literal; a predicate is never filled", settings.Predicate))
 	}
 	return settings, nil
+}
+
+// checkReconcile refuses a reconcile action whose target is not a
+// reconcile-mode group of the set's projection contracts holding its
+// predicate.
+func (h builtinHandler) checkReconcile(a Action) error {
+	settings, err := decodeReconcile(a.Body)
+	if err != nil {
+		return err
+	}
+	return h.targets.resolve(settings)
+}
+
+// runReconcile sends one reconcile of the action's group for its subject,
+// the firing entity unless it names one. With no object, or an empty one as
+// written, it sends no statement, which clears the rules' statements of the
+// group; otherwise one statement, a whole-token object keeping its type. The
+// request ID names the firing (rule, entity, match iteration and the action's
+// firing-cap key), so every send of one firing carries the same ID, and the
+// reconciler stores it on each statement.
+func (h builtinHandler) runReconcile(ctx context.Context, a Action, ec *ExecutionContext, out *ruleOutputs) error {
+	settings, err := decodeReconcile(a.Body)
+	if err != nil {
+		return err
+	}
+	if err := h.targets.resolve(settings); err != nil {
+		return err
+	}
+	subject, err := tripleSubject(ctx, settings.Subject, ec)
+	if err != nil {
+		return err
+	}
+	written := time.Now().UTC()
+	var desired []message.Triple
+	if settings.Object != "" {
+		object, err := tripleObject(ctx, settings.Object, ec)
+		if err != nil {
+			return err
+		}
+		desired = []message.Triple{{
+			Subject: subject, Predicate: settings.Predicate, Object: object,
+			Source: graph.SourceRule, Timestamp: written, Confidence: 1,
+		}}
+	}
+	iteration := 0
+	if ec.State != nil {
+		iteration = ec.State.Iteration
+	}
+	return out.reconcile(ctx, projection.ReconcileMutation{
+		Contract: settings.Contract, Group: settings.Group, EntityID: subject, Desired: desired,
+		Metadata: projection.MutationMetadata{
+			RequestID: fmt.Sprintf("rule:%s:%s:%d:%s", out.ruleID, subject, iteration, out.capKey),
+			TraceID:   out.ruleID, Source: graph.SourceRule, Timestamp: written,
+		},
+	})
 }

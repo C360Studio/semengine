@@ -71,14 +71,14 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   - `TestReconcileAction` (D4), integration, a real projection client and graph-ingest on the shared server: replace
     writes the rule statement and leaves another source's statement of the predicate; a clear removes the rule
     statements of every predicate in the group and nothing else.
-- [ ] 3.2 `projectionContracts` from `projection_derivation.go` and the target index from `projection_targets.go` (D4),
+- [x] 3.2 `projectionContracts` from `projection_derivation.go` and the target index from `projection_targets.go` (D4),
   copying through `Contract.Clone`, one reconcile decode shared with `Check` and `Run`, every refusal collected and the
   least by rule ID, list, position reported, no `Predicates` on the resolved target.
-- [ ] 3.3 An unexported build of the handler set with the pack's contracts, for PR 8's processor: it validates them
+- [x] 3.3 An unexported build of the handler set with the pack's contracts, for PR 8's processor: it validates them
   (`projection.ValidateContracts`), keeps its own copy and builds the index; `NewHandlers` builds a set with none;
   reconcile `Check` resolves its target; `ttl` leaves `builtinBodyKeys` (`builtin.go:29`); every `NewHandlers` caller
   (`git grep -n 'NewHandlers('`: 17) compiles unchanged or is updated.
-- [ ] 3.4 The executor takes the reconciler, and `run` the loaded action's cap key; the outputs' private reconcile
+- [x] 3.4 The executor takes the reconciler, and `run` the loaded action's cap key; the outputs' private reconcile
   re-sends one request up to `replaceAttempts` (`triple_writer.go:23`); reconcile `Run` from `actions.go:1313-1435`
   with its request ID from the cap key (D4). Not carried: `ttl`, the revision record, the Debug lines.
 

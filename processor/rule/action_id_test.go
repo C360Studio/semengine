@@ -18,6 +18,13 @@ func decodeTestAction(t *testing.T, body string) Action {
 	return a
 }
 
+// loadedTestAction is the action body decodes to, with the firing-cap key Load
+// would give it in the rule ruleID.
+func loadedTestAction(t *testing.T, ruleID, body string) loadedAction {
+	t.Helper()
+	return loadedAction{Action: decodeTestAction(t, body), key: testCapKey(t, ruleID, body)}
+}
+
 func testCapKey(t *testing.T, ruleID, body string) string {
 	t.Helper()
 	key, err := capKey(ruleID, decodeTestAction(t, body))

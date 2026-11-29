@@ -34,7 +34,8 @@ func declareTestPredicates() {
 
 func TestBuiltinCheck(t *testing.T) {
 	declareTestPredicates()
-	h, err := NewHandlers(nil, HandlerConfig{TripleWrites: true})
+	// The rule processor's set, holding the reconcile tests' contracts.
+	h, err := newHandlers(nil, HandlerConfig{TripleWrites: true}, reconcileTestContracts())
 	require.NoError(t, err)
 
 	// Each accepted body carries every key the type reads, written out from
@@ -73,10 +74,11 @@ func TestBuiltinCheck(t *testing.T) {
 		},
 		{
 			ActionTypeReconcilePredicates,
-			`{"type": "reconcile_predicates", "subject": "$entity.id", "predicate": "test.alert.active",
-			  "object": "true", "ttl": "5m", "projection_contract": "alerts", "projection_group": "active"}`,
-			`{"type": "reconcile_predicates", "projection_contract": "alerts", "properties": {}}`,
-			"properties",
+			`{"type": "reconcile_predicates", "subject": "$entity.id", "predicate": "` + reconcilePredicate + `",
+			  "object": "true", "projection_contract": "` + reconcileContract + `", "projection_group": "` + reconcileGroup + `"}`,
+			`{"type": "reconcile_predicates", "predicate": "` + reconcilePredicate + `", "object": "true", "ttl": "5m",
+			  "projection_contract": "` + reconcileContract + `", "projection_group": "` + reconcileGroup + `"}`,
+			"ttl",
 		},
 		{
 			ActionTypeUpdateKV,

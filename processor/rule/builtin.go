@@ -30,38 +30,37 @@ var builtinBodyKeys = map[string][]string{
 	ActionTypeAddTriple:           {"subject", "predicate", "object"},
 	ActionTypeRemoveTriple:        {"subject", "predicate"},
 	ActionTypeUpdateTriple:        {"subject", "predicate", "object"},
-	ActionTypeReconcilePredicates: {"subject", "predicate", "object", "ttl", "projection_contract", "projection_group"},
+	ActionTypeReconcilePredicates: {"subject", "predicate", "object", "projection_contract", "projection_group"},
 	ActionTypeUpdateKV:            {"bucket", "key", "payload", "merge"},
 	ActionTypeLifecycleTransition: {"workflow", "phase", "reason", "set"},
 	ActionTypeLifecycleComplete:   {"workflow"},
 	ActionTypeLifecycleFail:       {"workflow", "reason"},
 }
 
-// builtinSettings holds the values of every built-in type's body keys, so
+// builtinSettings holds the values of the built-in types' body keys, so
 // that a value of the wrong JSON type is refused at load. A key a type does
-// not read is refused before this decode.
+// not read is refused before this decode. A reconcile_predicates action's
+// keys are read by decodeReconcile instead.
 type builtinSettings struct {
-	Subject            string         `json:"subject"`
-	Predicate          string         `json:"predicate"`
-	Object             string         `json:"object"`
-	TTL                string         `json:"ttl"`
-	Properties         map[string]any `json:"properties"`
-	ProjectionContract string         `json:"projection_contract"`
-	ProjectionGroup    string         `json:"projection_group"`
-	Bucket             string         `json:"bucket"`
-	Key                string         `json:"key"`
-	Payload            map[string]any `json:"payload"`
-	Merge              bool           `json:"merge"`
-	Workflow           string         `json:"workflow"`
-	Phase              string         `json:"phase"`
-	Reason             string         `json:"reason"`
-	Set                map[string]any `json:"set"`
+	Subject    string         `json:"subject"`
+	Predicate  string         `json:"predicate"`
+	Object     string         `json:"object"`
+	Properties map[string]any `json:"properties"`
+	Bucket     string         `json:"bucket"`
+	Key        string         `json:"key"`
+	Payload    map[string]any `json:"payload"`
+	Merge      bool           `json:"merge"`
+	Workflow   string         `json:"workflow"`
+	Phase      string         `json:"phase"`
+	Reason     string         `json:"reason"`
+	Set        map[string]any `json:"set"`
 }
 
 // builtinHandler checks and runs the actions of one built-in type.
 type builtinHandler struct {
 	actionType   string
 	tripleWrites bool
+	targets      *projectionTargetIndex // nil when the set holds no projection contracts
 }
 
 // Check refuses a body key that neither the core nor the type reads, naming
@@ -70,10 +69,15 @@ type builtinHandler struct {
 // triple writes off, and its predicate must be a declared literal. An
 // update_kv action needs a bucket and a key, and a literal bucket must be one
 // no framework component owns; a templated bucket is checked once it is
-// filled, when the action runs.
+// filled, when the action runs. A reconcile_predicates action must name a
+// reconcile-mode group of the set's projection contracts holding its
+// predicate.
 func (h builtinHandler) Check(a Action) error {
 	if err := checkBodyKeys(h.actionType, a.Body, builtinBodyKeys[h.actionType]); err != nil {
 		return err
+	}
+	if h.actionType == ActionTypeReconcilePredicates {
+		return h.checkReconcile(a)
 	}
 	var settings builtinSettings
 	if err := json.Unmarshal(a.Body, &settings); err != nil {

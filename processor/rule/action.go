@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/projection"
 	"github.com/c360studio/semengine/processor/rule/expression"
 )
 
@@ -207,21 +208,42 @@ type HandlerConfig struct {
 }
 
 // Handlers is the set of action types a rule may use, with the handler for
-// each, and whether its actions may write triples. NewHandlers is the only
-// way to build one; a zero Handlers is not a set.
+// each, whether its actions may write triples, and the projection targets its
+// reconcile actions may name. NewHandlers is the only exported way to build
+// one; a zero Handlers is not a set.
 type Handlers struct {
 	byType       map[string]ActionHandler
 	tripleWrites bool
+	// targets is nil when the set holds no projection contracts, as every
+	// set NewHandlers builds.
+	targets *projectionTargetIndex
 }
 
 // NewHandlers builds the handler set: the built-in types plus the product's,
 // with the settings in cfg. It refuses a product type named exactly as a
 // built-in one, an empty name and a nil handler, classified invalid and
-// naming the type. Later changes to product do not change the set.
+// naming the type. Later changes to product do not change the set. The set
+// holds no projection contracts, so Load refuses every reconcile_predicates
+// action: only the rule processor, which owns its pack's contracts, builds a
+// set that holds them.
 func NewHandlers(product map[string]ActionHandler, cfg HandlerConfig) (Handlers, error) {
+	return newHandlers(product, cfg, nil)
+}
+
+// newHandlers builds the handler set as NewHandlers does, holding the
+// projection contracts given: the rule processor builds its set with its
+// pack's. A non-empty set of contracts must pass projection.ValidateContracts;
+// the set keeps its own copy, so a later change to contracts changes nothing
+// it checks. No contracts, nil or empty, gives a set that refuses every
+// reconcile action.
+func newHandlers(product map[string]ActionHandler, cfg HandlerConfig, contracts []projection.Contract) (Handlers, error) {
+	targets, err := buildProjectionTargetIndex(contracts)
+	if err != nil {
+		return Handlers{}, err
+	}
 	byType := make(map[string]ActionHandler, len(builtinActionTypes)+len(product))
 	for _, name := range builtinActionTypes {
-		byType[name] = builtinHandler{actionType: name, tripleWrites: cfg.TripleWrites}
+		byType[name] = builtinHandler{actionType: name, tripleWrites: cfg.TripleWrites, targets: targets}
 	}
 	names := make([]string, 0, len(product))
 	for name := range product {
@@ -244,5 +266,5 @@ func NewHandlers(product map[string]ActionHandler, cfg HandlerConfig) (Handlers,
 		}
 		byType[name] = handler
 	}
-	return Handlers{byType: byType, tripleWrites: cfg.TripleWrites}, nil
+	return Handlers{byType: byType, tripleWrites: cfg.TripleWrites, targets: targets}, nil
 }

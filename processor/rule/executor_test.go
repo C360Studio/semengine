@@ -224,7 +224,7 @@ func TestRunDispatch(t *testing.T) {
 	  "conditions": [{"field": "$message.name", "operator": "eq", "value": "x"}],
 	  "on_enter": [` + action + `]}`
 
-	load := func(t *testing.T, product *recordingHandler) (testExecutor, Action) {
+	load := func(t *testing.T, product *recordingHandler) (testExecutor, loadedAction) {
 		t.Helper()
 		h := writingHandlers(t, map[string]ActionHandler{"test_family": product})
 		def, err := DecodeDefinition([]byte(ruleJSON), decodeSource)
@@ -232,7 +232,7 @@ func TestRunDispatch(t *testing.T) {
 		loaded, err := Load(def, decodeSource, h)
 		require.NoError(t, err)
 		require.Len(t, loaded.onEnter, 1)
-		return newTestExecutor(t, h), loaded.onEnter[0].Action
+		return newTestExecutor(t, h), loaded.onEnter[0]
 	}
 
 	t.Run("a product's handler checks at load and runs at fire", func(t *testing.T) {
@@ -257,16 +257,16 @@ func TestRunDispatch(t *testing.T) {
 	var nilCtx context.Context
 	refusals := []struct {
 		name   string
-		run    func(t *testing.T, e testExecutor, loaded Action, ec *ExecutionContext) error
+		run    func(t *testing.T, e testExecutor, loaded loadedAction, ec *ExecutionContext) error
 		typeIs string
 	}{
-		{"a type the set does not hold", func(t *testing.T, e testExecutor, _ Action, ec *ExecutionContext) error {
-			return e.run(t.Context(), "r1", decodeTestAction(t, `{"type": "absent_family"}`), ec)
+		{"a type the set does not hold", func(t *testing.T, e testExecutor, _ loadedAction, ec *ExecutionContext) error {
+			return e.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "absent_family"}`), ec)
 		}, "absent_family"},
-		{"a nil context", func(_ *testing.T, e testExecutor, loaded Action, ec *ExecutionContext) error {
+		{"a nil context", func(_ *testing.T, e testExecutor, loaded loadedAction, ec *ExecutionContext) error {
 			return e.run(nilCtx, "r1", loaded, ec)
 		}, "test_family"},
-		{"a nil execution context", func(t *testing.T, e testExecutor, loaded Action, _ *ExecutionContext) error {
+		{"a nil execution context", func(t *testing.T, e testExecutor, loaded loadedAction, _ *ExecutionContext) error {
 			return e.run(t.Context(), "r1", loaded, nil)
 		}, "test_family"},
 	}
@@ -305,10 +305,9 @@ func TestRunDispatch(t *testing.T) {
 	t.Run("a built-in type with no runner yet fails naming its type", func(t *testing.T) {
 		executor := newTestExecutor(t, writingHandlers(t, nil))
 		for _, actionType := range []string{
-			ActionTypeReconcilePredicates,
 			ActionTypeLifecycleTransition, ActionTypeLifecycleComplete, ActionTypeLifecycleFail,
 		} {
-			err := executor.run(t.Context(), "r1", decodeTestAction(t, `{"type": "`+actionType+`"}`),
+			err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "`+actionType+`"}`),
 				&ExecutionContext{EntityID: droneID(t)})
 			requireInvalidNaming(t, err, `"r1"`, actionType, "not supported yet")
 		}
@@ -351,6 +350,8 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 	publisher := &standInPublisher{}
 	kv := &standInKV{}
 	writer := &standInTriples{}
+	withContracts := reconcileHandlers(t, reconcileTestContracts())
+	reconciler := &standInReconciler{}
 
 	cases := []struct {
 		name     string
@@ -363,6 +364,9 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 		{"no KV writer", noWrites, executorDeps{publisher: publisher}, "KV writer"},
 		{"triple writes on and no writer", writes, executorDeps{publisher: publisher, kv: kv}, "triple"},
 		{"a writer with triple writes off", noWrites, executorDeps{publisher: publisher, kv: kv, triples: writer}, "triple"},
+		{"contracts with no reconciler", withContracts, executorDeps{publisher: publisher, kv: kv}, "reconciler"},
+		{"a reconciler with no contracts", noWrites, executorDeps{publisher: publisher, kv: kv, reconciler: reconciler},
+			"projection contracts"},
 	}
 	for _, tc := range cases {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
@@ -377,6 +381,9 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, executor)
 		executor, err = newActionExecutor(writes, executorDeps{publisher: publisher, kv: kv, triples: writer})
+		require.NoError(t, err)
+		assert.NotNil(t, executor)
+		executor, err = newActionExecutor(withContracts, executorDeps{publisher: publisher, kv: kv, reconciler: reconciler})
 		require.NoError(t, err)
 		assert.NotNil(t, executor)
 	})
@@ -418,7 +425,7 @@ func TestRunConcurrent(t *testing.T) {
 		ruleID, entity, verb, object string
 	}
 	wants := make([]want, rules)
-	actions := make([]Action, rules)
+	actions := make([]loadedAction, rules)
 	for i := range rules {
 		kind := kinds[i%len(kinds)]
 		object := fmt.Sprintf("obj-%d", i)
@@ -426,7 +433,7 @@ func TestRunConcurrent(t *testing.T) {
 		if kind.verb != "remove" {
 			body = fmt.Sprintf(kind.body, object)
 		}
-		actions[i] = decodeTestAction(t, body)
+		actions[i] = loadedTestAction(t, fmt.Sprintf("rule-%d", i), body)
 		wants[i] = want{
 			ruleID: fmt.Sprintf("rule-%d", i),
 			entity: semantictest.EntityID(t, "c360", "platform1", "robotics", "mav1", "drone", fmt.Sprintf("%03d", i)),

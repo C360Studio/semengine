@@ -35,7 +35,7 @@ func TestUpdateKVRun(t *testing.T) {
 	run := func(t *testing.T, body string, ec *ExecutionContext) (testExecutor, error) {
 		t.Helper()
 		executor := newTestExecutor(t, writingHandlers(t, nil))
-		err := executor.run(t.Context(), "r1", decodeTestAction(t, body), ec)
+		err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", body), ec)
 		return executor, err
 	}
 
@@ -174,7 +174,7 @@ func TestUpdateKVRun(t *testing.T) {
 			executor := newTestExecutor(t, writingHandlers(t, nil))
 			failure := errs.Classified(errs.ErrorTransient, errors.New("NATS unavailable"))
 			executor.kv.fail = failure
-			err := executor.run(t.Context(), "r1", decodeTestAction(t,
+			err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1",
 				`{"type": "update_kv", "bucket": "PLAN_STATES", "key": "k", "merge": `+merge+`}`),
 				&ExecutionContext{EntityID: entity})
 			require.ErrorIs(t, err, failure)

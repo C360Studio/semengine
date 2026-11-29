@@ -32,6 +32,9 @@ func (h builtinHandler) Run(ctx context.Context, a Action, ec *ExecutionContext,
 	if !ok {
 		return errs.Classified(errs.ErrorInvalid, errors.New("its outputs were not built by the action runner"))
 	}
+	if h.actionType == ActionTypeReconcilePredicates {
+		return h.runReconcile(ctx, a, ec, outputs)
+	}
 	var settings builtinSettings
 	if err := json.Unmarshal(a.Body, &settings); err != nil {
 		return errs.Classified(errs.ErrorInvalid, err)

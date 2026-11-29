@@ -44,7 +44,7 @@ func TestPublishAction(t *testing.T) {
 	run := func(t *testing.T, body string, messageData map[string]any) (testExecutor, error) {
 		t.Helper()
 		executor := newTestExecutor(t, writingHandlers(t, nil))
-		err := executor.run(t.Context(), "r1", decodeTestAction(t, body),
+		err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", body),
 			&ExecutionContext{EntityID: entity, MessageData: messageData})
 		return executor, err
 	}
@@ -115,7 +115,7 @@ func TestPublishAction(t *testing.T) {
 
 		executor := newTestExecutor(t, h)
 		// The message as decoded from JSON: its number is a float64.
-		require.NoError(t, executor.run(t.Context(), "food-attract", attract.onEnter[0].Action, &ExecutionContext{
+		require.NoError(t, executor.run(t.Context(), "food-attract", attract.onEnter[0], &ExecutionContext{
 			EntityID: entity,
 			MessageData: map[string]any{
 				"boid_id": float64(7), "zone_id": "food-1", "zone_type": "food", "event": "entered",
@@ -168,7 +168,7 @@ func TestPublishAction(t *testing.T) {
 		executor := newTestExecutor(t, writingHandlers(t, nil))
 		failure := errors.New("nats: connection closed")
 		executor.publisher.fail = failure
-		err := executor.run(t.Context(), "r1", decodeTestAction(t, `{"type": "publish", "subject": "alerts.raised"}`),
+		err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "publish", "subject": "alerts.raised"}`),
 			&ExecutionContext{EntityID: entity})
 		require.ErrorIs(t, err, failure)
 		assert.ErrorContains(t, err, `"alerts.raised"`)
@@ -223,7 +223,7 @@ func TestUnfilledNameStopsAction(t *testing.T) {
 			executor := newTestExecutor(t, writingHandlers(t, nil))
 			// The entity holds no triple, and the message no field, that a
 			// token names.
-			err := executor.run(t.Context(), "r1", decodeTestAction(t, tc.body), &ExecutionContext{
+			err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", tc.body), &ExecutionContext{
 				EntityID: entity, Entity: entityWith(entity), MessageData: map[string]any{"other": "x"},
 			})
 			requireInvalidNaming(t, err, tc.field, tc.token)
@@ -266,7 +266,7 @@ func TestTripleActionFields(t *testing.T) {
 	run := func(t *testing.T, body string, ec *ExecutionContext) ([]tripleCall, error) {
 		t.Helper()
 		executor := newTestExecutor(t, writingHandlers(t, nil))
-		err := executor.run(t.Context(), "r1", decodeTestAction(t, body), ec)
+		err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", body), ec)
 		return executor.triples.writes(), err
 	}
 
@@ -311,7 +311,7 @@ func TestTripleActionFields(t *testing.T) {
 			failure := errs.Classified(errs.ErrorTransient, errors.New("graph-ingest unavailable"))
 			executor.triples.fail = failure
 			err := executor.run(t.Context(), "r1",
-				decodeTestAction(t, `{"type": "`+tt.actionType+`", "predicate": "`+declaredPredicate+`"`+tt.object+`}`),
+				loadedTestAction(t, "r1", `{"type": "`+tt.actionType+`", "predicate": "`+declaredPredicate+`"`+tt.object+`}`),
 				&ExecutionContext{EntityID: firing})
 			require.ErrorIs(t, err, failure)
 			assert.True(t, errs.IsTransient(err), "still transient: %v", err)
@@ -327,7 +327,7 @@ func TestTripleActionFields(t *testing.T) {
 			})
 			require.NoError(t, err)
 			err = executor.run(t.Context(), "r1",
-				decodeTestAction(t, `{"type": "`+tt.actionType+`", "subject": "$message.target", "predicate": "`+
+				loadedTestAction(t, "r1", `{"type": "`+tt.actionType+`", "subject": "$message.target", "predicate": "`+
 					declaredPredicate+`"`+tt.object+`}`),
 				&ExecutionContext{EntityID: firing, MessageData: map[string]any{"target": ""}})
 			require.Error(t, err)

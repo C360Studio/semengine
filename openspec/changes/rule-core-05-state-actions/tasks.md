@@ -51,7 +51,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 3. Unit B: projection contracts and `reconcile_predicates`
 
-- [ ] 3.1 Tests first, each seen to fail first; after 3.4 run `task mutate:check` on the target check, the retry bound
+- [x] 3.1 Tests first, each seen to fail first; after 3.4 run `task mutate:check` on the target check, the retry bound
   and the contracts-and-reconciler agreement, recorded in `notes/2.1.md`.
   - `TestProjectionContracts` (D4): the pin's derivation tests (`projection_derivation_test.go:15-299`, `:440-486`),
     definitions built by decoding JSON; with several refusing actions, the one named is the least by rule ID, list,

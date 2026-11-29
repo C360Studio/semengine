@@ -35,7 +35,7 @@ func declareTestPredicates() {
 func TestBuiltinCheck(t *testing.T) {
 	declareTestPredicates()
 	// The rule processor's set, holding the reconcile tests' contracts.
-	h, err := newHandlers(nil, HandlerConfig{TripleWrites: true}, reconcileTestContracts())
+	h, err := newHandlers(nil, HandlerConfig{TripleWrites: true, LifecycleActions: true}, reconcileTestContracts())
 	require.NoError(t, err)
 
 	// Each accepted body carries every key the type reads, written out from
@@ -240,6 +240,31 @@ func TestBuiltinCheck(t *testing.T) {
 		require.NoError(t, err)
 		_, err = Load(def, loadSource, noWrites)
 		assertLoadRefusal(t, err, "r1", "on_enter[1]", "the rule processor writes no triples")
+	})
+
+	// With lifecycle actions off every lifecycle type is refused, and with
+	// them on the same body is accepted.
+	for _, body := range []string{
+		`{"type": "lifecycle_transition", "workflow": "flock.boid", "phase": "culled"}`,
+		`{"type": "lifecycle_complete", "workflow": "flock.boid"}`,
+		`{"type": "lifecycle_fail", "workflow": "flock.boid", "reason": "lost"}`,
+	} {
+		a := decodeTestAction(t, body)
+		t.Run(a.Type+" with lifecycle actions off", func(t *testing.T) {
+			err := noWrites.byType[a.Type].Check(a)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "the rule processor has no lifecycle manager")
+			assert.NoError(t, h.byType[a.Type].Check(a), "accepted with lifecycle actions on")
+		})
+	}
+	t.Run("Load names the action with lifecycle actions off", func(t *testing.T) {
+		def, err := DecodeDefinition([]byte(`{"id": "r1", "type": "expression",
+		  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+		  "on_enter": [{"type": "publish", "subject": "a.b"},
+		               {"type": "lifecycle_fail", "workflow": "flock.boid", "reason": "lost"}]}`), loadSource)
+		require.NoError(t, err)
+		_, err = Load(def, loadSource, noWrites)
+		assertLoadRefusal(t, err, "r1", "on_enter[1]", "the rule processor has no lifecycle manager")
 	})
 
 	t.Run("accepts a subject next to the reserved family", func(t *testing.T) {

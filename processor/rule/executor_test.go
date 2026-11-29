@@ -131,11 +131,13 @@ type testExecutor struct {
 	*actionExecutor
 	publisher *standInPublisher
 	kv        *standInKV
-	triples   *standInTriples // nil when the set writes no triples
+	triples   *standInTriples       // nil when the set writes no triples
+	lifecycle *fakeLifecycleManager // nil with lifecycle actions off
 }
 
 // newTestExecutor builds the executor for h through its one constructor, with
-// a stand-in triple writer exactly when h writes triples.
+// a stand-in triple writer exactly when h writes triples and a fake lifecycle
+// manager exactly when h has lifecycle actions on.
 func newTestExecutor(t *testing.T, h Handlers) testExecutor {
 	t.Helper()
 	te := testExecutor{publisher: &standInPublisher{}, kv: &standInKV{}}
@@ -143,6 +145,10 @@ func newTestExecutor(t *testing.T, h Handlers) testExecutor {
 	if h.tripleWrites {
 		te.triples = &standInTriples{}
 		deps.triples = te.triples
+	}
+	if h.lifecycleActions {
+		te.lifecycle = newFakeManager()
+		deps.lifecycle = te.lifecycle
 	}
 	executor, err := newActionExecutor(h, deps)
 	require.NoError(t, err)
@@ -302,19 +308,6 @@ func TestRunDispatch(t *testing.T) {
 		assert.ErrorContains(t, err, "test_family")
 	})
 
-	t.Run("a built-in type with no runner yet fails naming its type", func(t *testing.T) {
-		executor := newTestExecutor(t, writingHandlers(t, nil))
-		for _, actionType := range []string{
-			ActionTypeLifecycleTransition, ActionTypeLifecycleComplete, ActionTypeLifecycleFail,
-		} {
-			err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "`+actionType+`"}`),
-				&ExecutionContext{EntityID: droneID(t)})
-			requireInvalidNaming(t, err, `"r1"`, actionType, "not supported yet")
-		}
-		assert.Empty(t, executor.triples.writes())
-		assert.Empty(t, executor.publisher.messages())
-	})
-
 	// Handlers has no exported lookup, so no product reaches a built-in to
 	// hand it outputs of its own; the guard keeps a built-in from running over
 	// outputs that would skip the framework's checks.
@@ -352,6 +345,9 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 	writer := &standInTriples{}
 	withContracts := reconcileHandlers(t, reconcileTestContracts())
 	reconciler := &standInReconciler{}
+	lifecycleOn, err := NewHandlers(nil, HandlerConfig{LifecycleActions: true})
+	require.NoError(t, err)
+	manager := newFakeManager()
 
 	cases := []struct {
 		name     string
@@ -367,6 +363,10 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 		{"contracts with no reconciler", withContracts, executorDeps{publisher: publisher, kv: kv}, "reconciler"},
 		{"a reconciler with no contracts", noWrites, executorDeps{publisher: publisher, kv: kv, reconciler: reconciler},
 			"projection contracts"},
+		{"lifecycle actions on and no manager", lifecycleOn, executorDeps{publisher: publisher, kv: kv},
+			"lifecycle manager"},
+		{"a manager with lifecycle actions off", noWrites, executorDeps{publisher: publisher, kv: kv, lifecycle: manager},
+			"lifecycle actions off"},
 	}
 	for _, tc := range cases {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
@@ -384,6 +384,9 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, executor)
 		executor, err = newActionExecutor(withContracts, executorDeps{publisher: publisher, kv: kv, reconciler: reconciler})
+		require.NoError(t, err)
+		assert.NotNil(t, executor)
+		executor, err = newActionExecutor(lifecycleOn, executorDeps{publisher: publisher, kv: kv, lifecycle: manager})
 		require.NoError(t, err)
 		assert.NotNil(t, executor)
 	})

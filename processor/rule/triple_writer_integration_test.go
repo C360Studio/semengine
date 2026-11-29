@@ -22,6 +22,7 @@ import (
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/payloadregistry"
 	"github.com/c360studio/semengine/pkg/errs"
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
 	"github.com/c360studio/semengine/types"
@@ -43,7 +44,10 @@ type graphStack struct {
 	reader    *graph.ExactEntityReader
 }
 
-func startGraphStack(t *testing.T) graphStack {
+// startGraphStack starts the stack; graph-ingest's payload registry holds the
+// message payloads, the writer test's entity type and what each of
+// registrations registers.
+func startGraphStack(t *testing.T, registrations ...func(*payloadregistry.Registry) error) graphStack {
 	t.Helper()
 	client := natsfixture.Open(t, shared.Reset(t), openClient)
 	js, err := client.JetStream()
@@ -53,7 +57,9 @@ func startGraphStack(t *testing.T) graphStack {
 	_, err = natsfixture.CreateStream(t.Context(), js, jetstream.FileStorage, "ENTITY", "entity.>")
 	require.NoError(t, err)
 
-	registry := payloadfixture.NewWithSubset(t, message.RegisterPayloads)
+	registry := payloadfixture.NewWithSubset(t, append([]func(*payloadregistry.Registry) error{
+		message.RegisterPayloads,
+	}, registrations...)...)
 	payloadfixture.RegisterTestType(t, registry, writerTestEntityType)
 	configJSON, err := json.Marshal(graphingest.DefaultConfig())
 	require.NoError(t, err)

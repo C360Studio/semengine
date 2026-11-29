@@ -58,15 +58,17 @@ type builtinSettings struct {
 
 // builtinHandler checks and runs the actions of one built-in type.
 type builtinHandler struct {
-	actionType   string
-	tripleWrites bool
-	targets      *projectionTargetIndex // nil when the set holds no projection contracts
+	actionType       string
+	tripleWrites     bool
+	lifecycleActions bool
+	targets          *projectionTargetIndex // nil when the set holds no projection contracts
 }
 
 // Check refuses a body key that neither the core nor the type reads, naming
 // the key, and a value of the wrong JSON type. A publish action may not
 // declare a subject in user.response.>; a triple action is refused with
-// triple writes off, and its predicate must be a declared literal. An
+// triple writes off, and its predicate must be a declared literal; a
+// lifecycle action is refused with lifecycle actions off. An
 // update_kv action needs a bucket and a key, and a literal bucket must be one
 // no framework component owns; a templated bucket is checked once it is
 // filled, when the action runs. A reconcile_predicates action must name a
@@ -100,6 +102,11 @@ func (h builtinHandler) Check(a Action) error {
 		}
 		if err := vocabulary.RequireDeclaredPredicate(settings.Predicate); err != nil {
 			return fmt.Errorf("%s action predicate: %w", h.actionType, err)
+		}
+	case ActionTypeLifecycleTransition, ActionTypeLifecycleComplete, ActionTypeLifecycleFail:
+		if !h.lifecycleActions {
+			return fmt.Errorf("%s action: %s: the handler set was built with lifecycle actions off",
+				h.actionType, noLifecycleManagerText)
 		}
 	case ActionTypeUpdateKV:
 		if settings.Bucket == "" {

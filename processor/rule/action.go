@@ -199,21 +199,28 @@ type ActionHandler interface {
 }
 
 // HandlerConfig holds the settings a handler set is built with. Its zero
-// value writes no triples.
+// value writes no triples and moves no lifecycle participant.
 type HandlerConfig struct {
 	// TripleWrites lets the set's actions write the graph. Off, Load refuses
 	// every add_triple, remove_triple and update_triple action, and a product
 	// handler's Outputs.AddTriple fails when it runs.
 	TripleWrites bool
+	// LifecycleActions lets the set's lifecycle_transition, lifecycle_complete
+	// and lifecycle_fail actions move participants through the rule
+	// processor's lifecycle manager. On, the executor needs that manager; off,
+	// Load refuses every such action, saying the rule processor has no
+	// lifecycle manager, and the executor refuses a manager.
+	LifecycleActions bool
 }
 
 // Handlers is the set of action types a rule may use, with the handler for
-// each, whether its actions may write triples, and the projection targets its
-// reconcile actions may name. NewHandlers is the only exported way to build
-// one; a zero Handlers is not a set.
+// each, whether its actions may write triples or move lifecycle participants,
+// and the projection targets its reconcile actions may name. NewHandlers is
+// the only exported way to build one; a zero Handlers is not a set.
 type Handlers struct {
-	byType       map[string]ActionHandler
-	tripleWrites bool
+	byType           map[string]ActionHandler
+	tripleWrites     bool
+	lifecycleActions bool
 	// targets is nil when the set holds no projection contracts, as every
 	// set NewHandlers builds.
 	targets *projectionTargetIndex
@@ -243,7 +250,9 @@ func newHandlers(product map[string]ActionHandler, cfg HandlerConfig, contracts 
 	}
 	byType := make(map[string]ActionHandler, len(builtinActionTypes)+len(product))
 	for _, name := range builtinActionTypes {
-		byType[name] = builtinHandler{actionType: name, tripleWrites: cfg.TripleWrites, targets: targets}
+		byType[name] = builtinHandler{
+			actionType: name, tripleWrites: cfg.TripleWrites, lifecycleActions: cfg.LifecycleActions, targets: targets,
+		}
 	}
 	names := make([]string, 0, len(product))
 	for name := range product {
@@ -266,5 +275,7 @@ func newHandlers(product map[string]ActionHandler, cfg HandlerConfig, contracts 
 		}
 		byType[name] = handler
 	}
-	return Handlers{byType: byType, tripleWrites: cfg.TripleWrites, targets: targets}, nil
+	return Handlers{
+		byType: byType, tripleWrites: cfg.TripleWrites, lifecycleActions: cfg.LifecycleActions, targets: targets,
+	}, nil
 }

@@ -73,6 +73,7 @@ type ruleOutputs struct {
 	kv         kvWriter
 	triples    graphWriter                    // nil with triple writes off
 	reconciler projection.PredicateReconciler // nil when the set holds no projection contracts
+	lifecycle  LifecycleManager               // nil with lifecycle actions off
 }
 
 func (o *ruleOutputs) Publish(ctx context.Context, subject string, data []byte) error {

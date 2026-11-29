@@ -11,13 +11,15 @@ import (
 
 // executorDeps are what the executor's outputs send through: the publisher,
 // the KV writer, the triple writer exactly when the handler set writes
-// triples, and the predicate reconciler exactly when the set holds projection
-// contracts.
+// triples, the predicate reconciler exactly when the set holds projection
+// contracts, and the lifecycle manager exactly when the set has lifecycle
+// actions on.
 type executorDeps struct {
 	publisher  publisher
 	kv         kvWriter
 	triples    graphWriter
 	reconciler projection.PredicateReconciler
+	lifecycle  LifecycleManager
 }
 
 // actionExecutor runs one action of one rule through the handler its type has
@@ -32,7 +34,8 @@ type actionExecutor struct {
 // NewHandlers did not build, no publisher, no KV writer, and a set and its
 // writers that disagree: triple writes on with no triple writer, or a triple
 // writer with them off; projection contracts with no predicate reconciler, or
-// a reconciler with none. The KV writer is required so that an update_kv
+// a reconciler with none; lifecycle actions on with no lifecycle manager, or
+// a manager with them off. The KV writer is required so that an update_kv
 // action never succeeds having written nothing; a composition that holds
 // contracts and never hands over the reconciler fails here, before any rule
 // fires.
@@ -55,6 +58,10 @@ func newActionExecutor(h Handlers, deps executorDeps) (*actionExecutor, error) {
 		return refuse("the handler set holds projection contracts and no predicate reconciler is given")
 	case h.targets == nil && deps.reconciler != nil:
 		return refuse("a predicate reconciler is given and the handler set holds no projection contracts")
+	case h.lifecycleActions && deps.lifecycle == nil:
+		return refuse("the handler set has lifecycle actions on and no lifecycle manager is given")
+	case !h.lifecycleActions && deps.lifecycle != nil:
+		return refuse("a lifecycle manager is given and the handler set was built with lifecycle actions off")
 	}
 	return &actionExecutor{handlers: h, deps: deps}, nil
 }
@@ -81,6 +88,7 @@ func (e *actionExecutor) run(ctx context.Context, ruleID string, a loadedAction,
 	out := &ruleOutputs{
 		ruleID: ruleID, capKey: a.key,
 		publisher: e.deps.publisher, kv: e.deps.kv, triples: e.deps.triples, reconciler: e.deps.reconciler,
+		lifecycle: e.deps.lifecycle,
 	}
 	if err := handler.Run(ctx, a.Action, ec, out); err != nil {
 		return fmt.Errorf("rule %q: %s action: %w", ruleID, a.Type, err)

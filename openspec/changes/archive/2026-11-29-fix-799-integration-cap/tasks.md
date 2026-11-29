@@ -14,5 +14,5 @@ Gates per step: `task verify` on a clean tree at its commit.
 
 ## 3. Land
 
-- [ ] 3.1 After the approving review record: sync `openspec/specs/merge-gate/` and archive the change in one
+- [x] 3.1 After the approving review record: sync `openspec/specs/merge-gate/` and archive the change in one
   documents-only commit. Accept: `task spec:check`.

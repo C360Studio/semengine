@@ -42,9 +42,9 @@ type DecodeFunc[T any] func(key string, value []byte, meta EntryMeta) (decoded T
 // WatchAll must return on its own. The context Run passes it ends when Run's
 // context ends, but not while WatchAll runs, on neither a cancel nor a
 // deadline, so a WatchAll that waits for that context to end holds Run until
-// it returns; Run does not bound that wait. In a jetstream.KeyValue's WatchAll
-// only the consumer-create request has nats.go's request timeout; a client
-// trace handler that runs after its reply is not bounded.
+// it returns; Run does not bound that wait. The consumer-create request has a
+// five-second timeout by default. A synchronous trace callback can still delay
+// `WatchAll` after the reply.
 type WatcherSource interface {
 	WatchAll(ctx context.Context, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error)
 }

@@ -29,9 +29,9 @@ added to nats.go inside the window makes it common: **17 of 200 Runs** returned 
   the open runs, and returns it with the function that ends it.
 - `graphview.View.Run` opens its watch through `kvwatch.Open`. A `Run` whose context ends during `WatchAll` now
   waits for `WatchAll` to return, then ends the watch. This code does not bound that wait: the opener must finish
-  on its own, without relying on the caller's cancel or deadline. In nats.go's `jetstream.KeyValue` only the
-  consumer-create request has a timeout (nats.go's, 5 s by default). The time to open comes before, and is not
-  part of, the `kvwatch.DrainBudget` drain that follows the watcher's `Stop`.
+  on its own, without relying on the caller's cancel or deadline. The consumer-create request has a five-second
+  timeout by default. A synchronous trace callback can still delay `WatchAll` after the reply. The time to open
+  comes before, and is not part of, the `kvwatch.DrainBudget` drain that follows the watcher's `Stop`.
 - **The cancellation behavior of `pkg/graphview`'s public interface changes; its exported names and signatures do
   not.** The context `Run` passes to a `WatcherSource`'s `WatchAll` no longer ends while that call runs, so a source
   that waits on `ctx.Done()` holds `Run` until it returns. The `WatcherSource` doc comment and the package README
@@ -49,11 +49,11 @@ Approving accepts the recommended option of each decision unless you name anothe
   `service`); a follow-up issue lists each call for `kvwatch.Open`. The other option is adopting it in all of them
   here, a larger PR while every other merge waits on this flake.
 - **A stop during the open waits for the opener to finish on its own** (recommended). `WatchAll` no longer gets the
-  caller's cancel or deadline while it runs, so every `WatcherSource` must return without them. In nats.go's KV
-  handle only the consumer-create request has a timeout; a source that waits on `ctx.Done()` holds `Run` that long.
-  That wait belongs to the opener and is not part of `kvwatch.DrainBudget`, which counts only from the watcher's
-  `Stop`. The other option, keeping the open cancellable, leaves the window open; closing it then needs a nats.go
-  change upstream.
+  caller's cancel or deadline while it runs, so every `WatcherSource` must return without them. The consumer-create
+  request has a five-second timeout by default. A synchronous trace callback can still delay `WatchAll` after the
+  reply. A source that waits on `ctx.Done()` holds `Run` that long. That wait belongs to the opener and is not part of
+  `kvwatch.DrainBudget`, which counts only from the watcher's `Stop`. The other option, keeping the open cancellable,
+  leaves the window open; closing it then needs a nats.go change upstream.
 - **A connection that closes inside the same window stays a known path.** It can leave the update channel open;
   `kvwatch.Stop` bounds the drain with `DrainBudget` after the watcher's own `Stop` returns and reports
   `kvwatch.ErrDeliveryOpen`, as its doc comment, the package README and the repository map say. Nothing in this

@@ -30,11 +30,9 @@ var ErrDeliveryOpen = errors.New("kvwatch: the watch's delivery did not close af
 // reproduces that against nats.go with one yield added in the window.
 //
 // Because neither ctx's cancellation nor its deadline reaches open, ending ctx does not cut a slow
-// open short, and Open does not bound it: open must return on its own. In a nats.go KV Watch only
-// the consumer-create request has a timeout when the context has no deadline (jsm.go:1843-1847,
-// 5 s by default; nats.go's setting, read at v1.55.0, not promised); a client trace's
-// ResponseReceived handler then runs before Watch returns (js.go:3711-3729), unbounded. The time
-// open takes is not part of Stop's DrainBudget, which counts from the watcher's own Stop. ctx's
+// open short, and Open does not bound it: open must return on its own. The consumer-create
+// request has a five-second timeout by default. A synchronous trace callback can still delay
+// `WatchAll` after the reply. The time open takes is not part of Stop's DrainBudget, which counts from the watcher's own Stop. ctx's
 // deadline, if it has one, ends the watch only once open has returned. Open refuses a nil context,
 // and returns ctx's error without calling open when ctx has already ended. The caller calls the
 // returned function once it is done with the watch, before or after Stop.

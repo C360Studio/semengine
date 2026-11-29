@@ -534,8 +534,9 @@ func coerceToInt(v interface{}) (int, error) {
 // stateFields / messageFields paths may pass any slice or a single
 // value; anything else is refused loudly.
 func arrayLen(fieldValue interface{}) (int, error) {
-	if arr, ok := asList(fieldValue); ok {
-		return len(arr), nil
+	// Counting needs no copy of the items, unlike asList.
+	if rv := reflect.ValueOf(fieldValue); rv.Kind() == reflect.Slice {
+		return rv.Len(), nil
 	}
 	switch fieldValue.(type) {
 	case nil:

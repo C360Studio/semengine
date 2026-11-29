@@ -68,6 +68,18 @@ func TestGoSlicesAreLists(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "not_in []float64 with the number absent from the list",
+			msg:  MessageFields{"level": 2},
+			cond: ConditionExpression{Field: "$message.level", Operator: OpNotIn, Value: []float64{1, 3}},
+			want: true,
+		},
+		{
+			name: "not_in []float64 with the number in the list",
+			msg:  MessageFields{"level": 2},
+			cond: ConditionExpression{Field: "$message.level", Operator: OpNotIn, Value: []float64{1, 2}},
+			want: false,
+		},
+		{
 			name: "between []int inside the range",
 			msg:  MessageFields{"celsius": 20},
 			cond: ConditionExpression{Field: "$message.celsius", Operator: OpBetween, Value: []int{10, 30}},
@@ -98,6 +110,14 @@ func TestGoSlicesAreLists(t *testing.T) {
 			want:     true,
 			jsonMsg:  MessageFields{"tags": []interface{}{"urgent", "late"}},
 			jsonWant: true,
+		},
+		{
+			name:     "array_contains on a []string message field misses an absent item",
+			msg:      MessageFields{"tags": []string{"urgent", "late"}},
+			cond:     ConditionExpression{Field: "$message.tags", Operator: OpArrayContains, Value: "early"},
+			want:     false,
+			jsonMsg:  MessageFields{"tags": []interface{}{"urgent", "late"}},
+			jsonWant: false,
 		},
 		{
 			name:     "array_contains on a []byte field reads each byte",

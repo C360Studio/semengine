@@ -4,7 +4,7 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 1. Approve
 
-- [ ] 1.1 The owner fills `Approved-by:`.
+- [x] 1.1 The owner fills `Approved-by:`. Under hold-my-beer the judge ruled instead: `Judged-by:` in `proposal.md`.
 
 ## 2. Change
 
@@ -21,4 +21,4 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 3. Land
 
-- [ ] 3.1 Archive the change as the PR's last content commit. Check: `task spec:check`.
+- [x] 3.1 Archive the change as the PR's last content commit. Check: `task spec:check`.

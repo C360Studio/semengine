@@ -1,13 +1,16 @@
 package rule
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/c360studio/semengine/pkg/errs"
@@ -41,8 +44,12 @@ func runLifecycle(ctx context.Context, actionType string, a Action, ec *Executio
 	if manager == nil {
 		return refuse(noLifecycleManagerText)
 	}
+	// Numbers decode as json.Number, so a set value keeps its digits until
+	// the field it is assigned to says how many it can hold.
 	var body lifecycleBody
-	if err := json.Unmarshal(a.Body, &body); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(a.Body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&body); err != nil {
 		return errs.Classified(errs.ErrorInvalid, err)
 	}
 	if ec.EntityID == "" {
@@ -222,22 +229,105 @@ func assignLiteral(target reflect.Value, name string, raw any) error {
 		target.SetZero()
 		return nil
 	}
+	if numericKind(target) {
+		if number, ok := numberText(raw); ok {
+			return assignNumber(target, name, number)
+		}
+	}
+	if number, ok := raw.(json.Number); ok {
+		// A field that is not numeric takes a number as a float64, as JSON
+		// decoding gives one.
+		f, err := number.Float64()
+		if err != nil {
+			return setError("field %q: %s is not a number a field can hold", name, number)
+		}
+		raw = f
+	}
 	src := reflect.ValueOf(raw)
 	if src.Type().AssignableTo(target.Type()) {
 		target.Set(src)
 		return nil
 	}
-	if numericKind(target) && numericKind(src) {
-		target.Set(src.Convert(target.Type()))
-		return nil
-	}
 	return setError("field %q: cannot assign %v to %v", name, src.Type(), target.Type())
 }
 
-func addToNumeric(target reflect.Value, name string, delta int64) error {
+// numberText returns raw's digits when raw is a number.
+func numberText(raw any) (string, bool) {
+	if number, ok := raw.(json.Number); ok {
+		return string(number), true
+	}
+	if numericKind(reflect.ValueOf(raw)) {
+		return fmt.Sprint(raw), true
+	}
+	return "", false
+}
+
+// assignNumber assigns the number written as text to the numeric field
+// target. An integer field drops a fraction's fractional part; a value past
+// the field's range fails and leaves the field as it was.
+func assignNumber(target reflect.Value, name, text string) error {
+	refuse := func() error { return setError("field %q: %s does not fit a %v field", name, text, target.Type()) }
 	switch target.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		target.SetInt(target.Int() + delta)
+		i, err := strconv.ParseInt(text, 10, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			return refuse()
+		}
+		if err != nil {
+			// Not an integer as written, such as 2.7 or 1e3.
+			f, ferr := strconv.ParseFloat(text, 64)
+			// 2^63 is exactly a float64; every int64 is below it.
+			if ferr != nil || math.IsNaN(f) || math.Trunc(f) >= 1<<63 || math.Trunc(f) < -(1<<63) {
+				return refuse()
+			}
+			i = int64(math.Trunc(f))
+		}
+		if target.OverflowInt(i) {
+			return refuse()
+		}
+		target.SetInt(i)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		u, err := strconv.ParseUint(text, 10, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			return refuse()
+		}
+		if err != nil {
+			// Not an unsigned integer as written, such as 2.7, 1e3 or -1.
+			f, ferr := strconv.ParseFloat(text, 64)
+			// 2^64 is exactly a float64; every uint64 is below it.
+			if ferr != nil || math.IsNaN(f) || f < 0 || math.Trunc(f) >= 1<<64 {
+				return refuse()
+			}
+			u = uint64(math.Trunc(f))
+		}
+		if target.OverflowUint(u) {
+			return refuse()
+		}
+		target.SetUint(u)
+	case reflect.Float32, reflect.Float64:
+		f, err := strconv.ParseFloat(text, target.Type().Bits())
+		if err != nil {
+			return refuse()
+		}
+		target.SetFloat(f)
+	default:
+		return refuse()
+	}
+	return nil
+}
+
+func addToNumeric(target reflect.Value, name string, delta int64) error {
+	refuse := func() error {
+		return setError("field %q: %v %+d does not fit a %v field", name, target.Interface(), delta, target.Type())
+	}
+	switch target.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		current := target.Int()
+		next := current + delta
+		if (delta > 0 && next < current) || (delta < 0 && next > current) || target.OverflowInt(next) {
+			return refuse()
+		}
+		target.SetInt(next)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		current := target.Uint()
 		if delta < 0 {
@@ -249,7 +339,11 @@ func addToNumeric(target reflect.Value, name string, delta int64) error {
 			target.SetUint(current - uint64(-delta))
 			return nil
 		}
-		target.SetUint(current + uint64(delta))
+		next := current + uint64(delta)
+		if next < current || target.OverflowUint(next) {
+			return refuse()
+		}
+		target.SetUint(next)
 	case reflect.Float32, reflect.Float64:
 		target.SetFloat(target.Float() + float64(delta))
 	default:

@@ -88,6 +88,71 @@ func TestLifecycleActions(t *testing.T) {
 		assert.Equal(t, uint32(0), e.lifecycle.participants[id].UCounter)
 	})
 
+	// A number is assigned only when the field holds it: a fraction drops its
+	// fractional part, and a value past the field's range stops the
+	// transition with nothing applied.
+	for _, tc := range []struct {
+		name, set string
+		counter   int
+		uCounter  uint32
+	}{
+		{"the largest uint32", `{"u_counter": 4294967295}`, 0, 4294967295},
+		{"the largest int, to the digit", `{"counter": 9223372036854775807}`, 9223372036854775807, 0},
+		{"an integer past 2^53, to the digit", `{"counter": 9007199254740993}`, 9007199254740993, 0},
+		{"a fraction, truncated", `{"counter": 2.7, "u_counter": {"op": "set", "value": 3.9}}`, 2, 3},
+		{"the smallest int", `{"counter": -9223372036854775808}`, -9223372036854775808, 0},
+	} {
+		t.Run("set assigns "+tc.name, func(t *testing.T) {
+			e, id := setup(t, "m-n", "planning", nil)
+			err := run(t, e, `{"type": "lifecycle_transition", "workflow": "mission", "phase": "flying",
+			  "set": `+tc.set+`}`, &ExecutionContext{EntityID: id})
+			require.NoError(t, err)
+			p := e.lifecycle.participants[id]
+			assert.Equal(t, tc.counter, p.Counter)
+			assert.Equal(t, tc.uCounter, p.UCounter)
+			assert.Equal(t, "flying", p.phase)
+		})
+	}
+	for _, tc := range []struct{ name, set, field string }{
+		{"one past the largest uint32", `{"u_counter": 4294967296}`, "u_counter"},
+		{"a typed value past the largest uint32", `{"u_counter": {"op": "set", "value": 4294967296}}`, "u_counter"},
+		{"a negative number into an unsigned field", `{"u_counter": -1}`, "u_counter"},
+		{"a negative fraction into an unsigned field", `{"u_counter": -0.5}`, "u_counter"},
+		{"one past the largest int", `{"counter": 9223372036854775808}`, "counter"},
+		{"one below the smallest int", `{"counter": -9223372036854775809}`, "counter"},
+		{"a huge exponent into an int", `{"counter": 1e300}`, "counter"},
+	} {
+		t.Run("set refuses "+tc.name, func(t *testing.T) {
+			e, id := setup(t, "m-o", "planning", func(p *fakeParticipant) { p.Counter, p.UCounter = 5, 3 })
+			err := run(t, e, `{"type": "lifecycle_transition", "workflow": "mission", "phase": "flying",
+			  "set": `+tc.set+`}`, &ExecutionContext{EntityID: id})
+			requireInvalidNaming(t, err, `"`+tc.field+`"`)
+			assert.Equal(t, fakeParticipant{entityID: id, workflow: "mission", phase: "planning", Counter: 5, UCounter: 3},
+				*e.lifecycle.participants[id], "nothing is applied")
+		})
+	}
+	for _, tc := range []struct {
+		name, set string
+		adjust    func(*fakeParticipant)
+		field     string
+	}{
+		{"an increment past the largest uint32", `{"u_counter": {"op": "increment"}}`,
+			func(p *fakeParticipant) { p.UCounter = 4294967295 }, "u_counter"},
+		{"an increment past the largest int", `{"counter": {"op": "increment"}}`,
+			func(p *fakeParticipant) { p.Counter = 9223372036854775807 }, "counter"},
+		{"a decrement past the smallest int", `{"counter": {"op": "decrement"}}`,
+			func(p *fakeParticipant) { p.Counter = -9223372036854775808 }, "counter"},
+	} {
+		t.Run("set refuses "+tc.name, func(t *testing.T) {
+			e, id := setup(t, "m-p", "planning", tc.adjust)
+			want := *e.lifecycle.participants[id]
+			err := run(t, e, `{"type": "lifecycle_transition", "workflow": "mission", "phase": "flying",
+			  "set": `+tc.set+`}`, &ExecutionContext{EntityID: id})
+			requireInvalidNaming(t, err, `"`+tc.field+`"`)
+			assert.Equal(t, want, *e.lifecycle.participants[id], "nothing is applied")
+		})
+	}
+
 	// A field rules may not write: the identity, the phase, and a field the
 	// workflow does not let operators write. Each is refused before anything
 	// moves.

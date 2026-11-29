@@ -68,6 +68,10 @@ func TestNaNInListOperators(t *testing.T) {
 		{"5 in [NaN, 5]", operatorIn, 5, []any{nan, 5}, true},
 		{"5 not_in [NaN, 5]", operatorNotIn, 5, []any{nan, 5}, false},
 		{"5 not_in [NaN]", operatorNotIn, 5, []any{nan}, true},
+		// A slice built in Go is a list too; its NaN entries match nothing.
+		{"5 in []float64{NaN, 5}", operatorIn, 5, []float64{nan, 5}, true},
+		{"NaN in []float64{NaN}", operatorIn, nan, []float64{nan}, false},
+		{"[]float64{NaN} contains NaN", operatorArrayContains, []float64{nan}, nan, false},
 		{"[NaN] contains NaN", operatorArrayContains, []any{nan}, nan, false},
 		{"[5] contains NaN", operatorArrayContains, []any{5}, nan, false},
 		{"[NaN, 5] contains 5", operatorArrayContains, []any{nan, 5}, 5, true},

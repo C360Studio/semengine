@@ -30,7 +30,8 @@ added to nats.go inside the window makes it common: **17 of 200 Runs** returned 
 - `graphview.View.Run` opens its watch through `kvwatch.Open`. Ending `Run`'s context during `WatchAll` now lets
   `WatchAll` finish (a consumer-create request; nats.go bounds it with its own 5 s request wait), then ends the watch.
 - Tests: `TestRunStoppedWhileItsWatchOpens` (integration, real nats.go) and three `kvwatch.Open` unit tests, each
-  shown able to fail.
+  shown able to fail. Two tests whose fake watch waited for its context to end during the open
+  (`TestRunJoinsWatcherAcquisition`, `TestVectorCacheRunLeavesNoWatchDelivery`) now wait on the test instead.
 
 ## Decisions you are making by approving
 

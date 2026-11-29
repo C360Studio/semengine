@@ -209,11 +209,12 @@ func requireRefusal(t *testing.T, reply []byte, err error, class errs.ErrorClass
 }
 
 // spyOnEntityVerb watches every request the entity verb receives, on the connection every component
-// here shares. The returned check fails if one arrived. It sends a marker on the same connection
+// here shares. The returned check fails if one arrived. It publishes a marker on the same connection
 // and reads what the spy saw first: NATS orders one connection's messages, so a request graph-query
 // sent before it replied reaches the spy before the marker. That order is shown at the pinned
 // versions by TestEntityByAlias, which fails through this spy when graph-query sends a request it
-// must not; across versions it is not promised here. The marker is refused, which nothing reads.
+// must not; across versions it is not promised here. The marker is published, not requested: a
+// request nothing answers would wait out its whole timeout.
 func spyOnEntityVerb(t *testing.T, client *natsclient.Client) func() {
 	t.Helper()
 	subject := verbRow(t, graph.ResponderGraphIngest, "entity").Subject
@@ -225,7 +226,9 @@ func spyOnEntityVerb(t *testing.T, client *natsclient.Client) func() {
 	return func() {
 		t.Helper()
 		const marker = `{"id":"spy-marker"}`
-		_, _ = client.RequestClassified(t.Context(), subject, []byte(marker), requestTimeout)
+		if err := client.Publish(t.Context(), subject, []byte(marker)); err != nil {
+			t.Fatalf("publish the marker to %s: %v", subject, err)
+		}
 		if got := <-seen; string(got) != marker {
 			t.Errorf("the entity verb received %q, want no request", got)
 		}

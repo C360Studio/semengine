@@ -139,6 +139,11 @@ Go assignment keeps the compiled pattern; a copy made through JSON does not, and
 
 `in` and `not_in` need a list value; anything else is an evaluation error.
 
+A list is a JSON array or, in a condition or field built in Go, a slice of any element type: `[]string`,
+`[]float64` and `[]byte` are lists, as is the `[]interface{}` a JSON decode makes. This holds wherever a list is read:
+the value of `in`, `not_in` and `between`, the field of `array_contains` and the `length_*` operators, and a
+`transition`'s `from`.
+
 The `length_*` operators and `array_contains` read every triple carrying the predicate, so a join can count the
 completion triples its children stamp on a parent:
 

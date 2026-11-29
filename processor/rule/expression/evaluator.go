@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -332,10 +333,28 @@ func (e *Evaluator) evaluateTransition(entityState *gtypes.EntityState, stateFie
 
 // normalizeToSlice converts a value that may be a single item or a slice into []interface{}.
 func normalizeToSlice(v interface{}) []interface{} {
-	if arr, ok := v.([]interface{}); ok {
+	if arr, ok := asList(v); ok {
 		return arr
 	}
 	return []interface{}{v}
+}
+
+// asList reads v as a list when it is a slice of any element type: the
+// []interface{} a JSON decode makes, or a slice built in Go such as []string,
+// []float64 or []byte. It returns false for anything that is not a slice.
+func asList(v interface{}) ([]interface{}, bool) {
+	if arr, ok := v.([]interface{}); ok {
+		return arr, true
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Slice {
+		return nil, false
+	}
+	arr := make([]interface{}, rv.Len())
+	for i := range arr {
+		arr[i] = rv.Index(i).Interface()
+	}
+	return arr, true
 }
 
 // fieldValue returns the object of the entity's first triple carrying the
@@ -447,7 +466,7 @@ func operatorEndsWith(fieldValue, compareValue interface{}) (bool, error) {
 }
 
 func operatorIn(fieldValue, compareValue interface{}) (bool, error) {
-	arr, ok := compareValue.([]interface{})
+	arr, ok := asList(compareValue)
 	if !ok {
 		return false, fmt.Errorf("in operator requires array value, got %T", compareValue)
 	}
@@ -468,7 +487,7 @@ func operatorNotIn(fieldValue, compareValue interface{}) (bool, error) {
 }
 
 func operatorBetween(fieldValue, compareValue interface{}) (bool, error) {
-	arr, ok := compareValue.([]interface{})
+	arr, ok := asList(compareValue)
 	if !ok || len(arr) != 2 {
 		return false, fmt.Errorf("between operator requires array of [min, max], got %T", compareValue)
 	}
@@ -512,16 +531,16 @@ func coerceToInt(v interface{}) (int, error) {
 
 // arrayLen returns the length of a field value resolved via
 // fieldValues. The resolver returns []interface{}, but
-// stateFields / messageFields paths may pass other shapes — handle
-// the common ones loudly.
+// stateFields / messageFields paths may pass any slice or a single
+// value; anything else is refused loudly.
 func arrayLen(fieldValue interface{}) (int, error) {
-	switch v := fieldValue.(type) {
+	// Counting needs no copy of the items, unlike asList.
+	if rv := reflect.ValueOf(fieldValue); rv.Kind() == reflect.Slice {
+		return rv.Len(), nil
+	}
+	switch fieldValue.(type) {
 	case nil:
 		return 0, nil
-	case []interface{}:
-		return len(v), nil
-	case []string:
-		return len(v), nil
 	case string:
 		// A single scalar triple Object that arrived through the
 		// non-array resolution path. Length-of-one semantics so a

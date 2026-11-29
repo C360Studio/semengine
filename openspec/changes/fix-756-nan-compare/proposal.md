@@ -1,6 +1,7 @@
 # Proposal: fix-756-nan-compare
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:673970ec4491
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: `rule-conditions`
 states no comparison rule today, and the behaviour is documented in `processor/rule/docs/conditions.md`. Closes #756.

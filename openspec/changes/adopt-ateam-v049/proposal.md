@@ -6,20 +6,24 @@ Track: quick (one capability, `harness-boundaries`; one requirement modified, th
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- The coordinator and judge files ateam now writes are carried unused; recommended: no coordinator runs and
-  `hold_my_beer` stays off, so every gate stays yours.
+- Hold-my-beer mode is on (`"hold_my_beer": true`), so a coordinator runs alpha.9 and a judge, not you, approves
+  proposals, rules design and developer questions, a third rejection, milestone scope and order, and
+  `status:needs-decision` issues; gate-file changes and releases still stop for you.
+- Judges and coordinators run at the frontier tier, `high` effort, as ateam's defaults say; with `cross_provider` on, a
+  judge ruling on Claude's work is Codex (`gpt-6-astra`), and Fable stays out of the loop.
 - An OpenSpec change is archived after the approving review, not before ready; recommended: yes, as v0.4.7 does on
   GitHub, so archiving no longer needs a second review.
 - A PR's `reviewed-by:` line names only the review record's run; recommended: yes, since the v0.4.9 merge check fails
   any other text there.
-- Milestones get no `Order:` lines yet; recommended: leave them, `ateam state next` then reports them unordered.
+- This PR writes no milestone `Order:` lines; the coordinator's first alpha.9 run puts the order to a judge.
 
 ## Why
 
 SemEngine pins ateam v0.4.5; v0.4.9 was released on 2026-11-29 (issue #785 lists every change from v0.4.6 to v0.4.9
-against `main`). The owner asked for the pin before alpha.9 starts (Enjoy, 2026-11-29). Nothing on `main` turns red:
-we set `ATEAM_REQUIRED_CHECKS` ourselves, so v0.4.9's `Gate files` pin does not apply; our recent `reviewed-by:` lines
-match their records; there is no open change, and no `Judged-by:` line.
+against `main`). The owner asked for the pin before alpha.9 starts, and to finish alpha.9 in hold-my-beer mode, which
+ateam built from the process SemEngine runs by hand (Enjoy, 2026-11-29). Nothing on `main` turns red: we set
+`ATEAM_REQUIRED_CHECKS` ourselves, so v0.4.9's `Gate files` pin does not apply; our recent `reviewed-by:` lines match
+their records; there is no open change, and no `Judged-by:` line.
 
 Approved-by:
 
@@ -34,8 +38,12 @@ Approved-by:
   approval on GitHub) wording and says `reviewed-by:` names the record's run; `AGENTS.md` and `.agents/rules-index.md`
   follow where a row says archive is the last content commit; the preflight skill and `openspec/config.yaml` take
   v0.4.9's template changes merged with ours.
+- Hold-my-beer: `.agents/review-policy.json` sets `"hold_my_beer": true`; `AGENTS.md` (Roles, Working here) and
+  `.agents/protocol.md` say a judge may rule the gates the coordinator contract lists and records `Judged-by:`, never
+  `Approved-by:`, with one new rule row in `AGENTS.md` and `.agents/rules-index.md`; `.agents/README.md` names the
+  coordinator and judge model and effort.
 
-Not taken: coordinator use, `hold_my_beer`, milestone `Order:` lines, a `gate-files.yml` workflow.
+Not taken: milestone `Order:` lines, a `gate-files.yml` workflow.
 
 ## Capabilities
 
@@ -44,6 +52,6 @@ Not taken: coordinator use, `hold_my_beer`, milestone `Order:` lines, a `gate-fi
 ## Impact
 
 - `.github/workflows/{ci,merge-check}.yml`, `internal/harness/toolcheck/mergegate_test.go`, `Taskfile.yml`,
-  `.agents/{ateam.json,README.md,protocol.md,rules-index.md}`, `AGENTS.md`, `.agents/contracts/`, `.agents/skills/`,
+  `.agents/{ateam.json,README.md,protocol.md,rules-index.md,review-policy.json}`, `AGENTS.md`, `.agents/contracts/`, `.agents/skills/`,
   `.claude/skills/coordinate/`, `.gemini/commands/coordinate.toml`, `openspec/config.yaml`, the spec.
 - No open PR overlaps (the five open Dependabot PRs touch no ateam file). Closes #785.

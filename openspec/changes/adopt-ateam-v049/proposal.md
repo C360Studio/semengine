@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v049
 
-Track: quick (one capability, `harness-boundaries`; one requirement modified, the pin).
+Track: design (two capabilities, `harness-boundaries` and `merge-gate`; one requirement modified in each).
 
 ## Decisions you are making by approving
 
@@ -16,6 +16,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - A PR's `reviewed-by:` line names only the review record's run; recommended: yes, since the v0.4.9 merge check fails
   any other text there.
 - This PR writes no milestone `Order:` lines; the coordinator's first alpha.9 run puts the order to a judge.
+- A PR that changes only `.claude/skills/review-pr/` needs a review record, as the v0.4.9 merge check requires; the
+  `merge-gate` spec says so.
 
 ## Why
 
@@ -25,7 +27,7 @@ ateam built from the process SemEngine runs by hand (Enjoy, 2026-11-29). Nothing
 `ATEAM_REQUIRED_CHECKS` ourselves, so v0.4.9's `Gate files` pin does not apply; our recent `reviewed-by:` lines match
 their records; there is no open change, and no `Judged-by:` line.
 
-Approved-by: Coby Leuschke (2026-11-29) sha256:d1e8ec69ae19
+Approved-by:
 
 ## What Changes
 
@@ -43,15 +45,15 @@ Approved-by: Coby Leuschke (2026-11-29) sha256:d1e8ec69ae19
   `Approved-by:`, with one new rule row in `AGENTS.md` and `.agents/rules-index.md`; `.agents/README.md` names the
   coordinator and judge model and effort.
 
-Not taken: milestone `Order:` lines, a `gate-files.yml` workflow.
-
 ## Capabilities
 
 - Modified `harness-boundaries` (ateam doctor gates verify: pin `v0.4.9`).
+- Modified `merge-gate` (the merge check is ateam review gate at the pin: the documents-only scenario names
+  `.claude/skills/review-pr/`).
 
 ## Impact
 
 - `.github/workflows/{ci,merge-check}.yml`, `internal/harness/toolcheck/mergegate_test.go`, `Taskfile.yml`,
   `.agents/{ateam.json,README.md,protocol.md,rules-index.md,review-policy.json}`, `AGENTS.md`, `.agents/contracts/`, `.agents/skills/`,
-  `.claude/skills/coordinate/`, `.gemini/commands/coordinate.toml`, `openspec/config.yaml`, the spec.
+  `.claude/skills/coordinate/`, `.gemini/commands/coordinate.toml`, `openspec/config.yaml`, both specs.
 - No open PR overlaps (the five open Dependabot PRs touch no ateam file). Closes #785.

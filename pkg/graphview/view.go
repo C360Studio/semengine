@@ -38,6 +38,12 @@ type DecodeFunc[T any] func(key string, value []byte, meta EntryMeta) (decoded T
 
 // WatcherSource is the narrow method set the view needs from a KV bucket.
 // jetstream.KeyValue satisfies it; unit tests inject a deterministic fake.
+//
+// WatchAll must return on its own. The context Run passes it ends when Run's
+// context ends, but not while WatchAll runs, on neither a cancel nor a
+// deadline, so a WatchAll that waits for that context to end holds Run until
+// it returns; Run does not bound that wait. A jetstream.KeyValue returns within
+// nats.go's own request timeout.
 type WatcherSource interface {
 	WatchAll(ctx context.Context, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error)
 }
@@ -195,8 +201,9 @@ func New[T any](source WatcherSource, decode DecodeFunc[T], opts ...Option) (*Vi
 // replacement is a new view.
 //
 // Run watches under a context that ends when ctx ends but not while WatchAll
-// runs (kvwatch.Open), so ending ctx does not cut a WatchAll short; Run reads
-// the watch and the tick window itself. Ending ctx is a stop: reads and attaches return
+// runs (kvwatch.Open), so ending ctx does not cut a WatchAll short: Run waits
+// for it to return (WatcherSource). Run reads the watch and the tick window
+// itself. Ending ctx is a stop: reads and attaches return
 // ErrViewStopped, every attached subscription closes with ErrViewStopped,
 // OnWatcherLost does not fire, and Run returns ctx.Err(). Ending the watch's
 // context closes its update channel too (measured at nats.go v1.54.0; not

@@ -2,8 +2,8 @@
 
 Approved-by:
 
-Track: `quick`. One capability changes (`graph-view-subscription`, a scenario and one sentence added to an existing
-requirement); no `design.md`. Closes #804.
+Track: `quick`. One capability changes (`graph-view-subscription`: one existing requirement's text and two new
+scenarios); no `design.md`. Closes #804.
 
 ## Why
 
@@ -27,11 +27,17 @@ added to nats.go inside the window makes it common: **17 of 200 Runs** returned 
 
 - `internal/kvwatch` gains `Open`: it opens a watch under a context that ends when the caller's ends, but not while
   the open runs, and returns it with the function that ends it.
-- `graphview.View.Run` opens its watch through `kvwatch.Open`. Ending `Run`'s context during `WatchAll` now lets
-  `WatchAll` finish (a consumer-create request; nats.go bounds it with its own 5 s request wait), then ends the watch.
-- Tests: `TestRunStoppedWhileItsWatchOpens` (integration, real nats.go) and three `kvwatch.Open` unit tests, each
-  shown able to fail. Two tests whose fake watch waited for its context to end during the open
-  (`TestRunJoinsWatcherAcquisition`, `TestVectorCacheRunLeavesNoWatchDelivery`) now wait on the test instead.
+- `graphview.View.Run` opens its watch through `kvwatch.Open`. A `Run` whose context ends during `WatchAll` now
+  waits for `WatchAll` to return, then ends the watch. This code does not bound that wait: the opener must finish
+  on its own, without relying on the caller's cancel or deadline. nats.go's `jetstream.KeyValue` does, within
+  nats.go's own request timeout (5 s by default, nats.go's setting). The time to open comes before, and is not
+  part of, the `kvwatch.DrainBudget` drain that follows the watcher's `Stop`.
+- **The cancellation behavior of `pkg/graphview`'s public interface changes; its exported names and signatures do
+  not.** The context `Run` passes to a `WatcherSource`'s `WatchAll` no longer ends while that call runs, so a source
+  that waits on `ctx.Done()` holds `Run` until it returns. The `WatcherSource` doc comment and the package README
+  say so. `kvwatch.Open` is internal, and the caller still owns the connection.
+- Tests: `TestRunStoppedWhileItsWatchOpens` (integration) and three `kvwatch.Open` unit tests, each shown able to
+  fail. Two fakes that waited on the watch's context during the open now wait on the test instead.
 
 ## Decisions you are making by approving
 
@@ -42,9 +48,13 @@ Approving accepts the recommended option of each decision unless you name anothe
   `graph/readiness`, `natsclient`, `natsclient/storagereport`, `pkg/lifecycle`, `processor/graph-ingest`,
   `service`); a follow-up issue lists each call for `kvwatch.Open`. The other option is adopting it in all of them
   here, a larger PR while every other merge waits on this flake.
-- **A stop during the open waits for the open to finish** (recommended): the watch's consumer-create request is no
-  longer cut short by the caller's context, so a stop can wait for that one reply, at most nats.go's 5 s request
-  wait. The other option, keeping the open cancellable, leaves the window open; closing it then needs a nats.go
+- **A stop during the open waits for the opener to finish on its own** (recommended). `WatchAll` no longer gets the
+  caller's cancel or deadline while it runs, so every `WatcherSource` must return without them. nats.go's KV handle
+  does, within its own request timeout; a source that waits on `ctx.Done()` holds `Run` for as long as it waits.
+  That wait belongs to the opener and is not part of `kvwatch.DrainBudget`, which counts only from the watcher's
+  `Stop`. The other option, keeping the open cancellable, leaves the window open; closing it then needs a nats.go
   change upstream.
-- **A connection that closes inside the same window stays a known path**, still bounded by `DrainBudget` and stated
-  in `kvwatch.Stop`'s doc comment; nothing in this repository can install nats.go's handler sooner.
+- **A connection that closes inside the same window stays a known path.** It can leave the update channel open;
+  `kvwatch.Stop` bounds the drain with `DrainBudget` after the watcher's own `Stop` returns and reports
+  `kvwatch.ErrDeliveryOpen`, as its doc comment, the package README and the repository map say. Nothing in this
+  repository can install nats.go's handler sooner.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/vocabulary"
 )
@@ -107,6 +108,12 @@ func (h builtinHandler) Check(a Action) error {
 		if !strings.Contains(settings.Bucket, "$") {
 			if err := kvcatalog.CheckGenericWrite(settings.Bucket); err != nil {
 				return fmt.Errorf("update_kv action bucket: %w", err)
+			}
+		}
+		// A literal key fails the same way on every fire, so it is refused here.
+		if !strings.Contains(settings.Key, "$") {
+			if err := natsclient.ValidateKVLiteralKey(settings.Key); err != nil {
+				return errs.Classified(errs.ErrorInvalid, fmt.Errorf("update_kv action key %q: %w", settings.Key, err))
 			}
 		}
 	}

@@ -175,6 +175,7 @@ func TestBuiltinCheck(t *testing.T) {
 		{"no bucket", `{"type": "update_kv", "key": "k"}`, "bucket"},
 		{"an empty key", `{"type": "update_kv", "bucket": "APP_PLAN_STATES", "key": ""}`, "key"},
 		{"no key", `{"type": "update_kv", "bucket": "APP_PLAN_STATES"}`, "key"},
+		{"a literal key no KV key can be", `{"type": "update_kv", "bucket": "APP_PLAN_STATES", "key": "a b"}`, "key"},
 	}
 	for _, tc := range kvRefusals {
 		t.Run("update_kv refuses "+tc.name, func(t *testing.T) {

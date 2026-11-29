@@ -88,8 +88,10 @@ context to stop.
   frozen copy as current. Reads and attaches return an error matching `ErrNotReady` and `ErrWatcherLost`, each
   attached subscription closes with an error matching `ErrWatcherLost`, then `OnWatcherLost` fires once, and `Run`
   returns an error matching `ErrWatcherLost`. Treat it as an error to act on: report it or build a new view.
-- **`Run` opens the watch under a context derived from its own.** If opening fails, `Run` returns the context's
-  error when the context has ended; otherwise it returns the open error and the view is failed.
+- **`Run` opens the watch under a context that ends with its own, but not while the watch opens.** Ending the
+  context during `WatchAll` lets that call finish, then ends the watch, so the update channel always closes. If
+  opening fails, `Run` returns the context's error when the context has ended; otherwise it returns the open error
+  and the view is failed.
 
 `Run` returns only after every subscription's goroutine and every hook call made by an attach or detach has
 returned, and after the watch's delivery has closed, for at most `kvwatch.DrainBudget` (5 s) after the context

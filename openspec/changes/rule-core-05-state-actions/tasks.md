@@ -115,7 +115,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 - [x] 5.3 Docs: `processor/rule/docs/actions.md` gains `update_kv`, `reconcile_predicates` (with the pack's contracts)
   and the lifecycle sections, checked against the code; `syntax.md`'s key table (`:211`) loses `ttl`; `doc.go`'s
   Actions section; the `processor/rule/` row of `docs/repository-map.md`. Check: `task docs:check`.
-- [ ] 5.4 The PR body states the carried pin lines, production and test, as `sed -n a,bp | wc -l` ranges, and its
+- [x] 5.4 The PR body states the carried pin lines, production and test, as `sed -n a,bp | wc -l` ranges, and its
   adopter section says: from PR 8 a product hands its lifecycle manager to the rule registration or its lifecycle
   rules are refused at boot; a reconcile with a templated subject needs a declared envelope; a reconcile retries a
   conflict, five attempts in all; a KV write needs an existing bucket and a valid key; `LifecycleManager` has six methods.

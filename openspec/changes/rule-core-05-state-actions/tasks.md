@@ -6,7 +6,6 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 ## 1. Design
 
 - [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 - [x] 1.2 A cross-provider judge answers, before any code, "Are one error-returning framework-bucket check, a KV write
   that only opens existing buckets, a reconcile that re-sends its first request (request ID from the cap key) on a
   revision conflict up to five attempts, and a lifecycle manager handed to the executor once with a handler-set switch

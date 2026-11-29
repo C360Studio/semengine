@@ -1,6 +1,7 @@
 # Proposal: rule-core-05-state-actions
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:974186071542
 
 Track: `design`. Rule-core split plan PR 5. Changes `rule-actions` and `rule-definitions`. Closes #294.
 

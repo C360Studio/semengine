@@ -9,7 +9,7 @@ Gates per step: `task verify` on a clean tree at its commit.
 
 ## 2. Change
 
-- [ ] 2.1 Test first, seen to fail: `TestCIWorkflowPinned` expects 40 minutes for `integration`, and its planted
+- [x] 2.1 Test first, seen to fail: `TestCIWorkflowPinned` expects 40 minutes for `integration`, and its planted
   workflow and limit cases use 40. Then `.github/workflows/ci.yml` sets `timeout-minutes: 40` on `integration`, with
   a comment giving the reason. Accept: `task test:tools` passes.
 

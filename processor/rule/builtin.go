@@ -103,7 +103,7 @@ func (h builtinHandler) Check(a Action) error {
 		if settings.Key == "" {
 			return errs.Classified(errs.ErrorInvalid, errors.New("update_kv action has no key"))
 		}
-		// A NATS bucket name holds no "$", so one that does is a template.
+		// A bucket holding "$" is a template, checked once Run has filled it.
 		if !strings.Contains(settings.Bucket, "$") {
 			if err := kvcatalog.CheckGenericWrite(settings.Bucket); err != nil {
 				return fmt.Errorf("update_kv action bucket: %w", err)

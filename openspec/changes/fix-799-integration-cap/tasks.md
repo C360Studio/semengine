@@ -4,8 +4,7 @@ Gates per step: `task verify` on a clean tree at its commit.
 
 ## 1. Approve
 
-- [ ] 1.1 The owner, or a judge in hold-my-beer mode, approves the proposal.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 The owner, or a judge in hold-my-beer mode, approves the proposal.
 
 ## 2. Change
 

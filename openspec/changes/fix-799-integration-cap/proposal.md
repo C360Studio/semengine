@@ -23,6 +23,7 @@ margin. The owner ruled on #799 (comment 7258622853) to label it `class:flake` a
 shortening the fixed waits in the integration run (#797) stays the follow-up.
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:8bb4c3b26b40
 
 ## What changes
 

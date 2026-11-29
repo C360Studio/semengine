@@ -2165,6 +2165,10 @@
     products (graph/README.md) and returns a copy of the catalog table, built once
     (TestKVCatalogReturnsACopy); the catalog's refusals name component kvcatalog;
     EnsureCatalogRetentionClean refuses a nil context as invalid; IsKVTombstone moved to natsclient;
+    CheckGenericWrite(bucket) is the one write guard of a generic KV writer (the rule engine's update_kv):
+    nil for a bucket no owner-only catalog row names, else an error classified invalid naming the bucket, its owner
+    and the remedy its class gives; the pin's IsFrameworkOwnedBucket and FrameworkOwnedWriteRefusal are not
+    carried (rule-core-05-state-actions D2; TestCheckGenericWrite);
     and, in setup-04a-04-graph-roots-graph-index (PR #414): (15) QueryResponse[T] and NewQueryResponse
     (query_response.go) are the success reply of graph-index's verbs, JSON data, indexed_revision,
     producer and timestamp, and NewQueryResponse refuses an empty producer (design D6, ruling P);
@@ -2438,7 +2442,9 @@
   source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
   consumer_purpose: >-
     the workflow-entity lifecycle manager (participants, transitions, phase history) (#8 Q16);
-    semteams and semboids import it (12, design D1)
+    semteams and semboids import it (12, design D1); processor/rule's lifecycle_transition, lifecycle_complete and
+    lifecycle_fail actions move a participant through its Manager (TransitionWith, Complete, Fail,
+    AssertRuleWritable; rule-core-05-state-actions D5)
   destination: pkg/lifecycle
   contract: >-
     lifecycle manager transitions, queries, and phase records as at the pin, with these adaptations:
@@ -5249,18 +5255,22 @@
     authors in semteams and semboids; carried with processor/rule's executor (rule-core-04-graph-actions D10)
   destination: processor/rule/docs/actions.md
   contract: >-
-    describes the add_triple, remove_triple, update_triple and publish sections as the code runs them: template
-    filling with an unfilled token failing the action, the shared triple checks and stamps, add appending, remove
-    clearing only rule statements and failing over only another writer's, update as one conditional replace with
-    its retry, the publish envelope; plus a product's action type, Run and its Outputs
+    describes the add_triple, remove_triple, update_triple, publish, update_kv, reconcile_predicates and three
+    lifecycle_* sections as the code runs them: template filling with an unfilled token failing the action, the
+    shared triple checks and stamps, add appending, remove clearing only rule statements and failing over only
+    another writer's, update as one conditional replace with its retry, the publish envelope, update_kv's bucket
+    and key checks and its empty-document payload, a reconcile through the pack's projection contracts with its
+    retry, the lifecycle switch and the filled set; plus a product's action type, Run and its Outputs
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no TTL, no atomic remove-and-add update, the envelope as
-    sent (no rule ID or entity snapshot), no ${entity.type} syntax; a remove leaves another writer's value. Not
-    carried: update_kv (PR 5), the community and clustering sections, best practices, debugging commands and
+    sent (no rule ID or entity snapshot), no ${entity.type} syntax; a remove leaves another writer's value; no
+    reconcile ttl, an update_kv with no payload writes {} not null, and an update_kv bucket must already exist. Not
+    carried: the community and clustering sections, best practices, debugging commands and
     limitations, which describe code not here
-  proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/3.1.md of the change)
-  owner: rule-core-04-graph-actions developer
+  proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/3.1.md of the change; the
+    update_kv, reconcile and lifecycle sections against notes/2.4.md, 3.4.md and 4.3.md of rule-core-05-state-actions)
+  owner: rule-core-04-graph-actions developer; rule-core-05-state-actions technical writer
   disposition: adapt
 
 # Change rule-core-02-definitions (PR #758, epic #9): processor/rule ported in part as adapt, PR 2 of the rule-core
@@ -5277,7 +5287,10 @@
     lifecycle_substitution.go, state_tracker.go from PR 3, rewritten, with a pin-order scan in place of the pin's
     nine passes; matches.go and message_match.go from PR 6, rewritten from expression_factory.go, matches.go and
     payload_projection.go, with docs/syntax.md; executor.go, outputs.go, builtin_run.go, triple_writer.go and deny.go
-    from PR 4, rewritten from actions.go, triple_mutator.go and deny.go, with docs/actions.md). PRs 5-12 add state and lifecycle
+    from PR 4, rewritten from actions.go, triple_mutator.go and deny.go, with docs/actions.md; builtin_kv.go,
+    kv_writer.go, builtin_reconcile.go, projection_contracts.go, projection_targets.go and builtin_lifecycle.go from
+    PR 5, rewritten from actions.go, actions_lifecycle.go, kv_writer.go, projection_derivation.go and
+    projection_targets.go). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5335,9 +5348,33 @@
     writer's, failing, classified invalid and naming predicate and sources, when only another writer's are there;
     an update leaves the one new rule statement beside other writers'. A revision mismatch re-reads and retries, at
     most five attempts, the last returned (errs.ErrRevisionMismatch); a commit-unknown failure returns at once.
-    DenyVerdict and ErrDenyVerdict carried as at the pin
+    DenyVerdict and ErrDenyVerdict carried as at the pin. Added by rule-core-05-state-actions (the rule-actions spec,
+    requirements in rule-definitions), with #294's adapt item: the generic KV write guard is one kvcatalog
+    check, CheckGenericWrite. update_kv fills bucket, key and every string of payload at any depth with the one scan,
+    an unfilled token failing the action and naming its path; a missing or null payload writes {}; payload numbers
+    are stored as written; the bucket must be one CheckGenericWrite accepts and the key a literal KV key (a literal
+    one is checked at load, a templated one after filling); with merge the payload's top-level keys are set in the
+    stored document through a compare-and-set update, else the payload replaces it; the writer refuses a catalogued
+    bucket before opening anything and a bucket that does not exist (classified transient, wrapping
+    jetstream.ErrBucketNotFound), and never creates one. reconcile_predicates reads its body once (a literal
+    three-part predicate, projection_contract, projection_group, optional subject and object) for Check, Run and the
+    pack's contracts; the handler set built by NewHandlers holds no contracts, so Load refuses every reconcile
+    action, and only the rule processor's own build gives the set its pack's contracts: derived, one reconcile-mode
+    contract per name from the actions' literal subjects or rule patterns, never widened and refusing a templated
+    subject, or declared and refused unless it covers every action; the least refusal by rule ID, list and position
+    is named, so the result does not depend on rule order, and a rule ID given twice is refused. A reconcile sends
+    one reconcile through the projection client with source rule_engine and request ID
+    rule:<rule>:<entity>:<iteration>:<cap key>, an empty object clearing the group's rule statements, and retries a
+    revision conflict known to have committed nothing, five attempts in all; anything else returns at once. The
+    executor needs a KV writer, a predicate reconciler exactly when the set holds contracts and a lifecycle manager
+    exactly when HandlerConfig.LifecycleActions is on. lifecycle_transition, lifecycle_complete and lifecycle_fail
+    act on the context's entity through the manager: workflow, phase, reason and each string of set fill with
+    the one scan before the manager is called, the workflow is found by the entity when absent, each set key must
+    pass AssertRuleWritable and set applies in the transition's one update with source rule. LifecycleManager gains
+    TransitionWith, Complete, Fail and AssertRuleWritable
   dependencies_and_side_effects: >-
-    natsclient (key validators; KVStore for StateTracker), pkg/errs, pkg/types (pattern validator and matcher),
+    natsclient (key validators; KVStore for StateTracker; the KV writer), graph/kvcatalog (CheckGenericWrite),
+    pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
     pkg/lifecycle (phase constants), graph (EntityState), message (RuleReadable), processor/rule/expression,
     vocabulary, internal/graphmutation (the triple writer), crypto/sha256, encoding/json, reflect, log/slog, sync;
     a triple action sends NATS requests to graph-ingest's exact read and graph.mutation.> operations, a publish
@@ -5381,7 +5418,26 @@
     class:port-refactor #27 (publish_agent leaves the core; the import guard holds it) is retired here; #25 stays
     open until the processor wiring (PR 7). Uncovered:
     exactly one unreadable Warn against a check-then-store report set survives at -cpu 1 (notes/2.4.md of
-    rule-core-06-expression-rules). The cover floor (80%) is unchanged
+    rule-core-06-expression-rules). The cover floor (80%) is unchanged. PR 5, not carried: the pin's KVWriter
+    interface and the writer's cache, logger and bucket-create path (a bucket must exist), cloneProjectionContracts
+    (Contract.Clone is the one copy), projectionTarget.Predicates, the reconcile ttl (refused at load, as a key the
+    type does not read), requireLifecycleManager and its regex, the Debug lines, the JSON field index's home
+    (kept in the rule package, not widening pkg/lifecycle), the pin's LifecycleManager Get and Create (agent runs),
+    and, as the processor's, ProjectionBindings, PreflightProjectionMutations, SetPredicateReconciler and
+    prepareInitialRules (PR 8). Tests moved: from actions_reconcile_test.go about 25 lines (the revision
+    record) to PR 10, 33 to PR 12 and 18 to PR 8; from projection_derivation_test.go 82 lines to PR 8 and 55 to PR
+    12; config_projection_test.go and projection_bindings_test.go to PR 8;
+    dropped: the pin's fake Get, Create and Transition and lesson_lifecycle_config_test.go (an agentic pack).
+    Changed from the pin: an update_kv with no payload writes {} not null, payload numbers keep their digits, an
+    unfilled bucket, key or payload token fails the action, a literal key no KV key can be is refused at load, a
+    bucket that does not exist is never created, and a catalogued bucket is refused at load, at fire and in the
+    writer; a derivation reports the least refusal by place and refuses a repeated rule ID; a set with contracts and
+    no reconciler, or a lifecycle manager with the switch off, is refused when the executor is built, not when a
+    rule first fires; a lifecycle transition's reason and set values fill, a lifecycle action in a set without the
+    switch is refused at load, and a reconcile retries a conflict known to have committed nothing, where the pin
+    sent once. Port refactor class:port-refactor #294 (the write-guard pair becomes CheckGenericWrite) is retired
+    here. A product handler set built by NewHandlers holds no projection contracts, so every reconcile action it
+    holds is refused at load until the rule processor builds the set (PR 8). The cover floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -5406,10 +5462,16 @@
     internal/graphmutation/append_result_test.go (TestAppendResultError); notes/2.1.md, 2.5.md and 2.6.md of
     change rule-core-02-definitions, notes/2.1.md, 2.2.md and 2.4.md of change rule-core-03-context, notes/2.1.md,
     2.3.md, 2.4.md and 2.6.md of change rule-core-06-expression-rules and notes/2.1.md and 2.9.md of change
-    rule-core-04-graph-actions record failing-first output, mutation checks and the generated run
+    rule-core-04-graph-actions record failing-first output, mutation checks and the generated run; PR 5:
+    builtin_kv_test.go (TestUpdateKVRun), kv_writer_integration_test.go (TestKVWriter),
+    projection_contracts_test.go (TestProjectionContracts), builtin_reconcile_test.go (TestReconcileCheck,
+    TestReconcileRun), reconcile_integration_test.go (TestReconcileAction), builtin_lifecycle_test.go
+    (TestLifecycleActions), builtin_lifecycle_integration_test.go (TestLifecycleTransitionAction),
+    graph/kvcatalog (TestCheckGenericWrite), TestBuiltinCheck and TestNewActionExecutorRefuses cases; notes/2.3.md,
+    2.4.md, 3.2.md to 3.4.md and 4.3.md of change rule-core-05-state-actions record the choices the design left open
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
-    rule-core-04-graph-actions developer
+    rule-core-04-graph-actions developer; rule-core-05-state-actions developer
   disposition: adapt
 
 # Change rule-core-03-context (PR #759, epic #9): ADR-048 carried with the substitution code.

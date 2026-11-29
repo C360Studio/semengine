@@ -104,10 +104,10 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 5. Ledger, docs, PR body
 
-- [ ] 5.1 Carry the tests of inventory § 1's Carried column rewritten to the harness rules (`t.Context()`, actions
+- [x] 5.1 Carry the tests of inventory § 1's Carried column rewritten to the harness rules (`t.Context()`, actions
   built by decoding JSON, the executor through its one constructor). Check: `go doc ./processor/rule` lists no name
   without a reader outside the package or a spec line.
-- [ ] 5.2 Ledger: the `processor/rule` row adds what this PR carries and does not (inventory § 1), with #294's item;
+- [x] 5.2 Ledger: the `processor/rule` row adds what this PR carries and does not (inventory § 1), with #294's item;
   the `graph` row's `graph/kvcatalog` item (`docs/admission-ledger.yaml:2128`, `:2164`) names `CheckGenericWrite` in
   place of the pair; the `processor/rule/docs/
   actions.md` row drops "Not carried: update_kv (PR 5)"; the `pkg/lifecycle` row's `consumer_purpose` adds the rule

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
+	"math/big"
 	"reflect"
 	"sort"
 	"strconv"
@@ -263,47 +263,25 @@ func numberText(raw any) (string, bool) {
 }
 
 // assignNumber assigns the number written as text to the numeric field
-// target. An integer field drops a fraction's fractional part; a value past
-// the field's range fails and leaves the field as it was.
+// target. An integer field takes the number truncated toward zero, computed
+// from its digits, never through a float64, so 9007199254740993.0 stays
+// exact; a value past the field's range, or a negative one into an unsigned
+// field, fails and leaves the field as it was.
 func assignNumber(target reflect.Value, name, text string) error {
 	refuse := func() error { return setError("field %q: %s does not fit a %v field", name, text, target.Type()) }
 	switch target.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		i, err := strconv.ParseInt(text, 10, 64)
-		if errors.Is(err, strconv.ErrRange) {
+		i, _, ok := truncatedInteger(text)
+		if !ok || !i.IsInt64() || target.OverflowInt(i.Int64()) {
 			return refuse()
 		}
-		if err != nil {
-			// Not an integer as written, such as 2.7 or 1e3.
-			f, ferr := strconv.ParseFloat(text, 64)
-			// 2^63 is exactly a float64; every int64 is below it.
-			if ferr != nil || math.IsNaN(f) || math.Trunc(f) >= 1<<63 || math.Trunc(f) < -(1<<63) {
-				return refuse()
-			}
-			i = int64(math.Trunc(f))
-		}
-		if target.OverflowInt(i) {
-			return refuse()
-		}
-		target.SetInt(i)
+		target.SetInt(i.Int64())
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		u, err := strconv.ParseUint(text, 10, 64)
-		if errors.Is(err, strconv.ErrRange) {
+		i, negative, ok := truncatedInteger(text)
+		if !ok || negative || !i.IsUint64() || target.OverflowUint(i.Uint64()) {
 			return refuse()
 		}
-		if err != nil {
-			// Not an unsigned integer as written, such as 2.7, 1e3 or -1.
-			f, ferr := strconv.ParseFloat(text, 64)
-			// 2^64 is exactly a float64; every uint64 is below it.
-			if ferr != nil || math.IsNaN(f) || f < 0 || math.Trunc(f) >= 1<<64 {
-				return refuse()
-			}
-			u = uint64(math.Trunc(f))
-		}
-		if target.OverflowUint(u) {
-			return refuse()
-		}
-		target.SetUint(u)
+		target.SetUint(i.Uint64())
 	case reflect.Float32, reflect.Float64:
 		f, err := strconv.ParseFloat(text, target.Type().Bits())
 		if err != nil {
@@ -314,6 +292,19 @@ func assignNumber(target reflect.Value, name, text string) error {
 		return refuse()
 	}
 	return nil
+}
+
+// truncatedInteger returns the number written as text truncated toward zero,
+// and whether the number is below zero. Parsing rounds toward zero at 256 bits,
+// which holds every integer a 64-bit field can take exactly and never rounds a
+// fraction up to the next integer.
+func truncatedInteger(text string) (*big.Int, bool, bool) {
+	f, _, err := big.ParseFloat(text, 10, 256, big.ToZero)
+	if err != nil || f.IsInf() {
+		return nil, false, false
+	}
+	i, _ := f.Int(nil)
+	return i, f.Sign() < 0, true
 }
 
 func addToNumeric(target reflect.Value, name string, delta int64) error {

@@ -1,0 +1,22 @@
+# Tasks: adopt-ateam-v049
+
+Each step ends when `task verify` passes on a clean tree at its commit, with ateam v0.4.9 installed. One PR.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. Pin and templates
+
+- [ ] 1.1 Pin `v0.4.9` in both workflows, the merge-gate tool tests, `Taskfile.yml`, `.agents/ateam.json` and
+  `.agents/README.md`; copy v0.4.9's base contracts, skills and adapters unedited, including the new coordinator,
+  judge and `coordinate` files. Accept: `ateam doctor --check`, `TestAteamTemplatesUnchanged` and
+  `TestAteamPinParity` pass.
+
+## 2. SemEngine's own text
+
+- [ ] 2.1 Protocol, `AGENTS.md`, rules index, preflight skill and `openspec/config.yaml` as the proposal lists.
+  Accept: `task ateam:doctor` (size and row parity) and `task docs:check`.
+- [ ] 2.2 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
+  one documents-only commit. Accept: `task spec:check`.

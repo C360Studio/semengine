@@ -41,19 +41,25 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 3. Unit B: bucket, key, save, lifecycle, binder
 
-- [ ] 3.1 `graph.BucketRuleState` and its catalog row (D6). Premises: `graph/constants.go`, `graph/kvcatalog/kvcatalog.go:160-195`.
+- [x] 3.1 `graph.BucketRuleState` and its catalog row (D6). Premises: `graph/constants.go`, `graph/kvcatalog/kvcatalog.go:160-195`.
   Check: a `TestCheckGenericWrite` row refusing `RULE_STATE`; `TestKVCatalog_DeclaredPolicies` and
   `TestKVCatalog_EveryRowValidates` (`graph/kvcatalog/kvcatalog_test.go:111`, `:99`) cover the row.
-- [ ] 3.2 Per-pack keys and the conflict-refusing save (D6a, D7). Premises: `state_tracker.go:93`, `:110`, `:122-176`;
+  Done: 6155a2a2; the three tests and `TestConstructionRefusesRuleStateWrite` failed first (`notes/3.1.md`) and pass
+  in `task verify` at 3614f8b6 (local, clean tree).
+- [x] 3.2 Per-pack keys and the conflict-refusing save (D6a, D7). Premises: `state_tracker.go:93`, `:110`, `:122-176`;
   `evaluation.go:174-193`; `natsclient/kv.go:227`, `:250`. Check: `TestStateTracker` (two packs, one rule ID),
   `TestStateTrackerRefusesChangedRecord`, PR 7's evaluation tests pass.
-- [ ] 3.3 `Processor` on `component.Lifecycle`: `Start` (reconciler check, bucket, writers, executor once, triple writer
+  Done: 07eb7cc9; failing-first runs and mutation checks in `notes/3.2.md`; all pass, PR 7's included, in
+  `task verify` at 3614f8b6 (local, clean tree).
+- [x] 3.3 `Processor` on `component.Lifecycle`: `Start` (reconciler check, bucket, writers, executor once, triple writer
   assigned only when built), `Stop`, Health, DataFlow, binder methods (D2, D10). Premises: `component/lifecycle_type.go:26`;
   `executor.go:18-80`; `kv_writer.go:37`; `triple_writer.go:45`; pin `publisher.go:26-77`; `service/rule_pack_bind.go:16-20`;
   PR 4 `notes/2.5.md:20-24`. Check: the lifecycle suite (integration, `natsfixture.Open`), `TestStartRefusesContractsWithoutReconciler`,
   `TestStartFailsWithoutBucket` (connection closed between construction and `Start`), `TestSetPredicateReconciler`,
   `TestPublisherRoutesByPort`; the binder tests forwarded from pin `projection_bindings_test.go` and
   `projection_derivation_test.go:328-355`, `:413-438`, rewritten (`notes/2.2.md`); `task verify`.
+  Done: b50b0af7; failing-first runs, mutation checks (one survivor; five NATS-only checks not run) and the forwarded
+  binder tests in `notes/3.3.md`; `task verify` ok at 3614f8b6 (local, clean tree).
 
 ## 4. Unit C: metrics, status, predicate, docs
 

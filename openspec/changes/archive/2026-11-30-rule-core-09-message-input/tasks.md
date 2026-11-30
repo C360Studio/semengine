@@ -147,7 +147,7 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `payload_projection_integration_test.go` (no sleeps, no own deadlines). Premise: inventory § 2. Check: `task verify`.
   Done: one test, `TestTypedPayloadFieldsReachActions` (`payload_projection_integration_test.go`) at b4d2cc2e,
   ordered by acknowledgements; two mutation checks, both detections (`notes/4.3.md`).
-- [ ] 4.4 Docs: `processor/rule/README.md:10-16`, `docs/configuration.md` (`:7`, `:45`, `:71-74`, `:131-134`, `:179`;
+- [x] 4.4 Docs: `processor/rule/README.md:10-16`, `docs/configuration.md` (`:7`, `:45`, `:71-74`, `:131-134`, `:179`;
   inputs, key, routing, consumer name, `max_live_deliveries` and its default, core NATS at most once),
   `docs/operations.md` (`:6`, `:13`, `:26`, `:68`, `:99-100`; settlement, metrics, parked deliveries),
   `docs/actions.md:9` and the notification beside `:125-135`, `doc.go:122-125`; the ledger row
@@ -177,6 +177,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 5. Land
 
-- [ ] 5.1 Before archiving: #811's fix (#817) has merged and `origin/main` is merged into this branch (`design.md`
+- [x] 5.1 Before archiving: #811's fix (#817) has merged and `origin/main` is merged into this branch (`design.md`
   D11). Then sync `openspec/specs/rule-processor/`, `rule-matching/`, `harness-boundaries/` and archive the change as
   the PR's last content commit. Check: `gh issue view 811 --json state` shows CLOSED; `task spec:check`.
+  Done: #811 CLOSED; `origin/main` (d212799c) merged at 376b477c; specs synced and the change archived in this
+  commit; `task spec:check` passes.

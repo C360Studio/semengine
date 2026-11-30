@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,6 +19,8 @@ import (
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
 	"github.com/c360studio/semengine/message"
+	"github.com/c360studio/semengine/metric"
+	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -76,13 +79,22 @@ func levelRule(id string, min int, extra string) string {
 }
 
 // startedMessageProcessor builds the processor with the firingType action
-// type, two nats inputs and rules inline, on a client of the package's shared
-// server, and starts it. It returns the processor and the action recorder.
+// type, two nats inputs, rules inline and a metrics registry of its own, on a
+// client of the package's shared server, and starts it. It returns the
+// processor and the action recorder.
 func startedMessageProcessor(t *testing.T, rules ...string) (*Processor, *firingRecorder) {
 	t.Helper()
 	client := natsfixture.Open(t, shared.Reset(t), openClient)
-	declareTestPredicates()
 	recorder := &firingRecorder{}
+	return startedMessageProcessorOn(t, client, recorder, rules...), recorder
+}
+
+// startedMessageProcessorOn is startedMessageProcessor on client, with
+// recorder as the firingType handler.
+func startedMessageProcessorOn(t *testing.T, client *natsclient.Client, recorder *firingRecorder, rules ...string,
+) *Processor {
+	t.Helper()
+	declareTestPredicates()
 	register := func(registry *component.Registry) error {
 		return RegisterWith(registry, Extensions{Handlers: map[string]ActionHandler{firingType: recorder}})
 	}
@@ -90,12 +102,12 @@ func startedMessageProcessor(t *testing.T, rules ...string) (*Processor, *firing
 	for _, rule := range rules {
 		inline = append(inline, rawRule(t, rule))
 	}
-	p := onServer(t, client, register, configJSON(t, map[string]any{
+	p := onServerWithMetrics(t, client, metric.NewMetricsRegistry(), register, configJSON(t, map[string]any{
 		"ports":        inputs(natsInput("zone_events", "boids.zone.events"), natsInput("wind_events", "boids.wind.events")),
 		"inline_rules": inline,
 	}))
 	require.NoError(t, p.Start(t.Context()))
-	return p, recorder
+	return p
 }
 
 // receive hands payload, in its wire form, to the started processor's
@@ -338,4 +350,108 @@ func TestReadMessage(t *testing.T) {
 			assert.True(t, errs.IsInvalid(err), "not classified invalid: %v", err)
 		})
 	}
+}
+
+// unreadableReports returns the unreadable reports logged since the last
+// take, by rule ID and then payload type, counting each.
+func unreadableReports(t *testing.T, log *warningLog) map[string]map[string]int {
+	t.Helper()
+	out := map[string]map[string]int{}
+	for _, w := range log.take(t) {
+		require.Equal(t, "WARN", w.Level, "%+v", w)
+		require.NotEmpty(t, w.Remedy, "the report names its remedy: %+v", w)
+		if out[w.RuleID] == nil {
+			out[w.RuleID] = map[string]int{}
+		}
+		out[w.RuleID][w.PayloadType]++
+	}
+	return out
+}
+
+// Requirement: rule-matching/"An unreadable payload is reported once per rule
+// and type". Messages of two payload types that declare no rule fields reach
+// two loaded rules at once, through the message path the lanes run, with
+// readable messages among them: no rule is evaluated for an unreadable one,
+// each rule logs one Warn per payload type, and the counter on the
+// component's registry rises once per message for each rule and type. A
+// processor started later loads its rules again, and they report again.
+func TestUnreadableCounted(t *testing.T) {
+	log := captureWarnings(t)
+	client := natsfixture.Open(t, shared.Reset(t), openClient)
+	recorder := &firingRecorder{}
+	rules := []string{levelRule("first", 3, ""), levelRule("second", 3, "")}
+	p := startedMessageProcessorOn(t, client, recorder, rules...)
+	p.mu.Lock()
+	executor, states := p.executor, p.states
+	p.mu.Unlock()
+
+	wire := func(payload message.Payload) []byte {
+		data, err := json.Marshal(message.NewBaseMessage(payload.Schema(), payload, "test"))
+		require.NoError(t, err)
+		return data
+	}
+	unreadable, other := wire(&unreadablePayload{Role: "architect"}), wire(&otherUnreadablePayload{})
+	readable := wire(message.NewGenericJSON(map[string]any{"level": 5}))
+	// Each rule warns once that it read an unkeyed message; that warning is
+	// taken here, before the run.
+	requireNoErrors(t, receive(t, p, message.NewGenericJSON(map[string]any{"level": 5})))
+	require.Len(t, recorder.take(), 2)
+	require.Len(t, log.take(t), 2)
+	const goroutines, each = 8, 30
+	type result struct {
+		outcomes []ruleOutcome
+		err      error
+	}
+	results := make([]result, goroutines*each)
+	var wg sync.WaitGroup
+	for g := range goroutines {
+		wg.Go(func() {
+			for i := range each {
+				data := [][]byte{unreadable, other, readable}[i%3]
+				in, err := p.readMessage(data)
+				if err == nil {
+					results[g*each+i] = result{outcomes: p.evaluateMessage(t.Context(), executor, states, in)}
+					continue
+				}
+				results[g*each+i] = result{err: err}
+			}
+		})
+	}
+	// Wait orders the reads of results, the log and the counter after every
+	// evaluation.
+	wg.Wait()
+
+	for i, res := range results {
+		require.NoError(t, res.err, "message %d", i)
+		if i%each%3 == 2 {
+			assert.Equal(t, []string{"first", "second"}, outcomeIDs(res.outcomes), "message %d is evaluated", i)
+			continue
+		}
+		assert.Empty(t, res.outcomes, "message %d: no rule is evaluated for an unreadable payload", i)
+	}
+	assert.Len(t, recorder.take(), 2*goroutines*each/3, "each readable message fires both rules")
+	assert.Equal(t, map[string]map[string]int{
+		"first":  {"test.unreadable.v1": 1, "test.unreadable-other.v1": 1},
+		"second": {"test.unreadable.v1": 1, "test.unreadable-other.v1": 1},
+	}, unreadableReports(t, log), "one report per loaded rule and payload type")
+	perType := float64(goroutines * each / 3)
+	for _, rule := range []string{"first", "second"} {
+		for _, payloadType := range []string{"test.unreadable.v1", "test.unreadable-other.v1"} {
+			assert.Equal(t, perType, testutil.ToFloat64(p.metrics.unreadable.WithLabelValues(testPackID, rule, payloadType)),
+				"%s, %s", rule, payloadType)
+		}
+	}
+	series, err := testutil.GatherAndCount(p.registry.PrometheusRegistry(), "semengine_rule_unreadable_payloads_total")
+	require.NoError(t, err)
+	assert.Equal(t, 4, series, "the counter is on the component's registry")
+
+	t.Run("rules loaded again report again", func(t *testing.T) {
+		again := startedMessageProcessorOn(t, client, recorder, rules...)
+		for range each {
+			require.Empty(t, receive(t, again, &unreadablePayload{}))
+		}
+		assert.Equal(t, map[string]map[string]int{
+			"first": {"test.unreadable.v1": 1}, "second": {"test.unreadable.v1": 1},
+		}, unreadableReports(t, log))
+	})
 }

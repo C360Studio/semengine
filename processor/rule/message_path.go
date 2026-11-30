@@ -83,7 +83,7 @@ func messageKey(msg message.Message) (string, error) {
 // enabled rule with no entity pattern sees every message.
 //
 // A payload no rule can read evaluates no rule and returns nothing: each rule
-// reports it once for its payload type (reportUnreadable). A keyed message is
+// counts it and reports it once for its payload type (reportUnreadable). A keyed message is
 // evaluated over its record, read before the actions and saved after them
 // (actionExecutor.evaluate). An unkeyed message is evaluated over a fresh
 // record that is neither read nor saved (actionExecutor.evaluateUnkeyed), and
@@ -95,8 +95,10 @@ func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecuto
 	in inbound,
 ) []ruleOutcome {
 	if !in.readable {
+		payloadType := payloadTypeLabel(in.msg)
 		for _, r := range p.messageRules {
-			r.reportUnreadable(ctx, in.msg)
+			p.metrics.unreadable.WithLabelValues(p.packID, r.def.ID, payloadType).Inc()
+			r.reportUnreadable(ctx, payloadType)
 		}
 		return nil
 	}
@@ -133,6 +135,94 @@ func evaluateRule(ctx context.Context, executor *actionExecutor, states *StateTr
 		outcome.step, outcome.err = executor.evaluate(ctx, states, r, ev)
 	}
 	return outcome
+}
+
+// announceFirings counts each rule whose evaluation of in attempted an
+// action and, with a rule_events port, sends that firing's notification. A
+// notification that is not sent is logged at Error and counted (reason
+// notification), and changes nothing else: the message is settled by its
+// rules' outcomes all the same.
+func (r *runState) announceFirings(ctx context.Context, in inbound, outcomes []ruleOutcome) {
+	p := r.p
+	now := time.Now()
+	for _, o := range outcomes {
+		if !o.step.fired.attempted() {
+			continue
+		}
+		p.metrics.firings.WithLabelValues(p.packID, o.rule.def.ID).Inc()
+		if r.events == nil {
+			continue
+		}
+		if err := r.events.send(ctx, o.rule.def.ID, in.key, now); err != nil {
+			slog.Default().Error("rule processor: rule-event notification not sent; the message is settled by its rules all the same",
+				slog.String("pack_id", p.packID),
+				slog.String("reason", reasonNotification),
+				slog.String("rule_id", o.rule.def.ID),
+				slog.String("key", in.key),
+				slog.String("message_id", in.msg.ID()),
+				slog.Any("error", err))
+			p.metrics.failures.WithLabelValues(p.packID, reasonNotification).Inc()
+		}
+	}
+}
+
+// reportUnreadable logs at Warn, once for this loaded rule and payloadType,
+// that the rule cannot read the payload. The fact does not change between
+// messages, so one report per pair keeps a busy subject from flooding the
+// log; a rule loaded again reports again, as its definition may be the fix.
+// The set is bounded by the registered payload types.
+func (r *Rule) reportUnreadable(ctx context.Context, payloadType string) {
+	if _, reported := r.unreadableReported.LoadOrStore(payloadType, struct{}{}); reported {
+		return
+	}
+	slog.Default().WarnContext(ctx,
+		"rule cannot read this payload type: its message conditions never hold and the rule never fires on it",
+		slog.String("rule_id", r.def.ID),
+		slog.String("payload_type", payloadType),
+		slog.String("remedy", "implement message.RuleReadable on the payload type"))
+}
+
+// ruleFields returns the fields a message's payload lets rules read: those
+// its message.RuleReadable implementation declares, which a
+// message.GenericJSONPayload answers with its data map. It is the one reading
+// of a payload for rules: whatever gives a rule a payload's fields reads them
+// here, so all of it sees the same fields. Nothing reads the payload's
+// structure.
+//
+// The bool tells two answers apart. (nil or empty, true): readable, with
+// nothing to match on, so a condition over it is false in the ordinary way.
+// (nil, false): the payload declares no fields at all, so no message
+// condition can ever hold for it, which the caller reports.
+func ruleFields(msg message.Message) (map[string]any, bool) {
+	if msg == nil {
+		return nil, false
+	}
+	payload := msg.Payload()
+	if payload == nil {
+		return nil, false
+	}
+	if readable, ok := payload.(message.RuleReadable); ok {
+		return readable.RuleFields(), true
+	}
+	return nil, false
+}
+
+// payloadTypeLabel names a message's payload in the unreadable report and
+// counter and keys the report's once-per-type set. The registered message
+// type is the name a rule author recognises and is bounded by the payload
+// registry; a message with no valid type, built by hand or decoded in part,
+// falls back to the payload's Go type.
+func payloadTypeLabel(msg message.Message) string {
+	if msg == nil {
+		return "none"
+	}
+	if msgType := msg.Type(); msgType.IsValid() {
+		return msgType.String()
+	}
+	if payload := msg.Payload(); payload != nil {
+		return fmt.Sprintf("%T", payload)
+	}
+	return "none"
 }
 
 // reportUnkeyed logs at Warn, the first time this loaded rule is evaluated

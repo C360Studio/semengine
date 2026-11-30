@@ -87,9 +87,45 @@ func (p *entityFieldPayload) RuleFields() map[string]any {
 	return map[string]any{"entity_id": p.EntityID, "level": p.Level}
 }
 
+// loopReportPayload is a typed payload, as an agent loop's completion
+// report might be, that lets rules read its identifying fields and withholds
+// its content: the result and the prompt are not rule fields.
+type loopReportPayload struct {
+	LoopID     string `json:"loop_id"`
+	TaskID     string `json:"task_id"`
+	Role       string `json:"role"`
+	Outcome    string `json:"outcome"`
+	Model      string `json:"model"`
+	Iterations int    `json:"iterations"`
+	Result     string `json:"result"`
+	Prompt     string `json:"prompt"`
+}
+
+func (p *loopReportPayload) Schema() message.Type {
+	return message.Type{Domain: "test", Category: "loop-report", Version: "v1"}
+}
+
+func (p *loopReportPayload) Validate() error { return nil }
+
+func (p *loopReportPayload) MarshalJSON() ([]byte, error) {
+	type alias loopReportPayload
+	return json.Marshal((*alias)(p))
+}
+
+func (p *loopReportPayload) UnmarshalJSON(data []byte) error {
+	type alias loopReportPayload
+	return json.Unmarshal(data, (*alias)(p))
+}
+
+func (p *loopReportPayload) RuleFields() map[string]any {
+	return map[string]any{"loop_id": p.LoopID, "task_id": p.TaskID, "role": p.Role, "outcome": p.Outcome,
+		"model": p.Model, "iterations": p.Iterations}
+}
+
 // testPayloads is a payload registry holding core.json.v1 and the test
-// payload types: two a rule reads (declaredSubsetPayload,
-// entityFieldPayload) and one it cannot (unreadablePayload).
+// payload types: three a rule reads (declaredSubsetPayload,
+// entityFieldPayload, loopReportPayload) and two it cannot
+// (unreadablePayload, otherUnreadablePayload).
 func testPayloads(t *testing.T) *payloadregistry.Registry {
 	t.Helper()
 	registry := payloadregistry.New()
@@ -97,7 +133,9 @@ func testPayloads(t *testing.T) *payloadregistry.Registry {
 	for _, factory := range []func() message.Payload{
 		func() message.Payload { return &declaredSubsetPayload{} },
 		func() message.Payload { return &entityFieldPayload{} },
+		func() message.Payload { return &loopReportPayload{} },
 		func() message.Payload { return &unreadablePayload{} },
+		func() message.Payload { return &otherUnreadablePayload{} },
 	} {
 		schema := factory().Schema()
 		require.NoError(t, registry.Register(&payloadregistry.Registration{

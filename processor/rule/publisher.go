@@ -2,27 +2,32 @@ package rule
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/internal/flowgraph"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
 // natsPublisher sends a publish action's message over the rule processor's
-// NATS client. A subject an output port of kind jetstream declares is
-// published to its stream, and the publish waits for the stream's
-// acknowledgement; any other subject is published as a core NATS message,
-// which nothing acknowledges. A failed publish is classified transient. Each
-// message sent counts once on published. Safe for concurrent use: it changes
-// nothing after construction.
+// NATS client. A subject that a subject an output port of kind jetstream
+// declares matches under NATS wildcard rules (`*` one token, a final `>` one
+// or more) is published to its stream, and the publish waits for the stream's
+// acknowledgement; it never falls back to a core message, so a missing or
+// full stream fails the publish. Any other subject is published as a core
+// NATS message, which nothing acknowledges. A failed publish is classified
+// transient. Each message sent counts once on published. Safe for concurrent
+// use: it changes nothing after construction.
 type natsPublisher struct {
 	client *natsclient.Client
 	// streamSubjects are the subjects the jetstream output ports declare,
-	// matched exactly.
-	streamSubjects map[string]struct{}
+	// wildcards included.
+	streamSubjects []string
 	published      prometheus.Counter
 }
 
@@ -33,7 +38,7 @@ var _ publisher = (*natsPublisher)(nil)
 // invalid, a port whose facts cannot be read, rather than send that port's
 // subject as a core message.
 func newNATSPublisher(client *natsclient.Client, outputs []component.Port, published prometheus.Counter) (*natsPublisher, error) {
-	streamSubjects := map[string]struct{}{}
+	var streamSubjects []string
 	for _, port := range outputs {
 		facts, err := port.Facts()
 		if err != nil {
@@ -42,18 +47,22 @@ func newNATSPublisher(client *natsclient.Client, outputs []component.Port, publi
 		if facts.Kind() != component.PortKindJetStream {
 			continue
 		}
-		for _, subject := range facts.NATSSubjects() {
-			streamSubjects[subject] = struct{}{}
-		}
+		streamSubjects = append(streamSubjects, facts.NATSSubjects()...)
 	}
 	return &natsPublisher{client: client, streamSubjects: streamSubjects, published: published}, nil
 }
 
-// Publish sends data to subject: to its stream, acknowledged, when a jetstream
-// output port declares the subject, else as a core NATS message.
+// Publish sends data to subject, counting it on published.
 func (p *natsPublisher) Publish(ctx context.Context, subject string, data []byte) error {
+	return p.send(ctx, subject, data, p.published)
+}
+
+// send sends data to subject: to its stream, acknowledged, when a jetstream
+// output port's subject matches it, else as a core NATS message. A message
+// sent counts once on sent.
+func (p *natsPublisher) send(ctx context.Context, subject string, data []byte, sent prometheus.Counter) error {
 	var err error
-	if _, ok := p.streamSubjects[subject]; ok {
+	if p.toStream(subject) {
 		_, err = p.client.PublishToStreamWithAck(ctx, subject, data)
 	} else {
 		err = p.client.Publish(ctx, subject, data)
@@ -61,6 +70,83 @@ func (p *natsPublisher) Publish(ctx context.Context, subject string, data []byte
 	if err != nil {
 		return errs.WrapTransient(err, processorName, "Publish", "publish to "+subject)
 	}
-	p.published.Inc()
+	sent.Inc()
 	return nil
+}
+
+// toStream reports whether a jetstream output port's subject matches
+// subject.
+func (p *natsPublisher) toStream(subject string) bool {
+	for _, declared := range p.streamSubjects {
+		if flowgraph.SubjectCovers(declared, subject) {
+			return true
+		}
+	}
+	return false
+}
+
+// ruleEventsPort is the name of the output port a firing is announced on.
+const ruleEventsPort = "rule_events"
+
+// ruleEvents sends the rule-event notification: one JSON object per rule
+// evaluation that attempted an action, through the publisher, so a jetstream
+// port is acknowledged. Safe for concurrent use: it changes nothing after
+// construction.
+type ruleEvents struct {
+	publisher *natsPublisher
+	packID    string
+	sent      prometheus.Counter
+	// subject is the port's one subject; refusal says why a notification
+	// cannot be sent on the port, nil when it can.
+	subject string
+	refusal error
+}
+
+// ruleEvent is the notification's wire form.
+type ruleEvent struct {
+	RuleID    string    `json:"rule_id"`
+	PackID    string    `json:"pack_id"`
+	EntityID  string    `json:"entity_id"`
+	EventType string    `json:"event_type"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+// newRuleEvents returns the sender for the rule_events output port among
+// outputs, counting each notification sent on sent, or nil when there is no
+// such port. A port that does not declare exactly one subject is kept with
+// its refusal, which each send returns, so every firing declares it.
+func newRuleEvents(outputs []component.Port, publisher *natsPublisher, packID string, sent prometheus.Counter,
+) *ruleEvents {
+	for _, port := range outputs {
+		if port.Name != ruleEventsPort {
+			continue
+		}
+		events := &ruleEvents{publisher: publisher, packID: packID, sent: sent}
+		facts, err := port.Facts()
+		switch {
+		case err != nil:
+			events.refusal = fmt.Errorf("output port %q: %w", port.Name, err)
+		case len(facts.NATSSubjects()) != 1:
+			events.refusal = fmt.Errorf("output port %q declares %d subjects; a rule-event notification needs one",
+				port.Name, len(facts.NATSSubjects()))
+		default:
+			events.subject = facts.NATSSubjects()[0]
+		}
+		return events
+	}
+	return nil
+}
+
+// send announces that rule ruleID attempted an action for key, empty for an
+// unkeyed message, at now.
+func (e *ruleEvents) send(ctx context.Context, ruleID, key string, now time.Time) error {
+	if e.refusal != nil {
+		return errs.WrapInvalid(e.refusal, processorName, "notify", "rule_events port")
+	}
+	data, err := json.Marshal(ruleEvent{RuleID: ruleID, PackID: e.packID, EntityID: key, EventType: "triggered",
+		Timestamp: now.UTC()})
+	if err != nil {
+		return errs.WrapInvalid(fmt.Errorf("encode the rule-event notification: %w", err), processorName, "notify", "encode")
+	}
+	return e.publisher.send(ctx, e.subject, data, e.sent)
 }

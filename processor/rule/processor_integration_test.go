@@ -282,11 +282,15 @@ func TestSetPredicateReconciler(t *testing.T) {
 	assert.Empty(t, second.requests)
 }
 
-// TestPublisherRoutesByPort: a publish action's subject that a jetstream
-// output port declares goes to its stream and waits for the stream's
-// acknowledgement; any other subject goes out as a core NATS message. The
-// actions run through the executor Start built. Each message sent counts once
-// in semengine_rule_events_published_total{event_type="action_publish"}; a
+// Requirement: rule-processor/"A publish to a stream port's subject is
+// acknowledged". A publish action's subject that a jetstream output port's
+// subject matches under NATS wildcard rules (`*` one token, `>` one or more)
+// goes to its stream and waits for the stream's acknowledgement; any other
+// subject goes out as a core NATS message. A stream publish with no stream is
+// answered that no stream took it, an answer a core publish never gets, so
+// the failure shows the message was not sent as a core message. The actions
+// run through the executor Start built. Each message sent counts once in
+// semengine_rule_events_published_total{event_type="action_publish"}; a
 // failed publish counts nothing (rule-processor/"Metrics are on the injected
 // registry, per pack").
 func TestPublisherRoutesByPort(t *testing.T) {
@@ -300,10 +304,17 @@ func TestPublisherRoutesByPort(t *testing.T) {
 			map[string]any{"name": "durable", "config": map[string]any{
 				"kind": "jetstream", "stream_name": "RULE_ALERTS", "subjects": []string{durable}}},
 			map[string]any{"name": "plain", "config": map[string]any{"kind": "nats", "subject": plain}},
+			map[string]any{"name": "tasks", "config": map[string]any{
+				"kind": "jetstream", "stream_name": "AGENT_TASKS", "subjects": []string{"agent.task.*"}}},
+			map[string]any{"name": "audit", "config": map[string]any{
+				"kind": "jetstream", "stream_name": "AGENT_AUDIT", "subjects": []string{"agent.audit.>"}}},
 		}},
 		"inline_rules": []any{
 			rawRule(t, ruleWithAction("durable", `{"type": "publish", "subject": "`+durable+`"}`)),
 			rawRule(t, ruleWithAction("plain", `{"type": "publish", "subject": "`+plain+`"}`)),
+			rawRule(t, ruleWithAction("one-token", `{"type": "publish", "subject": "agent.task.coordinator"}`)),
+			rawRule(t, ruleWithAction("two-tokens", `{"type": "publish", "subject": "agent.task.coordinator.extra"}`)),
+			rawRule(t, ruleWithAction("tail", `{"type": "publish", "subject": "agent.audit.coordinator.started"}`)),
 		},
 	}))
 	require.NoError(t, p.Start(t.Context()))
@@ -322,13 +333,28 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	require.NoError(t, publish(1))
 	assert.Equal(t, float64(1), sent())
 
+	// agent.task.* matches agent.task.coordinator, one token for the `*`,
+	// and agent.audit.> matches a subject two tokens past its prefix: both
+	// go to their absent streams and fail. agent.task.* does not match a
+	// subject one token longer, which goes out as a core message.
+	for _, i := range []int{2, 4} {
+		err := publish(i)
+		require.Error(t, err, p.rules[i].def.ID)
+		assert.True(t, errs.IsTransient(err), "%s: a failed publish is transient: %v", p.rules[i].def.ID, err)
+		assert.ErrorIs(t, err, jetstream.ErrNoStreamResponse, "%s: sent to a stream, not as a core message",
+			p.rules[i].def.ID)
+	}
+	assert.Equal(t, float64(1), sent(), "a failed publish is not counted")
+	require.NoError(t, publish(3))
+	assert.Equal(t, float64(2), sent())
+
 	js, err := client.JetStream()
 	require.NoError(t, err)
 	_, err = js.CreateStream(t.Context(), jetstream.StreamConfig{Name: "RULE_ALERTS", Subjects: []string{durable}})
 	require.NoError(t, err)
 	require.NoError(t, publish(0))
 	assert.Equal(t, uint64(1), streamInfo(t, client, "RULE_ALERTS").State.Msgs, "the acknowledged message is stored")
-	assert.Equal(t, float64(2), sent())
+	assert.Equal(t, float64(3), sent())
 
 	received := make(chan []byte, 1)
 	sub, err := client.Subscribe(t.Context(), plain, func(_ context.Context, m *nats.Msg) { received <- m.Data })
@@ -339,7 +365,7 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	require.NoError(t, publish(1))
 	// go test -timeout is the deadline for the message to arrive.
 	assert.NotEmpty(t, <-received)
-	assert.Equal(t, float64(3), sent())
+	assert.Equal(t, float64(4), sent())
 }
 
 // Requirement: rule-processor/"Construction loads every rule or refuses" (each

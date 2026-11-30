@@ -275,7 +275,8 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // contracts were never given a predicate reconciler. It acquires RULE_STATE as
 // its owner and builds the publisher, the KV writer, the triple writer when
 // graph integration is on, and the executor, once, its firing counters on the
-// processor's metrics registry. An error acquiring the bucket fails Start,
+// processor's metrics registry, and the rule-event sender when an output port
+// is named rule_events. An error acquiring the bucket fails Start,
 // which then holds nothing. It then creates the run context, the keyed pool
 // on it, and binds every input: a core subscription for each nats input, the
 // pack's durable consumer for each jetstream input, whose stream must exist.
@@ -339,7 +340,8 @@ func (p *Processor) start(ctx context.Context) error {
 	// The run context: Start's values without its cancellation, ended only
 	// by the cleanup, once everything running under it has been joined.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	run, err := newRunState(runCtx, cancel, p, executor, states)
+	events := newRuleEvents(p.outputs, publisher, p.packID, p.metrics.ruleEvents)
+	run, err := newRunState(runCtx, cancel, p, executor, states, events)
 	if err != nil {
 		cancel()
 		return errs.Wrap(err, processorName, "Start", "keyed pool")

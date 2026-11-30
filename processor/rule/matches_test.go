@@ -409,7 +409,7 @@ func TestRequiredFieldMissing(t *testing.T) {
 			"generic":           genericMessage(map[string]any{"role": "architect"}),
 			"typed, undeclared": messageOf(&declaredSubsetPayload{Role: "architect", Outcome: "success"}),
 		} {
-			got, err := r.matchMessage(t.Context(), msg)
+			got, err := messageMatch(t, r, msg)
 			require.NoError(t, err, name)
 			assert.False(t, got, name)
 		}
@@ -417,7 +417,7 @@ func TestRequiredFieldMissing(t *testing.T) {
 
 	t.Run("an operator failure on a message is an error and not the sentinel", func(t *testing.T) {
 		r := loadMessageRule(t, messageRuleID, `[{"field": "$message.role", "operator": "length_eq", "value": "abc"}]`)
-		got, err := r.matchMessage(t.Context(), genericMessage(map[string]any{"role": "architect"}))
+		got, err := messageMatch(t, r, genericMessage(map[string]any{"role": "architect"}))
 		require.Error(t, err)
 		assert.False(t, got)
 		assert.False(t, errors.Is(err, expression.ErrRequiredFieldMissing), "%v", err)

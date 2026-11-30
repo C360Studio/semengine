@@ -35,6 +35,9 @@ const (
 	reasonInterrupted = "interrupted"
 	// reasonSettle: the acknowledgement, retry or termination call failed.
 	reasonSettle = "settle"
+	// reasonNotification: a rule-event notification was not sent. The
+	// message is settled by its rules all the same.
+	reasonNotification = "notification"
 )
 
 // verdict is how one message is settled, decided from its rules' outcomes.

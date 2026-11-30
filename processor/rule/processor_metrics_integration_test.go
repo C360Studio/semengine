@@ -3,6 +3,7 @@
 package rule
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
+	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
 )
 
@@ -83,7 +86,7 @@ func TestMetricsTwoPacksOneRegistry(t *testing.T) {
 	require.NoError(t, a.Start(t.Context()))
 	require.NoError(t, b.Start(t.Context()))
 	assert.Equal(t, map[string]float64{"pack-a": 0, "pack-b": 0}, gathered(t, metrics, activeRulesFamily, "pack_id"))
-	assert.Equal(t, map[string]float64{"action_publish": 0}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
+	assert.Equal(t, map[string]float64{"action_publish": 0, "rule_event": 0}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
 
 	held, err := newFireMetrics(metrics)
 	require.NoError(t, err)
@@ -98,7 +101,7 @@ func TestMetricsTwoPacksOneRegistry(t *testing.T) {
 
 	publishOnce(t, a)
 	publishOnce(t, b)
-	assert.Equal(t, map[string]float64{"action_publish": 2}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
+	assert.Equal(t, map[string]float64{"action_publish": 2, "rule_event": 0}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
 
 	require.NoError(t, a.Stop(t.Context()))
 	assert.Equal(t, map[string]float64{"pack-b": 0}, gathered(t, metrics, activeRulesFamily, "pack_id"))
@@ -127,7 +130,7 @@ func TestNoGlobalRegistration(t *testing.T) {
 		assert.False(t, strings.HasPrefix(f.GetName(), "semengine_rule_"),
 			"Prometheus' global registry gathers %s", f.GetName())
 	}
-	assert.Equal(t, map[string]float64{"action_publish": 1}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
+	assert.Equal(t, map[string]float64{"action_publish": 1, "rule_event": 0}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
 	assert.Equal(t, map[string]float64{"pack-b": 0}, gathered(t, metrics, activeRulesFamily, "pack_id"))
 }
 
@@ -153,4 +156,64 @@ func TestDebugStatus(t *testing.T) {
 	assert.JSONEq(t, want, status(), "after Start")
 	require.NoError(t, p.Stop(t.Context()))
 	assert.JSONEq(t, want, status(), "after Stop")
+}
+
+// Requirement: rule-processor/"The message path is counted". A keyed message
+// on the jetstream input in matches one of two rules, whose on_enter
+// publishes: on the component's registry the messages counter for in, keyed,
+// the firings counter for that rule and the publish count each rise by one,
+// and the rule that did not match counts no firing. The component's data
+// flow counts each message the processor reads, with its bytes: the keyed
+// one, a core message on the nats input, unkeyed, and a message that does
+// not decode, which also counts one error and nothing on the messages
+// counter.
+func TestMessageMetrics(t *testing.T) {
+	rig := newRig(t)
+	rig.metrics = metric.NewMetricsRegistry()
+	raised := `{"id": "raised", "type": "expression",
+	  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
+	  "on_enter": [{"type": "publish", "subject": "rule.alerts.raised"}]}`
+	quiet := `{"id": "quiet", "type": "expression",
+	  "conditions": [{"field": "$message.level", "operator": "gt", "value": 100}],
+	  "on_enter": [{"type": "publish", "subject": "rule.alerts.quiet"}]}`
+	rig.p = rig.build(t, testPackID, []map[string]any{
+		streamPort("in", "rule.input.events", nil), natsInput("core", "rule.core.events"),
+	}, nil, raised, quiet)
+	require.NoError(t, rig.p.Start(t.Context()))
+	family := func(name, label string) map[string]float64 { return gathered(t, rig.metrics, name, label) }
+
+	keyed := wireMessage(t, levelFor(droneID(t), 5))
+	rig.awaitAcked(t, "in", rig.publish(t, "rule.input.events", keyed))
+	// The acknowledgement follows the message's evaluation and its counts.
+	assert.Equal(t, map[string]float64{"in": 1}, family("semengine_rule_messages_total", "port"))
+	assert.Equal(t, map[string]float64{"true": 1}, family("semengine_rule_messages_total", "keyed"))
+	assert.Equal(t, map[string]float64{"raised": 1}, family("semengine_rule_firings_total", "rule_id"))
+	assert.Equal(t, map[string]float64{"action_publish": 1, "rule_event": 0}, family(eventsPublishedFamily, "event_type"))
+	flow := rig.p.DataFlow()
+	assert.Equal(t, int64(1), flow.Messages)
+	assert.Equal(t, int64(len(keyed)), flow.Bytes)
+
+	unkeyed := wireMessage(t, message.NewGenericJSON(map[string]any{"level": 1}))
+	require.NoError(t, rig.client.Publish(t.Context(), "rule.core.events", unkeyed))
+	_, err := probe.Await(t.Context(), func(context.Context) (float64, error) {
+		return messagesRead(rig.p, "core", false), nil
+	}, func(n float64) bool { return n >= 1 })
+	require.NoError(t, err)
+	// The input is counted before the message is read, and the read before
+	// the messages counter.
+	flow = rig.p.DataFlow()
+	assert.Equal(t, int64(2), flow.Messages)
+	assert.Equal(t, int64(len(keyed)+len(unkeyed)), flow.Bytes)
+
+	garbage := []byte("not a message")
+	advisories := rig.terminations(t, "in")
+	seq := rig.publish(t, "rule.input.events", garbage)
+	awaitFailures(t, rig.p, reasonDecode, 1)
+	assert.Equal(t, seq, (<-advisories).StreamSeq, "the message that does not decode is terminated")
+	flow = rig.p.DataFlow()
+	assert.Equal(t, int64(3), flow.Messages)
+	assert.Equal(t, int64(len(keyed)+len(unkeyed)+len(garbage)), flow.Bytes)
+	assert.Equal(t, 1, rig.p.Health().ErrorCount)
+	assert.Equal(t, map[string]float64{"true": 1, "false": 1}, family("semengine_rule_messages_total", "keyed"))
+	assert.Equal(t, map[string]float64{"raised": 1}, family("semengine_rule_firings_total", "rule_id"))
 }

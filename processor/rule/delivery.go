@@ -39,13 +39,15 @@ type laneResult struct {
 
 // runState is what Start started for the message path, kept until a Stop
 // has joined all of it: the run context's cancel, the executor and record
-// store the lanes evaluate with, the keyed pool, every input's handle and
-// the live delivery helpers.
+// store the lanes evaluate with, the rule-event sender (nil with no
+// rule_events port), the keyed pool, every input's handle and the live
+// delivery helpers.
 type runState struct {
 	p        *Processor
 	cancel   context.CancelFunc
 	executor *actionExecutor
 	states   *StateTracker
+	events   *ruleEvents
 	pool     *dispatch.KeyedPool[laneJob]
 
 	// helpers counts the live delivery helpers. Stop waits for them only
@@ -69,7 +71,7 @@ type runState struct {
 
 // newRunState builds the keyed pool on runCtx, whose cancel it keeps.
 func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor, executor *actionExecutor,
-	states *StateTracker,
+	states *StateTracker, events *ruleEvents,
 ) (*runState, error) {
 	pool, err := dispatch.NewKeyedPool(runCtx, dispatch.KeyedConfig[laneJob]{
 		Lanes:      ruleLanes,
@@ -80,7 +82,7 @@ func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor
 	if err != nil {
 		return nil, err
 	}
-	return &runState{p: p, cancel: cancel, executor: executor, states: states, pool: pool}, nil
+	return &runState{p: p, cancel: cancel, executor: executor, states: states, events: events, pool: pool}, nil
 }
 
 // addConsumer records a bound consumer and its input. One bound after the
@@ -170,9 +172,10 @@ func (r *runState) evaluate(ctx context.Context, in inbound) laneResult {
 	return <-done
 }
 
-// runJob evaluates in's rules under ctx, on its lane, unless the processor
-// has stopped taking input or ctx has ended, in which case it starts no
-// action. A panic outside every rule's evaluation is returned as lost.
+// runJob evaluates in's rules under ctx, on its lane, and announces each
+// firing, unless the processor has stopped taking input or ctx has ended,
+// in which case it starts no action. A panic outside every rule's
+// evaluation is returned as lost.
 func (r *runState) runJob(ctx context.Context, in inbound) (result laneResult) {
 	if r.haltReason() != "" {
 		return laneResult{lost: errIntakeStopped}
@@ -185,7 +188,9 @@ func (r *runState) runJob(ctx context.Context, in inbound) (result laneResult) {
 			result = laneResult{lost: fmt.Errorf("the message's evaluation panicked outside a rule: %v", recovered)}
 		}
 	}()
-	return laneResult{outcomes: r.p.evaluateMessage(ctx, r.executor, r.states, in)}
+	outcomes := r.p.evaluateMessage(ctx, r.executor, r.states, in)
+	r.announceFirings(ctx, in, outcomes)
+	return laneResult{outcomes: outcomes}
 }
 
 // laneKey is the key a message's lane is chosen by: its entity ID, or, for

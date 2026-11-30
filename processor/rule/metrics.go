@@ -10,22 +10,36 @@ import (
 // registered under (metric.RegisterOrGet), as the executor's are.
 const metricService = "rule"
 
-// eventTypeActionPublish is the event_type of a message a publish action sent.
-const eventTypeActionPublish = "action_publish"
+// The event types of semengine_rule_events_published_total.
+const (
+	// eventTypeActionPublish: a message a publish action sent.
+	eventTypeActionPublish = "action_publish"
+	// eventTypeRuleEvent: a rule-event notification.
+	eventTypeRuleEvent = "rule_event"
+)
 
 // processorMetrics are the rule processor's own collectors; the executor's
 // firing counters are fireMetrics.
 type processorMetrics struct {
 	// activeRules is each running pack's number of enabled rules, by pack ID.
 	activeRules *prometheus.GaugeVec
-	// published counts the messages publish actions sent.
-	published prometheus.Counter
+	// published counts the messages publish actions sent, and ruleEvents
+	// the rule-event notifications.
+	published  prometheus.Counter
+	ruleEvents prometheus.Counter
 	// messages counts the messages each pack read, by input port and by
 	// whether the message is keyed.
 	messages *prometheus.CounterVec
+	// firings counts each rule's evaluations that attempted an action, by
+	// pack and rule.
+	firings *prometheus.CounterVec
 	// failures counts each message the processor did not take to an Ack,
-	// by pack and reason.
+	// and each rule-event notification it could not send, by pack and
+	// reason.
 	failures *prometheus.CounterVec
+	// unreadable counts, for each rule, the messages whose payload declares
+	// no fields a rule can read, by pack, rule and payload type.
+	unreadable *prometheus.CounterVec
 }
 
 // newProcessorMetrics builds the collectors and, given a registry, registers
@@ -43,7 +57,8 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Namespace: "semengine",
 		Subsystem: "rule",
 		Name:      "events_published_total",
-		Help:      "Messages the rule processor sent, by event type (action_publish: a publish action's message)",
+		Help: "Messages the rule processor sent, by event type (action_publish: a publish action's message; " +
+			"rule_event: a rule-event notification)",
 	}, []string{"event_type"})
 	messages := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "semengine",
@@ -51,12 +66,25 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Name:      "messages_total",
 		Help:      "Messages the rule processor read and decoded, by pack, input port and whether an entity_id keyed them",
 	}, []string{"pack_id", "port", "keyed"})
+	firings := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "firings_total",
+		Help:      "Rule evaluations that attempted an action, by pack and rule",
+	}, []string{"pack_id", "rule_id"})
 	failures := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "semengine",
 		Subsystem: "rule",
 		Name:      "message_failures_total",
-		Help:      "Messages the rule processor did not acknowledge as handled, by pack and reason",
+		Help: "Messages the rule processor did not acknowledge as handled, by pack and reason; " +
+			"reason notification counts rule-event notifications not sent, which change no message's outcome",
 	}, []string{"pack_id", "reason"})
+	unreadable := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "unreadable_payloads_total",
+		Help:      "Messages no rule could be evaluated for, as the payload declares no rule-readable fields, by pack, rule and payload type",
+	}, []string{"pack_id", "rule_id", "payload_type"})
 	if registry != nil {
 		var err error
 		if activeRules, err = metric.RegisterOrGet(registry, metricService, "active_rules", activeRules); err != nil {
@@ -68,12 +96,19 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		if messages, err = metric.RegisterOrGet(registry, metricService, "messages_total", messages); err != nil {
 			return processorMetrics{}, err
 		}
+		if firings, err = metric.RegisterOrGet(registry, metricService, "firings_total", firings); err != nil {
+			return processorMetrics{}, err
+		}
 		if failures, err = metric.RegisterOrGet(registry, metricService, "message_failures_total", failures); err != nil {
 			return processorMetrics{}, err
 		}
+		if unreadable, err = metric.RegisterOrGet(registry, metricService, "unreadable_payloads_total", unreadable); err != nil {
+			return processorMetrics{}, err
+		}
 	}
-	// The series exists from construction, so a scrape reads 0 messages
+	// The series exist from construction, so a scrape reads 0 messages
 	// rather than no answer.
 	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(eventTypeActionPublish),
-		messages: messages, failures: failures}, nil
+		ruleEvents: published.WithLabelValues(eventTypeRuleEvent), messages: messages, firings: firings,
+		failures: failures, unreadable: unreadable}, nil
 }

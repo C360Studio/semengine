@@ -26,6 +26,7 @@ import (
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
 	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
+	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -194,6 +195,8 @@ type streamRig struct {
 	p      *Processor
 	script *scriptAction
 	log    *lockedLog
+	// metrics is the registry build gives the processor, nil for none.
+	metrics *metric.MetricsRegistry
 }
 
 // newStreamRig resets the shared server, creates inputStream over
@@ -230,7 +233,9 @@ func createInputStream(t *testing.T, js jetstream.JetStream) {
 	require.NoError(t, err)
 }
 
-// build builds, unstarted, a processor of pack packID on the rig's client.
+// build builds, unstarted, a processor of pack packID on the rig's client,
+// with the rig's metrics registry. A "ports" key in extra replaces the
+// ports built from ports.
 func (r *streamRig) build(t *testing.T, packID string, ports []map[string]any, extra map[string]any,
 	rules ...string,
 ) *Processor {
@@ -249,7 +254,7 @@ func (r *streamRig) build(t *testing.T, packID string, ports []map[string]any, e
 	}
 	raw, err := json.Marshal(cfg)
 	require.NoError(t, err)
-	return onServer(t, r.client, register, string(raw))
+	return onServerWithMetrics(t, r.client, r.metrics, register, string(raw))
 }
 
 // streamPort is a jetstream input port named name on inputStream reading
@@ -330,7 +335,7 @@ func messagesRead(p *Processor, port string, keyed bool) float64 {
 
 // allReasons are every reason of the failures counter.
 var allReasons = []string{reasonTransient, reasonExhausted, reasonDecode, reasonConflict, reasonInvalid,
-	reasonSave, reasonPanic, reasonPartial, reasonInterrupted, reasonSettle}
+	reasonSave, reasonPanic, reasonPartial, reasonInterrupted, reasonSettle, reasonNotification}
 
 // declaredTotal is the processor's count of failures for every reason.
 func declaredTotal(p *Processor) float64 {

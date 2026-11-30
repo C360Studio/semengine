@@ -277,15 +277,17 @@ func (in *streamInput) deliver(ctx context.Context, msg jetstream.Msg) {
 	}
 }
 
-// work is a delivery's work, run by the heartbeat helper: it reads the
-// message, evaluates every message rule on the key's lane and returns the
-// settlement the outcomes call for, having declared any failure. A message
-// that does not decode is terminated. A message the lane gave no outcome
-// for, because the processor stopped taking input or the delivery's context
-// ended before it started, or the lane's work panicked outside a rule, is
-// left unsettled (quarantined), which the helper reports as an owner stop.
+// work is a delivery's work, run by the heartbeat helper: it counts the
+// message as the component's input, reads it, evaluates every message rule
+// on the key's lane and returns the settlement the outcomes call for, having
+// declared any failure. A message that does not decode is terminated. A
+// message the lane gave no outcome for, because the processor stopped
+// taking input or the delivery's context ended before it started, or the
+// lane's work panicked outside a rule, is left unsettled (quarantined),
+// which the helper reports as an owner stop.
 func (in *streamInput) work(ctx context.Context, msg jetstream.Msg, data []byte) (natsclient.DeliveryDecision, error) {
 	p := in.p
+	p.lifecycle.CountInput(len(data))
 	read, err := p.readMessage(data)
 	if err != nil {
 		v := verdict{decision: natsclient.DeliveryDecisionTerminate, reason: reasonDecode, cause: err}
@@ -330,16 +332,18 @@ type subjectInput struct {
 	dropLogged atomic.Bool
 }
 
-// accept is the subscription callback. It reads the message and hands its
-// evaluation to the key's lane under runCtx, waiting while the lane's queue
-// is full, and returns. Core NATS delivers at most once and has no
-// settlement: a failure is declared and the message is not handled again.
+// accept is the subscription callback. It counts the message as the
+// component's input, reads it and hands its evaluation to the key's lane
+// under runCtx, waiting while the lane's queue is full, and returns. Core
+// NATS delivers at most once and has no settlement: a failure is declared
+// and the message is not handled again.
 func (in *subjectInput) accept(runCtx context.Context, msg *nats.Msg) {
 	p := in.p
 	if in.run.haltReason() != "" {
 		in.drop(msg.Subject)
 		return
 	}
+	p.lifecycle.CountInput(len(msg.Data))
 	read, err := p.readMessage(msg.Data)
 	if err != nil {
 		v := verdict{decision: natsclient.DeliveryDecisionTerminate, reason: reasonDecode, cause: err}

@@ -6,7 +6,9 @@ Harness boundaries are the machine-checked rules that keep test machinery out of
 Docker names and cleanup narrow enough that they never select another repository's resources, keep every reused
 SemStreams file traceable in the admission ledger, and hold the machine-checked shape rules over ported production
 code, such as the one spelling of a deployment's authority.
+
 ## Requirements
+
 ### Requirement: Import graph
 
 No non-test Go file outside `internal/harness/` SHALL import `internal/harness/...`, `testcontainers-go`, `testing`, or
@@ -1039,7 +1041,7 @@ reason holds are review only.
 
 The `internal/harness/contract` guard SHALL fail, naming file and method, when a production file references (call or
 method value) a policy entry point (`ConsumeInternalStreamWithConfig`, `ConsumeStreamWithConfig`,
-`ConsumeStreamWithConfigContexts`, `GetConsumerConfig`) outside `processor/graph-ingest/consume.go`, a direct creation
+`ConsumeStreamWithConfigContexts`, `GetConsumerConfig`) outside its allowlist, a direct creation
 (`CreateOrUpdateConsumer`, `CreateConsumer`, `OrderedConsumer`) outside `natsclient/stream.go`, or both
 `GetConsumerConfig` and `ConsumeInternalStreamWithConfig`.
 
@@ -1065,6 +1067,12 @@ method value) a policy entry point (`ConsumeInternalStreamWithConfig`, `ConsumeS
 - **WHEN** `.worktrees/<branch>/natsclient/stream.go` exists under a git-ignored directory
 - **THEN** the guard does not read it, because production files are the `.go` files that
   `git ls-files --cached --others --exclude-standard` lists and that are not `_test.go`
+
+#### Scenario: The allowlisted files
+
+- **WHEN** `processor/graph-ingest/consume.go`, `storage/objectstore/component.go` or `processor/rule/input.go` calls
+  `GetConsumerConfig` and a policy entry point
+- **THEN** the guard passes, and the same calls in any other production file fail it
 
 ### Requirement: ateam doctor gates verify
 
@@ -1244,4 +1252,3 @@ SHALL have no baseline and no allowlist, and SHALL fail when it scanned no test 
 
 - **WHEN** neither `.tools/bin/ateam` nor `ateam` on `PATH` exists
 - **THEN** `scripts/ateam` exits 127 with a message on standard error naming `task tools:ateam`
-

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/internal/graphmutation"
@@ -23,8 +24,9 @@ type config struct {
 	PackID string `json:"pack_id" schema:"required,type:string,category:basic,description:Required stable rule-pack identity; one NATS KV token of letters digits and _ = -"`
 
 	// Ports are the processor's ports; absent, it has the graph_mutations
-	// output only. It reads no input yet, so an input port is refused.
-	Ports *component.PortConfig `json:"ports" schema:"type:ports,category:basic,description:Output ports for rule actions; input ports are refused until the processor reads an input"`
+	// output only. Its inputs are nats and jetstream ports, which every
+	// enabled message rule reads.
+	Ports *component.PortConfig `json:"ports" schema:"type:ports,category:basic,description:Input ports (nats or jetstream) whose messages every enabled message rule reads; output ports for rule actions"`
 
 	// RulesFiles are paths of JSON files, each holding one rule object or an
 	// array of them, read once at construction.
@@ -41,6 +43,11 @@ type config struct {
 	// and must cover every reconcile_predicates action; absent, they are
 	// derived from those actions. An empty array declares none.
 	ProjectionContracts []projection.Contract `json:"projection_contracts" schema:"type:array,category:advanced,description:Optional explicit local projection contract; omit to derive minimal reconcile groups and statically provable entity scope from the rules' actions. Birth predicates indexing profile and message type are explicit-only"`
+
+	// MaxLiveDeliveries bounds, for each jetstream input, the deliveries the
+	// processor holds at once, redeliveries included. Nil when not given; a
+	// given value below 1 is refused.
+	MaxLiveDeliveries *int `json:"max_live_deliveries" schema:"type:int,min:1,category:advanced,description:Most deliveries each jetstream input holds at once (redeliveries included); omit for twice the input's max_ack_pending (taken as 1000 when that is omitted)"`
 }
 
 // configKeys are the keys config declares, read from its JSON tags.
@@ -63,15 +70,16 @@ func defaultPorts() *component.PortConfig {
 	}
 }
 
-// resolveConfig decodes raw and resolves its output ports. It refuses a key
-// config does not define, data after the configuration object, a missing or
-// invalid pack_id, a projection_contracts of null and any input port, all
+// resolveConfig decodes raw and resolves its input and output ports. It
+// refuses a key config does not define, data after the configuration object,
+// a missing or invalid pack_id, a projection_contracts of null, a
+// max_live_deliveries below 1 and an input port messageInput refuses, all
 // classified invalid. It reads no file: it is the one derivation the port
 // declarer and construction share, and reading the rules files is
 // construction's alone.
-func resolveConfig(raw json.RawMessage) (config, []component.Port, error) {
-	refuse := func(err error, action string) (config, []component.Port, error) {
-		return config{}, nil, errs.WrapInvalid(err, processorName, "config", action)
+func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
+	refuse := func(err error, action string) (config, resolvedPorts, error) {
+		return config{}, resolvedPorts{}, errs.WrapInvalid(err, processorName, "config", action)
 	}
 	var cfg config
 	if err := component.SafeUnmarshal(raw, &cfg); err != nil {
@@ -100,29 +108,127 @@ func resolveConfig(raw json.RawMessage) (config, []component.Port, error) {
 			return refuse(errors.New("projection_contracts is null; give an array, or leave the key out to derive the contracts"),
 				"projection contracts")
 		}
+		// Likewise absent means "the default limit", and null more likely a
+		// value a template left out.
+		if value, present := keys["max_live_deliveries"]; present && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return refuse(errors.New("max_live_deliveries is null; give a whole number of at least 1, or leave the key out"),
+				"max_live_deliveries")
+		}
 	}
 	if err := rulepack.ValidateID(cfg.PackID); err != nil {
 		return refuse(err, "pack_id")
 	}
+	if cfg.MaxLiveDeliveries != nil && *cfg.MaxLiveDeliveries < 1 {
+		return refuse(fmt.Errorf("max_live_deliveries %d is below 1; give at least 1, or leave the key out",
+			*cfg.MaxLiveDeliveries), "max_live_deliveries")
+	}
 	if cfg.Ports == nil {
 		cfg.Ports = defaultPorts()
 	}
-	// shortcut: every input port is refused, until the processor reads messages and watches entities
+	var ports resolvedPorts
 	for _, definition := range cfg.Ports.Inputs {
 		port, err := definition.Resolve(component.DirectionInput)
 		if err != nil {
 			return refuse(err, "input port")
 		}
-		return refuse(fmt.Errorf("input port %q (kind %s): the rule processor reads no input yet; remove the port",
-			port.Name, port.Config.Kind()), "input port")
+		if err := messageInput(cfg.PackID, port); err != nil {
+			return refuse(err, "input port")
+		}
+		ports.inputs = append(ports.inputs, port)
 	}
-	outputs := make([]component.Port, 0, len(cfg.Ports.Outputs))
 	for _, definition := range cfg.Ports.Outputs {
 		port, err := definition.Resolve(component.DirectionOutput)
 		if err != nil {
 			return refuse(err, "output port")
 		}
-		outputs = append(outputs, port)
+		ports.outputs = append(ports.outputs, port)
 	}
-	return cfg, outputs, nil
+	return cfg, ports, nil
+}
+
+// resolvedPorts are a configuration's ports, resolved.
+type resolvedPorts struct {
+	inputs, outputs []component.Port
+}
+
+// messageInput refuses an input port the processor cannot read messages
+// from. A nats or jetstream input declares one subject, its consumer's or
+// subscription's; a nats input is then admitted. A jetstream input is admitted when the
+// pack's consumer can be named for it and each of its messages can be settled
+// on its own with the server bounding the messages awaiting acknowledgement:
+// a port name that cannot be part of a consumer name, the declared ack
+// policies none and all, and a declared max_ack_pending of -1 (unlimited),
+// are refused, and an omitted policy is left to the consumer configuration,
+// which makes it explicit. Any other kind is refused, naming port and kind.
+//
+// It reads the port's declaration, not its consumer configuration: only the
+// code that creates a consumer reads that, so every consumer is built in one
+// place the consumer-policy guard checks.
+func messageInput(packID string, port component.Port) error {
+	kind := port.Config.Kind()
+	if kind != component.PortKindNATS && kind != component.PortKindJetStream {
+		return fmt.Errorf("input port %q (kind %s): the rule processor reads messages from nats and jetstream inputs only",
+			port.Name, kind)
+	}
+	facts, err := port.Facts()
+	if err != nil {
+		return fmt.Errorf("input port %q: %w", port.Name, err)
+	}
+	if subjects := facts.NATSSubjects(); len(subjects) != 1 {
+		return fmt.Errorf("input port %q declares %d subjects; the rule processor reads one subject per input",
+			port.Name, len(subjects))
+	}
+	switch kind {
+	case component.PortKindNATS:
+		return nil
+	default:
+		if err := checkConsumerName(packID, port.Name); err != nil {
+			return fmt.Errorf("input port %q: %w", port.Name, err)
+		}
+		stream, ok := facts.Stream()
+		if !ok {
+			return fmt.Errorf("input port %q (kind %s) declares no stream", port.Name, kind)
+		}
+		if policy := stream.AckPolicy(); policy == "none" || policy == "all" {
+			return fmt.Errorf("input port %q: ack policy %q cannot settle each message on its own; give \"explicit\", or leave ack_policy out",
+				port.Name, policy)
+		}
+		if pending := stream.MaxAckPending(); pending < 0 {
+			return fmt.Errorf("input port %q: max_ack_pending %d leaves unacknowledged messages unbounded; give a positive bound, or leave it out",
+				port.Name, pending)
+		}
+		return nil
+	}
+}
+
+// maxConsumerNameBytes is the longest consumer name the server accepts
+// (JSMaxNameLen, nats-server v2.15.3 server/jetstream_api.go:425; read, not
+// probed).
+const maxConsumerNameBytes = 255
+
+// checkConsumerName refuses a port name the pack's consumer cannot be named
+// with: one that is empty or holds a character nats.go refuses in a consumer
+// name (white space, '.', '*', '>', '/', '\'; validateConsumerName,
+// jetstream/consumer.go at nats.go v1.55.0, read, not probed), one that holds
+// '-', or one making the name longer than the server accepts.
+//
+// A pack ID may hold '-', so the port name must not: the consumer name's
+// last '-'-separated part is then the port name and the rest the pack ID,
+// and no two packs' inputs share a consumer, whichever process runs them.
+// Pack a-b's port c and pack a's port b-c would both be rule-a-b-c, and each
+// pack would read only the messages the other did not take.
+func checkConsumerName(packID, port string) error {
+	if port == "" || strings.ContainsAny(port, " \t\r\n\f.*>/\\") {
+		return fmt.Errorf("the name cannot be part of the consumer name %q: give a port name without white space, '.', '*', '>', '/' or '\\'",
+			consumerName(packID, port))
+	}
+	if strings.Contains(port, "-") {
+		return fmt.Errorf("the name holds '-', so the consumer name %q could be another pack's too (the port name is its last '-'-separated part): give a port name without '-', such as %q",
+			consumerName(packID, port), strings.ReplaceAll(port, "-", "_"))
+	}
+	if name := consumerName(packID, port); len(name) > maxConsumerNameBytes {
+		return fmt.Errorf("the consumer name %q is %d bytes, more than the server's %d: give a shorter port name",
+			name, len(name), maxConsumerNameBytes)
+	}
+	return nil
 }

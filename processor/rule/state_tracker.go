@@ -145,7 +145,12 @@ func (st *StateTracker) Get(ctx context.Context, ruleID, entityKey string) (Matc
 }
 
 // read reads the record for ruleID and entityKey with the revision it is
-// stored at, or returns ErrStateNotFound.
+// stored at, or returns ErrStateNotFound. A key the checks refuse, and a
+// stored record that does not decode, are classified invalid: reading again
+// gives the same answer. Any other failure of the read (no responder while
+// the server restarts, a timeout, a lost connection) is classified transient,
+// as a later read can succeed; one the store already classified invalid, a
+// nil context, keeps that class.
 func (st *StateTracker) read(ctx context.Context, ruleID, entityKey string) (MatchState, uint64, error) {
 	key, err := st.stateKey(ruleID, entityKey)
 	if err != nil {
@@ -156,11 +161,16 @@ func (st *StateTracker) read(ctx context.Context, ruleID, entityKey string) (Mat
 		if errors.Is(err, natsclient.ErrKVKeyNotFound) {
 			return MatchState{}, 0, ErrStateNotFound
 		}
-		return MatchState{}, 0, fmt.Errorf("get rule state %s: %w", key, err)
+		err = fmt.Errorf("get rule state %s: %w", key, err)
+		if errs.IsInvalid(err) {
+			return MatchState{}, 0, err
+		}
+		return MatchState{}, 0, errs.WrapTransient(err, "StateTracker", "read", "get rule state")
 	}
 	var state MatchState
 	if err := json.Unmarshal(entry.Value, &state); err != nil {
-		return MatchState{}, 0, fmt.Errorf("decode rule state %s: %w", key, err)
+		return MatchState{}, 0, errs.WrapInvalid(fmt.Errorf("decode rule state %s: %w", key, err),
+			"StateTracker", "read", "decode rule state")
 	}
 	return state, entry.Revision, nil
 }

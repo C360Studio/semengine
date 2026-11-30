@@ -3,7 +3,6 @@ package rule
 import (
 	"encoding/json"
 	"fmt"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,9 +12,10 @@ import (
 )
 
 // Requirement: rule-matching/"A message rule reads the payload's declared
-// fields", "An unreadable payload is reported once per rule and type", "A
-// missing required field is no match" (message side) and "A condition is
-// never compared with an unfilled template" (message side).
+// fields", "A missing required field is no match" (message side) and "A
+// condition is never compared with an unfilled template" (message side).
+// TestUnreadableCounted, on the message path, covers "An unreadable payload
+// is reported once per rule and type".
 
 // messageRuleID is the ID of every rule the message match tests load.
 const messageRuleID = "message-match-test-rule"
@@ -98,10 +98,20 @@ func loadMessageRule(t *testing.T, id, conditions string) *Rule {
 const architectSucceeded = `[{"field": "$message.role", "operator": "eq", "value": "architect"},
   {"field": "$message.outcome", "operator": "eq", "value": "success"}]`
 
-// matchMessageOK runs the message match and requires no error.
+// messageMatch is a message rule's match as the message path reads a
+// message: the fields its payload declares, read once (ruleFields), as the
+// message data the rule's conditions read.
+func messageMatch(t *testing.T, r *Rule, msg message.Message) (bool, error) {
+	t.Helper()
+	fields, readable := ruleFields(msg)
+	require.True(t, readable, "the message path evaluates no rule for an unreadable payload")
+	return r.match(t.Context(), &ExecutionContext{MessageData: fields})
+}
+
+// matchMessageOK is messageMatch requiring no error.
 func matchMessageOK(t *testing.T, r *Rule, msg message.Message) bool {
 	t.Helper()
-	got, err := r.matchMessage(t.Context(), msg)
+	got, err := messageMatch(t, r, msg)
 	require.NoError(t, err)
 	return got
 }
@@ -155,7 +165,7 @@ func TestMessageMatch(t *testing.T) {
 	t.Run("a value template on an empty payload is an error", func(t *testing.T) {
 		r := loadMessageRule(t, messageRuleID,
 			`[{"field": "$message.role", "operator": "eq", "value": "$message.expected"}]`)
-		got, err := r.matchMessage(t.Context(), genericMessage(map[string]any{}))
+		got, err := messageMatch(t, r, genericMessage(map[string]any{}))
 		require.Error(t, err)
 		assert.False(t, got)
 		for _, want := range []string{messageRuleID, "$message.role", "$message.expected"} {
@@ -252,82 +262,4 @@ func TestMessageMatchVerdicts(t *testing.T) {
 			assert.Equal(t, c.want, matchMessageOK(t, r, genericMessage(c.data)))
 		})
 	}
-}
-
-// unreadableReports returns the unreadable reports logged since the last
-// take, by rule ID and then payload type, counting each.
-func unreadableReports(t *testing.T, log *warningLog) map[string]map[string]int {
-	t.Helper()
-	out := map[string]map[string]int{}
-	for _, w := range log.take(t) {
-		require.Equal(t, "WARN", w.Level, "%+v", w)
-		require.NotEmpty(t, w.Remedy, "the report names its remedy: %+v", w)
-		if out[w.RuleID] == nil {
-			out[w.RuleID] = map[string]int{}
-		}
-		out[w.RuleID][w.PayloadType]++
-	}
-	return out
-}
-
-func TestUnreadableReportedOnce(t *testing.T) {
-	log := captureWarnings(t)
-	const neighbourID = "unaffected-neighbour"
-	def := decodeTestRule(t, fmt.Sprintf(`{"id": %q, "type": "expression", "conditions": %s}`,
-		messageRuleID, architectSucceeded))
-	r, err := Load(def, loadSource, builtinHandlers(t))
-	require.NoError(t, err)
-	neighbour := loadMessageRule(t, neighbourID, architectSucceeded)
-
-	unreadable := messageOf(&unreadablePayload{Role: "architect"})
-	other := messageOf(&otherUnreadablePayload{})
-
-	const goroutines, each = 16, 50
-	type result struct {
-		matched, want bool
-		err           error
-	}
-	results := make([]result, goroutines*each)
-	var wg sync.WaitGroup
-	for g := range goroutines {
-		wg.Go(func() {
-			for i := range each {
-				target, msg, want := r, unreadable, false
-				switch i % 4 {
-				case 1:
-					target = neighbour
-				case 2:
-					msg = other
-				case 3:
-					// A readable payload that matches, read alongside.
-					msg, want = genericMessage(map[string]any{"role": "architect", "outcome": "success"}), true
-				}
-				matched, err := target.matchMessage(t.Context(), msg)
-				results[g*each+i] = result{matched, want, err}
-			}
-		})
-	}
-	// Wait orders the reads of results and of the log after every match.
-	wg.Wait()
-
-	for i, res := range results {
-		require.NoError(t, res.err, "match %d", i)
-		assert.Equal(t, res.want, res.matched, "match %d: an unreadable payload is no match", i)
-	}
-	assert.Equal(t, map[string]map[string]int{
-		messageRuleID: {"test.unreadable.v1": 1, "test.unreadable-other.v1": 1},
-		neighbourID:   {"test.unreadable.v1": 1},
-	}, unreadableReports(t, log), "one report per loaded rule and payload type")
-
-	t.Run("a rule loaded again reports again", func(t *testing.T) {
-		reloaded, err := Load(def, loadSource, builtinHandlers(t))
-		require.NoError(t, err)
-		for range each {
-			matched, err := reloaded.matchMessage(t.Context(), unreadable)
-			require.NoError(t, err)
-			require.False(t, matched)
-		}
-		assert.Equal(t, map[string]map[string]int{messageRuleID: {"test.unreadable.v1": 1}},
-			unreadableReports(t, log))
-	})
 }

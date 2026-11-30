@@ -45,12 +45,14 @@ func TestRuleProcessorSchema(t *testing.T) {
 	s := registration.Schema
 
 	// The keys of the configuration the rule-processor spec describes.
-	want := []string{"enable_graph_integration", "inline_rules", "pack_id", "ports", "projection_contracts", "rules_files"}
+	want := []string{"enable_graph_integration", "inline_rules", "max_live_deliveries", "pack_id", "ports",
+		"projection_contracts", "rules_files"}
 	require.Equal(t, want, slices.Sorted(maps.Keys(s.Properties)))
 	require.Equal(t, []string{"pack_id"}, s.Required)
 	values := map[string]any{
 		"enable_graph_integration": true,
 		"inline_rules":             []any{},
+		"max_live_deliveries":      1,
 		"pack_id":                  "schema-pack",
 		"ports":                    map[string]any{"outputs": []any{}},
 		"projection_contracts":     []any{},
@@ -63,6 +65,10 @@ func TestRuleProcessorSchema(t *testing.T) {
 		require.NoError(t, err, "the schema offers %s and the processor refuses it", key)
 	}
 	require.Equal(t, false, s.Properties["enable_graph_integration"].Default)
+	maxLive := s.Properties["max_live_deliveries"]
+	require.Equal(t, "int", maxLive.Type)
+	require.NotNil(t, maxLive.Minimum)
+	require.Equal(t, 1, *maxLive.Minimum, "the schema's bound is the processor's: below 1 is refused")
 
 	packID := s.Properties["pack_id"]
 	require.Equal(t, "string", packID.Type)

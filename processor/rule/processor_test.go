@@ -2,6 +2,7 @@ package rule
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/payloadregistry"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/types"
 )
@@ -34,19 +37,137 @@ func buildWith(t *testing.T, register func(*component.Registry) error, raw strin
 }
 
 // admit builds the rule processor registered on registry from raw, admitted
-// under instance. The NATS client is never connected: construction opens no
-// connection.
+// under instance, with testPayloads as its payload registry. The NATS client
+// is never connected: construction opens no connection.
 func admit(t *testing.T, registry *component.Registry, instance, raw string) (*Processor, error) {
 	t.Helper()
 	client, err := natsclient.NewClient("")
 	require.NoError(t, err)
+	return admitWith(t, registry, instance, raw, component.Dependencies{NATSClient: client, PayloadRegistry: testPayloads(t)})
+}
+
+// admitWith is admit with deps as the component's dependencies.
+func admitWith(t *testing.T, registry *component.Registry, instance, raw string, deps component.Dependencies,
+) (*Processor, error) {
+	t.Helper()
 	built, err := registry.CreateComponent(instance, types.ComponentConfig{
 		Type: "processor", Name: processorName, Enabled: true, Config: json.RawMessage(raw),
-	}, component.Dependencies{NATSClient: client}, nil)
+	}, deps, nil)
 	if err != nil {
 		return nil, err
 	}
 	return built.(*Processor), nil
+}
+
+// entityFieldPayload is a typed payload that lets rules read an `entity_id`
+// field. Only a core.json.v1 payload's entity_id keys a message, so this one
+// stays unkeyed whatever the field holds.
+type entityFieldPayload struct {
+	EntityID string `json:"entity_id"`
+	Level    int    `json:"level"`
+}
+
+func (p *entityFieldPayload) Schema() message.Type {
+	return message.Type{Domain: "test", Category: "entity-field", Version: "v1"}
+}
+
+func (p *entityFieldPayload) Validate() error { return nil }
+
+func (p *entityFieldPayload) MarshalJSON() ([]byte, error) {
+	type alias entityFieldPayload
+	return json.Marshal((*alias)(p))
+}
+
+func (p *entityFieldPayload) UnmarshalJSON(data []byte) error {
+	type alias entityFieldPayload
+	return json.Unmarshal(data, (*alias)(p))
+}
+
+func (p *entityFieldPayload) RuleFields() map[string]any {
+	return map[string]any{"entity_id": p.EntityID, "level": p.Level}
+}
+
+// loopReportPayload is a typed payload, as an agent loop's completion
+// report might be, that lets rules read its identifying fields and withholds
+// its content: the result and the prompt are not rule fields.
+type loopReportPayload struct {
+	LoopID     string `json:"loop_id"`
+	TaskID     string `json:"task_id"`
+	Role       string `json:"role"`
+	Outcome    string `json:"outcome"`
+	Model      string `json:"model"`
+	Iterations int    `json:"iterations"`
+	Result     string `json:"result"`
+	Prompt     string `json:"prompt"`
+}
+
+func (p *loopReportPayload) Schema() message.Type {
+	return message.Type{Domain: "test", Category: "loop-report", Version: "v1"}
+}
+
+func (p *loopReportPayload) Validate() error { return nil }
+
+func (p *loopReportPayload) MarshalJSON() ([]byte, error) {
+	type alias loopReportPayload
+	return json.Marshal((*alias)(p))
+}
+
+func (p *loopReportPayload) UnmarshalJSON(data []byte) error {
+	type alias loopReportPayload
+	return json.Unmarshal(data, (*alias)(p))
+}
+
+func (p *loopReportPayload) RuleFields() map[string]any {
+	return map[string]any{"loop_id": p.LoopID, "task_id": p.TaskID, "role": p.Role, "outcome": p.Outcome,
+		"model": p.Model, "iterations": p.Iterations}
+}
+
+// testPayloads is a payload registry holding core.json.v1 and the test
+// payload types: three a rule reads (declaredSubsetPayload,
+// entityFieldPayload, loopReportPayload) and two it cannot
+// (unreadablePayload, otherUnreadablePayload).
+func testPayloads(t *testing.T) *payloadregistry.Registry {
+	t.Helper()
+	registry := payloadregistry.New()
+	require.NoError(t, message.RegisterPayloads(registry))
+	for _, factory := range []func() message.Payload{
+		func() message.Payload { return &declaredSubsetPayload{} },
+		func() message.Payload { return &entityFieldPayload{} },
+		func() message.Payload { return &loopReportPayload{} },
+		func() message.Payload { return &unreadablePayload{} },
+		func() message.Payload { return &otherUnreadablePayload{} },
+	} {
+		schema := factory().Schema()
+		require.NoError(t, registry.Register(&payloadregistry.Registration{
+			Domain: schema.Domain, Category: schema.Category, Version: schema.Version,
+			Description: "test payload", Factory: func() any { return factory() },
+		}))
+	}
+	return registry
+}
+
+// natsInput is a nats input port named name on subject.
+func natsInput(name, subject string) map[string]any {
+	return map[string]any{"name": name, "config": map[string]any{"kind": "nats", "subject": subject}}
+}
+
+// jetStreamInput is a jetstream input port named name on the stream
+// RULE_INPUT, with each key of extra added to its configuration.
+func jetStreamInput(name string, extra map[string]any) map[string]any {
+	config := map[string]any{"kind": "jetstream", "stream_name": "RULE_INPUT", "subjects": []string{"rule.input.>"}}
+	for key, value := range extra {
+		config[key] = value
+	}
+	return map[string]any{"name": name, "config": config}
+}
+
+// inputs is a ports value of the given input ports and no output.
+func inputs(ports ...map[string]any) map[string]any {
+	list := make([]any, 0, len(ports))
+	for _, port := range ports {
+		list = append(list, port)
+	}
+	return map[string]any{"inputs": list}
 }
 
 // build is buildWith through Register.
@@ -179,16 +300,22 @@ func TestConfigRefusesUnknownKeys(t *testing.T) {
 	}
 }
 
+// jsonText is v as JSON text.
+func jsonText(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(data)
+}
+
 // Requirement: rule-processor/"The port declarer refuses what the raw
 // configuration shows", scenario "The declarer and construction agree". Each
 // configuration the raw text alone shows is wrong is refused by both, naming
 // the same key or port; a rules file that does not exist is construction's
 // to find, as the declarer reads no file; and an accepted configuration's
-// declared ports are the constructed processor's.
+// declared ports, inputs included, are the constructed processor's.
 func TestDeclarePortsMatchesConstruction(t *testing.T) {
-	natsInput := map[string]any{"inputs": []any{
-		map[string]any{"name": "zone_events", "config": map[string]any{"kind": "nats", "subject": "boids.zone.events"}},
-	}}
+	kvInput := inputs(map[string]any{"name": "entities", "config": map[string]any{"kind": "kv-watch", "bucket": "ENTITY_STATES"}})
 	refused := []struct {
 		name string
 		raw  string
@@ -200,7 +327,21 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		{"a repeated key", `{"pack_id": "p", "enable_graph_integration": true, "pack_id": "q"}`, []string{`duplicate key "pack_id"`}},
 		{"a repeated key in a port", `{"pack_id": "p", "ports": {"outputs": [{"name": "a", "name": "b",
 		  "config": {"kind": "nats", "subject": "s"}}]}}`, []string{`duplicate key "name"`}},
-		{"input port", configJSON(t, map[string]any{"ports": natsInput}), []string{"zone_events", "nats"}},
+		{"a kv-watch input port", configJSON(t, map[string]any{"ports": kvInput}), []string{"entities", "kv-watch"}},
+		{"a jetstream input acknowledging none", configJSON(t, map[string]any{"ports": inputs(
+			jetStreamInput("zone_stream", map[string]any{"ack_policy": "none"}))}), []string{"zone_stream", `"none"`}},
+		{"a jetstream input whose name cannot be in a consumer name", configJSON(t, map[string]any{"ports": inputs(
+			jetStreamInput("zone.stream", nil))}), []string{"zone.stream", "consumer name"}},
+		{"a jetstream input whose name holds '-'", configJSON(t, map[string]any{"ports": inputs(
+			jetStreamInput("zone-stream", nil))}), []string{"zone-stream", "'-'"}},
+		{"a jetstream input whose consumer name is too long", `{"pack_id": "` + strings.Repeat("p", 246) +
+			`", "ports": {"inputs": [` + jsonText(t, jetStreamInput("zone_stream", nil)) + `]}}`,
+			[]string{"zone_stream", "consumer name", "255"}},
+		{"a jetstream input of two subjects", configJSON(t, map[string]any{"ports": inputs(
+			jetStreamInput("zone_stream", map[string]any{"subjects": []string{"a.>", "b.>"}}))}),
+			[]string{"zone_stream", "2 subjects"}},
+		{"max_live_deliveries of 0", configJSON(t, map[string]any{"max_live_deliveries": 0}), []string{"max_live_deliveries"}},
+		{"a null max_live_deliveries", `{"pack_id": "p", "max_live_deliveries": null}`, []string{"max_live_deliveries", "null"}},
 		{"no pack_id", `{"rules_files": []}`, []string{"pack_id"}},
 		{"empty pack_id", `{"pack_id": ""}`, []string{"pack_id"}},
 		{"pack_id of two tokens", `{"pack_id": "a.b"}`, []string{"pack_id", "a.b"}},
@@ -230,24 +371,32 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 
 	// The ports the processor reports are what the declarer declares;
 	// CreateComponent also refuses a disagreement.
-	for _, raw := range []string{
-		configJSON(t, nil),
+	for raw, wantInputs := range map[string][]string{
+		configJSON(t, nil): nil,
 		configJSON(t, map[string]any{"ports": map[string]any{"outputs": []any{
 			map[string]any{"name": "steering", "config": map[string]any{"kind": "nats", "subject": "boids.steering"}},
-		}}}),
+		}}}): nil,
+		configJSON(t, map[string]any{"ports": map[string]any{
+			"inputs":  []any{natsInput("zone_events", "boids.zone.events"), jetStreamInput("zone_stream", nil)},
+			"outputs": []any{natsInput("steering", "boids.steering")},
+		}}): {"zone_events", "zone_stream"},
 	} {
 		declared, err := DeclarePorts(json.RawMessage(raw), processorName)
 		require.NoError(t, err)
 		p := mustBuild(t, raw)
 		require.Equal(t, declared, component.PortConfigFrom(p.InputPorts(), p.OutputPorts()), raw)
-		require.Empty(t, p.InputPorts())
+		var names []string
+		for _, port := range p.InputPorts() {
+			names = append(names, port.Name)
+		}
+		require.Equal(t, wantInputs, names, raw)
 	}
 }
 
 // TestDefaultPortsResolve: with no ports configured the processor declares
 // one port, the graph_mutations output, a required request port on the
 // graph-mutation subject family with its interface; it declares no input,
-// as it reads none yet.
+// as none is configured.
 func TestDefaultPortsResolve(t *testing.T) {
 	declared, err := DeclarePorts(json.RawMessage(configJSON(t, nil)), processorName)
 	require.NoError(t, err)
@@ -266,55 +415,105 @@ func TestDefaultPortsResolve(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// Requirement: rule-processor/"Nothing is accepted that cannot run",
-// scenarios "An enabled message rule" and "Only disabled rules". While the
-// processor reads no input, an input port of each kind is refused naming the
-// port and the kind, and an enabled rule on messages or on entities is refused
-// naming the rule and its source and saying no input feeds it; disabled ones
-// load. A rule Load refuses is refused for that, even when enabled.
-func TestConstructionRefusesWhatCannotRun(t *testing.T) {
+// Requirement: rule-processor/"Only what an input can feed is accepted". A
+// nats and a jetstream input are admitted, each alone or together, and an
+// enabled message rule loads beside them; an input of another kind is refused
+// naming port and kind. An enabled message rule with no input, and an enabled
+// entity rule with or without one, are refused naming the rule and its
+// source. A message input needs a payload registry. A rule Load refuses is
+// refused for that, even when enabled, and a pack of disabled rules needs no
+// input.
+func TestConstructionAdmitsMessageInputs(t *testing.T) {
 	declareTestPredicates()
-	for kind, config := range map[string]map[string]any{
-		"nats":      {"kind": "nats", "subject": "boids.zone.events"},
-		"jetstream": {"kind": "jetstream", "subjects": []string{"events.>"}, "stream_name": "EVENTS"},
-		"kv-watch":  {"kind": "kv-watch", "bucket": "ENTITY_STATES"},
+	nats, stream := natsInput("zone_events", "boids.zone.events"), jetStreamInput("zone_stream", nil)
+	withRules := func(ports map[string]any, rules ...string) string {
+		inline := make([]any, 0, len(rules))
+		for _, rule := range rules {
+			inline = append(inline, rawRule(t, rule))
+		}
+		fields := map[string]any{"inline_rules": inline}
+		if ports != nil {
+			fields["ports"] = ports
+		}
+		return configJSON(t, fields)
+	}
+	inputKinds := func(p *Processor) map[string]component.PortKind {
+		kinds := map[string]component.PortKind{}
+		for _, port := range p.InputPorts() {
+			kinds[port.Name] = port.Config.Kind()
+		}
+		return kinds
+	}
+
+	for name, c := range map[string]struct {
+		ports map[string]any
+		want  map[string]component.PortKind
+	}{
+		"a nats input":      {inputs(nats), map[string]component.PortKind{"zone_events": component.PortKindNATS}},
+		"a jetstream input": {inputs(stream), map[string]component.PortKind{"zone_stream": component.PortKindJetStream}},
+		"a nats and a jetstream input": {inputs(nats, stream), map[string]component.PortKind{
+			"zone_events": component.PortKindNATS, "zone_stream": component.PortKindJetStream}},
 	} {
-		t.Run("input port "+kind, func(t *testing.T) {
-			raw := configJSON(t, map[string]any{"ports": map[string]any{"inputs": []any{
-				map[string]any{"name": "in_" + strings.ReplaceAll(kind, "-", "_"), "config": config},
-			}}})
-			_, err := build(t, raw)
-			requireRefusal(t, err, "in_"+strings.ReplaceAll(kind, "-", "_"), kind, "input")
+		t.Run(name+" feeds an enabled message rule", func(t *testing.T) {
+			p := mustBuild(t, withRules(c.ports, messageRule("off", false), messageRule("on-messages", true)))
+			require.Equal(t, c.want, inputKinds(p))
+			ids, enabled := ruleIDs(p)
+			require.Equal(t, []string{"off", "on-messages"}, ids)
+			require.Equal(t, 1, enabled)
 		})
 	}
 
-	for name, rule := range map[string]string{
-		"enabled message rule": messageRule("on-messages", true),
-		"enabled entity rule":  entityRule("on-entities", true),
+	for kind, config := range map[string]map[string]any{
+		"kv-watch":     {"kind": "kv-watch", "bucket": "ENTITY_STATES"},
+		"nats-request": {"kind": "nats-request", "subject": "boids.zone.ask"},
+		"timer":        {"kind": "timer", "interval": "1s"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			raw := configJSON(t, map[string]any{"inline_rules": []any{
-				rawRule(t, messageRule("off", false)), rawRule(t, rule),
-			}})
-			_, err := build(t, raw)
-			id := map[string]string{"enabled message rule": "on-messages", "enabled entity rule": "on-entities"}[name]
-			requireRefusal(t, err, id, "inline_rules[1]", "no input")
+		t.Run("a "+kind+" input is refused", func(t *testing.T) {
+			port := "in_" + strings.ReplaceAll(kind, "-", "_")
+			_, err := build(t, withRules(inputs(nats, map[string]any{"name": port, "config": config})))
+			requireRefusal(t, err, port, kind)
 		})
 	}
+
+	t.Run("an enabled message rule with no input is refused", func(t *testing.T) {
+		_, err := build(t, withRules(nil, messageRule("off", false), messageRule("on-messages", true)))
+		requireRefusal(t, err, "on-messages", "inline_rules[1]", "no input")
+	})
+
+	for name, ports := range map[string]map[string]any{"with a message input": inputs(nats), "with no input": nil} {
+		t.Run("an enabled entity rule is refused "+name, func(t *testing.T) {
+			_, err := build(t, withRules(ports, messageRule("off", false), entityRule("on-entities", true)))
+			requireRefusal(t, err, "on-entities", "inline_rules[1]", "no entity input")
+		})
+	}
+
+	t.Run("a message input with no payload registry is refused", func(t *testing.T) {
+		client, err := natsclient.NewClient("")
+		require.NoError(t, err)
+		register := func() *component.Registry {
+			registry := component.NewRegistry()
+			require.NoError(t, Register(registry))
+			return registry
+		}
+		noPayloads := component.Dependencies{NATSClient: client}
+		_, err = admitWith(t, register(), processorName, withRules(inputs(nats), messageRule("on-messages", true)), noPayloads)
+		requireRefusal(t, err, "payload registry")
+		// Without a message input nothing is decoded, so none is needed.
+		_, err = admitWith(t, register(), processorName, withRules(nil, messageRule("off", false)), noPayloads)
+		require.NoError(t, err)
+	})
 
 	t.Run("an enabled rule Load refuses is named for that", func(t *testing.T) {
 		broken := `{"id": "broken", "type": "expression", "enabled": true,
 		  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
 		  "on_enter": [{"type": "no_such_type"}]}`
-		_, err := build(t, configJSON(t, map[string]any{"inline_rules": []any{rawRule(t, broken)}}))
+		_, err := build(t, withRules(nil, broken))
 		requireRefusal(t, err, "broken", "no_such_type", "on_enter[0]")
 		require.NotContains(t, err.Error(), "no input")
 	})
 
 	t.Run("only disabled rules", func(t *testing.T) {
-		p := mustBuild(t, configJSON(t, map[string]any{"inline_rules": []any{
-			rawRule(t, messageRule("off-messages", false)), rawRule(t, entityRule("off-entities", false)),
-		}}))
+		p := mustBuild(t, withRules(nil, messageRule("off-messages", false), entityRule("off-entities", false)))
 		ids, enabled := ruleIDs(p)
 		require.Equal(t, []string{"off-messages", "off-entities"}, ids)
 		require.Zero(t, enabled)
@@ -324,6 +523,65 @@ func TestConstructionRefusesWhatCannotRun(t *testing.T) {
 		status, err := json.Marshal(provider.DebugStatus())
 		require.NoError(t, err)
 		require.JSONEq(t, `{"rules_loaded": 2, "rules_enabled": 0}`, string(status))
+	})
+}
+
+// Requirement: rule-processor/"A JetStream input acknowledges each message
+// explicitly" and "Live delivery helpers are limited per input" (the setting's
+// bound). The ack policies none and all, and an unlimited max_ack_pending,
+// are refused by the port declarer and by construction, naming the port and
+// the policy or field; so is a max_live_deliveries below 1, naming the key.
+// The explicit policy, an omitted one, a bounded max_ack_pending and a
+// max_live_deliveries of 1 are admitted.
+func TestJetStreamInputAckPolicy(t *testing.T) {
+	declareTestPredicates()
+	raw := func(port map[string]any, extra map[string]any) string {
+		fields := map[string]any{"ports": inputs(port), "inline_rules": []any{rawRule(t, messageRule("on-messages", true))}}
+		for key, value := range extra {
+			fields[key] = value
+		}
+		return configJSON(t, fields)
+	}
+	refusedByBoth := func(t *testing.T, config string, want ...string) {
+		t.Helper()
+		_, err := DeclarePorts(json.RawMessage(config), processorName)
+		requireRefusal(t, err, want...)
+		_, err = build(t, config)
+		requireRefusal(t, err, want...)
+	}
+	admittedByBoth := func(t *testing.T, config string) {
+		t.Helper()
+		_, err := DeclarePorts(json.RawMessage(config), processorName)
+		require.NoError(t, err)
+		mustBuild(t, config)
+	}
+
+	for _, policy := range []string{"none", "all"} {
+		t.Run("ack policy "+policy+" is refused", func(t *testing.T) {
+			refusedByBoth(t, raw(jetStreamInput("zone_stream", map[string]any{"ack_policy": policy}), nil),
+				"zone_stream", `"`+policy+`"`, "ack policy")
+		})
+	}
+	t.Run("an unlimited max_ack_pending is refused", func(t *testing.T) {
+		refusedByBoth(t, raw(jetStreamInput("zone_stream", map[string]any{"max_ack_pending": -1}), nil),
+			"zone_stream", "max_ack_pending")
+	})
+	for _, value := range []int{0, -1} {
+		t.Run(fmt.Sprintf("max_live_deliveries %d is refused", value), func(t *testing.T) {
+			refusedByBoth(t, raw(jetStreamInput("zone_stream", nil), map[string]any{"max_live_deliveries": value}),
+				"max_live_deliveries")
+		})
+	}
+
+	t.Run("explicit, omitted, bounded and a limit of one are admitted", func(t *testing.T) {
+		admittedByBoth(t, raw(jetStreamInput("zone_stream", map[string]any{"ack_policy": "explicit"}), nil))
+		admittedByBoth(t, raw(jetStreamInput("zone_stream", map[string]any{"max_ack_pending": 8}),
+			map[string]any{"max_live_deliveries": 1}))
+		p := mustBuild(t, raw(jetStreamInput("zone_stream", nil), nil))
+		require.Len(t, p.InputPorts(), 1)
+		consumer, err := component.GetConsumerConfig(p.InputPorts()[0])
+		require.NoError(t, err)
+		require.Equal(t, "explicit", consumer.AckPolicy, "an omitted ack policy is explicit")
 	})
 }
 

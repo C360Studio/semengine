@@ -33,6 +33,10 @@ type evaluation struct {
 	bootstrap bool
 	// now is the evaluation's time.
 	now time.Time
+	// attempted, when not nil, is set once an action's handler is called, so
+	// a caller that recovers a panic out of the evaluation still knows
+	// whether an action was attempted before it.
+	attempted *bool
 }
 
 // recorded is what the record step did.
@@ -81,7 +85,8 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 		return recorded{}, nil
 	}
 
-	ec := &ExecutionContext{EntityID: ev.key, Entity: ev.entity, MessageData: ev.message, Lifecycle: e.deps.lifecycle}
+	ec := &ExecutionContext{EntityID: ev.key, Entity: ev.entity, MessageData: ev.message, Lifecycle: e.deps.lifecycle,
+		attempted: ev.attempted}
 	fields := expression.StateFields{}
 	for field, value := range prev.FieldValues {
 		fields["$prev."+field] = value
@@ -198,6 +203,17 @@ func (e *actionExecutor) evaluate(ctx context.Context, states *StateTracker, r *
 		return step, fmt.Errorf("rule %q: key %s: save the record: %w", r.def.ID, ev.key, err)
 	}
 	return step, nil
+}
+
+// evaluateUnkeyed evaluates r for ev, a message with no key, over a fresh
+// record: nothing is read, and what the record step would save is dropped,
+// so every match is an entry, and no cooldown, every-N count or firing cap
+// carries from one message to the next. Its errors are the record step's,
+// returned before any action runs.
+func (e *actionExecutor) evaluateUnkeyed(ctx context.Context, r *Rule, ev evaluation) (recorded, error) {
+	step, err := e.recordStep(ctx, r, nil, ev)
+	step.save = nil
+	return step, err
 }
 
 // notParticipant reports whether a lifecycle lookup failed only because the

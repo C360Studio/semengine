@@ -35,10 +35,12 @@ var directConsumerCreations = map[string]bool{
 
 // policyEntryPointAllowlist names the production files that may reach a policy entry point:
 // graph-ingest's JetStream input ports, its one port consumer and its one GetConsumerConfig reader,
-// and the objectstore Component's JetStream inputs, bound the same way. A new caller is a
-// deliberate edit here, reviewed as such; how often a listed file calls is not checked.
+// and the objectstore Component's and the rule processor's JetStream inputs, bound the same way. A
+// new caller is a deliberate edit here, reviewed as such; how often a listed file calls is not
+// checked.
 var policyEntryPointAllowlist = map[string]bool{
 	"processor/graph-ingest/consume.go": true,
+	"processor/rule/input.go":           true,
 	"storage/objectstore/component.go":  true,
 }
 
@@ -175,6 +177,24 @@ func TestConsumerPolicyProductionCallsiteCensusRejectsPlantedCaller(t *testing.T
 		})
 		requireViolation(t, consumerPolicyCallsiteViolations(productionGoFiles(t, root, files)),
 			"processor/graph-ingest/consume.go", "port-backed", consumerPolicyRule)
+	})
+
+	// The rule processor's consumer is created in its input file and nowhere else in the
+	// package: the same calls in another of its files fail the guard.
+	t.Run("rule processor file beside the listed one", func(t *testing.T) {
+		const consumes = "package rule\nimport nc \"github.com/c360studio/semengine/natsclient\"\n" +
+			"func f(c *nc.Client, p interface{ GetConsumerConfig() any }) {\n\t_ = p.GetConsumerConfig()\n" +
+			"\t_, _ = c.ConsumeStreamWithConfigContexts(nil, nil, nil, nc.StreamConsumerConfig{}, nil)\n}\n"
+		root, files := writeTree(t, map[string]string{"processor/rule/input.go": consumes})
+		requireNoViolations(t, "the rule processor's input file",
+			consumerPolicyCallsiteViolations(productionGoFiles(t, root, files)))
+		root, files = writeTree(t, map[string]string{
+			"processor/rule/input.go":  consumes,
+			"processor/rule/config.go": consumes,
+		})
+		violations := consumerPolicyCallsiteViolations(productionGoFiles(t, root, files))
+		requireViolation(t, violations, "processor/rule/config.go:", "GetConsumerConfig", consumerPolicyRule)
+		requireViolation(t, violations, "processor/rule/config.go:", "ConsumeStreamWithConfigContexts", consumerPolicyRule)
 	})
 
 	// The lists stay apart: the direct-creation file is not on the entry-point list.

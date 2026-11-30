@@ -70,13 +70,15 @@ func RegisterWith(registry *component.Registry, ext Extensions) error {
 // processor built from rawConfig reports. It refuses what the raw
 // configuration alone shows is wrong, as construction does (an unknown key,
 // data after the object, a missing or invalid pack_id, a projection_contracts
-// of null, an input port), and reads no rules file.
+// of null, a max_live_deliveries below 1, an input port that is not a nats
+// or jetstream input, a jetstream input acknowledging none or all or with an
+// unlimited max_ack_pending), and reads no rules file.
 func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, error) {
-	_, outputs, err := resolveConfig(rawConfig)
+	_, ports, err := resolveConfig(rawConfig)
 	if err != nil {
 		return component.PortConfig{}, err
 	}
-	return component.PortConfigFrom(nil, outputs), nil
+	return component.PortConfigFrom(ports.inputs, ports.outputs), nil
 }
 
 // isNilValue reports whether v, a non-nil interface value, holds a nil
@@ -97,10 +99,10 @@ func newFactory(ext Extensions) component.Factory {
 		if deps.NATSClient == nil {
 			return nil, errs.WrapInvalid(errors.New("no NATS client"), processorName, "create", "dependencies")
 		}
-		cfg, outputs, err := resolveConfig(rawConfig)
+		cfg, ports, err := resolveConfig(rawConfig)
 		if err != nil {
 			return nil, err
 		}
-		return newProcessor(cfg, outputs, deps.NATSClient, deps.MetricsRegistry, ext)
+		return newProcessor(cfg, ports, deps, ext)
 	}
 }

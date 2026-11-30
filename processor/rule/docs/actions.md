@@ -6,8 +6,9 @@ covers the nine built-in actions, `publish`, `add_triple`, `remove_triple`, `upd
 `reconcile_predicates`, `lifecycle_transition`, `lifecycle_complete` and `lifecycle_fail`, and how a product adds an
 action type of its own.
 
-The rule processor builds the handler set and the action runner when it starts, but it has no input yet, so no rule
-fires in a running program. What this guide describes is what one action does once its rule has fired.
+The rule processor builds the handler set and the action runner when it starts, and runs a rule's actions when a
+message from one of its inputs makes the rule fire. What this guide describes is what one action does once its rule
+has fired.
 
 ## Templates in an action
 
@@ -126,7 +127,7 @@ The message is a JSON object with exactly these keys:
 
 | Key | Value |
 | --- | --- |
-| `entity_id` | the entity the rule fired for |
+| `entity_id` | the entity the rule fired for; empty for an unkeyed message |
 | `subject` | the filled subject |
 | `timestamp` | the send time, RFC 3339 with nanoseconds, in UTC |
 | `source` | `rule_engine` |
@@ -136,7 +137,33 @@ Each top-level property whose value is a string is filled as text, so `"$message
 the number 7 sends `"7"`. Every other value (a number, a boolean, `null`, a nested object or list) is sent as
 written, and templates inside a nested value are not filled.
 
-A publish whose send fails returns the publisher's error, naming the subject.
+The message goes to a stream, and the publish waits for the stream to acknowledge it, when the subject matches the
+subject of an output port of kind `jetstream`, wildcards included; any other subject goes out as a core NATS
+message. [configuration.md](configuration.md#outputs) gives the matching rule. A publish whose send fails, a missing
+stream included, returns the publisher's error, classified transient and naming the subject; it is never sent as a
+core NATS message instead.
+
+## The rule-event notification
+
+When the processor has an output port named `rule_events`, each rule evaluation that attempted an action (a
+**firing**), one whose action then panicked included, also sends one notification on that port's subject, through the
+same publisher as a publish action, so a `jetstream` port's notification is acknowledged by its stream. The
+notification is a JSON object with exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `rule_id` | the rule that fired |
+| `pack_id` | the rule pack |
+| `entity_id` | the message's key, the entity it is about; empty for an unkeyed message |
+| `event_type` | `triggered` |
+| `timestamp` | when the processor sent it, RFC 3339 with nanoseconds, in UTC |
+
+A firing sends one notification however many actions its list holds, failed ones included. A sent notification
+counts in `semengine_rule_events_published_total{event_type="rule_event"}`. One that cannot be sent is counted in
+`semengine_rule_message_failures_total{reason="notification"}`; the first since the processor started is also logged
+at Error, and later ones are counted only, so a port that cannot take notifications (a missing stream, or a
+`rule_events` port naming no subject or several) does not flood the log. A failed notification changes nothing else:
+the message is settled by its rules as if it had been sent. Without a `rule_events` port, nothing is sent.
 
 ## update_kv
 

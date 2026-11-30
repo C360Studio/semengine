@@ -119,8 +119,10 @@
 // runs actions; its collectors register on the component's metrics registry.
 // docs/configuration.md and docs/operations.md describe both.
 //
-// Nothing in this package watches entities or reads messages yet, so no code
-// outside tests calls the evaluation, and the processor refuses an input port
-// and every enabled rule. An enabled cron rule is refused too, as nothing yet
-// fires one on its schedule.
+// The processor reads messages from its nats and jetstream input ports,
+// evaluates every enabled rule without an entity pattern for each, and
+// settles each jetstream message once by what its rules did. Nothing in this
+// package watches entities yet, so an enabled rule with an entity pattern is
+// refused, and so is an enabled cron rule, as nothing yet fires one on its
+// schedule.
 package rule

@@ -4,8 +4,8 @@ The rule processor's configuration, key by key. A processor is built from this c
 manager creates the instance, and the whole configuration is checked then: a mistake stops the boot, naming the
 key, the rule or the file, rather than leaving a rule that never runs.
 
-The processor reads no input yet, so it fires no rule; see [operations.md](operations.md) for what a running
-processor does today.
+The processor reads messages from its input ports and evaluates its message rules for each one; it does not watch
+entities yet. See [operations.md](operations.md) for what a running processor does with each message.
 
 ## Example
 
@@ -17,12 +17,19 @@ processor does today.
   "config": {
     "pack_id": "drone-operations",
     "enable_graph_integration": false,
+    "ports": {
+      "inputs": [
+        {"name": "telemetry", "config": {"kind": "jetstream", "stream_name": "TELEMETRY", "subjects": ["drone.telemetry"]}}
+      ],
+      "outputs": [
+        {"name": "alerts", "config": {"kind": "nats", "subject": "alerts.battery.low"}}
+      ]
+    },
     "rules_files": ["/etc/rules/alerts.json"],
     "inline_rules": [
       {
         "id": "battery-low",
         "type": "expression",
-        "enabled": false,
         "conditions": [
           {"field": "$message.battery", "operator": "lt", "value": 20}
         ],
@@ -42,11 +49,12 @@ The `config` object holds the keys below. `name` is the name the processor is re
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `pack_id` | string | none, required | The rule pack's name |
-| `ports` | object | the `graph_mutations` output | Output ports for the rules' actions; input ports are refused |
+| `ports` | object | the `graph_mutations` output | Input ports the messages come from, and output ports for the rules' actions |
 | `rules_files` | array of strings | none | Paths of JSON files, each holding one rule or an array of rules |
 | `inline_rules` | array of objects | none | Rules written in the configuration |
 | `enable_graph_integration` | bool | `false` | Lets the pack's triple actions write to the graph |
 | `projection_contracts` | array | derived from the rules | The pack's projection contracts |
+| `max_live_deliveries` | whole number | twice the input's `max_ack_pending` | Most messages each `jetstream` input holds at once |
 
 Any other key is refused, naming the key. The entity-watch keys (`entity_watch_buckets`, `debounce_delay_ms`,
 `startup_attempts` and `startup_interval_ms`) are among them until the entity input exists. A key repeated in the
@@ -64,32 +72,81 @@ trimmed or folded.
 
 ### ports
 
-Output ports, in the common port shape. Absent, the processor has one output, `graph_mutations`, the request port
-through which `reconcile_predicates` actions write to the graph. A `ports` object that is present replaces that
-default, so list `graph_mutations` again if the pack still needs it.
+Input and output ports, in the common port shape. Absent, the processor has no input and one output,
+`graph_mutations`, the request port through which `reconcile_predicates` actions write to the graph. A `ports` object
+that is present replaces that default, so list `graph_mutations` again if the pack still needs it.
 
-An input port is refused, naming the port and its kind:
+#### Inputs
 
-```text
-input port "zone_events" (kind nats): the rule processor reads no input yet; remove the port
-```
+An input port is of kind `nats` or `jetstream` and names exactly one subject. Any other kind (`kv-watch`, for
+example) is refused, naming the port and its kind, and so is an input naming no subject or several. A processor with
+an input needs the product's payload registry, the component dependency that decodes messages, and refuses to build
+without one.
 
-A publish action sends its message to a stream when an output port of kind `jetstream` lists the action's subject
-exactly, and waits for the stream to acknowledge it. Any other subject goes out as a core NATS message, which nothing
-acknowledges. A wildcard in a port's subject is not expanded. What the server does with a core message sent to a
-subject a stream captures is not promised here.
+Every message, from every input, is decoded through that registry and evaluated by every **message rule**: an enabled
+rule with no `entity.pattern`. The rules run in load order. An enabled rule that has an `entity.pattern` is refused,
+because the processor does not watch entities yet, and so is an enabled message rule when there is no input.
+
+**The message key.** A message is **keyed** when its payload is a `core.json.v1` (generic JSON) payload whose
+`entity_id` is a string holding an entity ID. A keyed message is evaluated against the record its rule keeps for
+that entity (see [state-tracking.md](state-tracking.md)), so cooldowns, `fire_every_n_events` and firing caps apply,
+and messages of one key are evaluated one at a time. They take their turn in the order they reach the key's queue,
+which is not promised to be the order they were published or delivered in: each `jetstream` delivery is decoded and
+queued by its own goroutine, so a later delivery can be queued first. Any other message is **unkeyed**: a typed
+payload (even one with an `entity_id` field), or a generic payload without a string `entity_id`. An unkeyed message
+is evaluated against a fresh record that is neither read nor saved, so a match runs `on_enter` every time and
+`on_exit` never; `fire_every_n_events` above 1 never fires, as each count starts fresh, a cooldown never holds, and no
+cap binds, the default cap of three included. Each rule logs this once, at Warn. An `entity_id` string that is not
+an entity ID fails every rule before any action.
+
+**A `nats` input** is a core NATS subscription. Core NATS delivers a message at most once: a message sent while the
+processor is not subscribed, or one whose rules fail, is not delivered again. Each running copy of the processor
+(each replica) receives and evaluates every message. Use a `jetstream` input for anything that must not be lost.
+
+**A `jetstream` input** reads its stream through a durable consumer named `rule-<pack_id>-<port name>`. Replicas of
+one pack share that consumer and split its messages; two packs on one subject each have their own and each read every
+message. The port's name must fit in a consumer name: no white space, `.`, `*`, `>`, `/` or `\`, and the whole name at
+most 255 bytes. It must not hold `-` either, because a `pack_id` may: pack `a-b`'s port `c` and pack `a`'s port `b-c`
+would both be `rule-a-b-c`, and the two packs would split each other's messages. Use `_` instead (`b_c`). The consumer
+settings come from the port:
+
+| Port key | Default | Rule |
+| --- | --- | --- |
+| `stream_name` | none, required | The stream must exist; `Start` waits for it (about 30 lookups, backing off to 2 s), then fails |
+| `ack_policy` | `explicit` | `explicit` or left out; `none` and `all` are refused, as they cannot settle each message on its own |
+| `deliver_policy` | `new` | A first boot reads only messages published after it, unless the port says otherwise |
+| `max_deliver` | 3 | The most times the server delivers one message |
+| `ack_wait` | 30 s | How long the server waits for a message to be settled before delivering it again |
+| `heartbeat_interval` | a quarter of `ack_wait` | How often the processor tells the server a message is still being worked on; `Start` refuses one too long for the wait |
+| `max_ack_pending` | the server's, 1000 | Messages the server lets the consumer hold unsettled; `-1` (no limit) is refused |
+
+How the processor settles each message, and what happens when something fails, is in
+[operations.md](operations.md#settling-a-message).
+
+#### Outputs
+
+A publish action sends its message to a stream when the action's subject matches the subject of an output port of
+kind `jetstream`, under NATS wildcard rules: `*` stands for one token and a final `>` for one or more. The publish
+then waits for the stream to acknowledge the message. It never falls back to core NATS: if the stream is missing or
+refuses the message, the action fails, classified transient, and counts as an attempted action. Any other subject
+goes out as a core NATS message, which nothing acknowledges.
 
 ```json
 {
   "ports": {
     "outputs": [
-      {"name": "alerts", "config": {"kind": "jetstream", "stream_name": "ALERTS", "subjects": ["alerts.battery.low"]}}
+      {"name": "tasks", "config": {"kind": "jetstream", "stream_name": "AGENT_TASKS", "subjects": ["agent.task.*"]}}
     ]
   }
 }
 ```
 
-A failed publish is classified transient.
+With this port, a publish to `agent.task.coordinator` goes to `AGENT_TASKS`; a publish to `agent.task.coordinator.done`
+does not match `agent.task.*` (one token too many) and goes out as a core NATS message.
+
+An output port named `rule_events` receives a notification each time a rule fires; see
+[actions.md](actions.md#the-rule-event-notification). It must name one subject: on a `rule_events` port naming
+none or several, every notification fails and is counted, and nothing else changes.
 
 ### rules_files
 
@@ -110,6 +167,17 @@ When true, the pack's `add_triple`, `remove_triple` and `update_triple` actions 
 graph-ingest, and a firing cap writes its `rule.action.capped` statement. When false, a rule holding a triple action
 is refused when the processor is built, naming the rule and the action.
 
+### max_live_deliveries
+
+The most messages each `jetstream` input holds at once, its redeliveries included. Left out, it is twice the input's
+`max_ack_pending`, or 2,000 when the port leaves `max_ack_pending` out or at 0. A value below 1, or `null`, is
+refused. Twice, not equal: the processor frees a message's place only once it has finished with it, a moment after
+the server has counted the message settled, so a limit equal to `max_ack_pending` could be reached in ordinary
+operation.
+
+A message that arrives with every place taken is not worked on: the processor leaves it for the server to deliver
+again and stops taking input, as described in [operations.md](operations.md#when-the-processor-stops-taking-input).
+
 ### projection_contracts
 
 The pack's **projection contracts** say which predicates a `reconcile_predicates` action may write, and for which
@@ -128,21 +196,32 @@ reconciler, naming the pack.
 | An unknown, repeated or differently capitalised key | The key |
 | A missing or invalid `pack_id` | `pack_id` and the cause |
 | `projection_contracts` set to `null` | `projection_contracts` |
-| An input port | The port and its kind |
+| `max_live_deliveries` below 1, or `null` | `max_live_deliveries` |
+| An input port of a kind other than `nats` or `jetstream` | The port and its kind |
+| An input port naming no subject or several | The port and the number of subjects |
+| A `jetstream` input whose name holds `-` or cannot be part of its consumer's name | The port and the consumer name |
+| A `jetstream` input with `ack_policy` `none` or `all` | The port and the policy |
+| A `jetstream` input with `max_ack_pending` `-1` | The port |
+| An input port and no payload registry | The payload registry |
 | A rules file that cannot be read or is not an array | The path |
 | A rule that does not decode or that `Load` refuses | The rule's ID, source, the position in the rule and the cause |
-| An enabled rule | The rule ID and its source: "no input feeds it", and to disable the rule |
+| An enabled rule with an `entity.pattern` | The rule ID and its source: no entity input feeds it |
+| An enabled message rule, and no input port | The rule ID and its source: no input feeds it |
+| An enabled `cron` rule | The rule: the processor has no timer to fire it |
 | A rule holding a `lifecycle_*` action, with no lifecycle manager registered | The rule and the action |
 | A rule holding a triple action, with `enable_graph_integration` false | The rule and the action |
 | The metrics registry refusing a collector | The collector |
 
 The first refusal ends construction. Disabled rules are checked as strictly as enabled ones, so a rule cannot wait,
-switched off, until someone enables it. The enabled-rule refusal comes last, after every rule has loaded, so a rule
-that is both broken and enabled is named for what is wrong with it.
+switched off, until someone enables it. The refusal of an enabled rule no input feeds comes last, after every rule has
+loaded, so a rule that is both broken and enabled is named for what is wrong with it.
+
+`Start` can still fail on what only a running server shows: a `jetstream` input's stream that does not appear, or an
+`ack_wait` and `heartbeat_interval` pair the delivery rules refuse.
 
 The component registry checks the same configuration before it creates the instance: `DeclarePorts` refuses an
-unknown key, data after the object, a missing or invalid `pack_id`, a `null` `projection_contracts` and an input
-port. It reads no rules file.
+unknown key, data after the object, a missing or invalid `pack_id`, a `null` `projection_contracts`, a
+`max_live_deliveries` below 1 and each input port refusal above. It reads no rules file.
 
 ## Registering the processor
 
@@ -176,6 +255,6 @@ nothing would fill it, so the condition would never hold.
 
 These are not accepted, and a configuration naming one is refused:
 
-- Input ports: subscribing to a message subject, and watching entities.
-- Enabled rules of any type, `cron` rules included.
+- Watching entities: a `kv-watch` input, and enabled rules with an `entity.pattern`.
+- Enabled `cron` rules.
 - Reloading rules while the processor runs, and any runtime configuration.

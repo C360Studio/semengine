@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/c360studio/semengine/natsclient"
@@ -41,6 +42,9 @@ type Rule struct {
 	// unreadableReported holds the payload types this rule has reported it
 	// cannot read (reportUnreadable). Messages are matched concurrently.
 	unreadableReported sync.Map
+	// unkeyedReported is set once this rule has reported being evaluated
+	// for an unkeyed message (reportUnkeyed).
+	unkeyedReported atomic.Bool
 }
 
 // loadedAction is a checked action, its `when` compiled, with the key its

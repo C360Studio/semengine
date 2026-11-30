@@ -34,8 +34,9 @@ the record unchanged.
 ### Requirement: The gates run in one order
 
 The fire function SHALL apply cooldown, then every-N, then each action's `when`, then its cap. A call held by cooldown
-SHALL change no firing state. Every-N SHALL count a call and run its list only on a multiple of N. Exits and recovery
-SHALL be neither held nor counted, and cron calls SHALL have no cap. `FiredAt` SHALL become the call's time when a call
+SHALL change no firing state. With N above 1, every-N SHALL count each entry and while_true call and run its list only
+on a multiple of N; with N at 0 or 1 it SHALL count nothing. Exits and recovery SHALL be neither held nor counted, and
+cron calls SHALL have no cap. `FiredAt` SHALL become the call's time when a call
 other than an exit attempted an action.
 
 #### Scenario: Held inside the window
@@ -51,17 +52,22 @@ other than an exit attempted an action.
 - **WHEN** an exit list runs an action, and a cron call runs an action that has already run three times
 - **THEN** the exit leaves `FiredAt` as it was, and the cron action runs and sets `FiredAt`
 
-### Requirement: A gated entry waits for the next match
+### Requirement: A gated entry waits for a later evaluation
 
-When a gate stops an entry, the evaluation SHALL leave the record's match, transition, iteration and previous values
-as they were, and save its last check, its revision and its firing state, so the next matching evaluation is an entry
-again. Nothing SHALL evaluate a key because its window ended.
+A call held by cooldown SHALL save nothing. When every-N stops an entry, the evaluation SHALL leave the record's match,
+transition, iteration and previous values as they were, and save its last check, its revision and its firing state, so
+the next matching evaluation is an entry again. Nothing SHALL evaluate a key because its window ended.
 
 #### Scenario: Every Nth match in a row enters
 
 - **WHEN** a rule with N = 3 and only on_enter matches three times for a key that has not entered
 - **THEN** on_enter runs once, on the third, and the record says matching only after it
 - **AND** the test that verifies this is `TestFireEveryN`
+
+#### Scenario: The count carries across an exit
+
+- **WHEN** a rule with N = 3 enters on its third match, matches twice more, exits, and matches again
+- **THEN** on_enter runs on that first match after the exit
 
 #### Scenario: Keys count apart
 
@@ -84,6 +90,11 @@ read from the stored record, so a restart or reload inside it does not reopen it
 
 - **WHEN** a rule fires for a key, exits, and enters again inside the window, and is evaluated matching after it
 - **THEN** on_exit ran, the second entry ran no action inside the window, and on_enter runs at the evaluation after it
+
+#### Scenario: A replay after the window
+
+- **WHEN** an entry at revision 4 is held inside the window and revision 4 is evaluated again after it
+- **THEN** on_enter runs at the second evaluation
 
 #### Scenario: A restart inside the window
 
@@ -111,10 +122,10 @@ count SHALL not reset when the rule exits or the process restarts.
 
 ### Requirement: A capped action is reported
 
-Each skip at the cap SHALL increase `semengine_rule_action_capped_total` and log a warning naming rule, cap key and
-key. With triple writes on and a key that is an entity ID, the first skip for a rule, cap key and entity SHALL add one
-`rule.action.capped` statement naming the rule and cap key, and later skips SHALL add none; otherwise the warning SHALL
-say why none was written.
+Each skip at the cap SHALL increase `semengine_rule_action_capped_total` and log a warning naming rule, cap key, key,
+count and cap. With triple writes on and a key that is an entity ID, the first skip for a rule, cap key and entity
+SHALL add one `rule.action.capped` statement naming the rule and cap key, and later skips none; else the warning SHALL
+say why. A failed write SHALL be logged, counted as a `cap_fact` failure and tried at the next skip.
 
 #### Scenario: A second rule reacts
 
@@ -126,6 +137,12 @@ say why none was written.
 
 - **WHEN** the same action is skipped three more times for E, across a restart
 - **THEN** the metric rose by three and E still holds one such statement
+- **AND** the test that verifies this is `TestCapReported`
+
+#### Scenario: An undeclared predicate
+
+- **WHEN** the composition never declared `rule.action.capped` and an action is skipped at its cap twice for E
+- **THEN** each skip logs the refused write and increases `semengine_rule_action_failures_total` for `cap_fact`
 - **AND** the test that verifies this is `TestCapReported`
 
 ### Requirement: A failed action does not stop the list

@@ -18,14 +18,16 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 2. Unit A: the fire function
 
-- [ ] 2.1 Tests first, each seen to fail first: `TestFireGates` (each row of D3's table), `TestCooldown` (two
-  entities; a held entry; an exit not held; `expression_factory_test.go:364-407` rewritten without sleep),
-  `TestRecoveryNotHeld`, `TestFireEveryN` (`fire_every_n_events_test.go:1-107` per key; the Nth match in a row
-  enters), `TestFiringCap` (pin `action_maxiterations_test.go:51-238`, `:310-356`), `TestCapReported` (metric per
-  skip; one statement once; none with writes off, the Warn naming why), `TestFailedActionContinues` (pin
+- [ ] 2.1 Tests first, each seen to fail first: `TestFireGates` (each row of D3's table), `TestCooldown` (two entities;
+  a held entry; an exit not held; a replay of a held revision after the window fires;
+  `expression_factory_test.go:364-407` rewritten without sleep), `TestRecoveryNotHeld`, `TestFireEveryN`
+  (`fire_every_n_events_test.go:1-107` per key; the Nth match in a row enters; the count carries across an exit; N = 1
+  counts nothing), `TestFiringCap` (pin `action_maxiterations_test.go:51-238`, `:310-356`), `TestCapReported` (metric
+  per skip; one statement once; none with writes off, the Warn naming why; an undeclared predicate's refused write
+  logged and counted as `cap_fact` at each skip), `TestFailedActionContinues` (pin
   `stateful_evaluator_test.go:1383-1420`, `action_failure_metrics_test.go`, product stand-ins),
-  `TestWhenErrorIsFailure`, `TestDenyStopsList` (`:1337-1382`); actions decoded from JSON, product stand-in handlers
-  in a `NewHandlers` set.
+  `TestWhenErrorIsFailure`, `TestDenyStopsList` (`:1337-1382`); actions decoded from JSON, product stand-in handlers in
+  a `NewHandlers` set.
 - [ ] 2.2 `FireState` embedded in `MatchState` (`state_tracker.go:28-54`): `FiredAt`, `MatchCount`,
   `ActionIterations`, the reported cap keys; `TestStateTrackerRoundTrip` covers them.
 - [ ] 2.3 `fire` on the executor (design Fit, D3, D6-D8) over `run` (`executor.go:74`): cooldown, every-N, `when`
@@ -41,8 +43,8 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 - [ ] 3.1 Tests first: `TestEvaluatorTransitions` (pin `stateful_rule_test.go:1-243`,
   `stateful_evaluator_test.go:18-168`, `:216-490`, `:525-1116`), `TestEvaluatorStaleRevision` (`:1117-1318`),
   `TestEvaluatorLifecycleLookup` (not found leaves the fields absent; any other error fails, nothing saved),
-  `TestHandlersGetRecordCopy`, a gated entry left unrecorded (D3); `TestLoadRefuses` gains a `when` its path can never
-  fill.
+  `TestHandlersGetRecordCopy`, an every-N-gated entry left unrecorded and a cooldown-held call saving nothing (D3);
+  `TestLoadRefuses` gains a `when` its path can never fill.
 - [ ] 3.2 The record step (D2, D3): revision guard, one match with `$prev.*` and lifecycle fields (`matches.go:91-119`
   takes them; the shortcut at `:97-100` goes), transition and kind, recovery, what a stopped call saves; previous
   values captured for every list's `when`. `loadAction` (`load.go:219-264`) applies the path check to `when`.

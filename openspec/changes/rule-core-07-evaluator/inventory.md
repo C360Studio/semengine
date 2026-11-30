@@ -142,7 +142,7 @@ here (split plan § Guidance).
   `Action firing cap reached, skipping` for `predator-flee` publish actions, fired 3/cap 3, source
   `framework_default`". semteams `configs/rules/autoresearch/README.md:36-38` — the default cap "stalled a cap-five
   run at iteration four"; it opts out with `max_iterations: 0`. semteams
-  `configs/rules/ops/01-run-terminal-observe.json:59` (`metadata.cadence_note`, `cooldown_warning`): its authors
+  `configs/rules/ops/01-run-terminal-observe.json:59-60` (`metadata.cadence_note`, `cooldown_warning`): its authors
   expected `fire_every_n_events` to gate on_enter and record that it does not, and that a per-rule cooldown "fires
   on_exit" when it suppresses a match.
 - Consumer code: semteams `test/contract/autoresearch_reply_integration_test.go:47`, `:71`, `:176` and

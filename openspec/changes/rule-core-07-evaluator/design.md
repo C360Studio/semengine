@@ -53,10 +53,12 @@ option for both: `$prev.<any field>` (0 uses) and `$now` from `now`. Concurrent 
 nothing (the last save wins); PRs 9 and 10 run one key at a time (`keyed-dispatch`). Proof: `TestEvaluatorTransitions`,
 `TestEvaluatorStaleRevision`, `TestEvaluatorLifecycleLookup`, `TestHandlersGetRecordCopy`.
 
-**D3. Gate order and what a stopped call saves.** Cooldown first: a held call changes no `FireState`. Then every-N:
-the call adds one to `MatchCount` and runs its list only when the count is a multiple of N. Then each action: `when`,
-then the cap (the count rises before it runs), then the run. `FiredAt` becomes `now` when a call attempted at least
-one action, whatever the outcome; exits never stamp.
+**D3. Gate order and what a stopped call saves.** Cooldown first: a held call changes no `FireState`. Then every-N: with
+N above 1 the call adds one to `MatchCount` and runs its list only when the count is a multiple of N; with N at 0 or 1
+the count stays as it is and every call runs, as at the pin (`message_handler.go:40-43`). Every entry and while_true
+call counts, whether or not its list has actions. Then each action: `when`, then the cap (the count rises before it
+runs), then the run. `FiredAt` becomes `now` when a call attempted at least one action, whatever the outcome; exits
+never stamp.
 
 | Kind | Cooldown | Every-N | `when` | Cap | Stamps |
 | --- | --- | --- | --- | --- | --- |
@@ -65,34 +67,41 @@ one action, whatever the outcome; exits never stamp.
 | exit | never | not counted | yes | yes | no |
 | cron | held | counted, gated | yes | no | yes |
 
-When `fire` reports a gate, the evaluation does not record an entry: `IsMatching`, `LastTransition`, `TransitionAt`,
-`Iteration` and `FieldValues` stay as they were, so the next matching evaluation is an entry again. It saves
-`LastChecked`, `SourceRevision` and the `FireState`. A gated while_true is recorded as usual. Nothing re-evaluates a key
-when a window ends: a held entry fires only when a later update, message or restart evaluates the key. Proof:
-`TestFireGates` (each row), the generated check (D10).
+A call held by cooldown saves nothing: the record, `SourceRevision` included, stays as it was, so a replay of the same
+revision after the window (a redelivery, or the bootstrap after a restart) evaluates the key again; a change condition
+read after the window compares against the last saved `FieldValues`, since a held change was never acted on. When
+every-N stops an entry, the evaluation does not record the entry: `IsMatching`, `LastTransition`, `TransitionAt`,
+`Iteration` and `FieldValues` stay as they were, so the next matching evaluation is an entry again; it saves `LastChecked`,
+`SourceRevision` and the `FireState`, so a replay of that revision is not counted twice. A while_true stopped by
+every-N is recorded as usual. Nothing re-evaluates a key when a window ends: a held entry fires only when a later
+update, a message or a replay of its revision evaluates the key. Proof: `TestFireGates` (each row), `TestCooldown`,
+the generated check (D10).
 
 **D4. Cooldown (owner decision; #702).** Per rule and key, read from the stored `FiredAt` (D3), so two entities no
 longer share a window and a restart or reload inside it does not reopen it. (a, recommended) it holds back entries and
 while_true; a held entry fires at the first evaluation after the window that still matches; an exit and a recovery are
 never held, so a restart inside the window still runs on_recovery (ADR-111 D5's opt-in). (b) the pin's way: the rule
-counts as not matching inside the window, so a matching rule exits, runs on_exit, then re-enters (P1); semteams
-records this as a defect (`configs/rules/ops/01-run-terminal-observe.json:59`, `cooldown_warning`). (c) recovery held
-like an entry: lost, since the record already says matching and the next evaluation is while_true. semteams' one
-entity cooldown (`research/03b-synthesize…json`) gets a window per plan. Proof: `TestCooldown` (two entities, held
-entry, exit not held), `TestRecoveryNotHeld`, `TestCooldownSurvivesRestart` (integration).
+counts as not matching inside the window, so a matching rule exits, runs on_exit, then re-enters (P1); semteams records
+this as a defect (`configs/rules/ops/01-run-terminal-observe.json:60`, `cooldown_warning`). (c) recovery held like an
+entry: lost, since the record already says matching and the next evaluation is while_true. semteams' one entity cooldown
+(`research/03b-synthesize…json`) gets a window per plan. Proof: `TestCooldown` (two entities, held entry, exit not held,
+a replay after the window fires), `TestRecoveryNotHeld`, `TestCooldownSurvivesRestart` (integration).
 
 **D5. `fire_every_n_events` (owner decision; split decision 2).** Per rule and key in `MatchCount`, kept across
-restart and reload (a change from `definition.go:51-61`, whose doc follows). (a, recommended) a gated entry is not
-recorded (D3), so the Nth matching evaluation in a row of a key that has not entered fires on_enter; while matching,
-every Nth evaluation runs while_true. semteams expects entries gated (`01-run-terminal-observe.json:59`,
-`cadence_note`). (b) a gated entry is recorded as entered, so on_enter runs only when an entry lands on a multiple of
-N, rarely. (c) one count per rule across keys, in memory (lost on restart) or one record every key must update. 0
+restart and reload (a change from `definition.go:51-61`, whose doc follows). (a, recommended) the count runs across a
+key's entries and steady matches and never resets (exits and recovery are not counted, D3), so an entry or a
+while_true fires on whichever match brings it to a multiple of N; a stopped entry is not recorded (D3), so the key keeps
+trying to enter. A key that has never fired enters on its Nth match in a row; with N = 3, a key that entered at count
+3, matched on to 5 and exited enters on its next match (6). semteams expects entries gated
+(`01-run-terminal-observe.json:59`, `cadence_note`). (b) a gated entry is recorded as entered, so on_enter runs only
+when an entry lands on a multiple of N, rarely. (c) reset the count when the rule exits, so each entry takes N matches
+in a row. (d) one count per rule across keys, in memory (lost on restart) or one record every key must update. 0
 product uses. A message keyed by its own ID (pin `message_handler.go:433-446`) is one evaluation per key: every-N above
 1 never fires, cooldown never holds, the cap never binds. The evaluation cannot tell a message ID from an entity key;
 PR 9 owns the message key and must make these gates hold on it, refuse them, or declare it (forwarded to #788). PRs 9
 and 10 add no gate of their own: they call the evaluation, which supersedes the split plan's "gates the actions on the
 message/entity path" corrections (`split.md:77`, `:86`; forwarded to #788, #789). Proof: `TestFireEveryN` (N = 3: the
-3rd of three matches fires on_enter; keys apart).
+3rd of three matches fires on_enter; the count carries across an exit; N = 1 counts nothing; keys apart).
 
 **D6. The firing cap (owner decision; #702's question).** Counted before the run, so a failed attempt counts (P2, F11;
 ADR-111 D3); at the cap the action is skipped; `max_iterations: 0` is no cap; nil is 3 (`action_id.go:15`). (a,
@@ -103,20 +112,23 @@ entries/exits so the cap covers the entire match-cycle for an entity"; P2): it b
 `TestFiringCap` (the pin's `action_maxiterations_test.go` cases).
 
 **D7. A cap says so (owner decision; #702).** Each skip at the cap moves `semengine_rule_action_capped_total{rule_id,
-action_type}` and logs a Warn naming rule, cap key, key, count and cap. (a, recommended) the first skip for a rule,
-cap key and entity also adds one statement `rule.action.capped`, its object `<rule ID>:<cap key>` (a rule ID holds no
-`:`), through the executor's triple writer (`triple_writer.go:60`, source `rule_engine`); the record notes it, so
-later skips and restarts add none; a failed write is tried again at the next skip, and a repeat after a lost save
-adds nothing, since graph-ingest drops an append whose six-field tuple it holds and the timestamp is not one of them
-(`processor/graph-ingest/metrics.go:218-224`). Why here: ADR-111 Q2 rules that a fact a rule matches on is a triple
-on the entity. #702 puts graph-ingest, the mutation protocol and `ENTITY_STATES` out of scope; none changes: the fact
-is a rule's append like any `add_triple`. Another rule watching the predicate on the entity fires. Not written, and the
+action_type}` and logs a Warn naming rule, cap key, key, count and cap. (a, recommended) the first skip for a rule, cap
+key and entity also adds one statement `rule.action.capped`, its object `<rule ID>:<cap key>` (a rule ID holds no `:`),
+through the executor's triple writer (`triple_writer.go:60`, source `rule_engine`); the record notes it, so later skips
+and restarts add none. A failed write is logged at Error naming rule, cap key, key and error, counted in
+`semengine_rule_action_failures_total{action_type="cap_fact",class}` (D8), and tried again at the next skip, so a
+predicate the composition never declared (`triple_writer.go:153-155`) fails loudly at every skip. A repeat after a lost
+save adds nothing, since graph-ingest drops an append whose six-field tuple it holds and the timestamp is not one of
+them (`processor/graph-ingest/metrics.go:218-224`). Why here: ADR-111 Q2 rules that a fact a rule matches on is a triple
+on the entity. #702 puts graph-ingest, the mutation protocol and `ENTITY_STATES` out of scope; none changes: the fact is
+a rule's append like any `add_triple`. Another rule watching the predicate on the entity fires. Not written, and the
 Warn says why: triple writes off (semboids), or a key that is not an entity ID. Kept, declared: an edited action's old
 statement stays, naming a cap key no action has. The predicate is the first one the framework declares: PR 8's
-registration declares it (`vocabulary/namespace_authority.go:24-29`), forwarded to #787; PR 7's tests declare it as
-that will. (b) a field in the capped rule's own record, read as `$state.*`: no graph write, but no other rule can read
-it. (c) a registered message on a framework subject: no graph write, but a new subject, payload and input (PRs 8, 9).
-Proof: `TestCapReported`, `TestCapFactFiresSecondRule` (integration, graph-ingest).
+registration declares it (`vocabulary/namespace_authority.go:24-29`), forwarded to #787; PR 7's tests declare it as that
+will. (b) a field in the capped rule's own record, read as `$state.*`: no graph write, but no other rule can read it.
+(c) a registered message on a framework subject: no graph write, but a new subject, payload and input (PRs 8, 9). Proof:
+`TestCapReported` (a refused write logged and counted at each skip), `TestCapFactFiresSecondRule` (integration,
+graph-ingest).
 
 **D8. Failed actions, guards and deny (ruling item 7; #28; F10; PR 6 forwards).** A failed action is logged at Error
 naming rule, type and key, every time, and counted in `semengine_rule_action_failures_total{action_type,class}` (class
@@ -161,5 +173,5 @@ From PR 8: semboids' steering actions keep stopping at 3 per boid unless set to 
 and, with graph writes, a fact); semteams' cooldown is per plan; its two tests drive the processor. This PR closes
 issues #25, #28 and #702. Named, no closing keyword: issues #787-#791, #703, #704, #714, #24, #9, #196, #195, #141 and
 issue #802. No overlapping PR. Risks: at-least-once on a lost save (D9); the record grows by one entry per action; a
-held entry waits for the next update (D3); on a message keyed by its own ID every-N above 1 never fires and cooldown
-and the cap never hold until PR 9 settles the key (D5).
+held entry waits for the next update or replay (D3); on a message keyed by its own ID every-N above 1 never fires and
+cooldown and the cap never hold until PR 9 settles the key (D5).

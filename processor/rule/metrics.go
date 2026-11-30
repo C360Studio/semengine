@@ -20,6 +20,12 @@ type processorMetrics struct {
 	activeRules *prometheus.GaugeVec
 	// published counts the messages publish actions sent.
 	published prometheus.Counter
+	// messages counts the messages each pack read, by input port and by
+	// whether the message is keyed.
+	messages *prometheus.CounterVec
+	// failures counts each message the processor did not take to an Ack,
+	// by pack and reason.
+	failures *prometheus.CounterVec
 }
 
 // newProcessorMetrics builds the collectors and, given a registry, registers
@@ -39,6 +45,18 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Name:      "events_published_total",
 		Help:      "Messages the rule processor sent, by event type (action_publish: a publish action's message)",
 	}, []string{"event_type"})
+	messages := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "messages_total",
+		Help:      "Messages the rule processor read and decoded, by pack, input port and whether an entity_id keyed them",
+	}, []string{"pack_id", "port", "keyed"})
+	failures := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "message_failures_total",
+		Help:      "Messages the rule processor did not acknowledge as handled, by pack and reason",
+	}, []string{"pack_id", "reason"})
 	if registry != nil {
 		var err error
 		if activeRules, err = metric.RegisterOrGet(registry, metricService, "active_rules", activeRules); err != nil {
@@ -47,8 +65,15 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		if published, err = metric.RegisterOrGet(registry, metricService, "events_published_total", published); err != nil {
 			return processorMetrics{}, err
 		}
+		if messages, err = metric.RegisterOrGet(registry, metricService, "messages_total", messages); err != nil {
+			return processorMetrics{}, err
+		}
+		if failures, err = metric.RegisterOrGet(registry, metricService, "message_failures_total", failures); err != nil {
+			return processorMetrics{}, err
+		}
 	}
 	// The series exists from construction, so a scrape reads 0 messages
 	// rather than no answer.
-	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(eventTypeActionPublish)}, nil
+	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(eventTypeActionPublish),
+		messages: messages, failures: failures}, nil
 }

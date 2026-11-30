@@ -20,7 +20,9 @@ import (
 // names, spelt exactly, whose pack_id rulepack.ValidateID accepts, whose
 // max_live_deliveries, when given, is a whole number of at least 1, and whose
 // input ports are nats or jetstream inputs, a jetstream input neither
-// acknowledging none or all nor leaving max_ack_pending unlimited.
+// acknowledging none or all nor leaving max_ack_pending unlimited, and named
+// so the pack's consumer name holds none of the characters nats.go refuses in
+// one and is at most 255 bytes.
 // Construction refuses whatever the declarer refuses, and when it builds, the
 // declared ports are the built processor's. A configuration that names rules
 // files is checked by the declarer alone, so the fuzzer never makes
@@ -68,6 +70,10 @@ func FuzzDeclarePorts(f *testing.F) {
 		  "subjects": ["a"], "ack_policy": "all"}}]}}`,
 		`{"pack_id": "p", "ports": {"inputs": [{"name": "in", "config": {"kind": "jetstream", "stream_name": "S",
 		  "subjects": ["a"], "max_ack_pending": -1}}]}}`,
+		`{"pack_id": "p", "ports": {"inputs": [{"name": "in.put", "config": {"kind": "jetstream", "stream_name": "S",
+		  "subjects": ["a"]}}]}}`,
+		`{"pack_id": "` + strings.Repeat("p", rulepack.MaxPackIDBytes) + `", "ports": {"inputs": [{"name": "input",
+		  "config": {"kind": "jetstream", "stream_name": "S", "subjects": ["a"]}}]}}`,
 		`{"pack_id": "p", "max_live_deliveries": 0}`,
 		`{"pack_id": "p", "max_live_deliveries": -2}`,
 		`{"pack_id": "p", "max_live_deliveries": 1.5}`,
@@ -125,6 +131,11 @@ func FuzzDeclarePorts(f *testing.F) {
 					if port.AckPolicy == "none" || port.AckPolicy == "all" || port.MaxAckPending < 0 {
 						t.Fatalf("DeclarePorts accepted %q with input %q acknowledging %q, max_ack_pending %d",
 							raw, input.Name, port.AckPolicy, port.MaxAckPending)
+					}
+					// nats.go's own refusal (jetstream/consumer.go validateConsumerName) is the oracle.
+					name := "rule-" + packID + "-" + input.Name
+					if strings.ContainsAny(name, ">*. /\\\t\r\n") || len(name) > 255 {
+						t.Fatalf("DeclarePorts accepted %q with input %q, whose consumer name %q cannot be", raw, input.Name, name)
 					}
 				default:
 					t.Fatalf("DeclarePorts accepted %q with input %q of kind %s", raw, input.Name, input.Config.Kind())

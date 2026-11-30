@@ -29,11 +29,13 @@ type inbound struct {
 }
 
 // ruleOutcome is one rule's evaluation of one message: what the record step
-// did and the error the evaluation returned, nil for none.
+// did and the error the evaluation returned, nil for none. panicked says the
+// evaluation panicked; err then holds what was recovered.
 type ruleOutcome struct {
-	rule *Rule
-	step recorded
-	err  error
+	rule     *Rule
+	step     recorded
+	err      error
+	panicked bool
 }
 
 // readMessage decodes data through the payload registry, validates it, reads
@@ -101,20 +103,36 @@ func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecuto
 	ev := evaluation{key: in.key, message: in.fields, now: time.Now()}
 	outcomes := make([]ruleOutcome, 0, len(p.messageRules))
 	for _, r := range p.messageRules {
-		outcome := ruleOutcome{rule: r}
-		switch {
-		case in.keyErr != nil:
-			outcome.err = errs.WrapInvalid(fmt.Errorf("rule %q: message %s: %w", r.def.ID, in.msg.ID(), in.keyErr),
-				processorName, "evaluateMessage", "message key")
-		case in.key == "":
-			r.reportUnkeyed(ctx, in.msg)
-			outcome.step, outcome.err = executor.evaluateUnkeyed(ctx, r, ev)
-		default:
-			outcome.step, outcome.err = executor.evaluate(ctx, states, r, ev)
-		}
-		outcomes = append(outcomes, outcome)
+		outcomes = append(outcomes, evaluateRule(ctx, executor, states, r, in, ev))
 	}
 	return outcomes
+}
+
+// evaluateRule is one rule's part of evaluateMessage. A panic in it, a
+// product action's included, is recovered here and returned as the rule's
+// outcome, so the rules after it are still evaluated and the message is
+// settled for it.
+func evaluateRule(ctx context.Context, executor *actionExecutor, states *StateTracker, r *Rule, in inbound,
+	ev evaluation,
+) (outcome ruleOutcome) {
+	outcome.rule = r
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			outcome = ruleOutcome{rule: r, panicked: true,
+				err: fmt.Errorf("rule %q: message %s: evaluation panicked: %v", r.def.ID, in.msg.ID(), recovered)}
+		}
+	}()
+	switch {
+	case in.keyErr != nil:
+		outcome.err = errs.WrapInvalid(fmt.Errorf("rule %q: message %s: %w", r.def.ID, in.msg.ID(), in.keyErr),
+			processorName, "evaluateMessage", "message key")
+	case in.key == "":
+		r.reportUnkeyed(ctx, in.msg)
+		outcome.step, outcome.err = executor.evaluateUnkeyed(ctx, r, ev)
+	default:
+		outcome.step, outcome.err = executor.evaluate(ctx, states, r, ev)
+	}
+	return outcome
 }
 
 // reportUnkeyed logs at Warn, the first time this loaded rule is evaluated

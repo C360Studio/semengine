@@ -75,6 +75,17 @@ func held(p *Processor) []string {
 	if p.states != nil {
 		names = append(names, fmt.Sprintf("rule state %p", p.states))
 	}
+	if p.run != nil {
+		names = append(names, fmt.Sprintf("message path %p", p.run))
+		p.run.mu.Lock()
+		for i := range p.run.consumers {
+			names = append(names, fmt.Sprintf("consumer %s", p.run.inputs[i].consumer.ConsumerName))
+		}
+		for _, subscription := range p.run.subscriptions {
+			names = append(names, fmt.Sprintf("subscription %p", subscription))
+		}
+		p.run.mu.Unlock()
+	}
 	return names
 }
 
@@ -111,12 +122,12 @@ func disabledPack(t *testing.T) string {
 	}})
 }
 
-// Requirement: rule-processor/"A started processor holds nothing running until
-// an input exists", scenario "The lifecycle suite". Every owner is a fresh
-// processor on one client of the package's shared server. The must-fail
-// owner's client is closed between construction and Start, so Start cannot
-// acquire RULE_STATE; it acquires nothing before that, so its cleanup cannot
-// fail. The processor starts once (no restart is promised).
+// The lifecycle suite. Every owner is a fresh processor on one client of the
+// package's shared server. The must-fail owner's client is closed between
+// construction and Start, so Start cannot acquire RULE_STATE; it acquires
+// nothing before that, so its cleanup cannot fail. The processor starts once
+// (no restart is promised). TestRuleProcessorLifecycleSuiteWithInputs runs
+// the suite on a processor reading a jetstream and a nats input.
 func TestRuleProcessorLifecycleSuite(t *testing.T) {
 	url := shared.Reset(t)
 	client := natsfixture.Open(t, url, openClient)
@@ -137,7 +148,7 @@ func TestRuleProcessorLifecycleSuite(t *testing.T) {
 		p := onServer(t, client, Register, raw)
 		require.NoError(t, p.Start(t.Context()))
 		started := held(p)
-		require.Len(t, started, 2, "an executor and the rule state")
+		require.Len(t, started, 3, "an executor, the rule state and the message path, with no input")
 		health := p.Health()
 		assert.True(t, health.Healthy)
 		assert.Equal(t, "running", health.Status)
@@ -242,7 +253,7 @@ func TestStartBuildsWritersForThePack(t *testing.T) {
 				require.NoError(t, p.SetPredicateReconciler(&standInReconciler{}))
 			}
 			require.NoError(t, p.Start(t.Context()))
-			assert.Len(t, held(p), 2)
+			assert.Len(t, held(p), 3, "an executor, the rule state and the message path")
 			require.NoError(t, p.Stop(t.Context()))
 		})
 	}
@@ -351,4 +362,41 @@ func TestRulesFilesReadOnce(t *testing.T) {
 
 	_, err := build(t, raw)
 	requireRefusal(t, err, path+"[0]", "no_such_type")
+}
+
+// Requirement: rule-processor/"Stop finishes every accepted message before
+// the run context ends", the lifecycle suite with message inputs: each owner
+// reads a jetstream input, through the pack's durable consumer, and a nats
+// input, with an enabled message rule. A Stop that returns nil has joined and
+// released both; the consumer, and its durable claim on the client, are
+// free for the next owner.
+func TestRuleProcessorLifecycleSuiteWithInputs(t *testing.T) {
+	url := shared.Reset(t)
+	client := natsfixture.Open(t, url, openClient)
+	js, err := client.JetStream()
+	require.NoError(t, err)
+	createInputStream(t, js)
+	declareTestPredicates()
+	raw := configJSON(t, map[string]any{
+		"ports":        inputs(streamPort("in", "rule.input.events", nil), natsInput("core", "rule.core.events")),
+		"inline_rules": []any{rawRule(t, messageRule("reads", true))},
+	})
+	factory := func() lifecycletest.Owner { return suiteOwner{onServer(t, client, Register, raw)} }
+	mustFail := func() lifecycletest.Owner {
+		doomed := natsfixture.Open(t, url, openClient)
+		p := onServer(t, doomed, Register, raw)
+		require.NoError(t, doomed.Close(t.Context()))
+		return suiteOwner{p}
+	}
+	lifecycletest.Run(t, factory, mustFail, lifecycletest.Promise{})
+
+	t.Run("StartedOwnerReportsItsInputs", func(t *testing.T) {
+		p := onServer(t, client, Register, raw)
+		require.NoError(t, p.Start(t.Context()))
+		started := held(p)
+		assert.Contains(t, started, "consumer rule-"+testPackID+"-in")
+		assert.Len(t, started, 5, "an executor, the rule state, the message path, a consumer and a subscription")
+		require.NoError(t, p.Stop(t.Context()))
+		assert.Empty(t, held(p))
+	})
 }

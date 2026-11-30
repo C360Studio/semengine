@@ -262,6 +262,14 @@ func TestConfigRefusesUnknownKeys(t *testing.T) {
 	}
 }
 
+// jsonText is v as JSON text.
+func jsonText(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(data)
+}
+
 // Requirement: rule-processor/"The port declarer refuses what the raw
 // configuration shows", scenario "The declarer and construction agree". Each
 // configuration the raw text alone shows is wrong is refused by both, naming
@@ -284,6 +292,11 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		{"a kv-watch input port", configJSON(t, map[string]any{"ports": kvInput}), []string{"entities", "kv-watch"}},
 		{"a jetstream input acknowledging none", configJSON(t, map[string]any{"ports": inputs(
 			jetStreamInput("zone_stream", map[string]any{"ack_policy": "none"}))}), []string{"zone_stream", `"none"`}},
+		{"a jetstream input whose name cannot be in a consumer name", configJSON(t, map[string]any{"ports": inputs(
+			jetStreamInput("zone.stream", nil))}), []string{"zone.stream", "consumer name"}},
+		{"a jetstream input whose consumer name is too long", `{"pack_id": "` + strings.Repeat("p", 246) +
+			`", "ports": {"inputs": [` + jsonText(t, jetStreamInput("zone_stream", nil)) + `]}}`,
+			[]string{"zone_stream", "consumer name", "255"}},
 		{"max_live_deliveries of 0", configJSON(t, map[string]any{"max_live_deliveries": 0}), []string{"max_live_deliveries"}},
 		{"a null max_live_deliveries", `{"pack_id": "p", "max_live_deliveries": null}`, []string{"max_live_deliveries", "null"}},
 		{"no pack_id", `{"rules_files": []}`, []string{"pack_id"}},

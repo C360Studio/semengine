@@ -38,6 +38,9 @@ type Processor struct {
 	// decoder decodes a message input's messages through the product's
 	// payload registry; nil when the processor has no message input.
 	decoder *message.Decoder
+	// maxLiveDeliveries is the max_live_deliveries setting, nil when not
+	// given: each jetstream input then takes its own default.
+	maxLiveDeliveries *int
 
 	// contracts are the pack's projection contracts, given in the
 	// configuration or derived from its rules, worked out once.
@@ -82,9 +85,13 @@ type Processor struct {
 	// keeps the reconciler it was built with.
 	bindingRead bool
 	// executor runs the pack's actions, and states holds its records. Start
-	// sets both once everything is built; Stop drops them.
+	// sets both once they are built; Stop drops them.
 	executor *actionExecutor
 	states   *StateTracker
+	// run is the message path Start started: its run context's cancel, its
+	// lanes, inputs and delivery helpers. Set by Start before any input is
+	// bound; a Stop that has joined all of it drops it.
+	run *runState
 }
 
 // debugStatus is the rule processor's debug status: how many rules it loaded,
@@ -154,7 +161,8 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 	if err != nil {
 		return nil, errs.Wrap(err, processorName, "create", "metrics")
 	}
-	return &Processor{inputs: ports.inputs, outputs: ports.outputs, decoder: decoder, contracts: contracts,
+	return &Processor{inputs: ports.inputs, outputs: ports.outputs, decoder: decoder,
+		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts,
 		handlers: handlers, rules: rules, messageRules: messageRules,
 		client: deps.NATSClient, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager,
 		status: status, metrics: metrics, registry: deps.MetricsRegistry}, nil
@@ -239,8 +247,15 @@ func (p *Processor) InputPorts() []component.Port { return slices.Clone(p.inputs
 // OutputPorts returns the output ports, fixed at construction.
 func (p *Processor) OutputPorts() []component.Port { return slices.Clone(p.outputs) }
 
-// Health reports the shell's verdict (component.Lifecycle.Health).
-func (p *Processor) Health() component.HealthStatus { return p.lifecycle.Health() }
+// Health reports the shell's verdict (component.Lifecycle.Health): degraded,
+// naming the input, once a delivery was interrupted and the processor stopped
+// taking input, until it is restarted.
+func (p *Processor) Health() component.HealthStatus {
+	p.mu.Lock()
+	run := p.run
+	p.mu.Unlock()
+	return p.lifecycle.Health(run.haltReason())
+}
 
 // DataFlow reports the shell's counts (component.Lifecycle.DataFlow).
 func (p *Processor) DataFlow() component.FlowMetrics { return p.lifecycle.DataFlow() }
@@ -261,20 +276,23 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // its owner and builds the publisher, the KV writer, the triple writer when
 // graph integration is on, and the executor, once, its firing counters on the
 // processor's metrics registry. An error acquiring the bucket fails Start,
-// which then holds nothing. Once all is built, the pack's active-rules series
-// is set to its enabled rules; Stop removes it.
+// which then holds nothing. It then creates the run context, the keyed pool
+// on it, and binds every input: a core subscription for each nats input, the
+// pack's durable consumer for each jetstream input, whose stream must exist.
+// A failure there fails Start, and the cleanup stops and joins what was
+// bound. Once all is built, the pack's active-rules series is set to its
+// enabled rules; Stop removes it.
 //
-// A started processor holds no subscription, no goroutine and no run
-// context: it does not read its inputs yet, so nothing runs between Start and
-// Stop, and ending Start's context stops nothing.
+// ctx bounds Start only: the inputs' work runs under the run context, which
+// only Stop ends, so ending ctx after Start returned stops nothing (ADR-113).
 func (p *Processor) Start(ctx context.Context) error {
 	return p.lifecycle.Start(ctx, p.start, p.cleanup)
 }
 
-// start builds what the processor runs actions with. It holds what it built
-// only once all of it is built, so a failure leaves nothing to release.
+// start builds what the processor runs actions with, then starts the message
+// path. A failure before the message path leaves nothing to release; once the
+// run state is set, the cleanup releases it.
 func (p *Processor) start(ctx context.Context) error {
-	// shortcut: message inputs are admitted and not yet read, until Start subscribes them and Stop drains them
 	p.mu.Lock()
 	p.bindingRead = true
 	reconciler := p.reconciler
@@ -318,23 +336,50 @@ func (p *Processor) start(ctx context.Context) error {
 		return errs.Wrap(err, processorName, "Start", "action executor")
 	}
 	states := NewStateTracker(p.client.NewKVStore(bucket), p.packID)
+	// The run context: Start's values without its cancellation, ended only
+	// by the cleanup, once everything running under it has been joined.
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	run, err := newRunState(runCtx, cancel, p, executor, states)
+	if err != nil {
+		cancel()
+		return errs.Wrap(err, processorName, "Start", "keyed pool")
+	}
 	p.mu.Lock()
-	p.executor, p.states = executor, states
+	p.executor, p.states, p.run = executor, states, run
 	p.mu.Unlock()
+	if err := p.bindInputs(ctx, runCtx, run); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return errs.WrapTransient(err, processorName, "Start", "context ended during startup")
+	}
 	p.metrics.activeRules.WithLabelValues(p.packID).Set(float64(p.status.RulesEnabled))
 	return nil
 }
 
-// Stop is component.Lifecycle's Stop: it returns nil once the processor has
-// released what Start built; a repeated Stop is a no-op.
+// Stop is component.Lifecycle's Stop. It stops every input taking messages,
+// lets each accepted message finish its rules, actions, save and settlement,
+// joins the consumers' handlers, the delivery helpers and the lanes, then
+// ends the run context and returns nil; a repeated Stop is a no-op. If ctx
+// ends first it returns that error, leaves the run context live and keeps
+// what it holds, and a later Stop takes up the same waits.
 func (p *Processor) Stop(ctx context.Context) error { return p.lifecycle.Stop(ctx) }
 
-// cleanup removes the pack's active-rules series and drops what start built.
-// Nothing runs, so there is nothing to wait for, and it cannot fail.
-func (p *Processor) cleanup(context.Context) error {
+// cleanup drains the message path, then removes the pack's active-rules
+// series and drops what start built. A drain that ctx cuts short keeps
+// everything for the next Stop.
+func (p *Processor) cleanup(ctx context.Context) error {
+	p.mu.Lock()
+	run := p.run
+	p.mu.Unlock()
+	if run != nil {
+		if err := run.drain(ctx); err != nil {
+			return errs.Wrap(err, processorName, "Stop", "drain the message path")
+		}
+	}
 	p.metrics.activeRules.DeleteLabelValues(p.packID)
 	p.mu.Lock()
-	p.executor, p.states = nil, nil
+	p.executor, p.states, p.run = nil, nil, nil
 	p.mu.Unlock()
 	return nil
 }

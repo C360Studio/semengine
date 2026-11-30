@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/internal/graphmutation"
@@ -130,7 +131,7 @@ func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 		if err != nil {
 			return refuse(err, "input port")
 		}
-		if err := messageInput(port); err != nil {
+		if err := messageInput(cfg.PackID, port); err != nil {
 			return refuse(err, "input port")
 		}
 		ports.inputs = append(ports.inputs, port)
@@ -151,21 +152,25 @@ type resolvedPorts struct {
 }
 
 // messageInput refuses an input port the processor cannot read messages
-// from. A nats input is admitted. A jetstream input is admitted when each of
-// its messages can be settled on its own and the server bounds the messages
-// awaiting acknowledgement: the declared ack policies none and all, and a
-// declared max_ack_pending of -1 (unlimited), are refused, and an omitted
-// policy is left to the consumer configuration, which makes it explicit. Any
-// other kind is refused, naming port and kind.
+// from. A nats input is admitted. A jetstream input is admitted when the
+// pack's consumer can be named for it and each of its messages can be settled
+// on its own with the server bounding the messages awaiting acknowledgement:
+// a port name that cannot be part of a consumer name, the declared ack
+// policies none and all, and a declared max_ack_pending of -1 (unlimited),
+// are refused, and an omitted policy is left to the consumer configuration,
+// which makes it explicit. Any other kind is refused, naming port and kind.
 //
 // It reads the port's declaration, not its consumer configuration: only the
 // code that creates a consumer reads that, so every consumer is built in one
 // place the consumer-policy guard checks.
-func messageInput(port component.Port) error {
+func messageInput(packID string, port component.Port) error {
 	switch kind := port.Config.Kind(); kind {
 	case component.PortKindNATS:
 		return nil
 	case component.PortKindJetStream:
+		if err := checkConsumerName(packID, port.Name); err != nil {
+			return fmt.Errorf("input port %q: %w", port.Name, err)
+		}
 		facts, err := port.Facts()
 		if err != nil {
 			return fmt.Errorf("input port %q: %w", port.Name, err)
@@ -187,4 +192,26 @@ func messageInput(port component.Port) error {
 		return fmt.Errorf("input port %q (kind %s): the rule processor reads messages from nats and jetstream inputs only",
 			port.Name, kind)
 	}
+}
+
+// maxConsumerNameBytes is the longest consumer name the server accepts
+// (JSMaxNameLen, nats-server v2.15.3 server/jetstream_api.go:425; read, not
+// probed).
+const maxConsumerNameBytes = 255
+
+// checkConsumerName refuses a port name the pack's consumer cannot be named
+// with: one that is empty or holds a character nats.go refuses in a consumer
+// name (white space, '.', '*', '>', '/', '\'; validateConsumerName,
+// jetstream/consumer.go at nats.go v1.55.0, read, not probed), or one making
+// the name longer than the server accepts.
+func checkConsumerName(packID, port string) error {
+	if port == "" || strings.ContainsAny(port, " \t\r\n\f.*>/\\") {
+		return fmt.Errorf("the name cannot be part of the consumer name %q: give a port name without white space, '.', '*', '>', '/' or '\\'",
+			consumerName(packID, port))
+	}
+	if name := consumerName(packID, port); len(name) > maxConsumerNameBytes {
+		return fmt.Errorf("the consumer name %q is %d bytes, more than the server's %d: give a shorter port name",
+			name, len(name), maxConsumerNameBytes)
+	}
+	return nil
 }

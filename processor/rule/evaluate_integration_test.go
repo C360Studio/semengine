@@ -422,6 +422,8 @@ func TestRecoveryNotHeld(t *testing.T) {
 // the rule processor's registration does.
 func TestCapFactFiresSecondRule(t *testing.T) {
 	declareTestPredicates()
+	restore := vocabulary.SnapshotRegistry()
+	t.Cleanup(restore)
 	vocabulary.Register(capFactPredicate)
 	stack := startGraphStack(t)
 	_, err := stack.client.CreateKeyValueBucket(t.Context(), ruleStateConfig)

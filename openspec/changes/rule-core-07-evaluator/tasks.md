@@ -98,7 +98,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   never resets, failed attempts count, `max_iterations: 0` opts out (semboids' steering); cooldown and every-N per
   entity, stored; a held entry waits for the next update; the cap metric and fact, and the predicate PR 8's
   registration declares; a broken `when` is a counted failure; semteams' evaluator tests move to PR 8.
-- [ ] 5.4 Forwards, as comments: #787 (PR 8 declares `rule.action.capped`, the framework's first declared predicate,
+- [x] 5.4 Forwards, as comments: #787 (PR 8 declares `rule.action.capped`, the framework's first declared predicate,
   through the vocabulary namespace authority; hands the registry; `RULE_STATE`'s catalog row; the dead `cooldown_active`
   gauge); #788 (a message keyed by its own ID defeats every-N, cooldown and the cap: make them hold, refuse them, or
   declare it; no every-N gate of its own); #789 (the fence, with overlapping deliveries and revision-0 deletions, and
@@ -108,7 +108,9 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   is classified transient, paced and bounded, while a sibling that already attempted an effect stays consumed for the
   pass, its post-action save failed included; it states the SHALL in its spec delta and proves it with two rules A and B
   saved matching at revision 7, B's first lookup failing transiently and its second succeeding, A and B each publishing
-  exactly once; the lane if `UpdateWatchBuckets` lands first); #790, #791 (the lane, if first, and item 4 for it).
+  exactly once; the lane if `UpdateWatchBuckets` lands first); #790, #791 (the lane, if first, and item 4 for it). Done:
+  #787 comment 7269712001, #788 7269712430, #789 7269712789, #790 7269713490, #791 7269713989; they also carry the
+  disabled-rule note (#787, #791), the permanent lifecycle failure (#789) and cron's `when` path check (#790).
 
 ## 6. Land
 

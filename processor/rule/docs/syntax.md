@@ -26,7 +26,7 @@ type Definition struct {
     WhileTrue        []Action                         // on each update while they hold
     OnRecovery       []Action                         // on restart, if they still hold
     RerunOnRecovery  bool                             // re-run on_enter on restart when there is no on_recovery
-    MaxIterations    int                              // read by conditions as $state.max_iterations; not a limit
+    MaxIterations    int                              // read by its when as $state.max_iterations; not a limit
     FireEveryNEvents int                              // fire on every Nth match, per entity; 0 and 1 mean every match
     Schedule         string                           // cron rules: a 5-field expression or @hourly and the like
     Actions          []Action                         // cron rules: the actions each tick fires

@@ -25,6 +25,14 @@ import (
 
 const lifecyclePrefix = "$entity.lifecycle."
 
+// The three $entity.lifecycle. condition fields populateLifecycleStateFields
+// fills; Load refuses any other.
+const (
+	lifecyclePhaseField    = lifecyclePrefix + "phase"
+	lifecycleTerminalField = lifecyclePrefix + "terminal"
+	lifecycleWorkflowField = lifecyclePrefix + "workflow"
+)
+
 // LifecycleManager is what the rule engine asks of a lifecycle manager:
 // *lifecycle.Manager implements it. Substitution and entity matching read the
 // entity's participant and its workflow's definition; the lifecycle actions
@@ -139,8 +147,8 @@ func (ec *ExecutionContext) populateLifecycleStateFields(ctx context.Context, fi
 	if err != nil {
 		return err
 	}
-	fields[lifecyclePrefix+"phase"] = p.Phase()
-	fields[lifecyclePrefix+"terminal"] = p.IsTerminal()
-	fields[lifecyclePrefix+"workflow"] = p.Workflow()
+	fields[lifecyclePhaseField] = p.Phase()
+	fields[lifecycleTerminalField] = p.IsTerminal()
+	fields[lifecycleWorkflowField] = p.Workflow()
 	return nil
 }

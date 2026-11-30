@@ -413,9 +413,12 @@ func assertLoadRefusal(t *testing.T, err error, ruleID, position, cause string) 
 }
 
 // TestSemboidsPackLoads loads semboids' zone-steering rules, which use only
-// built-in action types, with the handler set built from no product handlers.
+// built-in action types, with the handler set built from no product handlers
+// and lifecycle actions on: semboids hands the rule processor its lifecycle
+// manager, and its cull rule moves a boid with lifecycle_transition.
 func TestSemboidsPackLoads(t *testing.T) {
-	h := builtinHandlers(t)
+	h, err := NewHandlers(nil, HandlerConfig{TripleWrites: true, LifecycleActions: true})
+	require.NoError(t, err)
 	paths, err := filepath.Glob(filepath.Join("testdata", "semboids-zone-steering", "*.json"))
 	require.NoError(t, err)
 	require.Len(t, paths, 3)

@@ -17,9 +17,10 @@ import (
 	"github.com/c360studio/semengine/vocabulary"
 )
 
-// replaceAttempts bounds the reads and conditional replaces of one remove or
-// update. A revision mismatch commits nothing, so reading again and retrying
-// is safe; the bound stops a busy entity from holding the action for ever.
+// replaceAttempts bounds the conditional replaces of one remove, update or
+// reconcile. A revision mismatch commits nothing, so reading again and
+// retrying is safe; the bound stops a busy entity from holding the action for
+// ever.
 const replaceAttempts = 5
 
 // classifiedRequester is the request/reply call the writer sends through:

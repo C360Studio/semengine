@@ -21,6 +21,8 @@ import (
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
+	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/payloadregistry"
 	"github.com/c360studio/semengine/pkg/errs"
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
 	"github.com/c360studio/semengine/types"
@@ -33,15 +35,19 @@ const otherSource = "sensor-feed"
 var writerTestEntityType = message.Type{Domain: "test", Category: "drone", Version: "v1"}
 
 // graphStack is a real graph-ingest on the package's shared server, the writer
-// under test, and the mutation client and exact reader the test seeds and reads
-// entities with.
+// under test, the mutation client and exact reader the test seeds and reads
+// entities with, and the connection they share.
 type graphStack struct {
+	client    *natsclient.Client
 	writer    *tripleWriter
 	mutations *graphmutation.Client
 	reader    *graph.ExactEntityReader
 }
 
-func startGraphStack(t *testing.T) graphStack {
+// startGraphStack starts the stack; graph-ingest's payload registry holds the
+// message payloads, the writer test's entity type and what each of
+// registrations registers.
+func startGraphStack(t *testing.T, registrations ...func(*payloadregistry.Registry) error) graphStack {
 	t.Helper()
 	client := natsfixture.Open(t, shared.Reset(t), openClient)
 	js, err := client.JetStream()
@@ -51,7 +57,9 @@ func startGraphStack(t *testing.T) graphStack {
 	_, err = natsfixture.CreateStream(t.Context(), js, jetstream.FileStorage, "ENTITY", "entity.>")
 	require.NoError(t, err)
 
-	registry := payloadfixture.NewWithSubset(t, message.RegisterPayloads)
+	registry := payloadfixture.NewWithSubset(t, append([]func(*payloadregistry.Registry) error{
+		message.RegisterPayloads,
+	}, registrations...)...)
 	payloadfixture.RegisterTestType(t, registry, writerTestEntityType)
 	configJSON, err := json.Marshal(graphingest.DefaultConfig())
 	require.NoError(t, err)
@@ -80,7 +88,7 @@ func startGraphStack(t *testing.T) graphStack {
 	require.NoError(t, err)
 	reader, err := graph.NewExactEntityReader(client, 0)
 	require.NoError(t, err)
-	return graphStack{writer: writer, mutations: mutations, reader: reader}
+	return graphStack{client: client, writer: writer, mutations: mutations, reader: reader}
 }
 
 // create births id holding the given statements, each under otherSource, and

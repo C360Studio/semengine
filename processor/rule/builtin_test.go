@@ -34,7 +34,8 @@ func declareTestPredicates() {
 
 func TestBuiltinCheck(t *testing.T) {
 	declareTestPredicates()
-	h, err := NewHandlers(nil, HandlerConfig{TripleWrites: true})
+	// The rule processor's set, holding the reconcile tests' contracts.
+	h, err := newHandlers(nil, HandlerConfig{TripleWrites: true, LifecycleActions: true}, reconcileTestContracts())
 	require.NoError(t, err)
 
 	// Each accepted body carries every key the type reads, written out from
@@ -73,10 +74,11 @@ func TestBuiltinCheck(t *testing.T) {
 		},
 		{
 			ActionTypeReconcilePredicates,
-			`{"type": "reconcile_predicates", "subject": "$entity.id", "predicate": "test.alert.active",
-			  "object": "true", "ttl": "5m", "projection_contract": "alerts", "projection_group": "active"}`,
-			`{"type": "reconcile_predicates", "projection_contract": "alerts", "properties": {}}`,
-			"properties",
+			`{"type": "reconcile_predicates", "subject": "$entity.id", "predicate": "` + reconcilePredicate + `",
+			  "object": "true", "projection_contract": "` + reconcileContract + `", "projection_group": "` + reconcileGroup + `"}`,
+			`{"type": "reconcile_predicates", "predicate": "` + reconcilePredicate + `", "object": "true", "ttl": "5m",
+			  "projection_contract": "` + reconcileContract + `", "projection_group": "` + reconcileGroup + `"}`,
+			"ttl",
 		},
 		{
 			ActionTypeUpdateKV,
@@ -142,6 +144,59 @@ func TestBuiltinCheck(t *testing.T) {
 		})
 	}
 
+	// A literal bucket a framework component owns is refused at load; a
+	// templated one is checked once it is filled, when the action runs.
+	kvBuckets := []struct {
+		bucket, owner string
+	}{
+		{"ENTITY_STATES", "graph-ingest"},
+		{"GRAPH_INGEST_APPLIED_SEQ", "graph-ingest"},
+		{"GRAPH_STATUS", "readiness producers"},
+		{"semengine_config_acme_dep", "config.Manager"},
+	}
+	for _, tc := range kvBuckets {
+		for _, key := range []string{"plan-1", "platform_identity", "rules.forged"} {
+			t.Run("update_kv refuses "+tc.bucket+"/"+key, func(t *testing.T) {
+				err := h.byType[ActionTypeUpdateKV].Check(decodeTestAction(t,
+					`{"type": "update_kv", "bucket": "`+tc.bucket+`", "key": "`+key+`", "payload": {"id": "forged"}}`))
+				requireInvalidNaming(t, err, `"`+tc.bucket+`"`, tc.owner)
+			})
+		}
+	}
+	for _, bucket := range []string{"APP_PLAN_STATES", "RESEARCH_EVIDENCE", "semengine_config", "$message.bucket",
+		"$entity.triple.workflow.plan.bucket"} {
+		t.Run("update_kv accepts "+bucket, func(t *testing.T) {
+			assert.NoError(t, h.byType[ActionTypeUpdateKV].Check(decodeTestAction(t,
+				`{"type": "update_kv", "bucket": "`+bucket+`", "key": "plan-1", "payload": {"claim": "x"}}`)))
+		})
+	}
+	kvRefusals := []struct {
+		name, body, cause string
+	}{
+		{"an empty bucket", `{"type": "update_kv", "bucket": "", "key": "k"}`, "bucket"},
+		{"no bucket", `{"type": "update_kv", "key": "k"}`, "bucket"},
+		{"an empty key", `{"type": "update_kv", "bucket": "APP_PLAN_STATES", "key": ""}`, "key"},
+		{"no key", `{"type": "update_kv", "bucket": "APP_PLAN_STATES"}`, "key"},
+		{"a literal key no KV key can be", `{"type": "update_kv", "bucket": "APP_PLAN_STATES", "key": "a b"}`, "key"},
+	}
+	for _, tc := range kvRefusals {
+		t.Run("update_kv refuses "+tc.name, func(t *testing.T) {
+			err := h.byType[ActionTypeUpdateKV].Check(decodeTestAction(t, tc.body))
+			requireInvalidNaming(t, err, "update_kv", tc.cause)
+		})
+	}
+	t.Run("Load names the action and the owner of a framework bucket", func(t *testing.T) {
+		def, err := DecodeDefinition([]byte(`{"id": "r1", "type": "expression",
+		  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+		  "on_enter": [{"type": "publish", "subject": "a.b"},
+		               {"type": "update_kv", "bucket": "GRAPH_STATUS", "key": "graph-ingest", "payload": {"ready": true}}]}`),
+			loadSource)
+		require.NoError(t, err)
+		_, err = Load(def, loadSource, h)
+		assertLoadRefusal(t, err, "r1", "on_enter[1]", `"GRAPH_STATUS"`)
+		assert.ErrorContains(t, err, "readiness producers")
+	})
+
 	// Settings no code acts on are refused like a misspelt one.
 	unread := []struct {
 		body, key string
@@ -185,6 +240,31 @@ func TestBuiltinCheck(t *testing.T) {
 		require.NoError(t, err)
 		_, err = Load(def, loadSource, noWrites)
 		assertLoadRefusal(t, err, "r1", "on_enter[1]", "the rule processor writes no triples")
+	})
+
+	// With lifecycle actions off every lifecycle type is refused, and with
+	// them on the same body is accepted.
+	for _, body := range []string{
+		`{"type": "lifecycle_transition", "workflow": "flock.boid", "phase": "culled"}`,
+		`{"type": "lifecycle_complete", "workflow": "flock.boid"}`,
+		`{"type": "lifecycle_fail", "workflow": "flock.boid", "reason": "lost"}`,
+	} {
+		a := decodeTestAction(t, body)
+		t.Run(a.Type+" with lifecycle actions off", func(t *testing.T) {
+			err := noWrites.byType[a.Type].Check(a)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "the rule processor has no lifecycle manager")
+			assert.NoError(t, h.byType[a.Type].Check(a), "accepted with lifecycle actions on")
+		})
+	}
+	t.Run("Load names the action with lifecycle actions off", func(t *testing.T) {
+		def, err := DecodeDefinition([]byte(`{"id": "r1", "type": "expression",
+		  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+		  "on_enter": [{"type": "publish", "subject": "a.b"},
+		               {"type": "lifecycle_fail", "workflow": "flock.boid", "reason": "lost"}]}`), loadSource)
+		require.NoError(t, err)
+		_, err = Load(def, loadSource, noWrites)
+		assertLoadRefusal(t, err, "r1", "on_enter[1]", "the rule processor has no lifecycle manager")
 	})
 
 	t.Run("accepts a subject next to the reserved family", func(t *testing.T) {

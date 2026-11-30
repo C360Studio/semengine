@@ -32,6 +32,9 @@ func (h builtinHandler) Run(ctx context.Context, a Action, ec *ExecutionContext,
 	if !ok {
 		return errs.Classified(errs.ErrorInvalid, errors.New("its outputs were not built by the action runner"))
 	}
+	if h.actionType == ActionTypeReconcilePredicates {
+		return h.runReconcile(ctx, a, ec, outputs)
+	}
 	var settings builtinSettings
 	if err := json.Unmarshal(a.Body, &settings); err != nil {
 		return errs.Classified(errs.ErrorInvalid, err)
@@ -58,8 +61,12 @@ func (h builtinHandler) Run(ctx context.Context, a Action, ec *ExecutionContext,
 			return err
 		}
 		return outputs.removeTriple(ctx, subject, settings.Predicate)
+	case ActionTypeUpdateKV:
+		return runUpdateKV(ctx, a, ec, outputs)
+	case ActionTypeLifecycleTransition, ActionTypeLifecycleComplete, ActionTypeLifecycleFail:
+		return runLifecycle(ctx, h.actionType, a, ec, outputs)
 	}
-	return errs.Classified(errs.ErrorInvalid, fmt.Errorf("running %s actions is not supported yet", h.actionType))
+	return errs.Classified(errs.ErrorInvalid, fmt.Errorf("%s is not a built-in action type", h.actionType))
 }
 
 // runPublish fills the subject and each top-level string property, and

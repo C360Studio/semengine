@@ -30,7 +30,7 @@ func TestKVCatalog_StorageReportIsDeclaredNotImprovised(t *testing.T) {
 	assert.Equal(t, natsclient.ClassOperational, spec.Class,
 		"the report is framework operational state, not graph data")
 	assert.Equal(t, natsclient.WriteOwnerOnly, spec.Write)
-	assert.True(t, IsFrameworkOwnedBucket(graph.BucketStorageReport),
+	assert.Error(t, CheckGenericWrite(graph.BucketStorageReport),
 		"a generic rule update_kv must not be able to forge a storage report row")
 	assert.Equal(t, natsclient.PostureOwnerCreates, spec.Posture)
 

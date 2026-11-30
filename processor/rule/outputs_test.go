@@ -14,7 +14,7 @@ func TestOutputsPublish(t *testing.T) {
 		t.Run("refuses "+subject, func(t *testing.T) {
 			product := &recordingHandler{publish: subject}
 			executor := newTestExecutor(t, writingHandlers(t, map[string]ActionHandler{"test_family": product}))
-			err := executor.run(t.Context(), "r1", decodeTestAction(t, `{"type": "test_family"}`),
+			err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "test_family"}`),
 				&ExecutionContext{EntityID: droneID(t)})
 			requireInvalidNaming(t, err, subject, "user.response.>")
 			assert.Empty(t, executor.publisher.messages(), "the publisher is not called")
@@ -26,7 +26,7 @@ func TestOutputsPublish(t *testing.T) {
 		t.Run("publishes "+subject, func(t *testing.T) {
 			product := &recordingHandler{publish: subject}
 			executor := newTestExecutor(t, writingHandlers(t, map[string]ActionHandler{"test_family": product}))
-			require.NoError(t, executor.run(t.Context(), "r1", decodeTestAction(t, `{"type": "test_family"}`),
+			require.NoError(t, executor.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "test_family"}`),
 				&ExecutionContext{EntityID: droneID(t)}))
 			sent := executor.publisher.messages()
 			require.Len(t, sent, 1)
@@ -58,7 +58,7 @@ func TestOutputsAddTripleWritesOff(t *testing.T) {
 	executor := newTestExecutor(t, h)
 	require.Nil(t, executor.triples)
 
-	err = executor.run(t.Context(), "r1", decodeTestAction(t, `{"type": "test_family"}`),
+	err = executor.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "test_family"}`),
 		&ExecutionContext{EntityID: droneID(t)})
 	requireInvalidNaming(t, product.addErr, "the rule processor writes no triples")
 	assert.ErrorIs(t, err, product.addErr, "the handler decided to return it")
@@ -77,7 +77,7 @@ func TestBuiltinTripleRunWritesOff(t *testing.T) {
 		`{"type": "remove_triple", "predicate": "` + declaredPredicate + `"}`,
 		`{"type": "update_triple", "predicate": "` + declaredPredicate + `", "object": "on"}`,
 	} {
-		a := decodeTestAction(t, body)
+		a := loadedTestAction(t, "r1", body)
 		t.Run(a.Type, func(t *testing.T) {
 			executor := newTestExecutor(t, h)
 			err := executor.run(t.Context(), "r1", a, &ExecutionContext{EntityID: droneID(t)})

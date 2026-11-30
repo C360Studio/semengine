@@ -7,9 +7,8 @@
 //   - EnsureCatalogBucket, which a bucket's owner calls to acquire it, and
 //     OpenCatalogReader, which readers call;
 //   - EnsureCatalogRetentionClean, the pre-start retention backstop;
-//   - IsFrameworkOwnedBucket and FrameworkOwnedWriteRefusal, the write-guard
-//     pair the rule engine's update_kv guard reads (the rule engine is not in
-//     SemEngine yet).
+//   - CheckGenericWrite, the write guard a generic KV writer (the rule
+//     engine's update_kv) calls before it writes a bucket.
 //
 // The BucketSpec type and the Ensure/Open acquisition seam live in
 // natsclient/kvspec.go and name no bucket. The bucket names are the graph
@@ -23,7 +22,7 @@
 // outside it by rule and keep plain CreateKeyValueBucket.
 //
 // Every check the framework enforces is a DERIVED view of this table:
-// IsFrameworkOwnedBucket reads Write == WriteOwnerOnly; the pre-start legacy-drift backstop
+// CheckGenericWrite reads Write == WriteOwnerOnly; the pre-start legacy-drift backstop
 // (EnsureCatalogRetentionClean) filters Retention.Kind == RetentionNoLifecycle.
 // There is no parallel hand-maintained list to forget a member from. That no
 // other non-test file names a catalog bucket in a string literal is enforced
@@ -222,14 +221,6 @@ func SpecFor(name string) (natsclient.BucketSpec, bool) {
 	return natsclient.BucketSpec{}, false
 }
 
-// IsFrameworkOwnedBucket reports whether a bucket's catalog descriptor
-// declares owner-only writes, so a generic KV writer (rule update_kv) must
-// not mutate it.
-func IsFrameworkOwnedBucket(bucket string) bool {
-	spec, ok := SpecFor(bucket)
-	return ok && spec.Write == natsclient.WriteOwnerOnly
-}
-
 // OwnerOf returns the catalog Owner string for a bucket ("" when the bucket is
 // not in the catalog), for rejection messages that should tell the operator
 // who legitimately writes it.
@@ -304,19 +295,20 @@ func OpenCatalogReader(ctx context.Context, client *natsclient.Client, name stri
 	return &catalogReader{CatalogReader: bucket}, nil
 }
 
-// FrameworkOwnedWriteRefusal explains why a generic KV writer may not write a
-// catalogued bucket, and where the write does belong. It is the ONE home for
-// that wording: the rule engine refuses at three points — load validation,
-// action runtime, and writer acquisition — and three hand-copied sentences
-// drift, as they did when all three told an operator to use "graph mutation
-// APIs" for a bucket holding operational configuration no graph API can write.
+// CheckGenericWrite refuses a write by a generic KV writer, such as the rule
+// engine's update_kv, into a bucket whose catalog row declares owner-only
+// writes. It returns nil for any other bucket, and otherwise an error
+// classified invalid naming the bucket, its owner and where its writes belong.
+// A member of the configuration family is refused as the family is.
 //
 // The remedy is derived from the descriptor's class rather than a hand list, so
 // a new catalog row gets the right one without anybody remembering to add it.
-func FrameworkOwnedWriteRefusal(bucket string) string {
+// Telling an operator to use the graph mutation APIs for a bucket holding
+// operational configuration would name a remedy no graph API can satisfy.
+func CheckGenericWrite(bucket string) error {
 	spec, ok := SpecFor(bucket)
-	if !ok {
-		return fmt.Sprintf("bucket %q is not in the framework KV catalog", bucket)
+	if !ok || spec.Write != natsclient.WriteOwnerOnly {
+		return nil
 	}
 	remedy := fmt.Sprintf("its writes belong to %s", spec.Owner)
 	switch spec.Class {
@@ -325,5 +317,6 @@ func FrameworkOwnedWriteRefusal(bucket string) string {
 	case natsclient.ClassOperational, natsclient.ClassDiagnostic:
 		// The owner string names the API boundary directly.
 	}
-	return fmt.Sprintf("framework-owned bucket %q (owned by %s); %s", bucket, spec.Owner, remedy)
+	return errs.Classified(errs.ErrorInvalid,
+		fmt.Errorf("framework-owned bucket %q (owned by %s); %s", bucket, spec.Owner, remedy))
 }

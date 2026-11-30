@@ -13,7 +13,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   right shape for the processor's boot path, connection ownership and registration?" (`design.md` D2, D3, D5-D7),
   recording `Judged-by:` on PR #812 (owner ruling, #9 comment 7256403168), or the owner declines. Check: the comment URL.
   Done: Yes at 7d0772c3, codex (gpt-6.2-astra, high), PR #812 comment 7272585945.
-- [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
+- [x] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
+  Done: `origin/main` had not moved from 828ba237.
 
 ## 2. Unit A: configuration, registration, loading
 

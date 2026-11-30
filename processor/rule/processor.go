@@ -2,12 +2,17 @@ package rule
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
+	"sync"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
 )
@@ -31,8 +36,32 @@ type Processor struct {
 	// rules are held but are never given to an input.
 	rules []*Rule
 
+	// client is the NATS connection Start acquires RULE_STATE and sends the
+	// actions' outputs over; the component manager owns it.
+	client *natsclient.Client
+	// packID names the rule pack: its records' key prefix and its binding.
+	packID string
+	// lifecycleManager is the manager the product registered, nil for none;
+	// the handler set has lifecycle actions on exactly when it is set.
+	lifecycleManager LifecycleManager
+
 	// lifecycle is the lifecycle state, Health and DataFlow (component.Lifecycle, ADR-108).
 	lifecycle component.Lifecycle
+
+	// mu guards the binding and what Start built. It is never held during
+	// I/O.
+	mu sync.Mutex
+	// reconciler is the pack's predicate reconciler, set once by
+	// SetPredicateReconciler; nil until then.
+	reconciler projection.PredicateReconciler
+	// bindingRead is set when Start reads the reconciler to build the
+	// executor, after which SetPredicateReconciler is refused, so the executor
+	// keeps the reconciler it was built with.
+	bindingRead bool
+	// executor runs the pack's actions, and states holds its records. Start
+	// sets both once everything is built; Stop drops them.
+	executor *actionExecutor
+	states   *StateTracker
 }
 
 // sourcedDefinition is a decoded rule with where it came from.
@@ -42,12 +71,12 @@ type sourcedDefinition struct {
 }
 
 // newProcessor builds the processor from cfg, whose output ports are
-// outputs. It reads each rules file once, decodes every rule, works out the
+// outputs, over client, which it does not use until Start. It reads each rules file once, decodes every rule, works out the
 // pack's projection contracts, builds the handler set and loads every rule,
 // disabled ones included; the first refusal fails construction. Only once
 // every rule has loaded does it refuse an enabled rule, which no input feeds
 // yet, so a broken rule is named for what is wrong with it.
-func newProcessor(cfg config, outputs []component.Port, ext Extensions) (*Processor, error) {
+func newProcessor(cfg config, outputs []component.Port, client *natsclient.Client, ext Extensions) (*Processor, error) {
 	defs, err := readDefinitions(cfg)
 	if err != nil {
 		return nil, err
@@ -83,7 +112,8 @@ func newProcessor(cfg config, outputs []component.Port, ext Extensions) (*Proces
 				d.def.ID, d.source), processorName, "create", "enabled rule")
 		}
 	}
-	return &Processor{outputs: outputs, contracts: contracts, handlers: handlers, rules: rules}, nil
+	return &Processor{outputs: outputs, contracts: contracts, handlers: handlers, rules: rules,
+		client: client, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager}, nil
 }
 
 // readDefinitions decodes the pack's rules: each rules file's, read once and
@@ -144,3 +174,131 @@ func (p *Processor) Health() component.HealthStatus { return p.lifecycle.Health(
 
 // DataFlow reports the shell's counts (component.Lifecycle.DataFlow).
 func (p *Processor) DataFlow() component.FlowMetrics { return p.lifecycle.DataFlow() }
+
+// Initialize marks the processor initialized; it does no I/O.
+func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
+
+// Start refuses as component.Lifecycle does: before Initialize, with a nil or
+// ended context, and on a second call, the processor starting once. It then
+// refuses, before any I/O and naming the pack, a pack whose projection
+// contracts were never given a predicate reconciler. It acquires RULE_STATE as
+// its owner and builds the publisher, the KV writer, the triple writer when
+// graph integration is on, and the executor, once. An error acquiring the
+// bucket fails Start, which then holds nothing.
+//
+// A started processor holds no subscription, no goroutine and no run
+// context: it reads no input yet, so nothing runs between Start and Stop, and
+// ending Start's context stops nothing.
+func (p *Processor) Start(ctx context.Context) error {
+	return p.lifecycle.Start(ctx, p.start, p.cleanup)
+}
+
+// start builds what the processor runs actions with. It holds what it built
+// only once all of it is built, so a failure leaves nothing to release.
+func (p *Processor) start(ctx context.Context) error {
+	p.mu.Lock()
+	p.bindingRead = true
+	reconciler := p.reconciler
+	p.mu.Unlock()
+	if len(p.contracts) > 0 && reconciler == nil {
+		return errs.WrapInvalid(fmt.Errorf(
+			"rule pack %q has projection contracts and no predicate reconciler: the composition root calls service.ConfigureRulePackMutations before starting",
+			p.packID), processorName, "Start", "predicate reconciler")
+	}
+	bucket, err := kvcatalog.EnsureCatalogBucket(ctx, p.client, graph.BucketRuleState)
+	if err != nil {
+		return errs.Wrap(err, processorName, "Start", "acquire "+graph.BucketRuleState)
+	}
+	publisher, err := newNATSPublisher(p.client, p.outputs)
+	if err != nil {
+		return err
+	}
+	kv, err := newNATSKVWriter(p.client)
+	if err != nil {
+		return errs.Wrap(err, processorName, "Start", "KV writer")
+	}
+	deps := executorDeps{publisher: publisher, kv: kv}
+	// Each optional writer is assigned only where it was built: an interface
+	// holding a nil pointer would pass the executor's checks and fail at the
+	// first write.
+	if p.handlers.tripleWrites {
+		triples, err := newTripleWriter(p.client)
+		if err != nil {
+			return errs.Wrap(err, processorName, "Start", "triple writer")
+		}
+		deps.triples = triples
+	}
+	if len(p.contracts) > 0 {
+		deps.reconciler = reconciler
+	}
+	if p.lifecycleManager != nil {
+		deps.lifecycle = p.lifecycleManager
+	}
+	executor, err := newActionExecutor(p.handlers, deps)
+	if err != nil {
+		return errs.Wrap(err, processorName, "Start", "action executor")
+	}
+	states := NewStateTracker(p.client.NewKVStore(bucket), p.packID)
+	p.mu.Lock()
+	p.executor, p.states = executor, states
+	p.mu.Unlock()
+	return nil
+}
+
+// Stop is component.Lifecycle's Stop: it returns nil once the processor has
+// released what Start built; a repeated Stop is a no-op.
+func (p *Processor) Stop(ctx context.Context) error { return p.lifecycle.Stop(ctx) }
+
+// cleanup drops what start built. Nothing runs, so there is nothing to wait
+// for, and it cannot fail.
+func (p *Processor) cleanup(context.Context) error {
+	p.mu.Lock()
+	p.executor, p.states = nil, nil
+	p.mu.Unlock()
+	return nil
+}
+
+// ProjectionBindings returns the pack ID and a copy of the pack's projection
+// contracts, worked out at construction.
+func (p *Processor) ProjectionBindings() (packID string, contracts []projection.Contract) {
+	if len(p.contracts) == 0 {
+		return p.packID, nil
+	}
+	contracts = make([]projection.Contract, len(p.contracts))
+	for i, contract := range p.contracts {
+		contracts[i] = contract.Clone()
+	}
+	return p.packID, contracts
+}
+
+// PreflightProjectionMutations returns nil: construction read and checked
+// every rule and worked out the contracts, so nothing is left to check.
+func (p *Processor) PreflightProjectionMutations() error { return nil }
+
+// SetPredicateReconciler hands the pack the reconciler its reconcile actions
+// write through. It refuses, classified invalid and naming the pack, a nil
+// reconciler, a pack with no projection contracts, a second call, and a call
+// once Start has read the binding, so the executor keeps the reconciler it
+// was built with.
+func (p *Processor) SetPredicateReconciler(reconciler projection.PredicateReconciler) error {
+	refuse := func(cause string) error {
+		return errs.WrapInvalid(fmt.Errorf("rule pack %q: %s", p.packID, cause),
+			processorName, "SetPredicateReconciler", "bind")
+	}
+	if reconciler == nil || isNilValue(reconciler) {
+		return refuse("the predicate reconciler is nil")
+	}
+	if len(p.contracts) == 0 {
+		return refuse("the pack has no projection contracts")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case p.bindingRead:
+		return refuse("the processor has started; its executor keeps the reconciler it was built with")
+	case p.reconciler != nil:
+		return refuse("the predicate reconciler is already set")
+	}
+	p.reconciler = reconciler
+	return nil
+}

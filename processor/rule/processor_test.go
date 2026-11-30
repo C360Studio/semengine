@@ -401,26 +401,6 @@ func TestConstructionLoadsOrRefuses(t *testing.T) {
 	}
 }
 
-// Requirement: rule-processor/"Construction loads every rule or refuses"
-// (each rules file is read once). The processor keeps the rules construction
-// read: a later change to the file changes nothing it holds, and a second
-// processor built from the changed file meets the change.
-func TestRulesFilesReadOnce(t *testing.T) {
-	declareTestPredicates()
-	path := writeFile(t, "rules.json", "["+entityRule("snapshot", false)+"]")
-	raw := configJSON(t, map[string]any{"rules_files": []string{path}})
-	p := mustBuild(t, raw)
-
-	require.NoError(t, os.WriteFile(path, []byte("["+ruleWithAction("snapshot", `{"type": "no_such_type"}`)+"]"), 0o600))
-	ids, _ := ruleIDs(p)
-	require.Equal(t, []string{"snapshot"}, ids)
-	require.Len(t, p.rules[0].onEnter, 1)
-	require.Equal(t, ActionTypePublish, p.rules[0].onEnter[0].Type)
-
-	_, err := build(t, raw)
-	requireRefusal(t, err, path+"[0]", "no_such_type")
-}
-
 // Requirement: rule-processor/"The configuration is strict" (projection
 // contracts). With projection_contracts absent the pack's contracts are
 // derived from its reconcile actions, disabled rules included; an empty

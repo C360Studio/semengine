@@ -8,7 +8,7 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 - [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under hold-my-beer a
   judge writes `Judged-by:`. Check: `task spec:queue` shows no hold.
   Hold: OPEN-Q proposal awaits owner approval
-- [ ] 1.2 A cross-provider judge answers, before any code, round 3 of 3: "Is this the right shape for the message path's
+- [x] 1.2 A cross-provider judge answers, before any code, round 3 of 3: "Is this the right shape for the message path's
   acknowledgement and durability, keeping every round-one decision: the explicit ack policy (`none` and `all` refused,
   omitted meaning explicit); each JetStream input enforcing a finite local limit on live delivery helpers that counts
   every delivery attempt, redeliveries of one sequence included (the processor setting `max_live_deliveries`, a given
@@ -27,6 +27,7 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   reached the server; rule panics recovered; and `Stop` joining inputs, helpers and lanes before the run context ends?"
   (`design.md` D5, D6, D8, D11), recording `Judged-by:` on PR #816 (owner ruling, #9 comment 7256403168), or the owner
   declines. Check: the comment URL.
+  Done: Yes at 3f62ee62 (round 3 of 3), codex (gpt-6.2-astra, high), PR #816 comment 7282873628.
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
 
 ## 2. Unit A: admission, decode, key, routing

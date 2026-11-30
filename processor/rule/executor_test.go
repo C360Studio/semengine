@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -397,6 +398,21 @@ func TestNewActionExecutorRefuses(t *testing.T) {
 		executor, err = newActionExecutor(lifecycleOn, executorDeps{publisher: publisher, kv: kv, lifecycle: manager})
 		require.NoError(t, err)
 		assert.NotNil(t, executor)
+	})
+
+	// Another component already owns the failures counter's key with other
+	// labels, so the executor's failures would be counted nowhere.
+	t.Run("refuses a registry whose failures counter has other labels", func(t *testing.T) {
+		registry := metric.NewMetricsRegistry()
+		other := prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: "semengine", Subsystem: "rule",
+			Name: "action_failures_total", Help: "another component's failures"}, []string{"action_type"})
+		_, err := metric.RegisterOrGet(registry, "rule", "action_failures_total", other)
+		require.NoError(t, err)
+
+		executor, err := newActionExecutor(noWrites, executorDeps{publisher: publisher, kv: kv, registry: registry})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "rule.action_failures_total")
+		assert.Nil(t, executor)
 	})
 }
 

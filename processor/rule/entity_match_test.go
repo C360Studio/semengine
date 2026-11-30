@@ -3,7 +3,6 @@ package rule
 import (
 	"context"
 	"encoding/json"
-	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,89 +108,14 @@ func TestNumericCompareOfTextObjects(t *testing.T) {
 // phaseIsFlying is a condition on the entity's lifecycle phase.
 const phaseIsFlying = `[{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "flying"}]`
 
+// The lifecycle fields come from the evaluation's one lookup
+// (TestEvaluatorLifecycleLookup); the match reads only what it is handed.
 func TestEntityMatchLifecycle(t *testing.T) {
-	t.Run("the phase is read through the lookup", func(t *testing.T) {
-		for phase, want := range map[string]bool{"flying": true, "planning": false} {
-			id := lifecycleEntityID(t, "001")
-			mgr := newFakeManager()
-			mgr.seed("mission", &fakeParticipant{entityID: id, phase: phase})
-
-			got, err := loadExpression(t, "and", phaseIsFlying).matchEntity(t.Context(), entityWith(id), mgr)
-			require.NoError(t, err, phase)
-			assert.Equal(t, want, got, phase)
-		}
-	})
-
 	// The field is absent, and the condition is not required.
 	t.Run("with no lookup the phase is absent and the rule does not match", func(t *testing.T) {
 		got, err := fire(t, loadExpression(t, "and", phaseIsFlying), entityWith(lifecycleEntityID(t, "002")))
 		require.NoError(t, err)
 		assert.False(t, got)
-	})
-
-	// Most entities are not lifecycle participants, so the lookup fails for
-	// them; a rule that reads no lifecycle field answers as without one.
-	t.Run("a lookup that does not know the entity leaves other conditions alone", func(t *testing.T) {
-		r := loadExpression(t, "and", `[{"field": "sensor.measurement.fahrenheit", "operator": "gte", "value": 40.0}]`)
-		state := entityWith(lifecycleEntityID(t, "003"), message.Triple{Predicate: "sensor.measurement.fahrenheit", Object: 41.2})
-
-		got, err := r.matchEntity(t.Context(), state, newFakeManager())
-		require.NoError(t, err)
-		assert.True(t, got)
-	})
-
-	// A lookup blocked on its backend returns when the caller's context
-	// ends, and the match returns with it; its lifecycle field is then
-	// absent.
-	t.Run("a blocked lookup returns with the caller's context", func(t *testing.T) {
-		r := loadExpression(t, "and", phaseIsFlying)
-		state := entityWith(lifecycleEntityID(t, "004"))
-		lookup := &blockingLookup{fakeLifecycleManager: newFakeManager(), started: make(chan struct{})}
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		type answer struct {
-			matched bool
-			err     error
-		}
-		done := make(chan answer, 1)
-		go func() {
-			matched, err := r.matchEntity(ctx, state, lookup)
-			done <- answer{matched, err}
-		}()
-
-		<-lookup.started
-		cancel()
-		got := <-done
-		require.NoError(t, got.err)
-		assert.False(t, got.matched)
-	})
-
-	// The condition's value is filled by a second lookup, in substitution;
-	// when that one ends with the caller's context, the value is unfilled
-	// and the match is an error, not a verdict.
-	t.Run("a condition value's lookup returns with the caller's context", func(t *testing.T) {
-		id := lifecycleEntityID(t, "005")
-		base := newFakeManager()
-		base.seed("mission", &fakeParticipant{entityID: id, phase: "flying"})
-		lookup := &secondLookupBlocks{fakeLifecycleManager: base, secondStarted: make(chan struct{})}
-		r := loadExpression(t, "and",
-			`[{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "$entity.lifecycle.phase"}]`)
-		state := entityWith(id)
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		done := make(chan error, 1)
-		go func() {
-			_, err := r.matchEntity(ctx, state, lookup)
-			done <- err
-		}()
-
-		<-lookup.secondStarted
-		cancel()
-		err := <-done
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "$entity.lifecycle.phase")
-		// The receive from done orders this read after both lookups.
-		assert.Equal(t, int64(2), lookup.calls.Load())
 	})
 }
 
@@ -204,24 +128,6 @@ type blockingLookup struct {
 
 func (b *blockingLookup) LookupByEntityID(ctx context.Context, _ string) (lifecycle.Participant, error) {
 	close(b.started)
-	<-ctx.Done()
-	return nil, ctx.Err()
-}
-
-// secondLookupBlocks answers the first lookup from the fake manager and
-// blocks the second until its context ends, closing secondStarted when it
-// begins.
-type secondLookupBlocks struct {
-	*fakeLifecycleManager
-	calls         atomic.Int64
-	secondStarted chan struct{}
-}
-
-func (m *secondLookupBlocks) LookupByEntityID(ctx context.Context, entityID string) (lifecycle.Participant, error) {
-	if m.calls.Add(1) == 1 {
-		return m.fakeLifecycleManager.LookupByEntityID(ctx, entityID)
-	}
-	close(m.secondStarted)
 	<-ctx.Done()
 	return nil, ctx.Err()
 }

@@ -54,6 +54,9 @@ type modelRule struct {
 	everyN          int
 	rerunOnRecovery bool
 	lists           map[fireKind][]modelAction
+	// onEntities makes it an entity rule matching while test.status.level is
+	// 2 or more, whose guards are recordGuards'.
+	onEntities bool
 }
 
 // modelOp is one step of a history: a call to fire, or a restart.
@@ -86,7 +89,14 @@ func (m modelRule) ruleJSON() string {
 	if m.rerunOnRecovery {
 		b.WriteString(` "rerun_on_recovery": true,`)
 	}
-	b.WriteString(` "conditions": [{"field": "$message.x", "operator": "eq", "value": "y"}]`)
+	guards := modelGuards
+	if m.onEntities {
+		guards = recordGuards
+		b.WriteString(` "entity": {"pattern": "c360.*.*.*.*.*"},`)
+		b.WriteString(` "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}]`)
+	} else {
+		b.WriteString(` "conditions": [{"field": "$message.x", "operator": "eq", "value": "y"}]`)
+	}
 	for _, kind := range []fireKind{fireEntry, fireWhileTrue, fireRecovery, fireExit, fireCron} {
 		actions := m.lists[kind]
 		if len(actions) == 0 {
@@ -99,7 +109,7 @@ func (m modelRule) ruleJSON() string {
 				body += fmt.Sprintf(`, "max_iterations": %d`, *a.limit)
 			}
 			if a.guard != "" {
-				body += `, "when": ` + modelGuards[a.guard]
+				body += `, "when": ` + guards[a.guard]
 			}
 			bodies = append(bodies, body+"}")
 		}
@@ -127,7 +137,8 @@ type modelStep struct {
 	failures int      // failed actions and broken guards, all class fatal
 }
 
-// The gate table, written out from the design, not read from fire.
+// The gate table, written from the rule-firing gate requirements, not read
+// from fire.
 var modelTable = map[fireKind]struct{ cooldown, everyN, capped, stamps bool }{
 	fireEntry:     {cooldown: true, everyN: true, capped: true, stamps: true},
 	fireWhileTrue: {cooldown: true, everyN: true, capped: true, stamps: true},
@@ -136,8 +147,9 @@ var modelTable = map[fireKind]struct{ cooldown, everyN, capped, stamps bool }{
 	fireCron:      {cooldown: true, everyN: true, stamps: true},
 }
 
-// step applies one call of kind at now to k and says what it does.
-func (m modelRule) step(k *modelKey, kind fireKind, now time.Time) modelStep {
+// step applies one call of kind at now to k and says what it does. holds says
+// whether a guard other than "broken" holds for the call.
+func (m modelRule) step(k *modelKey, kind fireKind, now time.Time, holds func(guard string) bool) modelStep {
 	row := modelTable[kind]
 	if row.cooldown && m.cooldown > 0 && !k.firedAt.IsZero() && now.Sub(k.firedAt) < m.cooldown {
 		return modelStep{heldBy: gateCooldown}
@@ -163,7 +175,7 @@ func (m modelRule) step(k *modelKey, kind fireKind, now time.Time) modelStep {
 			out.statuses = append(out.statuses, actionGuardFailed)
 			out.failures++
 			continue
-		case a.guard == "fails to hold":
+		case a.guard != "" && !holds(a.guard):
 			out.statuses = append(out.statuses, actionSkippedWhen)
 			continue
 		}
@@ -261,7 +273,7 @@ func checkFireHistory(t failer, m modelRule, ops []modelOp) modelSeen {
 		}
 		key := &models[op.entity]
 		stampedBefore := key.firedAt
-		want := m.step(key, op.kind, now)
+		want := m.step(key, op.kind, now, func(guard string) bool { return guard == "holds" })
 		ec := &ExecutionContext{EntityID: entities[op.entity], MessageData: map[string]any{"name": "text"},
 			conditionFields: expression.StateFields{"$state.iteration": 1}}
 		got := f.fire(context.Background(), r, op.kind, &states[op.entity], ec, now)

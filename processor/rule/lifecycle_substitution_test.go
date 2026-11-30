@@ -381,7 +381,8 @@ func TestPopulateLifecycleStateFields(t *testing.T) {
 		mgr.seed("mission", &fakeParticipant{entityID: id, phase: "flying"})
 		fields := expression.StateFields{}
 
-		require.NoError(t, populateLifecycleStateFields(t.Context(), mgr, id, fields))
+		ec := &ExecutionContext{EntityID: id, Lifecycle: mgr}
+		require.NoError(t, ec.populateLifecycleStateFields(t.Context(), fields))
 
 		assert.Equal(t, expression.StateFields{
 			"$entity.lifecycle.phase":    "flying",
@@ -393,14 +394,16 @@ func TestPopulateLifecycleStateFields(t *testing.T) {
 	t.Run("no manager fills nothing", func(t *testing.T) {
 		t.Parallel()
 		fields := expression.StateFields{}
-		require.NoError(t, populateLifecycleStateFields(t.Context(), nil, lifecycleEntityID(t, "002"), fields))
+		ec := &ExecutionContext{EntityID: lifecycleEntityID(t, "002")}
+		require.NoError(t, ec.populateLifecycleStateFields(t.Context(), fields))
 		assert.Empty(t, fields)
 	})
 
 	t.Run("an unknown entity returns the lookup error and fills nothing", func(t *testing.T) {
 		t.Parallel()
 		fields := expression.StateFields{}
-		err := populateLifecycleStateFields(t.Context(), newFakeManager(), lifecycleEntityID(t, "missing"), fields)
+		ec := &ExecutionContext{EntityID: lifecycleEntityID(t, "missing"), Lifecycle: newFakeManager()}
+		err := ec.populateLifecycleStateFields(t.Context(), fields)
 		assert.True(t, errors.Is(err, lifecycle.ErrEntityNotFound), "got %v", err)
 		assert.Empty(t, fields)
 	})
@@ -424,7 +427,8 @@ func TestEvaluatorReadsLifecycleStateFields(t *testing.T) {
 			mgr := newFakeManager()
 			mgr.seed("mission", &fakeParticipant{entityID: id, phase: tc.phase})
 			fields := expression.StateFields{}
-			require.NoError(t, populateLifecycleStateFields(t.Context(), mgr, id, fields))
+			ec := &ExecutionContext{EntityID: id, Lifecycle: mgr}
+			require.NoError(t, ec.populateLifecycleStateFields(t.Context(), fields))
 
 			got, err := expression.NewExpressionEvaluator().EvaluateWithStateAndMessage(nil, fields, nil, expr)
 

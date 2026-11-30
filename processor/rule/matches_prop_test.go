@@ -41,7 +41,7 @@ const (
 // on one entity and fails unless they agree. It returns the shared answer.
 func checkFiringAndAskingAgree(ctx context.Context, t failer, r *Rule, state *gtypes.EntityState) agreement {
 	t.Helper()
-	fired, fireErr := r.matchEntity(ctx, state, nil)
+	fired, fireErr := r.match(ctx, &ExecutionContext{EntityID: state.ID, Entity: state})
 	asked, askErr := r.Matches(ctx, state)
 	switch {
 	case fireErr != nil && askErr != nil:

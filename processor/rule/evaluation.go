@@ -1,0 +1,201 @@
+package rule
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	gtypes "github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/pkg/lifecycle"
+	"github.com/c360studio/semengine/processor/rule/expression"
+)
+
+// evaluation is one evaluation of a loaded rule for one key, as the record
+// step reads it.
+type evaluation struct {
+	// key is what the rule is evaluated for: an entity ID on the entity path,
+	// the message's key on the message path.
+	key string
+	// entity is the entity's state on the entity path; nil on the message
+	// path.
+	entity *gtypes.EntityState
+	// message holds the fields the message declares for rules on the message
+	// path; nil on the entity path.
+	message map[string]any
+	// revision is the revision of the entity or message evaluated; 0 when it
+	// has none.
+	revision uint64
+	// bootstrap marks the one snapshot of this key the caller admits in a
+	// bootstrap pass. Admitting at most one per key and pass is the caller's.
+	bootstrap bool
+	// now is the evaluation's time.
+	now time.Time
+}
+
+// recorded is what the record step did.
+type recorded struct {
+	// save is the record to save; nil when nothing is to be saved.
+	save *MatchState
+	// kind is the list the step fired; 0 when it fired none.
+	kind fireKind
+	// fired is fire's result; empty when the step fired no list, so it says
+	// no action ran.
+	fired fireResult
+}
+
+// recordStep evaluates r for ev against saved, the key's stored record (nil
+// when it has none), fires the list the evaluation selects, and says what to
+// save. It reads and writes no store, and changes neither saved nor anything
+// it holds.
+//
+// A revision above 0 at or below a saved revision above 0 changes nothing,
+// with one exception: a bootstrap snapshot at the saved revision, for a
+// record that says matching and a rule with a recovery list, is evaluated,
+// and recovers when the rule still matches.
+//
+// One match reads the entity or message with the previous values the record
+// saved ($prev.*) and the entity's lifecycle fields, from one lookup. A
+// lookup that fails other than for an entity the manager does not know or
+// does not manage, and a match that cannot be answered, are returned: nothing
+// ran and nothing is to be saved.
+//
+// The list: entered runs on_enter, exited on_exit, a match with no change
+// while_true; a bootstrap snapshot of a saved match that still matches, for a
+// rule with a recovery list, runs that list. fire applies the gates. A call
+// cooldown holds saves nothing. An entry every-N stops is not recorded: the
+// record keeps its match, transition, iteration and previous values, and
+// takes the check's time, the revision and the firing state. Any other
+// evaluation saves the new record with the firing state fire left.
+func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchState, ev evaluation) (recorded, error) {
+	var prev MatchState
+	if saved != nil {
+		prev = cloneRecord(*saved)
+	}
+	wasMatching := saved != nil && prev.IsMatching
+	canRecover := ev.bootstrap && wasMatching && len(r.list(fireRecovery)) > 0
+	replayed := ev.revision > 0 && prev.SourceRevision > 0 && ev.revision <= prev.SourceRevision
+	if replayed && (ev.revision < prev.SourceRevision || !canRecover) {
+		return recorded{}, nil
+	}
+
+	ec := &ExecutionContext{EntityID: ev.key, Entity: ev.entity, MessageData: ev.message, Lifecycle: e.deps.lifecycle}
+	fields := expression.StateFields{}
+	for field, value := range prev.FieldValues {
+		fields["$prev."+field] = value
+	}
+	if ev.entity != nil {
+		if err := ec.populateLifecycleStateFields(ctx, fields); err != nil && !notParticipant(err) {
+			return recorded{}, fmt.Errorf("rule %q: entity %s: lifecycle lookup: %w", r.def.ID, ev.key, err)
+		}
+	}
+	ec.conditionFields = fields
+	matching, err := r.match(ctx, ec)
+	if err != nil {
+		return recorded{}, err
+	}
+	if replayed && !matching {
+		return recorded{}, nil
+	}
+
+	var kind fireKind
+	switch {
+	case !wasMatching && matching:
+		kind = fireEntry
+	case wasMatching && !matching:
+		kind = fireExit
+	case matching && canRecover:
+		kind = fireRecovery
+	case matching:
+		kind = fireWhileTrue
+	}
+
+	next := prev
+	next.RuleID, next.EntityKey = r.def.ID, ev.key
+	next.IsMatching = matching
+	next.SourceRevision = ev.revision
+	next.LastChecked = ev.now
+	next.MaxIterations = r.def.MaxIterations
+	next.FieldValues = r.transitionFieldValues(ev.entity)
+	switch kind {
+	case fireEntry, fireRecovery:
+		next.Iteration++
+		next.LastTransition, next.TransitionAt = string(transitionEntered), ev.now
+	case fireExit:
+		next.LastTransition, next.TransitionAt = string(transitionExited), ev.now
+	}
+	if kind == 0 {
+		return recorded{save: &next}, nil
+	}
+
+	// The actions get a copy, so a handler that writes to it changes neither
+	// what is saved nor what later guards read.
+	handed := cloneRecord(next)
+	ec.State = &handed
+	fields["$state.iteration"] = handed.Iteration
+	fields["$state.max_iterations"] = handed.MaxIterations
+
+	fired := e.fire(ctx, r, kind, &next.FireState, ec, ev.now)
+	switch {
+	case fired.heldBy == gateCooldown:
+		return recorded{kind: kind, fired: fired}, nil
+	case fired.heldBy == gateEveryN && kind == fireEntry:
+		kept := prev
+		kept.RuleID, kept.EntityKey = r.def.ID, ev.key
+		kept.LastChecked = ev.now
+		kept.SourceRevision = ev.revision
+		kept.FireState = next.FireState
+		return recorded{save: &kept, kind: kind, fired: fired}, nil
+	}
+	return recorded{save: &next, kind: kind, fired: fired}, nil
+}
+
+// notParticipant reports whether a lifecycle lookup failed only because the
+// entity is not a lifecycle participant, which leaves its lifecycle fields
+// absent.
+func notParticipant(err error) bool {
+	return errors.Is(err, lifecycle.ErrEntityNotFound) || errors.Is(err, lifecycle.ErrEntityNotLifecycleManaged)
+}
+
+// transitionFieldValues returns, for each field a transition condition names
+// in the rule's conditions or in any action's `when`, the value the entity
+// holds for it now, as text, from the triple a transition reads; nil when the
+// rule names none or there is no entity.
+func (r *Rule) transitionFieldValues(entity *gtypes.EntityState) map[string]string {
+	if entity == nil {
+		return nil
+	}
+	var values map[string]string
+	capture := func(conditions []expression.ConditionExpression) {
+		for _, c := range conditions {
+			if c.Operator != expression.OpTransition {
+				continue
+			}
+			if value, ok := firstObject(entity, c.Field); ok {
+				if values == nil {
+					values = map[string]string{}
+				}
+				values[c.Field] = value
+			}
+		}
+	}
+	capture(r.def.Conditions)
+	for _, list := range [][]loadedAction{r.onEnter, r.onExit, r.whileTrue, r.onRecovery, r.actions} {
+		for _, a := range list {
+			capture(a.When)
+		}
+	}
+	return values
+}
+
+// cloneRecord copies st with its maps and slice, so the copy shares nothing
+// with st.
+func cloneRecord(st MatchState) MatchState {
+	out := st
+	out.FieldValues = maps.Clone(st.FieldValues)
+	out.ActionIterations = maps.Clone(st.ActionIterations)
+	out.ReportedCaps = slices.Clone(st.ReportedCaps)
+	return out
+}

@@ -124,17 +124,18 @@ func (ec *ExecutionContext) workflowDefinitionJSON(ctx context.Context, workflow
 }
 
 // populateLifecycleStateFields writes the three $entity.lifecycle.* condition
-// fields (phase, terminal, workflow) for entityID into fields, from manager.
-// A nil manager, an empty entity ID or nil fields writes nothing and returns
+// fields (phase, terminal, workflow) for the context's entity into fields,
+// from the context's one lookup, which its $entity.lifecycle.* tokens then
+// read too. No manager, no entity ID or nil fields writes nothing and returns
 // nil: the caller supplied no lifecycle state. A failed lookup writes nothing
 // and returns its error, since "a manager was supplied" and "lifecycle state
 // resolved" are different facts: a caller that answers without the state must
 // know it is missing.
-func populateLifecycleStateFields(ctx context.Context, manager LifecycleManager, entityID string, fields expression.StateFields) error {
-	if manager == nil || entityID == "" || fields == nil {
+func (ec *ExecutionContext) populateLifecycleStateFields(ctx context.Context, fields expression.StateFields) error {
+	if ec.Lifecycle == nil || ec.EntityID == "" || fields == nil {
 		return nil
 	}
-	p, err := manager.LookupByEntityID(ctx, entityID)
+	p, err := ec.lifecycleParticipant(ctx)
 	if err != nil {
 		return err
 	}

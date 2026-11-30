@@ -2,12 +2,10 @@ package rule
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/c360studio/semengine/message"
-	"github.com/c360studio/semengine/processor/rule/expression"
 )
 
 // matchMessage is the message match the rule processor fires on. It answers
@@ -34,23 +32,7 @@ func (r *Rule) matchMessage(ctx context.Context, msg message.Message) (bool, err
 		return false, nil
 	}
 
-	ec := &ExecutionContext{MessageData: data}
-	conditions, err := substituteConditionValues(ctx, r.def.Conditions, ec)
-	if err != nil {
-		return false, fmt.Errorf("rule %q: %w", r.def.ID, err)
-	}
-
-	matched, err := expression.NewExpressionEvaluator().EvaluateWithStateAndMessage(nil, nil,
-		expression.MessageFields(data), expression.LogicalExpression{Conditions: conditions, Logic: r.def.Logic})
-	switch {
-	case err == nil:
-		return matched, nil
-	case errors.Is(err, expression.ErrRequiredFieldMissing):
-		// Rules mark a field required to mean "match only when it is
-		// present", so its absence is the ordinary no match.
-		return false, nil
-	}
-	return false, fmt.Errorf("rule %q: %w", r.def.ID, err)
+	return r.match(ctx, &ExecutionContext{MessageData: data})
 }
 
 // reportUnreadable logs at Warn, once for this loaded rule and the message's

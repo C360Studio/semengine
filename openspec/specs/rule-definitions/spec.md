@@ -6,9 +6,7 @@
 refuses it with the rule, its source, the position and the cause. `DecodeDefinition` is the one strict decode;
 `Load` is the one load step, checking conditions, action guards and every action through the handler set
 `NewHandlers` builds. An action's JSON body is the action, and its firing-cap key is its `id` or a hash of that body.
-
 ## Requirements
-
 ### Requirement: A rule definition has one strict decode
 
 `DecodeDefinition(data, source)` SHALL decode one rule object, and every source of rules SHALL call it. It SHALL
@@ -57,6 +55,20 @@ skip a refused rule and continue.
 - **WHEN** a rule has a dotted ID, a negative `fire_every_n_events`, a condition on an undeclared or rule-opaque
   predicate, a refused regex pattern, or `rerun_on_recovery` with neither `on_enter` nor `on_recovery`
 - **THEN** `Load` fails naming the rule, the source and the cause, whether the rule is enabled or not
+
+#### Scenario: A condition that nothing fills is refused
+
+- **WHEN** a rule condition reads a `$state.` field, or a condition or action `when` reads an `$entity.lifecycle.`
+  field other than `phase`, `terminal` and `workflow`
+- **THEN** `Load` fails naming the rule, the source, the position and the field, whether the rule is enabled or not
+
+#### Scenario: Lifecycle fields need a lifecycle manager
+
+- **GIVEN** an otherwise valid expression rule with an `entity.pattern` whose condition or action `when` reads
+  `$entity.lifecycle.phase`
+- **WHEN** the handler set has lifecycle actions off
+- **THEN** `Load` fails naming the rule, the source, the position and the missing lifecycle manager
+- **AND** with lifecycle actions on, the same rule loads
 
 #### Scenario: An enabled cron rule is refused until timers exist
 
@@ -249,3 +261,4 @@ rule type, enabled or not.
 - **WHEN** a rule's first while_true action has a `when` whose second guard reads `$state.last_transition`
 - **THEN** `Load` fails naming the rule, the source and `while_true[0].when[1]`
 - **AND** the test that verifies this is `TestLoadRefuses`
+

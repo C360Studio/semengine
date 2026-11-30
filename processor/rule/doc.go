@@ -57,12 +57,27 @@
 // finds a *DenyVerdict. docs/actions.md is the rule author's guide to each
 // action.
 //
-// An action's `max_iterations` is its firing cap: the most times the rule
-// processor that runs rules may fire it for one rule and entity match
-// (absent means 3, 0 means no cap). Load checks the value and works out the
-// key that count is kept under: the action's `id`, or, without one, a hash of
-// the rule ID, the type and the body in canonical form, so any edit to the
-// action gives a new key while reformatting its file does not.
+// An action's `max_iterations` is its firing cap: the most times it is
+// attempted for one rule and key (absent means 3, 0 means no cap). A failed
+// attempt counts and the count never resets. Load checks the value and works
+// out the key that count is kept under: the action's `id`, or, without one,
+// a hash of the rule ID, the type and the body in canonical form, so any edit
+// to the action gives a new key while reformatting its file does not.
+//
+// # Firing and state
+//
+// A loaded rule fires through the package's unexported evaluation, which the
+// rule processor will call. It reads the rule's stored record for the key (an
+// entity ID, or a message's key), decides from the match and the record
+// whether the rule entered, exited or kept matching, runs the list that
+// selects, and saves the record once, after the actions. The cooldown,
+// `fire_every_n_events` and each action's cap are kept in that record, per
+// rule and key, so they survive a restart; a cooldown holds back entries and
+// `while_true`, never an exit or a recovery. A failed action is logged and
+// counted and the list goes on, a deny stops it, and a skip at a cap is
+// counted and written to the entity as a `rule.action.capped` statement.
+// An action runs at least once: a failed save lets the next evaluation run
+// it again. docs/state-tracking.md describes the record and each gate.
 //
 // # Loading
 //
@@ -75,8 +90,10 @@
 // no rule may match on. An expression rule's condition reads only what its
 // path has: with no `entity.pattern` the rule runs on messages and may not
 // name `$entity.` in a field or value, and with one it runs on entities and
-// may not name `$message.`. A refusal is
-// classified invalid and names the rule ID, the source, the position (such as
+// may not name `$message.`, in a condition or in an action's `when`. A `when`
+// reads only `$state.iteration` and `$state.max_iterations` of the `$state.`
+// fields, and a `cooldown` is a duration of zero or more, for every rule
+// type. A refusal is classified invalid and names the rule ID, the source, the position (such as
 // `on_enter[1].when[0]`) and the cause:
 //
 //	handlers, err := rule.NewHandlers(productHandlers, rule.HandlerConfig{TripleWrites: true})
@@ -92,9 +109,9 @@
 //	    return err
 //	}
 //
-// Nothing in this package fires a rule yet: the code that watches entities
-// and messages, decides that a rule's conditions changed and runs its actions
-// is the rule processor, which is not here. Load is where a rule source
-// checks its rules before any of them fires. An enabled cron rule is refused,
-// as nothing yet fires one on its schedule.
+// Nothing in this package watches entities or reads messages yet: the rule
+// processor that does is not here, so no code outside tests calls the
+// evaluation. Load is where a rule source checks its rules before any of them
+// fires. An enabled cron rule is refused, as nothing yet fires one on its
+// schedule.
 package rule

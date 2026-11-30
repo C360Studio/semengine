@@ -108,8 +108,8 @@ const ruleEventsPort = "rule_events"
 
 // ruleEvents sends the rule-event notification: one JSON object per rule
 // evaluation that attempted an action, through the publisher, so a jetstream
-// port is acknowledged. Safe for concurrent use: it changes nothing after
-// construction.
+// port is acknowledged. Safe for concurrent use: after construction only
+// failLogged changes, atomically.
 type ruleEvents struct {
 	publisher *natsPublisher
 	packID    string

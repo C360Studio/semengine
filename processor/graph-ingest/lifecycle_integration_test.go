@@ -295,22 +295,21 @@ func refusingBrokerURL(t *testing.T) string {
 	return "nats://" + listener.Addr().String()
 }
 
-// relayDialTimeout bounds the relay's dial to the shared broker, which is already
-// answering; the relay's cleanup joins a dial in flight, so it waits at most this long.
+// relayDialTimeout bounds the relay's dial to the broker, which is answering whenever the
+// relay is not cut; the relay's cleanup joins a dial in flight, so it waits at most this long.
 const relayDialTimeout = 5 * time.Second
 
-// brokerRelay forwards loopback connections to the package's shared broker until the
-// test cuts it, so a client's connection drops and every reconnect is refused while the
-// broker keeps running. It exists because natsfixture.Restart stops and starts the
-// container in one call, so it cannot hold the broker down while Start runs, and an
-// embedded server brought back would reuse a port it released, which another process
-// may have bound in between. Like refusingBrokerURL, its listener stays bound for the
-// test's life. Its cleanup closes the listener and every connection and joins its
-// goroutines.
+// brokerRelay forwards loopback connections to a broker until the test cuts it, so a
+// client's connection drops and every reconnect is refused while the broker keeps running,
+// or while the broker restarts. It exists because natsfixture.Restart stops and starts the
+// container in one call, so it cannot hold the broker down while Start runs, and a broker
+// brought back reuses a port it released, which another process may have bound in between.
+// Like refusingBrokerURL, its listener stays bound for the test's life. Its cleanup closes
+// the listener and every connection and joins its goroutines.
 type brokerRelay struct {
 	listener net.Listener
-	upstream string           // the shared broker's host:port
-	user     *neturl.Userinfo // the shared broker's password, which the relay's URL carries
+	upstream string           // the broker's host:port
+	user     *neturl.Userinfo // the broker's password, which the relay's URL carries
 	wg       sync.WaitGroup
 
 	mu     sync.Mutex
@@ -319,9 +318,10 @@ type brokerRelay struct {
 	conns  map[net.Conn]struct{}
 }
 
-// newBrokerRelay starts a relay to brokerURL, the address shared.Reset returned. Call it
-// after the reset and before natsfixture.Open, so cleanup closes the client before the
-// relay and the relay before the reset's connection check.
+// newBrokerRelay starts a relay to brokerURL, the address shared.Reset or a fixture's URL
+// returned. Call it before natsfixture.Open, so cleanup closes the client before the relay,
+// and after the reset or the fixture's New, so it closes the relay before the reset's
+// connection check or the fixture's Stop.
 func newBrokerRelay(t *testing.T, brokerURL string) *brokerRelay {
 	t.Helper()
 	broker, err := neturl.Parse(brokerURL)

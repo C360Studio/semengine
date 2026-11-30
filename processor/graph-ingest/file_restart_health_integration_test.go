@@ -30,14 +30,14 @@ func TestIntegration_FileStreamRestartStaysHealthy(t *testing.T) {
 	_, err := natsfixture.CreateStream(ctx, f.JetStream(), jetstream.FileStorage, entityStream.name, entityStream.subjects...)
 	require.NoError(t, err)
 	// A client that reconnects keeps graph-ingest running across Restart, as a production
-	// client does. Restart's doc says a caller stops what it built on the URL first; this
-	// test departs from that on purpose, and restartKeepingURL fails it loudly if Docker
-	// remaps the port.
-	client := natsfixture.Open(t, f.URL(), openReconnectingClient)
+	// client does. It is built on the relay's URL, not the broker's, so nothing is built on
+	// the broker's URL across Restart.
+	relay := newBrokerRelay(t, f.URL())
+	client := natsfixture.Open(t, relay.URL(), openReconnectingClient)
 	owner := startIngestOn(ctx, t, client)
 	defer owner.finish(ctx, t)
 
-	restartKeepingURL(ctx, t, f)
+	restartBehindRelay(ctx, t, f, relay)
 	awaitStreamVisible(ctx, t, client)
 
 	health, err := awaitHealthAfterTick(ctx, t, owner.component, func(h component.HealthStatus) bool { return h.Healthy })

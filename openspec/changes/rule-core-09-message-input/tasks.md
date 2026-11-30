@@ -56,7 +56,7 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 3. Unit B: lanes, settlement, consumer, drain
 
-- [ ] 3.1 Tests first, each seen to fail first, on `natsfixture`: `TestSettlementByOutcome` (one subtest per D6 reason,
+- [x] 3.1 Tests first, each seen to fail first, on `natsfixture`: `TestSettlementByOutcome` (one subtest per D6 reason,
   `transient`, `exhausted`, `decode`, `conflict`, `invalid`, `save`, `panic`, `partial`, and the two Ack rows, each
   observing the delivery on the server, the Error line and the counter; `precedence`: a transient and an invalid failure
   before any action, in both rule orders, terminate as `invalid`); `TestBusyLaneKeepsWaitingDelivery` (two cases: one
@@ -110,17 +110,24 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `max_ack_pending` above it, a real message for another key arrives at capacity. How long a stopped consume's pull
   request stays listed on the server is not promised; task 3.1 records a probe at the pinned version. Premise for the
   default: nats-server v2.15.3 `server/consumer.go:609`.
-- [ ] 3.2 The keyed pool on the run context; the input callback starting each delivery's helper on its own goroutine and
+  Done: tests in `processor/rule/delivery_integration_test.go`, `settle_test.go` and
+  `TestRuleProcessorLifecycleSuiteWithInputs`, passing under `-race`; written after the implementation, each shown to
+  fail against a stub (a wrong change, `notes/3.1.md`); the probe of a stopped consume's pull request there.
+- [x] 3.2 The keyed pool on the run context; the input callback starting each delivery's helper on its own goroutine and
   returning, the heartbeat held across the lane wait; on the owner-stop signal, every input stopped and work not yet
   started left unsettled; per-rule panic recovery, the settlement table and its precedence, core subscriptions, `Stop`'s
   drain and join of helpers (D5, D6, D8). Premises: `internal/dispatch/keyed_pool.go:123`,
   `processor/graph-ingest/keyed_ingest.go:174-245`, `consume.go:52-62`, `storage/objectstore/component.go:505-537`,
   `component/lifecycle_type.go:63`. Check: 3.1 passes; `task verify`.
-- [ ] 3.3 The consumer in `processor/rule/input.go` through `GetConsumerConfig` and `ConsumeStreamWithConfigContexts`,
+  Done: `processor/rule/delivery.go`, `settle.go`, `input.go`, `processor.go` (the shortcut removed) at fe16de14;
+  choices in `notes/3.2.md`; `task verify` passed on the clean tree at fe16de14.
+- [x] 3.3 The consumer in `processor/rule/input.go` through `GetConsumerConfig` and `ConsumeStreamWithConfigContexts`,
   named `rule-<pack ID>-<port name>`; the file added to `policyEntryPointAllowlist`; the `harness-boundaries` delta
   (D7). Premises: `internal/harness/contract/consumerpolicy_test.go:40-43`,
   `openspec/specs/harness-boundaries/spec.md:1039-1065`, pin `processor.go:1093-1186`. Check: the consumer guard passes
   and fails on a planted caller outside the list; `task verify`.
+  Done: `processor/rule/input.go` on the allowlist at fe16de14; the guard failed with the entry removed and on a
+  planted caller (`notes/3.3.md`); `task verify` passed on the clean tree at fe16de14.
 
 ## 4. Unit C: metrics, notification, docs
 

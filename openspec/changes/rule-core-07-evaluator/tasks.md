@@ -5,8 +5,9 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 1. Design
 
-- [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under hold-my-beer
-  a judge writes `Judged-by:`.
+- [x] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under hold-my-beer
+  a judge writes `Judged-by:`. Done: `Judged-by: codex (gpt-6.2-astra, high) sha256:d7812fb25954` (PR #810 comment
+  7267235249), after the in-session INVENTORY PASS and DESIGN REVIEW PASS (claude opus).
 - [x] 1.2 A cross-provider judge answers, before any code, "Are one fire function that takes the list's kind and its
   `FireState`, gates held entries without recording them, never holds exits or recovery, a record saved after the
   actions with a bounded detached save, a never-resetting cap whose first skip writes a `rule.action.capped` triple,
@@ -14,7 +15,8 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   D3-D5, D7, D9), recording `Judged-by:` on PR #810 (owner ruling, #9 comment 7256403168), or the owner declines that
   read. Done: Yes at a1585877, codex (gpt-6.2-astra, high), PR #810 comment 7267134278, after No at 90e5d9f6
   (7266852098) and at 0f5d8226 (7267068010).
-- [ ] 1.3 Start implementation once 1.1 and 1.2 are done; merge `origin/main` into this branch first if it moved.
+- [x] 1.3 Start implementation once 1.1 and 1.2 are done; merge `origin/main` into this branch first if it moved. Done:
+  `origin/main` had not moved from f6c7fa46.
 
 ## 2. Unit A: the fire function
 

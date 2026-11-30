@@ -32,8 +32,9 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 2. Unit A: admission, decode, key, routing
 
-- [ ] 2.1 Re-measure inventory § 1's ranges on the pin into `notes/2.1.md`. Premise: `inventory.md` § 1 (estimates).
+- [x] 2.1 Re-measure inventory § 1's ranges on the pin into `notes/2.1.md`. Premise: `inventory.md` § 1 (estimates).
   Check: the note lists each file's carried, moved and dropped ranges.
+  Done: `notes/2.1.md`; the ranges hold within a line or two, corrections listed there.
 - [ ] 2.2 Tests first, each seen to fail first: `TestConstructionAdmitsMessageInputs` (a `nats` and a `jetstream` input
   admitted; `kv-watch` refused naming port and kind; an enabled message rule with no message input refused; an enabled
   entity rule refused; no payload registry refused), `TestDeclarePortsMatchesConstruction` (updated), `TestMessageKey`

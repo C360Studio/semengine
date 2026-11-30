@@ -124,16 +124,21 @@ var errIntakeStopped = errors.New("the processor has stopped taking input")
 // by their callback. Work already on a lane finishes; work not yet started
 // starts none (runJob).
 //
-// It returns every consumer's Closed channel. nats.go closes it only once
-// the subscription is marked closed, which the unsubscribe does while it
-// holds the connection lock it keeps until the UNSUB is written (nats.go
-// v1.55.0 jetstream/pull.go:314-324 and 855-868, nats.go:3798-3887 and
-// 5598-5636; read, and TestOwnerStopStopsLane relies on it): once all are
-// closed, anything the processor's connection sends later reaches the
-// server after the unsubscribes, and the server delivers nothing to a pull
-// request whose reply subject has no interest. A consumer bound while Start is still
-// running, after the halt, is stopped when it is recorded and is not in the
-// list.
+// It returns every consumer's Closed channel. On a healthy connection
+// nats.go closes it once the unsubscribe has marked the subscription
+// closed, while holding the connection lock it keeps until the UNSUB is
+// written (nats.go v1.55.0 jetstream/pull.go:314-324 and 855-868,
+// nats.go:3798-3887 and 5598-5636; read, and TestOwnerStopStopsLane drives
+// that healthy path): once all are closed, anything the processor's
+// connection sends later reaches the server after the unsubscribes, and
+// the server delivers nothing to a pull request whose reply subject has no
+// interest. For a subscription already invalid when Stop runs, as on a
+// closed connection, nats.go does not promise to close the channel. If it
+// never closes, the wait on it (in interrupt and interruptCore) blocks the
+// delivery helper, core lane or core callback that called it until the
+// process exits, and Stop, which joins them, returns its context's error
+// with the run kept. A consumer bound while Start is still running, after
+// the halt, is stopped when it is recorded and is not in the list.
 func (r *runState) haltIntake(port string, cause error) []<-chan struct{} {
 	r.mu.Lock()
 	first := r.halt == ""
@@ -198,7 +203,9 @@ func laneKey(in inbound) string {
 // Error line, one count of interrupted and one shell error. The stop comes
 // first, so a reader that sees the count also sees the processor stopped.
 // It waits for the consumers to end, so it never runs on a consumer's
-// delivery goroutine (a consumer callback starts it on its own goroutine).
+// delivery goroutine (a consumer callback starts it on its own goroutine);
+// that wait is not promised to end for a consumer whose subscription was
+// already invalid (haltIntake).
 func (p *Processor) interrupt(run *runState, port string, msg jetstream.Msg, cause error) {
 	for _, closed := range run.haltIntake(port, cause) {
 		<-closed
@@ -211,7 +218,8 @@ func (p *Processor) interrupt(run *runState, port string, msg jetstream.Msg, cau
 }
 
 // interruptCore is interrupt for a core message, which is lost: core NATS
-// delivers it once.
+// delivers it once. Its wait for the consumers is interrupt's, with the
+// same limit.
 func (p *Processor) interruptCore(run *runState, port, subject string, cause error) {
 	for _, closed := range run.haltIntake(port, cause) {
 		<-closed

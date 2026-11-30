@@ -16,9 +16,33 @@ ok  github.com/c360studio/semstreams/processor/rule  0.354s
 
 Test text: `grep -n 'time.Sleep\|\.Skip(\|Skipf\|SkipNow'` over the 11 PR 7 test files: 0.
 
-## P1-P4 (a probe test in package `rule` of the pin copy, removed after the run)
+## P1-P4
+
+A probe test in package `rule` of the pin copy, saved as `processor/rule/zz_pr7_probe_test.go` (it reuses the pin's
+`mockKVBucket`, `mockActionExecutor`, `driveEntries` and `intPtr`), run, then removed:
+
+```text
+GOFLAGS=-mod=mod GOPROXY=off go test -count=1 -run 'TestPR7Probe' -v ./processor/rule/
+```
+
+The file, verbatim:
 
 ```go
+package rule
+
+import (
+    "context"
+    "log/slog"
+    "testing"
+    "time"
+
+    gtypes "github.com/c360studio/semstreams/graph"
+    "github.com/c360studio/semstreams/message"
+    "github.com/c360studio/semstreams/processor/rule/expression"
+)
+
+// P1: inside its cooldown an expression rule reports no match, so a rule that
+// was matching exits and its on_exit runs inside its own cooldown.
 func TestPR7ProbeCooldownGatesTheMatch(t *testing.T) {
     r := &ExpressionRule{id: "cool", enabled: true, cooldown: time.Hour, lastTriggered: time.Now(),
         evaluator: expression.NewExpressionEvaluator(), logic: "and",
@@ -27,16 +51,83 @@ func TestPR7ProbeCooldownGatesTheMatch(t *testing.T) {
     got := r.EvaluateEntityState(context.Background(), st)
     r.lastTriggered = time.Time{}
     outside := r.EvaluateEntityState(context.Background(), st)
+    t.Logf("P1 inside cooldown match=%v, outside cooldown match=%v", got, outside)
+
     exec := &mockActionExecutor{}
     ev := NewStatefulEvaluator(NewStateTracker(newMockKVBucket(), slog.Default()), exec, slog.Default())
     def := Definition{ID: "cool", Type: "expression",
         OnEnter: []Action{{Type: ActionTypePublish, Subject: "test.entered", MaxIterations: intPtr(0)}},
         OnExit:  []Action{{Type: ActionTypePublish, Subject: "test.exited"}}}
-    // evaluate true, then got, then outside
+    ctx := context.Background()
+    tr1, _ := ev.Evaluate(ctx, Evaluation{Rule: def, EntityID: "o.p.s.d.t.i", CurrentlyMatching: true})
+    tr2, _ := ev.Evaluate(ctx, Evaluation{Rule: def, EntityID: "o.p.s.d.t.i", CurrentlyMatching: got})
+    tr3, _ := ev.Evaluate(ctx, Evaluation{Rule: def, EntityID: "o.p.s.d.t.i", CurrentlyMatching: outside})
+    t.Logf("P1 transitions %q %q %q; on_enter=%d on_exit=%d", tr1, tr2, tr3, exec.onEnterCalls, exec.onExitCalls)
 }
-// P2: an executor returning context.DeadlineExceeded, driveEntries(..., 5).
-// P3: on_enter a, deny (returns *DenyVerdict), c.
-// P4: a bucket whose Put fails once, then evaluate twice matching.
+
+// P2: the firing count is taken before the action runs, so a failed action
+// uses up its cap; and the count survives exit and re-entry.
+func TestPR7ProbeFailedActionCountsAgainstCap(t *testing.T) {
+    exec := &plainFailExec{}
+    ev := NewStatefulEvaluator(NewStateTracker(newMockKVBucket(), slog.Default()), exec, slog.Default())
+    def := Definition{ID: "fail", Type: "expression", OnEnter: []Action{{Type: ActionTypePublish, Subject: "s"}}}
+    st := driveEntries(t, ev, def, "e1", 5)
+    t.Logf("P2 executes=%d action_iterations=%v iteration=%d", exec.calls, st.ActionIterations, st.Iteration)
+}
+
+type plainFailExec struct{ calls int }
+
+func (f *plainFailExec) Execute(context.Context, Action, *ExecutionContext) error {
+    f.calls++
+    return context.DeadlineExceeded
+}
+
+// P3: a deny stops the list; the state is saved and the deny's cap count taken.
+type denyFirst struct{ calls []string }
+
+func (d *denyFirst) Execute(_ context.Context, a Action, _ *ExecutionContext) error {
+    d.calls = append(d.calls, a.Subject)
+    if a.Subject == "deny" {
+        return &DenyVerdict{RuleID: "r", Reason: "no"}
+    }
+    return nil
+}
+
+func TestPR7ProbeDenyStopsList(t *testing.T) {
+    exec := &denyFirst{}
+    bucket := newMockKVBucket()
+    ev := NewStatefulEvaluator(NewStateTracker(bucket, slog.Default()), exec, slog.Default())
+    def := Definition{ID: "deny", Type: "expression", OnEnter: []Action{
+        {Type: ActionTypePublish, Subject: "a"}, {Type: ActionTypePublish, Subject: "deny"}, {Type: ActionTypePublish, Subject: "c"}}}
+    tr, err := ev.Evaluate(context.Background(), Evaluation{Rule: def, EntityID: "e1", CurrentlyMatching: true})
+    st, _ := ev.stateTracker.Get(context.Background(), "deny", "e1")
+    t.Logf("P3 transition=%q err=%v calls=%v saved matching=%v counts=%v", tr, err, exec.calls, st.IsMatching, st.ActionIterations)
+}
+
+// P4: a store write failure after the actions returns the error; actions ran.
+func TestPR7ProbePersistFailure(t *testing.T) {
+    exec := &mockActionExecutor{}
+    bucket := &failPutBucket{mockKVBucket: newMockKVBucket()}
+    ev := NewStatefulEvaluator(NewStateTracker(bucket, slog.Default()), exec, slog.Default())
+    def := Definition{ID: "pf", Type: "expression", OnEnter: []Action{{Type: ActionTypePublish, Subject: "test.entered"}}}
+    bucket.fail = true
+    tr, err := ev.Evaluate(context.Background(), Evaluation{Rule: def, EntityID: "e1", CurrentlyMatching: true})
+    bucket.fail = false
+    tr2, _ := ev.Evaluate(context.Background(), Evaluation{Rule: def, EntityID: "e1", CurrentlyMatching: true})
+    t.Logf("P4 first=%q err=%v; second=%q; on_enter=%d", tr, err, tr2, exec.onEnterCalls)
+}
+
+type failPutBucket struct {
+    *mockKVBucket
+    fail bool
+}
+
+func (b *failPutBucket) Put(ctx context.Context, key string, value []byte) (uint64, error) {
+    if b.fail {
+        return 0, context.Canceled
+    }
+    return b.mockKVBucket.Put(ctx, key, value)
+}
 ```
 
 Output:

@@ -13,7 +13,8 @@ target-shape/design.md` § 3 and § 4), the owner's rulings on PR #752 (comment 
 addendum 7162180652 item 7), split-plan decision 2 (`fire_every_n_events` gates the actions; PR 7 picks the count
 scope), #25, #28, #702, and what PRs 1-6 sent forward (§ 13).
 
-Track: `design` (adds requirements to `rule-state` and a new capability). Lifecycle owner: none carried (§ 1).
+Track: `design` (modifies `rule-state` and `rule-definitions`, adds a capability). Lifecycle owner: none carried
+(§ 1).
 
 ## 1. Size (measured, `wc -l` and `sed -n a,bp | wc -l` at the pin)
 
@@ -83,9 +84,18 @@ here (split plan § Guidance).
 - "Deny does not stop a list yet": `deny.go:5-35` defines the verdict; no reader on main.
 - "Lifecycle lookup errors are dropped": `matches.go:97-100` — `_ = populateLifecycleStateFields(ctx, lookup,
   state.ID, fields)` (shortcut).
+- "`Load` does not check a `when` against its rule's path": `load.go:251-257` runs `checkConditionField` and
+  `expression.Compile` on each `when`, not `checkConditionPath` (`:184-196`), which only conditions get (`:164`). PR 6
+  left action guards to PR 7 (`archive/2026-11-27-rule-core-06-expression-rules/design.md:94`). The 7 product `when`
+  guards all read `$state.iteration` (§ 5).
 
 ## 4. Category 2: every current spelling
 
+- **The record key:** main `stateKey` (`state_tracker.go:83-92`), `<rule ID>.<entity key>`; `EntityKey` "an entity
+  ID, or a message ID on the message path" (`state_tracker.go:31-33`). At the pin the message path keys by a
+  GenericJSON payload's `entity_id` and otherwise by `msg.ID()` (`message_handler.go:433-446`), so a message whose
+  payload is not GenericJSON, or carries no `entity_id`, is its own key: one evaluation per key. semboids' payloads
+  carry `entity_id` (§ 5). Which key PR 9 uses is PR 9's.
 - **The firing count:** pin `MatchState.ActionIterations` (`state_tracker.go:53-62`), written by the evaluator
   (`stateful_evaluator.go:192-195`, `:405-424`); its key is main's `capKey` (`action_id.go:27-42`). One home.
 - **Cooldown:** pin in memory per rule (`expression_factory.go:28`, `:31`; checked `:161`, `:219`; stamped `:363` in
@@ -98,7 +108,9 @@ here (split plan § Guidance).
 - **Previous field values:** pin `captureTransitionFields` (`:491-526`) scans on_enter, on_exit, while_true `when`
   but not on_recovery (`:504`); read back as `$prev.*` (`:225-227`, `:276-279`).
 - **The stale-revision guard:** pin `:155-162` (durable, `SourceRevision`); the fence's in-memory watermark
-  (`entity_evaluation_fence.go:211-227`); the processor's own-write skip (`processor.go:1594-1650`, PR 10).
+  (`entity_evaluation_fence.go:211-227`), which also admits one revision-0 deletion per entity (`zeroDeleteProcessed`,
+  `:215`, `:222-226`), where the record guard is bypassed at revision 0; the processor's own-write skip
+  (`processor.go:1594-1650`, PR 10).
 - **One match per firing:** main `matchEntity` (`matches.go:91`); pin evaluates a second time when a rule has a
   transition condition (`stateful_evaluator.go:168`, `:264-306`; PR 6 inventory F1).
 - **Failure counting:** pin `action_failures_total{action_type}` (`metrics.go:193-198`, written `stateful_evaluator.go:447-449`).
@@ -129,7 +141,10 @@ here (split plan § Guidance).
 - Consumer evidence: semboids `docs/migration/shared-pin/performance/results.md:209-211` — "All churn runs recorded
   `Action firing cap reached, skipping` for `predator-flee` publish actions, fired 3/cap 3, source
   `framework_default`". semteams `configs/rules/autoresearch/README.md:36-38` — the default cap "stalled a cap-five
-  run at iteration four"; it opts out with `max_iterations: 0`.
+  run at iteration four"; it opts out with `max_iterations: 0`. semteams
+  `configs/rules/ops/01-run-terminal-observe.json:59` (`metadata.cadence_note`, `cooldown_warning`): its authors
+  expected `fire_every_n_events` to gate on_enter and record that it does not, and that a per-rule cooldown "fires
+  on_exit" when it suppresses a match.
 - Consumer code: semteams `test/contract/autoresearch_reply_integration_test.go:47`, `:71`, `:176` and
   `research_loop_budget_test.go:474-508` call `NewStatefulEvaluator`, `Evaluation`, `Evaluate` (tests only).
 
@@ -194,26 +209,44 @@ Queries: `gh issue list --state open --search "<q>" --limit 200` for `rule`, `co
 
 ## 10. Shape sweep (pin copy)
 
+Each finding ends with its disposition under Bounded port scope: required, with its basis, or optional, with why.
+
 1. **A second spelling.**
    - F1: `stateful_evaluator.go:168` — `currentlyMatching := e.reEvaluateTransitions(ctx, ev.Rule, ev.EntityID,
-     ev.Entity, prevState, ev.CurrentlyMatching)`: a second match beside the caller's.
+     ev.Entity, prevState, ev.CurrentlyMatching)`: a second match beside the caller's. Optional (inherited); taken,
+     since PR 7 owns both matches and PR 6 left it here (design D2).
    - F2: `:550-555` — `ec := &ExecutionContext{ EntityID: resolvedID, Entity: entity, ...`: `when` builds its own
-     context with no `State`, beside the firing's `ec` (`:210-218`).
-   - F3: cooldown, every-N and the loop each spelt again in cron (§ 4): PR 11.
+     context with no `State`, beside the firing's `ec` (`:210-218`). Optional; taken (design D2): the one context costs
+     nothing and gives the Warn its rule ID.
+   - F3: cooldown, every-N and the loop each spelt again in cron (§ 4). Required [ruling item 3]: cron calls the one
+     fire function (design, Fit); PR 11 removes cron's copy.
 2. **A copied shell:** none.
 3. **A layered interface with one implementation:** F4: `:68` — `type ActionExecutorInterface interface {`, one
-   production implementer.
-4. **Exported surface with no reader:** F5: `SetMetrics` `:52`, `SetLifecycleManager` `:61` (setters; ruling item 6).
-   F6: `owner_lane.go`, `entity_evaluation_fence.go` have no caller among the files carried here (§ 1). F7:
-   `entity_evaluation_fence.go:31-34` — test seams `now`, `idleTTL`, `idleCapacity` (ruling item 4: not carried).
+   production implementer. Required [PR 4 D3, the executor unexported]: not carried.
+4. **Exported surface with no reader:** F5: `SetMetrics` `:52`, `SetLifecycleManager` `:61`. Required [ruling item
+   6, no setters]: not carried. F6: `owner_lane.go`, `entity_evaluation_fence.go` have no caller among the files
+   carried here (§ 1). Required [ruling item 4, the lane lands with its first caller]: moved (design D1). F7:
+   `entity_evaluation_fence.go:31-34` — test seams `now`, `idleTTL`, `idleCapacity`. Required [ruling item 4; no back
+   doors]: not carried, with the fence.
 5. **Classification by error text:** none (`grep -n 'err.Error()\|strings.Contains(.*Error' stateful_evaluator.go`: 0).
 
-Also found: F8, `:231` — `PopulateLifecycleStateFields(...)` result ignored. F9, `:202` — `TransitionAt: time.Now()`
-overwritten every evaluation (PR 3 D8 keeps it through evaluations without a transition). F10, `:381-388` — a `when`
-error skips the action with a Warn. F11, `:405-424` — the count is taken before the action runs (P2). F12,
-`:75-77` — `if logger == nil { logger = slog.Default() }`. F13, `:504` — `captureTransitionFields` skips
-on_recovery's `when`. F14, `docs/state-tracking.md:169-177`, `:230-239` — documents a `TTL` on `RULE_STATE`, against
-the non-evictable bucket rule; `:349` — "No conditional action execution within a transition", false since `when`.
+Also found:
+
+- F8, `:231` — `PopulateLifecycleStateFields(...)` result ignored. Required [fail closed; PR 3 forward]: a failed
+  lookup fails the evaluation (design D2).
+- F9, `:202` — `TransitionAt: time.Now()` overwritten every evaluation. Required [PR 3 D8, accepted]: kept through
+  evaluations without a transition (design D2).
+- F10, `:381-388` — a `when` error skips the action with a Warn only. Required [fail closed: a silent skip on a
+  carried path, 7 product `when` guards]: a failed action, counted (design D8).
+- F11, `:405-424` — the count is taken before the action runs (P2). Kept, not a defect [ADR-111 D3: a failed attempt
+  may have had its effect] (design D6).
+- F12, `:75-77` — `if logger == nil { logger = slog.Default() }`. Required [no nil defaults]: not carried (design
+  D11).
+- F13, `:504` — `captureTransitionFields` skips on_recovery's `when`. Optional; taken (design D2): one list missing
+  from a scan is a second spelling of "every list".
+- F14, `docs/state-tracking.md:169-177`, `:230-239` — documents a `TTL` on `RULE_STATE`, against the non-evictable
+  bucket rule; `:349` — "No conditional action execution within a transition", false since `when`. Required [docs
+  truthful; the bucket rule]: rewritten (task 5.2).
 
 ## 11. Same-class collision table (per rule and entity firing state; the cap fact)
 

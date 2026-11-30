@@ -5,9 +5,9 @@
 ### Requirement: An evaluation runs the list its transition selects
 
 An evaluation of a loaded rule for a key SHALL run on_enter when the rule goes from not matching to matching, on_exit
-when it goes from matching to not matching, and while_true when it matches and matched before, and no list otherwise.
-At bootstrap, a saved match that still matches SHALL be an entry, running on_recovery when the rule has one, else
-on_enter when `rerun_on_recovery` is set, and no list for a rule with neither.
+when it goes from matching to not matching, while_true when it matches and matched before, and no list otherwise. At
+bootstrap, a saved match that still matches SHALL run on_recovery when the rule has one, else on_enter when
+`rerun_on_recovery` is set, else nothing.
 
 #### Scenario: Enter, stay, exit
 
@@ -22,7 +22,7 @@ on_enter when `rerun_on_recovery` is set, and no list for a rule with neither.
 
 ### Requirement: A replayed revision changes nothing
 
-An evaluation whose revision is above 0 and at or below the saved record's SourceRevision SHALL run no list and leave
+An evaluation whose revision is above 0 and at or below the saved record's `SourceRevision` SHALL run no list and leave
 the record unchanged.
 
 #### Scenario: A redelivered revision
@@ -31,12 +31,48 @@ the record unchanged.
 - **THEN** no action runs and the record is unchanged
 - **AND** the test that verifies this is `TestEvaluatorStaleRevision`
 
-### Requirement: Cooldown holds back what a match fires, per rule and entity
+### Requirement: The gates run in one order
 
-Inside a rule's cooldown after it fired for a key, an evaluation for that key SHALL run no on_enter, on_recovery or
-while_true action. An entry held back SHALL fire at the first evaluation after the window that still matches. An exit
-SHALL never be held back. Another key's window SHALL not hold this key. The window SHALL be read from the stored
-record, so a restart or reload inside it does not reopen it.
+The fire function SHALL apply cooldown, then every-N, then each action's `when`, then its cap. A call held by cooldown
+SHALL change no firing state. Every-N SHALL count a call and run its list only on a multiple of N. Exits and recovery
+SHALL be neither held nor counted, and cron calls SHALL have no cap. `FiredAt` SHALL become the call's time when a call
+other than an exit attempted an action.
+
+#### Scenario: Held inside the window
+
+- **WHEN** a rule with a cooldown and N = 2 is fired inside its window for an entry, a while_true, a recovery and an
+  exit
+- **THEN** the entry and the while_true run nothing and leave the count as it was, and the recovery and the exit run
+  their lists without counting
+- **AND** the test that verifies this is `TestFireGates`
+
+#### Scenario: Stamps and the cron cap
+
+- **WHEN** an exit list runs an action, and a cron call runs an action that has already run three times
+- **THEN** the exit leaves `FiredAt` as it was, and the cron action runs and sets `FiredAt`
+
+### Requirement: A gated entry waits for the next match
+
+When a gate stops an entry, the evaluation SHALL leave the record's match, transition, iteration and previous values
+as they were, and save its last check, its revision and its firing state, so the next matching evaluation is an entry
+again. Nothing SHALL evaluate a key because its window ended.
+
+#### Scenario: Every Nth match in a row enters
+
+- **WHEN** a rule with N = 3 and only on_enter matches three times for a key that has not entered
+- **THEN** on_enter runs once, on the third, and the record says matching only after it
+- **AND** the test that verifies this is `TestFireEveryN`
+
+#### Scenario: Keys count apart
+
+- **WHEN** the same rule matches three times for key A and twice for key B
+- **THEN** on_enter runs for A and not for B
+
+### Requirement: Cooldown holds back entries per rule and entity
+
+Inside a rule's cooldown after it fired for a key, an evaluation for that key SHALL run no on_enter or while_true
+action. An exit and a recovery SHALL never be held. Another key's window SHALL not hold this key. The window SHALL be
+read from the stored record, so a restart or reload inside it does not reopen it.
 
 #### Scenario: Two entities in one window
 
@@ -44,22 +80,22 @@ record, so a restart or reload inside it does not reopen it.
 - **THEN** it fires for B
 - **AND** the test that verifies this is `TestCooldown`
 
+#### Scenario: A held entry fires after the window
+
+- **WHEN** a rule fires for a key, exits, and enters again inside the window, and is evaluated matching after it
+- **THEN** on_exit ran, the second entry ran no action inside the window, and on_enter runs at the evaluation after it
+
 #### Scenario: A restart inside the window
 
-- **WHEN** a rule fires for a key and a new evaluator over the same bucket evaluates it matching again inside the window
+- **WHEN** a rule fires for a key and a new evaluator over the same bucket evaluates it matching inside the window
 - **THEN** nothing runs
 - **AND** the test that verifies this is `TestCooldownSurvivesRestart`
 
-### Requirement: Every-N counts matches per rule and entity
+#### Scenario: Recovery inside the window
 
-With `fire_every_n_events` N above 1, each matching evaluation for a key SHALL count once in that key's record, and its
-list SHALL run only when the count is a multiple of N. An exit SHALL not count and SHALL not be gated.
-
-#### Scenario: N matches give one firing per key
-
-- **WHEN** a rule with N = 3 matches 6 times for key A and 3 times for key B
-- **THEN** its list runs twice for A and once for B
-- **AND** the test that verifies this is `TestFireEveryN`
+- **WHEN** a rule with on_recovery fired for a key and is evaluated at bootstrap, still matching, inside its window
+- **THEN** on_recovery runs
+- **AND** the test that verifies this is `TestRecoveryNotHeld`
 
 ### Requirement: No action runs more than its cap
 
@@ -75,10 +111,10 @@ count SHALL not reset when the rule exits or the process restarts.
 
 ### Requirement: A capped action is reported
 
-Each skip at the cap SHALL increase `semengine_rule_action_capped_total` for the rule and action type and log a
-warning naming rule, cap key, key, count and cap. With triple writes on and a key that is an entity ID, the first skip
-for a rule, cap key and entity SHALL add one `rule.action.capped` statement to the entity naming the rule and the cap
-key, and later skips SHALL add none. Otherwise no statement SHALL be written and the warning SHALL say why.
+Each skip at the cap SHALL increase `semengine_rule_action_capped_total` and log a warning naming rule, cap key and
+key. With triple writes on and a key that is an entity ID, the first skip for a rule, cap key and entity SHALL add one
+`rule.action.capped` statement naming the rule and cap key, and later skips SHALL add none; otherwise the warning SHALL
+say why none was written.
 
 #### Scenario: A second rule reacts
 
@@ -86,17 +122,30 @@ key, and later skips SHALL add none. Otherwise no statement SHALL be written and
 - **THEN** the metric rose by one, E holds one such statement, and the other rule's on_enter runs
 - **AND** the test that verifies this is `TestCapFactFiresSecondRule`
 
+#### Scenario: Later skips add nothing
+
+- **WHEN** the same action is skipped three more times for E, across a restart
+- **THEN** the metric rose by three and E still holds one such statement
+- **AND** the test that verifies this is `TestCapReported`
+
 ### Requirement: A failed action does not stop the list
 
-An action whose handler returns an error other than a deny verdict SHALL be reported with its rule, type and error
-class, SHALL increase `semengine_rule_action_failures_total` for its type and class, and SHALL not stop later actions.
-The evaluation SHALL not run it again.
+An action whose handler returns an error other than a deny verdict, or whose `when` cannot be evaluated, SHALL be
+logged with its rule, type and error class, SHALL increase `semengine_rule_action_failures_total` for its type and
+class, and SHALL not stop later actions. The evaluation SHALL not run it again. An absent required field in a `when`
+SHALL be no match, not a failure.
 
 #### Scenario: The first action fails
 
 - **WHEN** the first of two on_enter actions fails
 - **THEN** the second runs, the failure metric rose by one, and the record is saved as entered
 - **AND** the test that verifies this is `TestFailedActionContinues`
+
+#### Scenario: A guard that cannot be evaluated
+
+- **WHEN** an action's `when` compares a text field with `gt`
+- **THEN** the action does not run, the failure metric rose by one, and the next action runs
+- **AND** the test that verifies this is `TestWhenErrorIsFailure`
 
 ### Requirement: A deny verdict stops the list
 
@@ -116,8 +165,8 @@ cancellation. A failed save SHALL be returned to the caller, so that a later eva
 
 #### Scenario: A save that fails
 
-- **WHEN** an action runs and the record's save then fails
-- **THEN** the evaluation returns the error, and a later evaluation of the same match runs the action again
+- **WHEN** an action deletes the state bucket, the save then fails, and the bucket is created again
+- **THEN** the evaluation returned the error, and a later evaluation of the same match runs the action again
 - **AND** the test that verifies this is `TestEvaluatorSaveFailure`
 
 #### Scenario: Cancelled during an action
@@ -134,6 +183,7 @@ rule's actions.
 #### Scenario: semboids' zone-steering pack
 
 - **WHEN** `testdata/semboids-zone-steering/*.json` is loaded with no product handler and lifecycle actions on, and each
-  rule is evaluated with matching message fields
-- **THEN** each publish rule publishes once to `boids.steering` and `predator-cull` moves its boid to `culled`
+  of its seven rules is evaluated with matching message fields
+- **THEN** each of the six publish rules publishes once to `boids.steering`, and `predator-cull` moves its boid to
+  `culled`
 - **AND** the test that verifies this is `TestSemboidsPackFires`

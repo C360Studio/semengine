@@ -157,9 +157,9 @@ semteams' hot-reload test is PR 12's).
 **D11. Tests and forwards (owner decision; follows D2).** Carried and moved tests per inventory § 1, rewritten to the
 harness rules on `natsfixture`. Three accepted commitments move with D2(a), as each needs an input:
 
-- PR 4's four semteams action tests ("move to processor tests on NATS once PR 8 lands", archive
-  `2026-11-28-rule-core-04-graph-actions/proposal.md:35`) and PR 7's two evaluator tests
-  (`2026-11-30-rule-core-07-evaluator/proposal.md:54`; #787 item 6) drive the processor at PR 9 or 10 (#788, #789).
+- PR 4’s four semteams action tests move to processor tests on NATS when the input each test needs lands:
+  message input in PR 9 (#788) or entity input in PR 10 (#789).
+  PR 7’s two semteams evaluator tests both drive the processor through its entity input in PR 10 (#789).
 - PR 6 D7's metric per rule and payload type (`2026-11-27-rule-core-06-expression-rules/design.md:102`) goes to PR 9
   (D9).
 - The drain proof goes to PR 9 (D2).

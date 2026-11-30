@@ -524,8 +524,8 @@ func TestPathSearchRefusedMidWalk(t *testing.T) {
 // pathRequestSpy counts every request a walk makes, beside the real responders, on the connection
 // every component here shares. count sends a marker on that connection and reads the spy up to it:
 // NATS orders one connection's messages, so whatever graph-query sent before it replied reaches the spy
-// first, as spyOnEntityVerb relies on (its comment says how far that is shown). The marker is refused,
-// which nothing reads.
+// first, as spyOnEntityVerb relies on (its comment says how far that is shown). The marker is
+// published, as spyOnEntityVerb's is.
 type pathRequestSpy struct {
 	client *natsclient.Client
 	seen   map[string]chan string
@@ -557,7 +557,9 @@ func (s *pathRequestSpy) count(t *testing.T) map[string]int {
 		if name == "entity" {
 			responder = graph.ResponderGraphIngest
 		}
-		_, _ = s.client.RequestClassified(t.Context(), verbRow(t, responder, name).Subject, []byte(marker), requestTimeout)
+		if err := s.client.Publish(t.Context(), verbRow(t, responder, name).Subject, []byte(marker)); err != nil {
+			t.Fatalf("publish the marker to %s: %v", name, err)
+		}
 		for got := <-seen; got != marker; got = <-seen {
 			counts[name]++
 		}

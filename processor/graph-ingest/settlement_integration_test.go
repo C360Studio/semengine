@@ -38,9 +38,13 @@ const (
 	helperReady   = "HELPER_READY"
 )
 
-// Failure bounds for the settlement tests' waits; none paces a run. A redelivery comes once the consumer's
-// acknowledgement wait has passed since the first delivery, and graph-ingest's consumer keeps its own 30-second
-// default (these tests declare no ack_wait), so that wait is bounded at twice it.
+// settlementAckWait is the entity_stream port's ack_wait in the settlement helpers. A redelivery comes once the
+// consumer's acknowledgement wait has passed since the last delivery or in-progress signal, so the wait after the
+// kill is this, not graph-ingest's 30-second default. A held application keeps telling the server it is in
+// progress, at a quarter of this, so the first helper is not delivered the input again while it is held.
+const settlementAckWait = "2s"
+
+// Failure bounds for the settlement tests' waits; none paces a run.
 const (
 	settlementStartBound      = 30 * time.Second
 	settlementApplyBound      = 20 * time.Second
@@ -81,12 +85,13 @@ func runSettlementHelper(t *testing.T, holdApplied bool) {
 	<-terminated
 }
 
-// startSettlementIngest starts graph-ingest with its default configuration on client under the c360.test authority,
-// as startIngestOn does. With handler set, it is the handler of graph-ingest's logger.
+// startSettlementIngest starts graph-ingest with its default configuration, but for the entity_stream port's ack_wait
+// of settlementAckWait, on client under the c360.test authority, as startIngestOn does. With handler set, it is the
+// handler of graph-ingest's logger.
 func startSettlementIngest(ctx context.Context, t *testing.T, client *natsclient.Client,
 	handler slog.Handler) *graphIngestTestOwner {
 	t.Helper()
-	cfgJSON, err := json.Marshal(DefaultConfig())
+	cfgJSON, err := json.Marshal(withEntityStreamTiming(t, DefaultConfig(), settlementAckWait, ""))
 	require.NoError(t, err)
 	deps := testDependencies(t, client, withAuthority("c360", "test"))
 	if handler != nil {

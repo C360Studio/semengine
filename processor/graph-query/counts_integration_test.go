@@ -195,10 +195,9 @@ func spyOnPrefixVerb(t *testing.T, client *natsclient.Client) func() []string {
 	return spyOnDownstream(t, client, verbRow(t, graph.ResponderGraphIngest, "prefix").Subject)
 }
 
-// spyOnDownstream returns a check giving the bodies subject has received since the last one. It sends a
-// marker on the connection every component here shares and reads up to it, as spyOnEntityVerb does,
-// under the same order and the same limit on what is promised across versions. Whatever answers the
-// marker is not read.
+// spyOnDownstream returns a check giving the bodies subject has received since the last one. It
+// publishes a marker on the connection every component here shares and reads up to it, as
+// spyOnEntityVerb does, under the same order and the same limit on what is promised across versions.
 func spyOnDownstream(t *testing.T, client *natsclient.Client, subject string) func() []string {
 	t.Helper()
 	seen := make(chan string, 16)
@@ -208,7 +207,9 @@ func spyOnDownstream(t *testing.T, client *natsclient.Client, subject string) fu
 	return func() []string {
 		t.Helper()
 		const marker = `{"prefix":"spy-marker"}`
-		_, _ = client.RequestClassified(t.Context(), subject, []byte(marker), requestTimeout)
+		if err := client.Publish(t.Context(), subject, []byte(marker)); err != nil {
+			t.Fatalf("publish the marker to %s: %v", subject, err)
+		}
 		var bodies []string
 		for got := <-seen; got != marker; got = <-seen {
 			bodies = append(bodies, got)

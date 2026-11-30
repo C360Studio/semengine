@@ -26,8 +26,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A judge reads the design before any code** (task 1.2), as your ruling of 2026-11-29 on #9 allows.
 - **The fire function is told which list to run, not handed it as the approved sketch has (recommended),** since exits
   and the restart re-run are never held and cron has no cap. The other way leaves those gates to each caller.
-- **The entity fence goes to the entity watch, the owner lane to its first user (recommended).** Neither has a caller
-  here. The other way carries both unused.
+- **The entity fence goes to the entity watch, the owner lane to its first user (recommended),** not carried unused.
 - **Cooldown holds back what a match fires, per entity (recommended).** Entities no longer share a window, and a restart
   does not reopen it. A held entry fires at the next update or restart after the window; nothing re-checks when it ends.
   Leaving a match and the restart re-run are never held. Other ways: the rule counts as not matching inside the window
@@ -37,9 +36,10 @@ Approving accepts the recommended option of each decision unless you name anothe
   message keyed by its own ID is matched once, so every-N above 1, cooldown and the cap never hold for it; PR 9 settles
   message keys. Other ways: reset the count on leaving a match, so each entry takes N matches in a row; count a skipped
   entry as entered, so the entry almost never fires; or one count across all entities.
-- **The firing cap never resets, as SemStreams intends (recommended).** At most 3 firings per rule, action and entity,
-  failed attempts included, unless the author sets a number or 0 for no cap; only an edit starts over. semboids sets 0
-  on its steering or keeps the stop. The other way resets on leaving a match: enter-and-leave loops go unbounded.
+- **The firing cap never resets, as SemStreams intends (recommended).** At most 3 firings per rule, action and entity
+  unless the author sets a number or 0 for none, counted in the saved record, failed attempts included; a crash or a
+  failed save after the effect can repeat one. Only an edit starts over; semboids sets 0 on its steering or keeps the
+  stop. The other way resets on leaving a match: enter-and-leave loops go unbounded.
 - **A capped action leaves a fact on the entity (recommended).** Each skip moves a metric and logs a warning; the first
   adds one statement to the entity through graph-ingest, as any rule's add does, changing neither graph-ingest nor its
   bucket; a failed write is logged and counted. An edited action's old statement stays. Without graph writes only the

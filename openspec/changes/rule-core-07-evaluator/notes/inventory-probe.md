@@ -139,3 +139,45 @@ P2 executes=3 action_iterations=map[9b9ff31238769ccd:3] iteration=5
 P3 transition="entered" err=<nil> calls=[a deny] saved matching=true counts=map[ace3945e2d810701:1 ee8dd693f8a08ff3:1]
 P4 first="entered" err=put rule state: context canceled; second="entered"; on_enter=2
 ```
+
+## P5
+
+A second probe test in the same package, saved as `processor/rule/zz_pr7_probe5_test.go`, run, then removed:
+
+```text
+GOFLAGS=-mod=mod GOPROXY=off go test -count=1 -run 'TestPR7ProbeRecoveryAtSavedRevision' -v ./processor/rule/
+```
+
+The file, verbatim:
+
+```go
+package rule
+
+import (
+    "context"
+    "log/slog"
+    "testing"
+)
+
+// P5: a saved match at revision 7; a bootstrap at the same revision is skipped
+// by the revision guard before recovery is considered; a newer one recovers.
+func TestPR7ProbeRecoveryAtSavedRevision(t *testing.T) {
+    exec := &mockActionExecutor{}
+    ev := NewStatefulEvaluator(NewStateTracker(newMockKVBucket(), slog.Default()), exec, slog.Default())
+    def := Definition{ID: "rec", Type: "expression",
+        OnEnter:    []Action{{Type: ActionTypePublish, Subject: "test.entered", MaxIterations: intPtr(0)}},
+        OnRecovery: []Action{{Type: ActionTypePublish, Subject: "test.recovery", MaxIterations: intPtr(0)}}}
+    ctx := context.Background()
+    live7, _ := ev.Evaluate(ctx, Evaluation{Rule: def, EntityID: "e1", CurrentlyMatching: true, Revision: 7})
+    boot7, _ := ev.Evaluate(ctx, Evaluation{Rule: def, EntityID: "e1", CurrentlyMatching: true, Revision: 7, Bootstrap: true})
+    boot8, _ := ev.Evaluate(ctx, Evaluation{Rule: def, EntityID: "e1", CurrentlyMatching: true, Revision: 8, Bootstrap: true})
+    t.Logf("P5 live7=%q boot7=%q boot8=%q on_enter=%d recovery=%d",
+        live7, boot7, boot8, exec.onEnterCalls, exec.executeCallCount-exec.onEnterCalls)
+}
+```
+
+Output:
+
+```text
+P5 live7="entered" boot7="" boot8="entered" on_enter=1 recovery=1
+```

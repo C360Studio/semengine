@@ -7,7 +7,8 @@
 An evaluation of a loaded rule for a key SHALL run on_enter when the rule goes from not matching to matching, on_exit
 when it goes from matching to not matching, while_true when it matches and matched before, and no list otherwise. At
 bootstrap, a saved match that still matches SHALL run on_recovery when the rule has one, else on_enter when
-`rerun_on_recovery` is set, else nothing.
+`rerun_on_recovery` is set, else nothing. An evaluation that fails before any action runs SHALL change nothing and
+report that no action ran.
 
 #### Scenario: Enter, stay, exit
 
@@ -20,12 +21,18 @@ bootstrap, a saved match that still matches SHALL run on_recovery when the rule 
 - **WHEN** a saved matching record is evaluated at bootstrap for a rule with no on_recovery and no `rerun_on_recovery`
 - **THEN** no list runs
 
+#### Scenario: A failed lookup at bootstrap
+
+- **WHEN** the lifecycle lookup fails on an admitted snapshot of a saved match, and the snapshot is evaluated again
+- **THEN** the first evaluation runs and saves nothing and says no action ran, and the second runs on_recovery once
+- **AND** the test that verifies this is `TestEvaluatorLifecycleLookup`
+
 ### Requirement: A replayed revision changes nothing
 
 An evaluation whose revision is above 0 and below the saved record's `SourceRevision` SHALL run no list and leave the
-record unchanged. One at the saved revision SHALL do the same, unless it is the bootstrap snapshot its caller admitted
-for the key in this pass, the saved record says matching, the rule still matches and it opted in to recovery; that one
-SHALL run recovery. The caller SHALL admit at most one bootstrap snapshot per key and pass.
+record unchanged. One at the saved revision SHALL do the same unless it has bootstrap set, the saved record says
+matching, the rule still matches and the rule opted in to recovery; that one SHALL run recovery. Bootstrap set means its
+caller admitted the snapshot; limiting admissions to one per key and pass is the caller's.
 
 #### Scenario: A redelivered revision
 
@@ -105,11 +112,11 @@ read from the stored record, so a restart or reload inside it does not reopen it
 - **WHEN** an entry at revision 4 is held inside the window and revision 4 is evaluated again after it
 - **THEN** on_enter runs at the second evaluation
 
-#### Scenario: A restart inside the window
+#### Scenario: A held entry across a restart
 
-- **WHEN** a rule with no on_recovery fires for a key and a new evaluator over the same bucket evaluates it matching
-  inside the window
-- **THEN** nothing runs
+- **WHEN** a rule with a cooldown fires on_enter for a key at revision 7 and exits at revision 8, and after a restart a
+  new evaluator over the same bucket evaluates revision 9 matching inside the window, and again after the window
+- **THEN** nothing runs inside the window, and on_enter runs after it
 - **AND** the test that verifies this is `TestCooldownSurvivesRestart`
 
 #### Scenario: Recovery inside the window

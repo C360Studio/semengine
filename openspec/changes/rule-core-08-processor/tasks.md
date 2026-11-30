@@ -18,20 +18,25 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 2. Unit A: configuration, registration, loading
 
-- [ ] 2.1 Re-measure inventory § 1's ranges on the pin and record them in `notes/2.1.md`. Premise: `inventory.md` § 1
+- [x] 2.1 Re-measure inventory § 1's ranges on the pin and record them in `notes/2.1.md`. Premise: `inventory.md` § 1
   (estimates). Check: the note lists each file's carried, moved and dropped ranges.
-- [ ] 2.2 Tests first, each seen to fail first: `TestConfigRefusesUnknownKeys` (the four dead keys, `entity_watch_buckets`,
+  Done: `notes/2.1.md` at 2d5f6920 (totals match; `processor.go` reconcile check and `schema.go` ranges corrected).
+- [x] 2.2 Tests first, each seen to fail first: `TestConfigRefusesUnknownKeys` (the four dead keys, `entity_watch_buckets`,
   a misspelling), `TestDeclarePortsMatchesConstruction`, `TestConstructionRefusesWhatCannotRun` (an input port; an
   enabled message rule; an enabled entity rule; a disabled one loads), `TestConstructionLoadsOrRefuses` (array file,
   object file, `inline_rules[1]` source named), `TestRulesFilesReadOnce` (pin `actions_reconcile_test.go:428-445`),
   `TestRegisterWith`, `TestLifecycleRuleNeedsManager`; the forwarded config and projection tests (inventory § 1).
   Premises: `definition.go:94`, `load.go:65`, `action.go:236-246`, `projection_contracts.go:66`. Check: each failed
   against a stub (`notes/2.2.md`), then passes.
-- [ ] 2.3 Config, factory, `Register`, `RegisterWith`, `Extensions`, `DeclarePorts`, the loader (design D3-D5, D10).
+  Done: `processor/rule/processor_test.go` at 2d5f6920; each failed against the stub (`notes/2.2.md`) and passes in
+  `task verify` at 2d5f6920; the binder tests move to task 3.3 (`notes/2.2.md`).
+- [x] 2.3 Config, factory, `Register`, `RegisterWith`, `Extensions`, `DeclarePorts`, the loader (design D3-D5, D10).
   Premises: pin `config.go:18-80`, `factory.go:14-170`, `rule_loader.go:56-147`; `component/registry.go:128`;
   `component/validation.go:183`. Check: 2.2 passes; `task verify`.
-- [ ] 2.4 Schema without a new module (D4). Premise: pin `schema.go:11-85`, `schema_test.go:1-59`, `:83-154`. Check:
+  Done: 2d5f6920; `task verify` ok on a clean tree at 2d5f6920 (local); choices in `notes/2.3.md`.
+- [x] 2.4 Schema without a new module (D4). Premise: pin `schema.go:11-85`, `schema_test.go:1-59`, `:83-154`. Check:
   `TestRuleProcessorSchema` passes; `task tidy:check`.
+  Done: `TestRuleProcessorSchema` and `task tidy:check` pass in `task verify` at 2d5f6920; `notes/2.4.md`.
 
 ## 3. Unit B: bucket, key, save, lifecycle, binder
 

@@ -7,7 +7,7 @@
 An evaluation of a loaded rule for a key SHALL run on_enter when the rule goes from not matching to matching, on_exit
 when it goes from matching to not matching, while_true when it matches and matched before, and no list otherwise. At
 bootstrap, a saved match that still matches SHALL run on_recovery when the rule has one, else on_enter when
-`rerun_on_recovery` is set, else nothing. An evaluation that fails before any action runs SHALL change nothing and
+`rerun_on_recovery` is set; a rule with neither is evaluated as a live delivery. An evaluation that fails before any action runs SHALL change nothing and
 report that no action ran.
 
 #### Scenario: Enter, stay, exit
@@ -19,7 +19,7 @@ report that no action ran.
 #### Scenario: Recovery without opt-in
 
 - **WHEN** a saved matching record is evaluated at bootstrap for a rule with no on_recovery and no `rerun_on_recovery`
-- **THEN** no list runs
+- **THEN** at the saved revision no list runs, and at a newer revision while_true runs, as it would live
 
 #### Scenario: A failed lookup at bootstrap
 

@@ -99,6 +99,11 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		if err != nil {
 			return refuse("cooldown", fmt.Errorf("cooldown %q is not a duration: %w", def.Cooldown, err))
 		}
+		// A negative window holds nothing, so the cooldown would quietly be
+		// off.
+		if parsed < 0 {
+			return refuse("cooldown", fmt.Errorf("cooldown %q is negative; give 0 or more", def.Cooldown))
+		}
 		cooldown = parsed
 	}
 	if def.FireEveryNEvents < 0 {
@@ -143,7 +148,7 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 	} {
 		for i, a := range list.in {
 			position := fmt.Sprintf("%s[%d]", list.label, i)
-			loaded, at, err := loadAction(def.ID, a, handlers)
+			loaded, at, err := loadAction(def, a, handlers)
 			if err != nil {
 				return refuse(position+at, err)
 			}
@@ -219,10 +224,12 @@ func checkConditionField(field string) error {
 	return nil
 }
 
-// loadAction checks one action and returns it with its `when` compiled and
-// its firing-cap key. On a refusal it returns the position inside the action
-// (such as `.when[0]`), empty for the action itself, and the cause.
-func loadAction(ruleID string, a Action, handlers Handlers) (loadedAction, string, error) {
+// loadAction checks one action of def and returns it with its `when`
+// compiled and its firing-cap key. An expression rule's `when` is checked
+// against the rule's path as its conditions are. On a refusal it returns the
+// position inside the action (such as `.when[0]`), empty for the action
+// itself, and the cause.
+func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, string, error) {
 	notDecoded := func(cause string) (loadedAction, string, error) {
 		return loadedAction{}, "", fmt.Errorf("%s: build the action by decoding its JSON", cause)
 	}
@@ -258,11 +265,16 @@ func loadAction(ruleID string, a Action, handlers Handlers) (loadedAction, strin
 		if err := checkConditionField(decoded.When[i].Field); err != nil {
 			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 		}
+		if def.Type == ruleTypeExpression {
+			if err := checkConditionPath(def.Entity.Pattern != "", decoded.When[i]); err != nil {
+				return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
+			}
+		}
 		if err := expression.Compile(decoded.When[i : i+1]); err != nil {
 			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 		}
 	}
-	key, err := capKey(ruleID, decoded)
+	key, err := capKey(def.ID, decoded)
 	if err != nil {
 		return loadedAction{}, "", err
 	}

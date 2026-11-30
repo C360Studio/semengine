@@ -512,13 +512,10 @@ func TestRecoveryNotHeld(t *testing.T) {
 }
 
 // Requirement: rule-firing/"A capped action is reported", "A second rule
-// reacts", against a real graph-ingest. The test declares the predicate, as
-// the rule processor's registration does.
+// reacts", against a real graph-ingest. The test does not declare the cap
+// predicate: the vocabulary package does.
 func TestCapFactFiresSecondRule(t *testing.T) {
 	declareTestPredicates()
-	restore := vocabulary.SnapshotRegistry()
-	t.Cleanup(restore)
-	vocabulary.Register(capFactPredicate)
 	stack := startGraphStack(t)
 	_, err := stack.client.CreateKeyValueBucket(t.Context(), ruleStateConfig)
 	require.NoError(t, err)
@@ -564,7 +561,7 @@ func TestCapFactFiresSecondRule(t *testing.T) {
 	}
 	assert.Equal(t, []string{"steer"}, steps.take(), "the second entry is skipped at the cap")
 	assert.InDelta(t, 1, f.counter(t, cappedTotal, map[string]string{"rule_id": "capper", "action_type": stepType}), 0)
-	facts := stack.statementsOf(t, id, capFactPredicate)
+	facts := stack.statementsOf(t, id, vocabulary.RuleActionCapped)
 	require.Len(t, facts, 1)
 	assert.Equal(t, "capper:steer", facts[0].Object)
 	assert.Equal(t, "rule_engine", facts[0].Source)

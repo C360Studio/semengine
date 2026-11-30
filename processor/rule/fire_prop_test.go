@@ -15,6 +15,7 @@ import (
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/processor/rule/expression"
+	"github.com/c360studio/semengine/vocabulary"
 )
 
 // Requirements: rule-firing/"The gates run in one order", "Cooldown holds back
@@ -304,7 +305,7 @@ func checkFireHistory(t failer, m modelRule, ops []modelOp) modelSeen {
 		}
 		for _, capKey := range want.facts {
 			wantFacts = append(wantFacts, tripleCall{verb: "add", ruleID: "model", subject: entities[op.entity],
-				predicate: capFactPredicate, object: "model:" + capKey})
+				predicate: vocabulary.RuleActionCapped, object: "model:" + capKey})
 		}
 		if writes := triples.writes(); !slices.Equal(writes, wantFacts) {
 			t.Fatalf("%s: cap facts written %v, model %v", where, writes, wantFacts)

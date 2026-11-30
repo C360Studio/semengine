@@ -34,7 +34,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 ## 3. Unit B: bucket, key, save, lifecycle, binder
 
 - [ ] 3.1 `graph.BucketRuleState` and its catalog row (D6). Premises: `graph/constants.go`, `graph/kvcatalog/kvcatalog.go:160-195`.
-  Check: a `TestCheckGenericWrite` row refusing `RULE_STATE`; `TestKVCatalog` lists it.
+  Check: a `TestCheckGenericWrite` row refusing `RULE_STATE`; `TestKVCatalog_DeclaredPolicies` and
+  `TestKVCatalog_EveryRowValidates` (`graph/kvcatalog/kvcatalog_test.go:111`, `:99`) cover the row.
 - [ ] 3.2 Per-pack keys and the conflict-refusing save (D6a, D7). Premises: `state_tracker.go:93`, `:110`, `:122-176`;
   `evaluation.go:174-193`; `natsclient/kv.go:227`, `:250`. Check: `TestStateTracker` (two packs, one rule ID),
   `TestStateTrackerRefusesChangedRecord`, PR 7's evaluation tests pass.
@@ -42,7 +43,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   assigned only when built), `Stop`, Health, DataFlow, binder methods (D2, D10). Premises: `component/lifecycle_type.go:26`;
   `executor.go:18-80`; `kv_writer.go:37`; `triple_writer.go:45`; pin `publisher.go:26-77`; `service/rule_pack_bind.go:16-20`;
   PR 4 `notes/2.5.md:20-24`. Check: the lifecycle suite (integration, `natsfixture.Open`), `TestStartRefusesContractsWithoutReconciler`,
-  `TestStartFailsWithoutBucket`, `TestSetPredicateReconciler`, `TestPublisherRoutesByPort`; `task verify`.
+  `TestStartFailsWithoutBucket` (connection closed between construction and `Start`), `TestSetPredicateReconciler`,
+  `TestPublisherRoutesByPort`; `task verify`.
 
 ## 4. Unit C: metrics, status, predicate, docs
 
@@ -52,12 +54,13 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   Premises: `vocabulary/lifecycle.go:16-26`; `fire_test.go:783`; `evaluate_integration_test.go:427`. Check:
   `TestCapPredicateDeclared`, `TestCapReported` (refused write case).
 - [ ] 4.3 Docs: `processor/rule/README.md`, `docs/configuration.md`, `docs/operations.md` rewritten from the pin to
-  what exists; `doc.go:112-116`; `service/doc.go:293`; `docs/repository-map.md:95`; ADR-110 and ADR-111 amendment lines;
-  ledger rows (`docs/admission-ledger.yaml:5305`, kvcatalog's, three doc rows). Check: `task docs:check`, `task ledger:diff
-  -- processor/rule`.
+  what exists; `processor/rule/docs/state-tracking.md` for D6-D8 (the key at `:44` and `:246`, the declared predicate
+  at `:164-165`, the save at `:199`); `doc.go:112-116`; `service/doc.go:293`; `docs/repository-map.md:95`; ADR-110
+  and ADR-111 amendment lines; ledger rows (`docs/admission-ledger.yaml:5305`, kvcatalog's, three doc rows). Check:
+  `task docs:check`, `task ledger:diff -- processor/rule`.
 - [ ] 4.4 Forwards, as comments: #788 (drain proof; message keys and ports admitted; unreadable metric; semteams'
   message-path tests; semboids needs PR 12's controls), #789 (entity rules admitted; semteams' two evaluator tests;
-  PR 10's keys), #791 (semboids' controls), #68 and #196 (sites adopted), #141 (`RULE_STATE` joins). Check: comment URLs
+  PR 10's keys), #791 (semboids' controls), #68 and #196 (sites adopted). Check: comment URLs
   in the PR body.
 
 ## 5. Land

@@ -5,10 +5,9 @@
 ### Requirement: A capped action is reported
 
 Each skip at the cap SHALL increase `semengine_rule_action_capped_total` and log a warning naming rule, cap key, key,
-count and cap. With triple writes on and a key that is an entity ID, the first skip for a rule, cap key and entity
-SHALL add one `rule.action.capped` statement naming the rule and cap key, and later skips none; else the warning SHALL
-say why. The `vocabulary` package SHALL declare `rule.action.capped`, so no program declares it. A failed write SHALL
-be logged, counted as a `cap_fact` failure and tried at the next skip.
+count and cap. With triple writes on and an entity-ID key, the first skip per rule, cap key and entity SHALL add one
+`rule.action.capped` statement, which the `vocabulary` package declares; later skips add none, and otherwise the
+warning says why. A failed write SHALL be logged, counted as `cap_fact` and retried at the next skip.
 
 #### Scenario: A second rule reacts
 

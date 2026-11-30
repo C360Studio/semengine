@@ -69,11 +69,12 @@ owner-only writes and history 1, and `kvcatalog.CheckGenericWrite` SHALL refuse 
 ### Requirement: A save does not overwrite a record changed since it was read
 
 A save SHALL be written only at the revision the evaluation read (a create when it read none). A save that finds the
-record changed SHALL write nothing and return an error classified as a conflict, leaving the record the other writer
+record changed SHALL write nothing and return an error that matches `errs.ErrRevisionMismatch`, is classified invalid
+and for which `natsclient.IsKVConflictError` holds, never classified transient, leaving the record the other writer
 saved.
 
 #### Scenario: Another writer saved first
 
 - **WHEN** an evaluation reads a record, another writer saves it, and the evaluation then saves
-- **THEN** the evaluation returns a conflict error, and the stored record is the other writer's
+- **THEN** the evaluation returns that error, it is not transient, and the stored record is the other writer's
 - **AND** the test that verifies this is `TestStateTrackerRefusesChangedRecord`

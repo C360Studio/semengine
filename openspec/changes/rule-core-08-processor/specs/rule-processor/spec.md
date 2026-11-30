@@ -25,8 +25,7 @@ lifecycle actions on; without one, off.
 
 Construction SHALL refuse, classified invalid and naming the key, a configuration key the processor does not define,
 `message_cache`, `buffer_window_size`, `alert_cooldown_period` and `consumer` included. It SHALL refuse a missing or
-invalid `pack_id`, a `projection_contracts` of null, and data after the configuration object. The port declarer
-SHALL refuse what construction refuses.
+invalid `pack_id`, a `projection_contracts` of null, and data after the configuration object.
 
 #### Scenario: A dead key
 
@@ -34,23 +33,36 @@ SHALL refuse what construction refuses.
 - **THEN** construction and the port declarer both fail naming `buffer_window_size`
 - **AND** the test that verifies this is `TestConfigRefusesUnknownKeys`
 
+### Requirement: The port declarer refuses what the raw configuration shows
+
+The port declarer SHALL refuse what construction refuses from the raw configuration alone (an unknown key, a missing
+or invalid `pack_id`, a null `projection_contracts`, data after the object, an input port), doing no I/O; reading rules
+files is construction's alone.
+
+#### Scenario: The declarer and construction agree
+
+- **WHEN** a configuration with an unknown key, or with an input port, is given to the port declarer and to construction
+- **THEN** both refuse it, naming the same key or port, and the declarer reads no rules file
+- **AND** the test that verifies this is `TestDeclarePortsMatchesConstruction`
+
 ### Requirement: Construction loads every rule or refuses
 
 Construction SHALL read each rules file once, an array or one object, decode each rule with `DecodeDefinition`
-naming its file or `inline_rules[<i>]` as source, derive the pack's projection contracts once, and `Load` every rule,
-disabled ones included. The first refusal SHALL fail construction naming rule, source, position and cause. No rule
-SHALL be skipped. Disabled rules SHALL be held and never given to an input.
+naming as source its file, `<path>[<i>]` for an array element, or `inline_rules[<i>]`, derive the pack's projection
+contracts once, and `Load` every rule, disabled ones included. The first refusal SHALL fail construction naming rule,
+source, position and cause. No rule SHALL be skipped. Disabled rules SHALL be held and never given to an input.
 
 #### Scenario: A broken rule in a file
 
-- **WHEN** the second rule of a rules file has an unknown action type
-- **THEN** construction fails naming the rule, the file and `on_enter[0]`
+- **WHEN** a rules file holds two disabled rules and the second has an unknown action type
+- **THEN** construction fails naming the rule, `<path>[1]` and `on_enter[0]`
 - **AND** the test that verifies this is `TestConstructionLoadsOrRefuses`
 
 ### Requirement: Nothing is accepted that cannot run
 
 While the processor reads no input, construction SHALL refuse an input port, naming the port and its kind, and an
-enabled expression rule, naming the rule and its source and saying no input feeds it.
+enabled expression rule, naming the rule and its source and saying no input feeds it. The rule check SHALL run after
+every rule has loaded, so a rule `Load` refuses fails construction for that refusal.
 
 #### Scenario: An enabled message rule
 
@@ -113,11 +125,12 @@ executor and register nothing under the executor's keys.
 
 ### Requirement: Status reports the loaded rules
 
-`DebugStatus` SHALL return the number of rules loaded and the number enabled, and SHALL never wait on `Start` or
-`Stop`.
+`DebugStatus` SHALL return the number of rules loaded and the number enabled, both fixed at construction, and SHALL
+never wait on `Start` or `Stop`.
 
-#### Scenario: Status during Start
+#### Scenario: Status across the lifecycle
 
-- **WHEN** `DebugStatus` is called while `Start` waits on the bucket
-- **THEN** it returns at once
+- **WHEN** `DebugStatus` is called before `Start`, after `Start` and after `Stop` on a processor built with two
+  disabled rules
+- **THEN** each call reports two rules loaded and none enabled
 - **AND** the test that verifies this is `TestDebugStatus`

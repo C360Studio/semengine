@@ -1,9 +1,9 @@
 # Design: rule-core-08-processor
 
 Pin: SemStreams `8b99efe9`, `processor/rule/`. Inventory `inventory.md` (base 3aeca344). Givens: split plan PR 8
-corrections (`split.md:84-91`), target shape § 2 and "PRs 2, 8", PR 2 D1/D3/D7, PR 3-7 forwards (inventory § 14), the six
-obligations on #787, ADR-108, 109, 113, 095, 094, 110 (Q1 ruled), 111. Readers: a cross-provider judge first
-(task 1.2; #9 comment 7256403168). Spec deltas: `rule-processor` (new), `rule-state`, `rule-firing` (modified).
+corrections (`split.md:62-71`), target shape § 2 and "PRs 2, 8", PR 2 D1/D3/D7, PR 3-7 forwards (inventory § 14), the
+six obligations on #787, ADR-108, 109, 113, 095, 094, 110 (Q1 ruled), 111. Readers: a cross-provider judge first (task
+1.2; #9 comment 7256403168). Spec deltas: `rule-processor` (new), `rule-state`, `rule-firing` (modified).
 
 ## Context
 
@@ -52,11 +52,14 @@ handler held mid-message. A test-only input here would be a back door. Proof: th
 `Observe` adapter (shared failed-start check; cleanup cannot fail), `TestConstructionRefusesWhatCannotRun`,
 `TestStartRefusesContractsWithoutReconciler`, `TestStartFailsWithoutBucket`.
 
-**D3. Registration (owner decision; target shape § 2; `split.md:84`).** (a, recommended) `Register(registry)` and
+**D3. Registration (owner decision; target shape § 2; `split.md:62`).** (a, recommended) `Register(registry)` and
 `RegisterWith(registry, Extensions{Handlers, LifecycleManager})`, each one `Registry.Register(Registration)` with
 schema and `DeclarePorts` (precedent `RegisterWithEmbedder`, `graph-embedding/component.go:230`). `RegisterWith`
 copies the map and refuses at registration what `NewHandlers` refuses. A manager turns `HandlerConfig.LifecycleActions`
-on; none leaves it off, so `Load` refuses lifecycle actions naming the rule. No `component.Metadata`, no setters.
+on; none leaves it off, so `Load` refuses a rule with a lifecycle action, naming it (`builtin.go:106-109`). A condition
+or `when` on `$entity.lifecycle.*` is not refused (`load.go:214-217`) and, with no manager, reads nothing
+(`lifecycle_substitution.go:133-136`): filed as #813; unreachable until PRs 9-10 admit enabled rules (D2). No
+`component.Metadata`, no setters.
 (b) a one-time setter for the manager after construction (ruling item 6 forbids setters). (c) a provider function,
 which works until it is called early. Seam: semboids and semteams create the manager before registering (inventory
 § 12a). Proof: `TestRegisterWith`, `TestLifecycleRuleNeedsManager`.
@@ -68,32 +71,47 @@ are refused as unknown, and so are PR 10's (`entity_watch_buckets`, `debounce_de
 `startup_interval_ms`) until PR 10 adds them with their readers. Defaults: the `graph_mutations` output only. The
 `control_commands` default goes (F19). The `pack_id` doc loses the graph-event identity (F20). The schema test checks
 properties directly, so no new module. (b) accept PR 10's keys now, parsed and unread: phantom config. Proof:
-`TestConfigRefusesUnknownKeys` (each dead key, one PR 10 key, a misspelling), `TestDeclarePortsMatchesConstruction`.
+`TestConfigRefusesUnknownKeys` (each dead key, one PR 10 key, a misspelling), `TestDeclarePortsMatchesConstruction`. The
+port declarer is pure (`component/registry.go:23-29`): it refuses what the raw configuration alone shows (keys,
+`pack_id`, a null `projection_contracts`, trailing data, an input port) and reads no file.
 
-**D5. Loading at construction (owner decision; ADR-108 D3d; PR 2 D3).** Construction refuses no NATS client and a bad
-`pack_id`. It reads each rules file once: a `[` first means an array, else one object. Each element goes through
-`DecodeDefinition` with source the path, and each `inline_rules[<i>]` with that source (F2). It derives the contracts
-once (`projectionContracts`), builds the set (`newHandlers`) and `Load`s every rule. The first refusal fails
-construction, naming rule, source, position and cause (F10). `PreflightProjectionMutations` returns nil; construction
-did the work (F3). Disabled rules (#787 item 5): (a, recommended) the processor keeps every loaded rule and hands its
-inputs only the enabled ones, as the pin does (P3); status counts both. (b) the evaluation returns "nothing ran" for a
-disabled rule: one home for every caller but cron. Proof: `TestConstructionLoadsOrRefuses`, `TestRulesFilesReadOnce`.
+**D5. Loading at construction (owner decision; ADR-108 D3d; PR 2 D3).** The factory reads files although
+`component/registry.go:19` puts I/O in `Start`. PR 2 D3 has a refused rule fail construction, ADR-108 D3(d) checks
+configuration once at construction, and a rules file is local configuration, not a connection. Construction refuses no
+NATS client and a bad `pack_id`. It reads each rules file once: a `[` first means an array, each element with source
+`<path>[<i>]`, else one object with source the path. Each `inline_rules[<i>]` has that source. All go through
+`DecodeDefinition` (F2). It derives the contracts once (`projectionContracts`), builds the set (`newHandlers`) and
+`Load`s every rule, disabled ones included. Only then does D2's no-input refusal run, so a broken rule is named for its
+own refusal. The first refusal fails construction, naming rule, source, position and cause (F10).
+`PreflightProjectionMutations` returns nil; construction did the work (F3). Disabled rules (#787 item 5): (a,
+recommended) the processor keeps every loaded rule and hands its inputs only the enabled ones, as the pin does (P3);
+status counts both. (b) the evaluation returns "nothing ran" for a disabled rule: one home for every caller but cron.
+Proof: `TestConstructionLoadsOrRefuses`, `TestRulesFilesReadOnce`.
 
-**D6. `RULE_STATE`'s row and its save (owner decision; PR 3, 5 forwards; ADR-110 Q1; #787 item 3).** A catalog row
-`graph.BucketRuleState` with owner "rule processor", operational class, no lifecycle retention, owner-only, history 1.
-`Start` acquires it with `EnsureCatalogBucket`. `update_kv` is then refused on it (ADR-110 D1). The record keeps
-`FireState`.
+**D6. `RULE_STATE`'s row and its save (owner decision; PR 3, 5 forwards; ADR-110 D2 and Q1; #787 item 3).** A catalog
+row `graph.BucketRuleState`: owner "rule processor", `ClassOperational`, `RetentionNoLifecycle`, `WriteOwnerOnly`,
+`PostureOwnerCreates`, history 1. `RetentionNoLifecycle` strips a TTL or binding size found on the bucket at
+acquisition or fails it, as every owned row does (`natsclient/kvspec.go:85-88`). `RetentionNoLifecycleStrict`
+(`:92-104`) refuses instead and is kept for create-once identity. `Start` acquires the row with `EnsureCatalogBucket`;
+`update_kv` is then refused on it (ADR-110 D1). The record keeps `FireState`.
 
-- (a, recommended) Ruled Q1 binds the read-then-save. The save becomes a write at the revision the evaluation read: a
-  create when it read none. A save that finds the record changed is not written and returns an error classified as a
-  conflict. The actions have run; the other writer's record stands. With one writer per key (keyed dispatch) this
-  never happens in one process. A second process on the same pack is loud instead of silently overwritten.
+- (a, recommended) a caller-fenced write. Ruled Q1 makes ADR-110 Decision 2 bind the evaluation's read-then-save.
+  Decision 2 names `UpdateWithRetryRead` for a read-modify-write and `Update` for a caller-fenced write
+  (`docs/adr/110-write-seam.md:86-92`). Consequences (`:193-194`) require a hand-rolled compare-and-set to say why.
+  Why not the retry: the actions run between the read and the save, and a retry would decide again from a newer record
+  that the actions never saw, without running them, so the save would no longer describe what ran. The save is `Update`
+  at the revision the evaluation read, or `Create` when it read none. A record changed meanwhile is not written. The
+  error matches `errs.ErrRevisionMismatch`, class invalid, and `natsclient.IsKVConflictError` holds for it. It is never
+  transient, so PR 9's settlement does not redeliver and run the actions again. The other writer's record stands. One
+  writer per key in a process (keyed dispatch) never meets this; a second process on the same pack is loud, not
+  overwritten.
 - (b) owner-only, keep the plain save: ADR-110 Q1 waived for this bucket (owner).
 - (c) an open row: kept forever, but `update_kv` can rewrite caps and cooldowns.
 - (d) no row, as at the pin (F15).
 
-Issue #141 gains `RULE_STATE` under (a). Proof: `TestCheckGenericWrite` row, `TestStateTrackerRefusesChangedRecord`,
-`TestEvaluatorSaveFailure` unchanged.
+Proof: a `TestCheckGenericWrite` row, `TestStateTrackerRefusesChangedRecord`, `TestEvaluatorSaveFailure` still
+passing, `TestStartFailsWithoutBucket` (the NATS connection closed between construction and `Start`, as when the
+server goes away during boot).
 
 **D7. Records per pack (owner decision; F16).** (a, recommended) keys `<pack ID>.<rule ID>.<entity key>`. The tracker
 is built with its pack, and `DeleteAllForEntity` deletes only its own pack's records. (b) refuse, at composition, two
@@ -122,12 +140,12 @@ The executor gets the same registry. PR 8 registers nothing under `rule`/`action
 - `sync.Once` and `MustRegister` (F11; #68 site).
 
 Moved with their writers: the seven message-path collectors (PR 9), debounce (PR 10), and the unreadable-payload metric
-(PR 6 D7) to PR 9, the first caller of `matchMessage` (`message_match.go:44`).
+(PR 6 D7) to PR 9, the first caller of `matchMessage` (`message_match.go:24`; its shortcut note at `:44`).
 
 `GetRuleMetrics` goes, no reader (F8), and with it the per-rule subject list (PR 6 F2) and the `events_published` key.
-`DebugStatus` returns `{rules_loaded, rules_enabled}` and never waits on `Start` or `Stop`. Proof:
-`TestMetricsTwoPacksOneRegistry` (both construct; one series each; executor keys once), `TestNoGlobalRegistration`,
-`TestDebugStatus`.
+`DebugStatus` returns `{rules_loaded, rules_enabled}`, both fixed at construction, and never waits on `Start` or `Stop`.
+Proof: `TestMetricsTwoPacksOneRegistry` (both construct; one series each; executor keys once),
+`TestNoGlobalRegistration`, `TestDebugStatus` (before `Start`, after `Start`, after `Stop`).
 
 **D10. Surface (owner decision).** Exported: `Register`, `RegisterWith`, `Extensions`, `DeclarePorts`, `Processor`
 (its methods are the shell's and the binder's). Unexported: the constructor (the split plan's optional finding: one,
@@ -136,9 +154,18 @@ second call and a call after `Start`. Not carried: setters, `Meta` (F6, F7), the
 govern mints, none here), the logger default (F18). Other option: export `Config` and `NewConfig` (readers: tests;
 semteams' hot-reload test is PR 12's).
 
-**D11. Tests and forwards.** Carried and moved tests per inventory § 1, rewritten to the harness rules on `natsfixture`.
-semteams' two evaluator tests and four in-process action tests need an input; they drive the processor at PR 9 or 10
-(#787 item 6 → #789, #788). The semboids runtime-control gap goes to #788 and #791 and to the owner (Open Questions).
+**D11. Tests and forwards (owner decision; follows D2).** Carried and moved tests per inventory § 1, rewritten to the
+harness rules on `natsfixture`. Three accepted commitments move with D2(a), as each needs an input:
+
+- PR 4's four semteams action tests ("move to processor tests on NATS once PR 8 lands", archive
+  `2026-11-28-rule-core-04-graph-actions/proposal.md:35`) and PR 7's two evaluator tests
+  (`2026-11-30-rule-core-07-evaluator/proposal.md:54`; #787 item 6) drive the processor at PR 9 or 10 (#788, #789).
+- PR 6 D7's metric per rule and payload type (`2026-11-27-rule-core-06-expression-rules/design.md:102`) goes to PR 9
+  (D9).
+- The drain proof goes to PR 9 (D2).
+
+PR 3's bucket-ADR forward (`2026-11-26-rule-core-03-context/design.md:118`) is answered by amendment lines (Open
+Questions). The semboids runtime-control gap goes to #788, #791 and the owner.
 
 ## Risks / Trade-offs
 
@@ -146,18 +173,22 @@ semteams' two evaluator tests and four in-process action tests need an input; th
 - A lost save race is reported, not merged (D6a).
 - D7 changes `rule-state`'s key requirement.
 - D8 changes PR 7's accepted forward.
-- A removed rule's records are never reclaimed (ADR-111, open).
+- Reclaiming a removed rule's records is not decided here (PR 3's cleanup forward): it stays with ADR-111's open
+  reclaim question and #24. Deleting an entity's records is PR 10's.
 
 ## Migration Plan
 
 semboids: create the lifecycle manager before registering, `RegisterWith` with it, drop `Dependencies.LifecycleManager`.
-semteams: the same, plus `publish_agent` in `Handlers`, and keep `ConfigureRulePackMutations`. No stored-state migration.
-Merge order: no overlapping PR. A #811 fix, if separate, touches `doc.go` too; whichever merges second merges `origin/main`.
+semteams: the same, plus `publish_agent` in `Handlers`, and keep `ConfigureRulePackMutations`. No stored-state
+migration. Merge order: no overlapping PR. A #811 fix, if separate, touches `doc.go` too; whichever merges second merges
+`origin/main`.
 
 ## Open Questions
 
 - **semboids' runtime controls (owner).** It asserts three runtime-config methods on every boot, so it boots only from
   PR 12, not PR 9 as the plan says. Recommended: PR 9's design says so plainly, and semboids either keeps its controls
   until PR 12 or binds them only when present.
-- **ADR records.** Recommended: amendment lines on ADR-110 (RULE_STATE row; Q1 binds its save) and ADR-111 (Q2
-  answered for rule state), not a new ADR.
+- **ADR records (owner; proposal bullet).** PR 3 forwarded a bucket ADR. Recommended: amendment lines on ADR-110 (the
+  `RULE_STATE` row; Q1 binds its save; why a caller-fenced `Update`, D6) and ADR-111 (Question 2 answered for rule
+  state, which `docs/adr/111-durable-execution-primitive.md:184` leaves to #24; reclaim stays there), not a new ADR.
+  Other option: a new ADR for rule state.

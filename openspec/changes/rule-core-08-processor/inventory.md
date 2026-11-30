@@ -48,12 +48,13 @@ whose other halves are PRs 9-12's or dropped. Docs that come with PR 8 (`split.m
 
 ## 2. Pin probe (local commands; scratch copy)
 
-- `go test -count=1 -race -cpu 1 -run '^(TestDefaultPortsResolve|TestCreateRuleProcessor|TestHealthAndDataFlowAreRaceFree|
+- `go test -count=1 -race -cpu 1 -run
+  '^(TestDefaultPortsResolve|TestCreateRuleProcessor|TestHealthAndDataFlowAreRaceFree|
   TestRuleLifecycle|TestInitializeStateTracker|TestRuleProcessorSchema|TestRuleProcessor_DebugStatus|TestStatus_|
   TestConfig_DebounceDelayMs|TestStartupWait|TestFactoryAppliesStartupWaitBudget|TestGraphStateContract|
   TestRuleReadinessCompletion|TestRuleRuntimeCompletion|TestRuleStopDeadline|TestRuleMessageCacheOneGuard|
-  TestRuleManagedWatcherSpawn)' ./processor/rule/`: ok. The same with `-count=5 -cpu 1 -shuffle=on`: ok; `-v` counts
-  48 top-level passes, seed 1796023646037401000.
+  TestRuleManagedWatcherSpawn)' ./processor/rule/`: ok. The same with `-count=5 -cpu 1 -shuffle=on`: ok; `-v` counts 48
+  top-level passes, seed 1796023646037401000.
 - Lifecycle suite at the pin: `go test -tags integration -race -cpu 1 -run '^(TestIntegration_RuleStandardLifecycle|
   TestIntegration_Factory|TestIntegration_MultipleFactoryTypes)' ./processor/rule/`: all pass (the pin's own
   `lifecycletest`; main's suite was not run against the pin).
@@ -120,8 +121,8 @@ whose other halves are PRs 9-12's or dropped. Docs that come with PR 8 (`split.m
   (`ConfigureRulePackMutations`); `service/component_manager.go:291` (rule-processor boot-failure wording);
   `service/component_manager_http.go:512` (`DebugStatusProvider` reader).
 - Ledger: `docs/admission-ledger.yaml:5305` (`processor/rule`); doc rows `:5210`, `:5230`, `:5252`, `:5277`.
-- Accepted commitments: split plan PR 8 corrections (`split.md:84-91`); "Proofs this plan changes" (drain re-proved
-  by PRs 8 and 9, `design.md:99-101`); target shape § 2 (executor built once in `Start`; `SetPredicateReconciler`
+- Accepted commitments: split plan PR 8 corrections (`split.md:62-71`); "Proofs this plan changes" (drain re-proved
+  by PRs 8 and 9, `design.md:103-106`); target shape § 2 (executor built once in `Start`; `SetPredicateReconciler`
   kept), "PRs 2, 8" (refused rule fails boot), "PR 8" (manager at registration; one constructor); PR 2 D1 (loader,
   `schema.go`, `status.go` moved here), D3 (PR 8 fails construction on a refusal), D7 (enabled cron refused); PR 3
   forward (bucket, row, ADR, cleanup, ADR-110 D7); PR 4 D3 and its notes 2.5 (set `executorDeps.triples` only when
@@ -142,6 +143,7 @@ whose other halves are PRs 9-12's or dropped. Docs that come with PR 8 (`split.m
 | `ProjectionBindings`, `PreflightProjectionMutations`, `SetPredicateReconciler` | `processor.go:443-486` | via `service.ConfigureRulePackMutations` | plumbing: `service/rule_pack_bind.go:16-20` |
 | `DebugStatus` | `processor.go:1475` | — | `service/component_manager_http.go:512` |
 | `DeclarePorts` | `factory.go:31` | — | precedent `processor/graph-embedding/component.go:253` |
+| `Processor` (type) | `factory.go:109` (returned as `component.Discoverable`) | semteams test `cmd/semteams/rule_hot_reload_integration_test.go:66` (`*rulepkg.Processor`; PR 12's) | exported as every component's type is (graph-embedding's `Component`); D10's other option unexports it |
 | `NewProcessor`, `NewProcessorWithMetrics`, `CreateRuleProcessor`, `NewConfig`, `Config.Validate`, `Status` | tests; `factory.go` | semteams test `cmd/semteams/rule_hot_reload_integration_test.go:68` (`NewConfig`, PR 12) | not carried exported (D10) |
 | `Set*` setters, `Meta`, `GetRuleMetrics` | factory; tests | 0 | dropped (ruling item 6; no reader) |
 | New: `graph.BucketRuleState` and its catalog row | — | operators | `rule-state` delta |
@@ -184,6 +186,8 @@ Searched: `grep -l -i -e 'processor/rule' -e 'rule-processor' -e 'rule processor
 - **ADR-112** (main): no statement here about nats.go timing.
 - Later PRs: 079, 066, 083, 088 (PR 10); 031 (PR 11). Not ported: 076 decisions 1-3, 5 (decision 1); 039, 045, 046,
   053, 055, 056, 026, 028 (Q15 or agentic). 040, 054, 060, 098: name the processor in passing; not binding here.
+  041 (PRs 1, 6, 7), 047 and 049 (PR 5), 048 (PR 3): carried and kept by those PRs; PR 8's files decide nothing they
+  record.
 
 ## 9. Open issues against `processor/rule`
 
@@ -199,7 +203,8 @@ Queries: `gh issue list --state open --search "<q>" --limit 200` for `rule`, `pr
 - #195: names `processor/rule` (natsfixture.Open); PR 8's integration tests use it.
 - #68: does not name the package but applies (`metrics.go:74` — `ruleMetricsOnce sync.Once`).
 - #350 (projection constraints; untouched); #703 (PR 14); #714 (PR 13); #704, #24, #9 (decisions, epics).
-- #141 (`UpdateWithRetryRead` adoption list): does not name `RULE_STATE`; D6 decides whether it joins.
+- #141 (`UpdateWithRetryRead` adoption list): does not name `RULE_STATE`; under D6(a) the save is a caller-fenced
+  `Update`, not the retry, so `RULE_STATE` does not join it.
 - Name the word, not the package: #730, #712, #110, #109, #635, #108, #802, #780, #779, #155, #554, #487, #798,
   #630, #502, #771, #806, #111, #750, #765, #641, #300, #477, #536, #270, #535, #734, #134, #285, #775, #781, #614.
 
@@ -273,11 +278,14 @@ Who carries it: semboids and semteams composition roots and their tests; any pro
    `ConfigureRulePackMutations` before `StartAll`; (d) entity keys are refused until PR 10 (semteams); (e) nothing
    fires in PR 8; (f) semboids binds a runtime-control interface (`internal/api/controls.go:7-11`) on every boot
    (`cmd/semboids/main.go:407-409`) that only PR 12's methods satisfy.
-2. If they do nothing: (a) a `lifecycle_*` rule is refused at construction, naming the rule (semboids'
-   `predator-cull`); (b) a compile error; (c) `Start` fails naming the pack; (d) construction fails naming the key;
-   (e) silent unless refused (D2); (f) construction fails "rule-processor does not implement application rule
-   control" (`componentregistry/register.go:59-62`) until PR 12, not PR 9 as the plan says.
-3. Where they find out: (a) boot error; (b) compile error; (c) boot error; (d) boot error; (e) doc at best, unless
+2. If they do nothing: (a) a rule with a lifecycle action is refused at construction, naming the rule (semboids'
+   `predator-cull`; `builtin.go:106-109`); a condition or `when` on `$entity.lifecycle.*` is not refused
+   (`load.go:214-217`) and, with no manager, reads nothing (`lifecycle_substitution.go:133-136`), filed as #813; (b) a
+   compile error; (c) `Start` fails naming the pack; (d) construction fails naming the key; (e) silent unless refused
+   (D2); (f) construction fails "rule-processor does not implement application rule control"
+   (`componentregistry/register.go:59-62`) until PR 12, not PR 9 as the plan says.
+3. Where they find out: (a) boot error for a lifecycle action; nowhere for a lifecycle condition (#813;
+   unreachable until PRs 9-10, D2); (b) compile error; (c) boot error; (d) boot error; (e) doc at best, unless
    refused; (f) boot error.
 4. What they should have to know: nothing silent. The gap is (e): an enabled rule that nothing feeds. Items (a)-(d)
    are loud and named.
@@ -293,16 +301,17 @@ No capability boundary moves. The processor is admitted with the package (Q15, D
   (`test/contract/research_loop_budget_test.go:470-508`, `autoresearch_reply_integration_test.go:176`) drive entity
   evaluations: they move to PR 10 (#789), D11.
 - PR 2: file loader, `schema.go`, `status.go` (D4, D5, D9); fail construction on a refusal (D5); `gojsonschema` or
-  another check (D4). PR 3: bucket, row, ADR, cleanup, ADR-110 D7 (D6, D7). PR 4: publisher with port routing, the
-  triple writer, the executor once in `Start`, `events_published` (D2, D9); semteams' four in-process action tests move
-  to the processor (D11: PRs 9-10, as they need an input). PR 5: contracts once (D5); the manager's switch (D3); the
-  KV writer (D2); its moved tests (§ 1); owner-only rows (D6); an empty literal `phase` at load (optional; not taken).
-  PR 6: the unreadable metric (D9: to PR 9, the first caller of the match); status loses the subject list (D9). Split
-  plan: drain proof with PR 9 (D2).
+  another check (D4). PR 3: bucket, row and ADR-110 D7 (D6, D7); the bucket ADR (amendment lines, design Open
+  Questions); cleanup: deleting an entity's records is PR 10's, and reclaiming a removed rule's records is not decided
+  here (ADR-111, #24). PR 4: publisher with port routing, the triple writer, the executor once in `Start`,
+  `events_published` (D2, D9); semteams' four in-process action tests move to the processor (D11: PRs 9-10, as they need
+  an input). PR 5: contracts once (D5); the manager's switch (D3); the KV writer (D2); its moved tests (§ 1); owner-only
+  rows (D6); an empty literal `phase` at load (optional; not taken). PR 6: the unreadable metric (D9: to PR 9, the first
+  caller of the match); status loses the subject list (D9). Split plan: drain proof with PR 9 (D2).
 
 ## 15. #811's placement
 
-Issue #811 is a `Load` change (`load.go:164`, `:195-212`) with its own proving test, `TestLoadRefuses`. PR 8 does not edit
-`load.go`. No consumer rule has a `$state.` condition (python over `configs/**/*.json`: 91 rules, 0). Its harm needs
-an evaluation, which starts at PR 9. Where it belongs: its own quick change, landed before PR 9 or with it. It is not
-PR 8's.
+Issue #811 is a `Load` change (`load.go:164`, `:195-212`) with its own proving test, `TestLoadRefuses`. PR 8 does not
+edit `load.go`. No consumer rule has a `$state.` condition (python over `configs/**/*.json`: 91 rules, 0). Its harm
+needs an evaluation, which starts at PR 9. Where it belongs: its own quick change, landed before PR 9 or with it. It is
+not PR 8's.

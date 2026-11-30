@@ -9,11 +9,11 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 2. Change
 
-- [ ] 2.1 Tests first, each seen to fail on today's code. `TestLoadRefuses`: a condition on `$state.iteration` fails
+- [x] 2.1 Tests first, each seen to fail on today's code. `TestLoadRefuses`: a condition on `$state.iteration` fails
   naming `conditions[0]`, enabled and disabled. With lifecycle actions off, a condition on `$entity.lifecycle.phase`
   of an entity rule fails naming `conditions[0]`, and a `when` on `$entity.lifecycle.terminal` fails naming
   `on_enter[0].when[0]`. With lifecycle actions on, both load, and a condition on `$entity.lifecycle.phse` fails.
-- [ ] 2.2 `Load` makes those refusals; the docs and the `rule-definitions` scenario say so.
+- [x] 2.2 `Load` makes those refusals; the docs and the `rule-definitions` scenario say so.
 
 ## 3. Land
 

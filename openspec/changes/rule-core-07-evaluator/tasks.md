@@ -63,7 +63,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 4. Unit C: the evaluation over the store
 
-- [ ] 4.1 Tests first, integration on the package's shared NATS server (`natsfixture.Open`):
+- [x] 4.1 Tests first, integration on the package's shared NATS server (`natsfixture.Open`):
   `TestEvaluatorSavesAfterActions` (pin `stateful_integration_test.go`), `TestEvaluatorSavesWhenCancelled` (pin
   `stateful_evaluator_persist_test.go`), `TestEvaluatorSaveFailure` (a handler deletes the bucket; the error returns;
   the test creates the bucket again and the rerun fires again; with a cap of 3 and two attempts saved, the third
@@ -73,9 +73,12 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   over the same bucket, inside the cooldown, evaluates revision 7 as the admitted bootstrap snapshot and on_recovery
   runs once; controls: a live delivery of revision 7 and a bootstrap snapshot of revision 6 run nothing),
   `TestCapFactFiresSecondRule` (graph-ingest; the predicate declared by the test); unit `TestSemboidsPackFires` (#25)
-  and `TestEvaluatorConcurrentKeys` (`-race`).
-- [ ] 4.2 The evaluation (D2, D9): read, record step, `fire`, one bounded detached save (`stateful_evaluator.go:247`),
-  the save error returned; the lifecycle manager from the executor; no logger default, no setters.
+  and `TestEvaluatorConcurrentKeys` (`-race`). Done at 8917bbac: each failed first against a stub `evaluate`, and
+  `TestLoadRefuses`'s `$state.` guard cases (8abe7d13) before `checkGuardState`; the save ordering mutation-checked by
+  hand with one survivor, the save's `Background` root (`notes/4.1.md`, "Seen to fail", "Mutation checks").
+- [x] 4.2 The evaluation (D2, D9): read, record step, `fire`, one bounded detached save (`stateful_evaluator.go:247`),
+  the save error returned; the lifecycle manager from the executor; no logger default, no setters. Done at 8917bbac
+  (`processor/rule/evaluation.go`, `evaluate`); choices in `notes/4.1.md`.
 
 ## 5. Ledger, docs, PR body
 

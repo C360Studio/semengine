@@ -5236,8 +5236,9 @@
   contract: >-
     describes Definition and DecodeDefinition's strict keys, the entity or message path a pattern decides and Load's
     refusal of a condition its path never has, a missing required field as no match, the condition template values
-    the one scan fills and an unresolved one as an error, the built-in action types and their keys, cooldown as checked
-    at load only (a negative one refused), and what Load refuses
+    the one scan fills and an unresolved one as an error, the built-in action types and their keys, cooldown as a
+    duration Load checks (a negative one refused) and the evaluation applies per rule and entity from the stored
+    record, and what Load refuses
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no ${entity.field}, $related.* or pair rules

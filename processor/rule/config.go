@@ -78,6 +78,11 @@ func resolveConfig(raw json.RawMessage) (config, []component.Port, error) {
 		return refuse(err, "decode")
 	}
 	if len(raw) > 0 {
+		// encoding/json keeps the last of two equal keys, so a repeated key
+		// would let one silently override the other.
+		if err := checkNoDuplicateKeys(raw, "config"); err != nil {
+			return refuse(err, "decode")
+		}
 		var keys map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &keys); err != nil {
 			return refuse(err, "decode")

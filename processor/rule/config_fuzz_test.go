@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -33,6 +34,10 @@ func FuzzDeclarePorts(f *testing.F) {
 		`{"pack_id": "p", "entity_watch_buckets": {}}`,
 		`{"pack_id": "p", "rule_files": []}`,
 		`{"PACK_ID": "p"}`,
+		// Refused: a repeated key, at the top and inside a value.
+		`{"pack_id": "p", "pack_id": "q"}`,
+		`{"pack_id": "p", "projection_contracts": [], "projection_contracts": null}`,
+		`{"pack_id": "p", "ports": {"outputs": [], "outputs": []}}`,
 		// Refused: pack_id missing, empty, of two tokens, too long.
 		``,
 		`{}`,
@@ -66,6 +71,9 @@ func FuzzDeclarePorts(f *testing.F) {
 			var keys map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &keys); err != nil || keys == nil {
 				t.Fatalf("DeclarePorts accepted %q, which is not a JSON object", raw)
+			}
+			if top := topLevelKeys(t, raw); len(top) != len(keys) {
+				t.Fatalf("DeclarePorts accepted %q, which repeats a key: %q", raw, top)
 			}
 			for key := range keys {
 				switch key {
@@ -108,4 +116,27 @@ func FuzzDeclarePorts(f *testing.F) {
 			}
 		}
 	})
+}
+
+// topLevelKeys returns every key of the JSON object raw in order, repeats
+// included, read token by token.
+func topLevelKeys(t *testing.T, raw []byte) []string {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		t.Fatalf("%q is not a JSON object: %v", raw, err)
+	}
+	var keys []string
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			t.Fatalf("read a key of %q: %v", raw, err)
+		}
+		keys = append(keys, token.(string))
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			t.Fatalf("read a value of %q: %v", raw, err)
+		}
+	}
+	return keys
 }

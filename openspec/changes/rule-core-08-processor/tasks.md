@@ -25,11 +25,12 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   a misspelling), `TestDeclarePortsMatchesConstruction`, `TestConstructionRefusesWhatCannotRun` (an input port; an
   enabled message rule; an enabled entity rule; a disabled one loads), `TestConstructionLoadsOrRefuses` (array file,
   object file, `inline_rules[1]` source named), `TestRulesFilesReadOnce` (pin `actions_reconcile_test.go:428-445`),
-  `TestRegisterWith`, `TestLifecycleRuleNeedsManager`; the forwarded config and projection tests (inventory § 1).
+  `TestRegisterWith`, `TestLifecycleRuleNeedsManager`; the forwarded config and presence tests (inventory § 1); the
+  binder's forwarded tests go to 3.3.
   Premises: `definition.go:94`, `load.go:65`, `action.go:236-246`, `projection_contracts.go:66`. Check: each failed
   against a stub (`notes/2.2.md`), then passes.
   Done: `processor/rule/processor_test.go` at 2d5f6920; each failed against the stub (`notes/2.2.md`) and passes in
-  `task verify` at 2d5f6920; the binder tests move to task 3.3 (`notes/2.2.md`).
+  `task verify` at 2d5f6920; review fixes (typed nil manager, repeated keys) failed first too (`notes/2.2.md`).
 - [x] 2.3 Config, factory, `Register`, `RegisterWith`, `Extensions`, `DeclarePorts`, the loader (design D3-D5, D10).
   Premises: pin `config.go:18-80`, `factory.go:14-170`, `rule_loader.go:56-147`; `component/registry.go:128`;
   `component/validation.go:183`. Check: 2.2 passes; `task verify`.
@@ -51,7 +52,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `executor.go:18-80`; `kv_writer.go:37`; `triple_writer.go:45`; pin `publisher.go:26-77`; `service/rule_pack_bind.go:16-20`;
   PR 4 `notes/2.5.md:20-24`. Check: the lifecycle suite (integration, `natsfixture.Open`), `TestStartRefusesContractsWithoutReconciler`,
   `TestStartFailsWithoutBucket` (connection closed between construction and `Start`), `TestSetPredicateReconciler`,
-  `TestPublisherRoutesByPort`; `task verify`.
+  `TestPublisherRoutesByPort`; the binder tests forwarded from pin `projection_bindings_test.go` and
+  `projection_derivation_test.go:328-355`, `:413-438`, rewritten (`notes/2.2.md`); `task verify`.
 
 ## 4. Unit C: metrics, status, predicate, docs
 

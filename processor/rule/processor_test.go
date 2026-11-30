@@ -197,6 +197,9 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		{"unknown key", configJSON(t, map[string]any{"rules": map[string]any{}}), []string{`"rules"`}},
 		{"a key in another case", `{"pack_id": "p", "Enable_Graph_Integration": true}`, []string{`"Enable_Graph_Integration"`}},
 		{"null projection_contracts in another case", `{"pack_id": "p", "Projection_Contracts": null}`, []string{`"Projection_Contracts"`}},
+		{"a repeated key", `{"pack_id": "p", "enable_graph_integration": true, "pack_id": "q"}`, []string{`duplicate key "pack_id"`}},
+		{"a repeated key in a port", `{"pack_id": "p", "ports": {"outputs": [{"name": "a", "name": "b",
+		  "config": {"kind": "nats", "subject": "s"}}]}}`, []string{`duplicate key "name"`}},
 		{"input port", configJSON(t, map[string]any{"ports": natsInput}), []string{"zone_events", "nats"}},
 		{"no pack_id", `{"rules_files": []}`, []string{"pack_id"}},
 		{"empty pack_id", `{"pack_id": ""}`, []string{"pack_id"}},
@@ -505,6 +508,14 @@ func TestRegisterWith(t *testing.T) {
 			require.Empty(t, registry.ListFactories())
 		})
 	}
+
+	t.Run("refuses a typed nil manager", func(t *testing.T) {
+		registry := component.NewRegistry()
+		var manager *fakeLifecycleManager
+		err := RegisterWith(registry, Extensions{LifecycleManager: manager})
+		requireRefusal(t, err, "lifecycle manager", "nil")
+		require.Empty(t, registry.ListFactories())
+	})
 
 	t.Run("a manager turns lifecycle actions on", func(t *testing.T) {
 		withManager := func(r *component.Registry) error {

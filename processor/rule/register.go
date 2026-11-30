@@ -3,7 +3,9 @@ package rule
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"reflect"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -36,10 +38,17 @@ func Register(registry *component.Registry) error {
 // RegisterWith registers the rule processor with the product's extensions.
 // It keeps its own copy of ext.Handlers, so a later change to the map changes
 // nothing registered, and refuses, classified invalid and naming the type, a
-// handler NewHandlers refuses, registering nothing. The manager, when given,
-// must exist before registration: the processor's rules are checked against
-// it when the processor is built.
+// handler NewHandlers refuses, registering nothing; it refuses a manager that
+// is a nil pointer the same way. The manager, when given, must exist before
+// registration: the processor's rules are checked against it when the
+// processor is built.
 func RegisterWith(registry *component.Registry, ext Extensions) error {
+	// A nil pointer in the interface would turn lifecycle actions on with no
+	// manager to run them.
+	if ext.LifecycleManager != nil && isNilValue(ext.LifecycleManager) {
+		return errs.WrapInvalid(fmt.Errorf("the lifecycle manager is a nil %T; give a manager or none", ext.LifecycleManager),
+			processorName, "RegisterWith", "lifecycle manager")
+	}
 	product := maps.Clone(ext.Handlers)
 	if _, err := NewHandlers(product, HandlerConfig{}); err != nil {
 		return errs.WrapInvalid(err, processorName, "RegisterWith", "product action handlers")
@@ -68,6 +77,17 @@ func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, er
 		return component.PortConfig{}, err
 	}
 	return component.PortConfigFrom(nil, outputs), nil
+}
+
+// isNilValue reports whether v, a non-nil interface value, holds a nil
+// pointer, map, slice, function or channel.
+func isNilValue(v any) bool {
+	value := reflect.ValueOf(v)
+	switch value.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return value.IsNil()
+	}
+	return false
 }
 
 // newFactory is the rule processor's factory, building with ext, whose

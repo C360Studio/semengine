@@ -1,6 +1,7 @@
 # Proposal: fix-815-duplicate-pack-id
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:05423fce2163
 
 Track: `quick`. No spec Requirement is added and one capability changes: two existing Requirements of
 `service-lifecycle` are modified. Closes #815.

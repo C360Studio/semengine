@@ -30,3 +30,30 @@ Tests, seen to fail at 37b74f76's behaviour, then pass:
   message once, through `rule-a-b-c` and `rule-a-b_c`. Failed at the refusal ("An error is expected but got nil").
 - `task mutate:check`: the `-` check disabled in a copy of `config.go`, `TestDeclarePortsMatchesConstruction`
   expected at `processor_test.go:357`: detection.
+
+## Finding 2 (HIGH): a panic after an action dropped its firing
+
+The panic recovery in `evaluateRule` replaced the outcome with an empty step, so a product action that ran and then
+panicked counted no firing and sent no notification, and earlier actions of the same evaluation were lost from the
+result. Now `evaluateRule` gives the evaluation a flag (`evaluation.attempted`, carried on the execution context),
+which `fireAction` sets just before it calls an action's handler, the same point `fireResult.attempted` counts from.
+The flag outlives the panic unwind; the outcome keeps it (`ruleOutcome.attempted`) and `announceFirings` counts and
+notifies from it. Unchanged: the panic still terminates the message as `panic`, the rules after it are evaluated,
+and nothing is saved for the panicking rule. Entity and other callers of the record step pass no flag. `decide` still
+reads `step.fired`: a panic terminates whatever the other outcomes, so its `partial` choice never sees a panicked
+rule.
+
+Tests:
+
+- `TestSettlementByOutcome/panic` now has a `rule_events` output and checks, for the panicking rule and the rule after
+  it, one firing each and one notification each (counted up to a marker the rig publishes after the termination
+  advisory on the processor's connection). At 37b74f76's behaviour: firings for `panics` 0, expected 1; notifications
+  `{"after": 1}`, expected `{"after": 1, "panics": 1}`.
+- `TestPanicBeforeAnyActionIsNoFiring` (`message_path_integration_test.go`): no product code runs before a message
+  rule's first action (lifecycle tokens are refused on message rules at construction), so the test makes the panic in
+  the processor's own evaluation: `evaluateMessage` without a record store, for a keyed message, panics in the record
+  read. Both rules' outcomes are panics and no firing is counted. It passed before the change, as nothing was ever
+  counted on a panic; it guards against counting every panic.
+- Mutation checks (`GOFLAGS=-tags=integration task mutate:check`, 3 + 3 + 1 runs each), both detections: the flag not
+  kept on the panic path, expected `delivery_integration_test.go:664`; every panic counted as attempted, expected
+  `message_path_integration_test.go:320`.

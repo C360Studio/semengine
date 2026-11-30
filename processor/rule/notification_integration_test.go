@@ -14,11 +14,44 @@ import (
 
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
+	"github.com/c360studio/semengine/natsclient"
 )
 
 // eventsOutput is the rule_events output port as a nats port on subject.
 func eventsOutput(subject string) map[string]any {
 	return map[string]any{"name": "rule_events", "config": map[string]any{"kind": "nats", "subject": subject}}
+}
+
+// subscribeEvents subscribes to subject on client, whose cleanup ends the
+// subscription, and returns what it receives.
+func subscribeEvents(t *testing.T, client *natsclient.Client, subject string) <-chan *nats.Msg {
+	t.Helper()
+	received := make(chan *nats.Msg, 16)
+	sub, err := client.Subscribe(t.Context(), subject, func(_ context.Context, msg *nats.Msg) { received <- msg })
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+	return received
+}
+
+// ruleEvents counts, by rule, the notifications received on subject so far.
+// The processor publishes on the rig's connection, so a marker the rig
+// publishes after a message was settled arrives after that message's
+// notifications; the count stops at it.
+func (r *streamRig) ruleEvents(t *testing.T, subject string, received <-chan *nats.Msg) map[string]int {
+	t.Helper()
+	require.NoError(t, r.client.Publish(t.Context(), subject, []byte("marker")))
+	counts := map[string]int{}
+	for {
+		// go test -timeout is the deadline for the marker to arrive.
+		msg := <-received
+		if string(msg.Data) == "marker" {
+			return counts
+		}
+		var fields map[string]any
+		require.NoError(t, json.Unmarshal(msg.Data, &fields), "a notification, not %q", msg.Data)
+		rule, _ := fields["rule_id"].(string)
+		counts[rule]++
+	}
 }
 
 // Requirement: rule-processor/"A firing notifies the rule-events port". With a

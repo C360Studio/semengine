@@ -55,6 +55,11 @@ type ExecutionContext struct {
 	// the evaluation's match read, which each action's `when` reads too; nil
 	// holds none.
 	conditionFields expression.StateFields
+
+	// attempted, when not nil, is set before an action's handler is called;
+	// it outlives a panic out of the handler, which a returned result does
+	// not.
+	attempted *bool
 }
 
 // RuleID returns the ID of the rule whose state the context holds, or "" when

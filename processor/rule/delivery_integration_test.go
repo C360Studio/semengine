@@ -333,6 +333,12 @@ func (r *streamRig) awaitAcked(t *testing.T, port string, seq uint64) *jetstream
 	})
 }
 
+// firings is the processor's count of evaluations of rule that attempted an
+// action.
+func firings(p *Processor, rule string) float64 {
+	return testutil.ToFloat64(p.metrics.firings.WithLabelValues(p.packID, rule))
+}
+
 // failures is the processor's count of messages failed for reason.
 func failures(p *Processor, reason string) float64 {
 	return testutil.ToFloat64(p.metrics.failures.WithLabelValues(p.packID, reason))
@@ -524,6 +530,7 @@ func TestSettlementByOutcome(t *testing.T) {
 	})}
 	entity := droneID(t)
 	const subject = "rule.input.events"
+	const events = "rule.events.out"
 
 	t.Run("transient", func(t *testing.T) {
 		rig := newStreamRig(t, in, nil, scriptRule("only", "only", ""))
@@ -634,8 +641,15 @@ func TestSettlementByOutcome(t *testing.T) {
 		assert.Equal(t, []actionRun{{"drop", entity}}, rig.script.recorded())
 	})
 
+	// A panic in a product action that was called counts as a firing and
+	// notifies, as the action may have had its effect before it panicked.
 	t.Run("panic", func(t *testing.T) {
-		rig := newStreamRig(t, in, nil, scriptRule("panics", "boom", ""), scriptRule("after", "after", ""))
+		rig := newRig(t)
+		rig.p = rig.build(t, testPackID, nil, map[string]any{"ports": map[string]any{
+			"inputs": []any{in[0]}, "outputs": []any{eventsOutput(events)},
+		}}, scriptRule("panics", "boom", ""), scriptRule("after", "after", ""))
+		notified := subscribeEvents(t, rig.client, events)
+		require.NoError(t, rig.p.Start(t.Context()))
 		rig.script.on("boom", func(context.Context) error { panic("the product action panicked") })
 		advisories := rig.terminations(t, "in")
 		seq := rig.publish(t, subject, wireMessage(t, levelFor(entity, 5)))
@@ -646,6 +660,10 @@ func TestSettlementByOutcome(t *testing.T) {
 		assert.Equal(t, []actionRun{{"boom", entity}, {"after", entity}}, rig.script.recorded(),
 			"the rule after the panic is still evaluated")
 		assert.Zero(t, failures(rig.p, reasonInterrupted), "the processor recovered the panic itself")
+		// Each firing is counted and notified before the message is settled.
+		assert.Equal(t, 1.0, firings(rig.p, "panics"), "the action was called before the panic")
+		assert.Equal(t, 1.0, firings(rig.p, "after"))
+		assert.Equal(t, map[string]int{"panics": 1, "after": 1}, rig.ruleEvents(t, events, notified))
 	})
 
 	t.Run("partial", func(t *testing.T) {

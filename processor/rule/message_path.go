@@ -30,12 +30,15 @@ type inbound struct {
 
 // ruleOutcome is one rule's evaluation of one message: what the record step
 // did and the error the evaluation returned, nil for none. panicked says the
-// evaluation panicked; err then holds what was recovered.
+// evaluation panicked; err then holds what was recovered, and step is empty.
+// attempted says an action's handler was called, the one that panicked
+// included, and is kept when the evaluation panicked.
 type ruleOutcome struct {
-	rule     *Rule
-	step     recorded
-	err      error
-	panicked bool
+	rule      *Rule
+	step      recorded
+	err       error
+	panicked  bool
+	attempted bool
 }
 
 // readMessage decodes data through the payload registry, validates it, reads
@@ -113,16 +116,20 @@ func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecuto
 // evaluateRule is one rule's part of evaluateMessage. A panic in it, a
 // product action's included, is recovered here and returned as the rule's
 // outcome, so the rules after it are still evaluated and the message is
-// settled for it.
+// settled for it. Whether an action's handler was called before the panic
+// is kept, as that action may have had its effect.
 func evaluateRule(ctx context.Context, executor *actionExecutor, states *StateTracker, r *Rule, in inbound,
 	ev evaluation,
 ) (outcome ruleOutcome) {
 	outcome.rule = r
+	var attempted bool
+	ev.attempted = &attempted
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			outcome = ruleOutcome{rule: r, panicked: true,
 				err: fmt.Errorf("rule %q: message %s: evaluation panicked: %v", r.def.ID, in.msg.ID(), recovered)}
 		}
+		outcome.attempted = attempted
 	}()
 	switch {
 	case in.keyErr != nil:
@@ -138,7 +145,8 @@ func evaluateRule(ctx context.Context, executor *actionExecutor, states *StateTr
 }
 
 // announceFirings counts each rule whose evaluation of in attempted an
-// action and, with a rule_events port, sends that firing's notification. A
+// action, one that then panicked included, and, with a rule_events port,
+// sends that firing's notification. A
 // notification that is not sent is counted (reason notification), the first
 // one of the run also logged at Error, and changes nothing else: the message
 // is settled by its rules' outcomes all the same.
@@ -146,7 +154,7 @@ func (r *runState) announceFirings(ctx context.Context, in inbound, outcomes []r
 	p := r.p
 	now := time.Now()
 	for _, o := range outcomes {
-		if !o.step.fired.attempted() {
+		if !o.attempted {
 			continue
 		}
 		p.metrics.firings.WithLabelValues(p.packID, o.rule.def.ID).Inc()

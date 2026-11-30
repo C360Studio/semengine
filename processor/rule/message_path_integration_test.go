@@ -296,6 +296,33 @@ func TestUnkeyedStoresNothing(t *testing.T) {
 	assert.Equal(t, map[string]int{"cooled": 1, "every-second": 1, "capped": 1}, unkeyedWarnings(t, log))
 }
 
+// Requirement: rule-processor/"The message path is counted": firings count
+// evaluations whose list attempted an action. A rule's evaluation that
+// panics before any action's handler is called attempted none: its outcome
+// is a panic, and announcing it counts no firing for either rule. No product
+// code runs before a message rule's first action, so the panic stands for a
+// defect in the processor's own evaluation: the record store is left out of
+// the call, and reading a keyed message's record panics.
+func TestPanicBeforeAnyActionIsNoFiring(t *testing.T) {
+	p, recorder := startedMessageProcessor(t, levelRule("first", 3, ""), levelRule("second", 3, ""))
+	in, err := p.readMessage(wireMessage(t, levelFor(droneID(t), 5)))
+	require.NoError(t, err)
+	p.mu.Lock()
+	executor, run := p.executor, p.run
+	p.mu.Unlock()
+
+	outcomes := p.evaluateMessage(t.Context(), executor, nil, in)
+	run.announceFirings(t.Context(), in, outcomes)
+
+	require.Equal(t, []string{"first", "second"}, outcomeIDs(outcomes))
+	for _, o := range outcomes {
+		assert.True(t, o.panicked, "rule %s", o.rule.def.ID)
+		assert.Zero(t, testutil.ToFloat64(p.metrics.firings.WithLabelValues(p.packID, o.rule.def.ID)),
+			"rule %s counted no firing", o.rule.def.ID)
+	}
+	assert.Empty(t, recorder.take())
+}
+
 // TestEveryRuleSeesEveryInput: every enabled message rule, and no disabled
 // one, is evaluated for a message, in load order, whichever of the
 // processor's two inputs it is read for; each matching rule fires once per

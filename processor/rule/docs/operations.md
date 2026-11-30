@@ -102,7 +102,7 @@ global registry. With no registry it registers nothing, and the collectors still
 | --- | --- | --- | --- |
 | `semengine_rule_active_rules` | gauge | `pack_id` | Enabled rules of a running pack; set by `Start`, removed by `Stop` |
 | `semengine_rule_messages_total` | counter | `pack_id`, `port`, `keyed` | Messages read and decoded, by input port and whether an `entity_id` keyed them |
-| `semengine_rule_firings_total` | counter | `pack_id`, `rule_id` | Rule evaluations that attempted an action |
+| `semengine_rule_firings_total` | counter | `pack_id`, `rule_id` | Rule evaluations that attempted an action, one that then panicked included |
 | `semengine_rule_message_failures_total` | counter | `pack_id`, `reason` | Messages not taken to an acknowledgement, by the reasons in "Settling a message", plus `interrupted`, `settle`, and `notification` (a rule-event notification not sent, which changes no message's settlement) |
 | `semengine_rule_unreadable_payloads_total` | counter | `pack_id`, `rule_id`, `payload_type` | For each message rule, messages whose payload declares no fields a rule can read |
 | `semengine_rule_events_published_total` | counter | `event_type` | Messages the processor sent: `action_publish`, a publish action's message, and `rule_event`, a rule-event notification. A failed send counts nothing |

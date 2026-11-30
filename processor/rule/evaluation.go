@@ -33,6 +33,10 @@ type evaluation struct {
 	bootstrap bool
 	// now is the evaluation's time.
 	now time.Time
+	// attempted, when not nil, is set once an action's handler is called, so
+	// a caller that recovers a panic out of the evaluation still knows
+	// whether an action was attempted before it.
+	attempted *bool
 }
 
 // recorded is what the record step did.
@@ -81,7 +85,8 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 		return recorded{}, nil
 	}
 
-	ec := &ExecutionContext{EntityID: ev.key, Entity: ev.entity, MessageData: ev.message, Lifecycle: e.deps.lifecycle}
+	ec := &ExecutionContext{EntityID: ev.key, Entity: ev.entity, MessageData: ev.message, Lifecycle: e.deps.lifecycle,
+		attempted: ev.attempted}
 	fields := expression.StateFields{}
 	for field, value := range prev.FieldValues {
 		fields["$prev."+field] = value

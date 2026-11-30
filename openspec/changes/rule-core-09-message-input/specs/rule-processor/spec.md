@@ -230,14 +230,24 @@ be left unsettled, start no action or helper, and be declared as interrupted wor
 
 ### Requirement: A rule's panic settles its message
 
-A panic in a rule's evaluation SHALL be recovered by the processor and terminate the message as `panic`. A core NATS
-message SHALL get the same keyed evaluation, signals and drain, and no settlement.
+A panic in a rule's evaluation SHALL be recovered by the processor and terminate the message as `panic`; the rules
+after it SHALL still be evaluated. An evaluation that called an action's handler before the panic SHALL count as a
+firing and send its rule-event notification; one that panicked before any handler was called SHALL count neither. A
+core NATS message SHALL get the same keyed evaluation, signals and drain, and no settlement.
 
 #### Scenario: A panicking action
 
-- **WHEN** a product action panics while a message is evaluated
-- **THEN** the message is terminated and not redelivered, and `reason="panic"` is counted
+- **WHEN** a product action panics while a message is evaluated, with a `rule_events` output and a second rule after
+  the panicking one
+- **THEN** the message is terminated and not redelivered, `reason="panic"` is counted, the second rule still runs, and
+  each rule's firing is counted once and notified once
 - **AND** the test that verifies this is `TestSettlementByOutcome/panic`
+
+#### Scenario: A panic before any action
+
+- **WHEN** a keyed message's evaluation panics, for each of two rules, before any action's handler is called
+- **THEN** each outcome is a panic and no firing is counted for either rule
+- **AND** the test that verifies this is `TestPanicBeforeAnyActionIsNoFiring`
 
 ### Requirement: Interrupted work stops the processor's input
 

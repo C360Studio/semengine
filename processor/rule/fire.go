@@ -227,6 +227,9 @@ func (e *actionExecutor) fireAction(
 		}
 		st.ActionIterations[a.key] = count + 1
 	}
+	if ec.attempted != nil {
+		*ec.attempted = true
+	}
 	err := e.run(ctx, r.def.ID, a, ec)
 	var verdict *DenyVerdict
 	switch {

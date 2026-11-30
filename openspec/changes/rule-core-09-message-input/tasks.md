@@ -35,7 +35,7 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 - [x] 2.1 Re-measure inventory § 1's ranges on the pin into `notes/2.1.md`. Premise: `inventory.md` § 1 (estimates).
   Check: the note lists each file's carried, moved and dropped ranges.
   Done: `notes/2.1.md`; the ranges hold within a line or two, corrections listed there.
-- [ ] 2.2 Tests first, each seen to fail first: `TestConstructionAdmitsMessageInputs` (a `nats` and a `jetstream` input
+- [x] 2.2 Tests first, each seen to fail first: `TestConstructionAdmitsMessageInputs` (a `nats` and a `jetstream` input
   admitted; `kv-watch` refused naming port and kind; an enabled message rule with no message input refused; an enabled
   entity rule refused; no payload registry refused), `TestDeclarePortsMatchesConstruction` (updated), `TestMessageKey`
   (`entity_id` keyed; a typed payload unkeyed, with one Warn per rule; an `entity_id` that fails the entity-ID validator
@@ -46,9 +46,13 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `component/port_codec.go:370`, `component/port_jetstream.go:102`, `:128`, `:144-145`, `config.go:110-118`,
   `processor.go:125-132`, `register.go:96-104`, `evaluation.go:180-201`, `pkg/types/entity_id.go:149`,
   `fire.go:216-224`, pin `message_handler.go:433-446`. Check: each failed against a stub (`notes/2.2.md`), then passes.
-- [ ] 2.3 Admission, payload registry, decode and validate, the key, unkeyed evaluation without a record, routing
+  Done: `notes/2.2.md` (two stub stages, mutation checks m1-m10 and i1-i6, all detections; parts owned by 3.1, 3.2,
+  3.3 and 4.1 listed there).
+- [x] 2.3 Admission, payload registry, decode and validate, the key, unkeyed evaluation without a record, routing
   (D2-D4). Premises: `component/dependencies.go:49`, `processor/graph-ingest/ingest.go:45-52`,
   `state_tracker.go:127`. Check: 2.2 passes; `task verify`.
+  Done: `processor/rule/message_path.go`, `config.go`, `processor.go`; choices in `notes/2.3.md`; `task verify` passed
+  on the clean tree at this commit.
 
 ## 3. Unit B: lanes, settlement, consumer, drain
 

@@ -200,6 +200,17 @@ func (e *actionExecutor) evaluate(ctx context.Context, states *StateTracker, r *
 	return step, nil
 }
 
+// evaluateUnkeyed evaluates r for ev, a message with no key, over a fresh
+// record: nothing is read, and what the record step would save is dropped,
+// so every match is an entry, and no cooldown, every-N count or firing cap
+// carries from one message to the next. Its errors are the record step's,
+// returned before any action runs.
+func (e *actionExecutor) evaluateUnkeyed(ctx context.Context, r *Rule, ev evaluation) (recorded, error) {
+	step, err := e.recordStep(ctx, r, nil, ev)
+	step.save = nil
+	return step, err
+}
+
 // notParticipant reports whether a lifecycle lookup failed only because the
 // entity is not a lifecycle participant, which leaves its lifecycle fields
 // absent.

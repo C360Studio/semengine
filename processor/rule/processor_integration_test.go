@@ -49,7 +49,7 @@ func onServerWithMetrics(t *testing.T, client *natsclient.Client, metrics *metri
 	require.NoError(t, register(registry))
 	built, err := registry.CreateComponent(processorName, types.ComponentConfig{
 		Type: "processor", Name: processorName, Enabled: true, Config: json.RawMessage(raw),
-	}, component.Dependencies{NATSClient: client, MetricsRegistry: metrics}, nil)
+	}, component.Dependencies{NATSClient: client, MetricsRegistry: metrics, PayloadRegistry: testPayloads(t)}, nil)
 	require.NoError(t, err)
 	p := built.(*Processor)
 	require.NoError(t, p.Initialize())

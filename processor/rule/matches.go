@@ -35,7 +35,7 @@ import (
 //     included. Safe to act on.
 //   - false and an error: the answer could not be found. A nil rule,
 //     context or state, or a malformed entity ID; a condition a single
-//     entity state cannot answer (`transition`, `$state.*`, `$prev.*`, and
+//     entity state cannot answer (`transition`, `$prev.*`, and
 //     `$entity.lifecycle.*`, which needs a lifecycle lookup Matches does not
 //     have); a condition value whose tokens did not resolve; an operator
 //     that failed. This says nothing about what is owed: leave the entity

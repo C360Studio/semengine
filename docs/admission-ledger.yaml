@@ -5268,7 +5268,10 @@
     shared triple checks and stamps, add appending, remove clearing only rule statements and failing over only
     another writer's, update as one conditional replace with its retry, the publish envelope, update_kv's bucket
     and key checks and its empty-document payload, a reconcile through the pack's projection contracts with its
-    retry, the lifecycle switch and the filled set; plus a product's action type, Run and its Outputs
+    retry, the lifecycle switch and the filled set; plus a product's action type, Run and its Outputs. Changed by
+    rule-core-09-message-input: actions run when a message fires a rule; a publish goes to a stream when a jetstream
+    output port's subject matches it, wildcards included, never falling back to core NATS; the rule-event
+    notification on a rule_events port, its five keys, its counter and a failed send that changes no settlement
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no TTL, no atomic remove-and-add update, the envelope as
@@ -5278,7 +5281,8 @@
     limitations, which describe code not here
   proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/3.1.md of the change; the
     update_kv, reconcile and lifecycle sections against notes/2.4.md, 3.4.md and 4.3.md of rule-core-05-state-actions)
-  owner: rule-core-04-graph-actions developer; rule-core-05-state-actions technical writer
+  owner: rule-core-04-graph-actions developer; rule-core-05-state-actions technical writer;
+    rule-core-09-message-input developer
   disposition: adapt
 
 - source_path: processor/rule/docs/state-tracking.md
@@ -5329,7 +5333,9 @@
     state_tracker.go's FireState and docs/state-tracking.md; register.go, config.go, processor.go, publisher.go,
     metrics.go, README.md, docs/configuration.md and docs/operations.md from PR 8, rewritten from factory.go,
     config.go, config_validation.go, rule_loader.go, processor.go, publisher.go, metrics.go and status.go;
-    schema.go from PR 8, with the inline-rule shape added). PRs 5-12 add state and lifecycle
+    schema.go from PR 8, with the inline-rule shape added; message_path.go, delivery.go, settle.go and input.go from
+    PR 9, rewritten from message_handler.go, processor.go's subscriptions and stream consumers and publisher.go's
+    rule-event send, with message_match.go folded into message_path.go). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5461,7 +5467,34 @@
     semengine_rule_events_published_total{event_type} (action_publish per message a publish action sent); the
     executor's firing counters register on the same registry. DebugStatus returns {rules_loaded, rules_enabled},
     fixed at construction. The rule.action.capped predicate is vocabulary.RuleActionCapped, declared in the
-    vocabulary package's init, so a cap statement is refused only for a reason the triple writer gives
+    vocabulary package's init, so a cap statement is refused only for a reason the triple writer gives. Added by
+    rule-core-09-message-input (the rule-processor spec, one requirement in rule-matching, the consumer-policy
+    allowlist in harness-boundaries), with #788's and #814's items: construction admits nats and jetstream input
+    ports of one subject each (another kind, a port name no consumer name can hold, ack policy none or all and
+    max_ack_pending -1 refused, naming the port; DeclarePorts refuses the same), the max_live_deliveries key (below
+    1 or null refused; default twice the input's max_ack_pending, the server's 1000 when none), needs the
+    component's payload registry with an input, and refuses an enabled entity rule and an enabled message rule
+    with no input. Every message is decoded and validated through the payload registry and every enabled rule with
+    no entity pattern is evaluated for it in load order; a core.json.v1 payload's string entity_id that passes
+    ValidateEntityID keys it (another string fails each rule, invalid, before any action), any other message is
+    unkeyed: evaluated over a fresh record never read or saved, one Warn per rule. Messages of one key run one at a
+    time on a keyed pool under the run context; a jetstream delivery's helper runs on its own goroutine with a
+    heartbeat from acceptance, at most max_live_deliveries per input. Each jetstream message is settled once by its
+    rules' outcomes (Ack; a retry after 5 s only when every failure was transient before any action and none was
+    attempted; else Terminate with reason exhausted, decode, conflict, invalid, save, panic or partial), a terminal
+    outcome winning whatever the rule order; a rule's panic is recovered. On an owner-stop result or a delivery at
+    the limit the delivery is left unsettled, counted interrupted, every consumer is stopped, waiting work starts
+    no action and Health is degraded naming the input until a restart; a failed settlement call is counted settle
+    once. The consumer is rule-<pack ID>-<port>, created through GetConsumerConfig and
+    ConsumeStreamWithConfigContexts. Stop stops the inputs, lets accepted messages finish and settle, joins
+    handlers, helpers and lanes, then ends the run context. A publish whose subject a jetstream output port's
+    subject matches under NATS wildcard rules goes to that stream, acknowledged, with no core fallback (#814).
+    With an output port named rule_events each firing sends {rule_id, pack_id, entity_id, event_type triggered,
+    timestamp} through the publisher; a failed send is logged and counted (reason notification) and leaves the
+    settlement alone. Metrics added: semengine_rule_messages_total{pack_id,port,keyed},
+    semengine_rule_firings_total{pack_id,rule_id}, semengine_rule_message_failures_total{pack_id,reason},
+    semengine_rule_unreadable_payloads_total{pack_id,rule_id,payload_type} and event_type rule_event; each message
+    read counts as the component's input and each message not fully handled as one error
   dependencies_and_side_effects: >-
     natsclient (key validators; KVStore for StateTracker; the KV writer), metric (the firing counters), graph/kvcatalog (CheckGenericWrite),
     pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
@@ -5475,7 +5508,14 @@
     RULE_STATE bucket through the catalog and sends publish actions over the NATS client; Register, RegisterWith and
     the factory touch component.Registry only; substitution and the matches have no goroutine and no I/O beyond one LifecycleManager
     lookup per context and the firing match's one for its lifecycle fields; the unreadable report is the one state a
-    match writes, a set on the loaded rule; no package state beyond the declared-key sets
+    match writes, a set on the loaded rule; no package state beyond the declared-key sets. From PR 9:
+    internal/dispatch (the keyed pool), internal/flowgraph (SubjectCovers, the stream-port match), message.Decoder
+    over the component's payload registry, nats.go and its jetstream package; Start subscribes each nats input and
+    consumes each jetstream input through the pack's durable consumer, creating it, and waits up to about 30
+    lookups for its stream; the callbacks start one goroutine per live delivery and the pool's lanes run under a
+    run context Start creates and the cleanup ends after joining them; deliveries are acknowledged, retried after
+    5 s or terminated, and the in-progress heartbeat is sent while they wait; four more collectors on the
+    component's registry
   known_risks: >-
     not carried, by ruling: Factory, Dependencies, Schema and the registry functions, interfaces.go,
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
@@ -5571,7 +5611,25 @@
     lifecycle condition with no manager reads nothing; two processors of one pack ID on one registry share one
     active-rules series. Uncovered: the five NATS-only mutation checks of notes/3.3.md, not run; those of
     notes/4.1.md were run by the in-session reviewer, all detections. The cover
-    floor (80%) is unchanged
+    floor (80%) is unchanged. PR 9, carried: about 390 production and 526 test pin lines, rewritten (notes/2.1.md
+    of rule-core-09-message-input). Not carried: snapshotRules and the per-message rule-map copies (rules are fixed
+    at construction), shouldFireAction, the message cache, matchesRuleSubject (every message rule sees every
+    input), hasStatefulRuleActions, recordError, the graph-event leg of fireRuleActions, the evaluations,
+    duration, state-transition, gate-pass and errors collectors, the rule event's action and processor keys,
+    message_handler_test.go, the GetRuleMetrics and GetRuntimeConfig assertions and the fake drain test. Moved:
+    the kv-watch input and the entity-watch readiness guard (PR 10), and the four semteams action test files and
+    the update_kv end-to-end test, which need entity input (PR 10). Changed from the pin: every jetstream message
+    is settled by its rules' outcomes, where the pin acknowledged every delivery whatever happened; a decode
+    failure is terminated, where the pin dropped it; the key is a validated entity_id, never the message ID; a
+    delivery runs on a helper with a heartbeat, never inline in the callback; Stop drains and joins, where the pin
+    waited on Closed(); the publisher matches stream-port subjects with wildcards and never falls back to core
+    NATS; matchMessage is removed (test callers only), so one match path remains; the unreadable report gains its
+    metric. Port issues #788 and #814 are retired here. Declared, not prevented: a settlement lost on the way to
+    the server, or a delivery left unsettled, can be delivered again and its actions run again; stopping a lane
+    does not fence another replica; after an interruption the processor takes no input until restarted; the wait
+    for a stopped consumer's Closed() is not promised to end for a subscription already invalid, and Stop then
+    returns its context's error. Uncovered: a rule_events port naming other than one subject fails at every send,
+    not at construction (notes/4.2.md). The cover floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -5614,7 +5672,8 @@
     TestNewActionExecutorRefuses cases; notes/2.1.md, 3.1.md and 4.1.md of change rule-core-07-evaluator record
     failing-first output, the generated runs, the mutation checks and the choices the design left open; PR 8:
     processor_test.go (TestConfigRefusesUnknownKeys, TestDeclarePortsMatchesConstruction,
-    TestConstructionRefusesWhatCannotRun, TestConstructionLoadsOrRefuses, TestRegisterWith,
+    TestConstructionRefusesWhatCannotRun (TestConstructionAdmitsMessageInputs from PR 9),
+    TestConstructionLoadsOrRefuses, TestRegisterWith,
     TestLifecycleRuleNeedsManager, TestConstructionRefusesRuleStateWrite), schema_test.go (TestRuleProcessorSchema),
     processor_integration_test.go (TestRuleProcessorLifecycleSuite, TestStartRefusesContractsWithoutReconciler,
     TestStartFailsWithoutBucket, TestSetPredicateReconciler, TestPublisherRoutesByPort, TestRulesFilesReadOnce),
@@ -5623,11 +5682,23 @@
     (TestEvaluationRefusesChangedRecord), evaluate_integration_test.go (TestStateTrackerRefusesChangedRecord),
     state_tracker_integration_test.go (TestStateTracker with two packs), fire_test.go (TestCapPredicateDeclared,
     TestCapReported); notes/2.2.md to 4.2.md of change rule-core-08-processor record failing-first output, mutation
-    checks and the choices the design left open
+    checks and the choices the design left open; PR 9: message_path_integration_test.go (TestMessageKey,
+    TestUnkeyedStoresNothing, TestEveryRuleSeesEveryInput, TestReadMessage, TestUnreadableCounted, which replaces
+    TestUnreadableReportedOnce), processor_test.go (TestConstructionAdmitsMessageInputs,
+    TestDeclarePortsMatchesConstruction, TestJetStreamInputAckPolicy), delivery_integration_test.go
+    (TestSettlementByOutcome, TestSettleFailureDeclared, TestHelperAdmissionLimit, TestOwnerStopStopsLane,
+    TestBusyLaneKeepsWaitingDelivery, TestTwoPacksOneSubject, TestStopFinishesHeldMessage,
+    TestCoreDropsLoggedOnce), settle_test.go (TestDecide, TestLiveDeliveryLimit), processor_integration_test.go
+    (TestRuleProcessorLifecycleSuiteWithInputs, TestPublisherRoutesByPort's wildcard cases),
+    processor_metrics_integration_test.go (TestMessageMetrics), notification_integration_test.go
+    (TestRuleEventNotification), stream_publish_integration_test.go (TestStreamPublishFailureSettlement),
+    payload_projection_integration_test.go (TestTypedPayloadFieldsReachActions), and
+    internal/harness/contract/consumerpolicy_test.go's allowlist; notes/2.1.md to 4.6.md of change
+    rule-core-09-message-input record failing-first output, mutation checks and the choices the design left open
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;
-    rule-core-08-processor developer
+    rule-core-08-processor developer; rule-core-09-message-input developer
   disposition: adapt
 
 # Change rule-core-08-processor (PR #812, epic #9): the rule processor's three guides, PR 8 of the rule-core split plan.
@@ -5642,7 +5713,10 @@
     says what works today (construction that checks every rule and refuses an input port and an enabled rule; a Start
     that opens RULE_STATE and builds the executor; metrics and status) and what is not yet available (message input,
     the entity watch, cron rules, hot reload); shows Register, RegisterWith with Extensions and one configuration
-    whose rule loads; lists the package's files and the guides
+    whose rule loads; lists the package's files and the guides. Changed by rule-core-09-message-input: what works
+    today is the message input (nats and jetstream inputs, the key, settlement, the rule-event notification and
+    the drain on Stop); not yet available are the entity watch, cron rules and hot reload; the example reads a
+    stream and its rule is enabled
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: its NewConfig and NewProcessor quick start, its entity-watching
@@ -5666,7 +5740,10 @@
     projection_contracts) with their defaults, that any other key, a repeated key, a key of other capitals and trailing
     data are refused, that an input port and an enabled rule are refused until an input exists, how a rules file and
     an inline rule are read and sourced, which mistakes stop the boot and what each names, and Register, RegisterWith
-    and Extensions
+    and Extensions. Changed by rule-core-09-message-input: the inputs (kinds, one subject, the payload registry,
+    which rules each message reaches, the message key, core NATS at most once, the consumer rule-<pack_id>-<port>
+    and its port settings with their defaults), the outputs' wildcard routing to streams with no core fallback and
+    the rule_events port, the max_live_deliveries key and its default, and the new refusals
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no message_cache, buffer, alert-cooldown, consumer or
@@ -5674,7 +5751,9 @@
     core message sent to a subject a stream captures is not promised
   proving_tests: >-
     n/a (task docs:check lints it; the refusals checked against processor_test.go's TestConfigRefusesUnknownKeys,
-    TestDeclarePortsMatchesConstruction, TestConstructionRefusesWhatCannotRun and TestRegisterWith)
+    TestDeclarePortsMatchesConstruction, TestConstructionAdmitsMessageInputs and TestRegisterWith; the inputs and
+    outputs against TestConstructionAdmitsMessageInputs, TestJetStreamInputAckPolicy, TestMessageKey and
+    TestPublisherRoutesByPort)
   owner: rule-core-08-processor technical writer
   disposition: adapt
 
@@ -5688,15 +5767,19 @@
     describes Start's steps and refusals (reconciler check, RULE_STATE acquisition, the executor), that a started
     processor holds no subscription or goroutine, the four metrics (active rules, events published, actions capped,
     action failures), the debug status {rules_loaded, rules_enabled}, how to read a RULE_STATE record by its key, the
-    three log lines, and a table from each symptom to its cause; says what is not available yet
+    three log lines, and a table from each symptom to its cause; says what is not available yet. Changed by
+    rule-core-09-message-input: Start binds the inputs and Stop drains them; the settlement table, what is not
+    promised about settlement, the interrupted delivery that stops the processor's input with Health degraded,
+    the eight metrics, data flow and health, the message-path log lines and their symptoms
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no evaluation, trigger, buffer or latency metrics, no runtime
     configuration, no entity-watch debugging, no deep health check. Not carried: the tuning and performance advice
     for code not here
   proving_tests: >-
-    n/a (task docs:check lints it; the metrics checked against TestMetricsTwoPacksOneRegistry and TestDebugStatus,
-    the log lines against fire.go)
+    n/a (task docs:check lints it; the metrics checked against TestMetricsTwoPacksOneRegistry, TestDebugStatus and
+    TestMessageMetrics, the settlement against TestSettlementByOutcome and TestOwnerStopStopsLane, the log lines
+    against fire.go, settle.go, delivery.go, input.go and message_path.go)
   owner: rule-core-08-processor technical writer
   disposition: adapt
 

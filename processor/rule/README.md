@@ -7,20 +7,21 @@ on).
 
 ## What works today
 
-The processor reads no input yet. Its package holds the rest of the rule core: the rule definitions, the loader that
-checks them, the nine built-in actions, and the evaluation that decides what a match runs and saves the rule's
-record. Nothing yet connects an input to that evaluation, so no rule fires. A processor built today therefore:
+The processor reads messages and fires the rules that match them. A processor:
 
-- refuses, when it is built, any rule that cannot run, and any rule that is enabled (an enabled rule would sit
-  idle, because no input feeds it);
-- refuses an input port in its configuration;
-- accepts rules that are switched off (`"enabled": false`), checked as strictly as the others;
-- starts, opens its state bucket (`RULE_STATE`), builds what the actions would publish and write through, reports
-  its health and metrics, and stops.
+- refuses, when it is built, any rule that cannot run, and an enabled rule no input feeds;
+- reads messages from its `nats` (core NATS) and `jetstream` input ports, decodes each through the product's payload
+  registry, and evaluates every enabled rule without an entity pattern for it, in load order;
+- keeps a record per rule and entity for a message whose generic JSON payload carries an `entity_id`, so cooldowns
+  and firing caps apply; any other message is evaluated without a record;
+- settles each `jetstream` message once, by what its rules did: acknowledged, retried after a delay when every
+  failure was transient and no action was attempted, or terminated;
+- sends a notification for each firing when it has a `rule_events` output port;
+- opens its state bucket (`RULE_STATE`), reports its health, metrics and status, and on `Stop` lets each accepted
+  message finish before it returns.
 
-Not yet available: reading messages from a subject, watching entities, cron rules and reloading rules while the
-processor runs. Each arrives with its own input; until then a configuration naming one is refused with a message
-saying so.
+Not yet available: watching entities, cron rules and reloading rules while the processor runs. Each arrives with its
+own input; until then a configuration naming one is refused with a message saying so.
 
 ## Register it
 
@@ -51,8 +52,8 @@ pointer, naming the cause.
 
 ## Configure it
 
-One instance, with one disabled rule written inline. The rule reads a message field, so it needs no entity pattern
-and no declared predicate:
+One instance reading one stream, with one rule written inline. The rule reads a message field, so it needs no entity
+pattern and no declared predicate:
 
 ```json
 {
@@ -61,11 +62,15 @@ and no declared predicate:
   "enabled": true,
   "config": {
     "pack_id": "drone-operations",
+    "ports": {
+      "inputs": [
+        {"name": "telemetry", "config": {"kind": "jetstream", "stream_name": "TELEMETRY", "subjects": ["drone.telemetry"]}}
+      ]
+    },
     "inline_rules": [
       {
         "id": "battery-low",
         "type": "expression",
-        "enabled": false,
         "conditions": [
           {"field": "$message.battery", "operator": "lt", "value": 20}
         ],
@@ -82,8 +87,8 @@ and no declared predicate:
 
 ## Where it keeps state
 
-`Start` opens one NATS KV bucket, `RULE_STATE`, as its owner. The evaluation stores one record per rule and key
-there, under `<pack ID>.<rule ID>.<entity key>`, so two packs on one server never share a record.
+`Start` opens one NATS KV bucket, `RULE_STATE`, as its owner. The evaluation stores one record per rule and keyed
+message's entity there, under `<pack ID>.<rule ID>.<entity key>`, so two packs on one server never share a record.
 [docs/state-tracking.md](docs/state-tracking.md) describes the record; [docs/operations.md](docs/operations.md)
 shows how to read it.
 
@@ -105,8 +110,12 @@ shows how to read it.
 | `register.go` | `Register`, `RegisterWith`, `Extensions` and `DeclarePorts` |
 | `config.go` | The configuration and its strict decode |
 | `processor.go` | Construction, `Start`, `Stop`, health, status and the projection binding |
-| `publisher.go` | Sends a publish action's message, to a stream or as a core NATS message |
-| `metrics.go` | The processor's two collectors |
+| `input.go` | Binds each input: the core subscription, the pack's durable consumer, and their callbacks |
+| `delivery.go` | The keyed lanes messages are evaluated on, stopping input, and `Stop`'s drain |
+| `message_path.go` | Reading a message, its key, evaluating every message rule and announcing firings |
+| `settle.go` | How a message is settled from its rules' outcomes, and the failure reasons |
+| `publisher.go` | Sends a publish action's message, to a stream or as a core NATS message, and the rule-event notification |
+| `metrics.go` | The processor's collectors |
 | `definition.go`, `load.go` | One rule's JSON, and the check of it against the action handlers |
 | `action.go`, `builtin*.go` | The action handler interface and the nine built-in action types |
 | `evaluation.go`, `fire.go`, `state_tracker.go` | The evaluation, the gates before the actions, the stored record |

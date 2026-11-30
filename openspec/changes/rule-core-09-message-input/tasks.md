@@ -131,22 +131,34 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 4. Unit C: metrics, notification, docs
 
-- [ ] 4.1 Metrics (D9): `TestMessageMetrics`, `TestUnreadableCounted` first; then the four collectors, the
+- [x] 4.1 Metrics (D9): `TestMessageMetrics`, `TestUnreadableCounted` first; then the four collectors, the
   `rule_event` event type, `CountInput`/`CountError`; `matchMessage` removed and its report moved to the message path.
   Premises: `metrics.go:29-54`, `message_match.go:24-54`, `component/lifecycle_type.go:149-160`. Check: tests pass;
   `task verify`.
-- [ ] 4.2 The rule-event notification (D10): `TestRuleEventNotification` first (pin `rule_event_notification_test.go`,
+  Done: `metrics.go`, `message_path.go`, `input.go` at b4d2cc2e; both tests failed against a stub, then pass under
+  `-race`; four mutation checks, all detections (`notes/4.1.md`); `task verify` on the clean tree at the commit that
+  ticks this task.
+- [x] 4.2 The rule-event notification (D10): `TestRuleEventNotification` first (pin `rule_event_notification_test.go`,
   rewritten). Premises: pin `publisher.go:175-231`, `publisher.go:52-66`. Check: test passes; `task verify`.
-- [ ] 4.3 Carried tests rewritten to the harness rules: pin `payload_projection_test.go:302-428`,
+  Done: `publisher.go` (`ruleEvents`), `message_path.go` (`announceFirings`) at b4d2cc2e; the test failed against a
+  stub, then passes; three mutation checks, all detections; an open choice on a `rule_events` port of other than
+  one subject (`notes/4.2.md`).
+- [x] 4.3 Carried tests rewritten to the harness rules: pin `payload_projection_test.go:302-428`,
   `payload_projection_integration_test.go` (no sleeps, no own deadlines). Premise: inventory § 2. Check: `task verify`.
+  Done: one test, `TestTypedPayloadFieldsReachActions` (`payload_projection_integration_test.go`) at b4d2cc2e,
+  ordered by acknowledgements; two mutation checks, both detections (`notes/4.3.md`).
 - [ ] 4.4 Docs: `processor/rule/README.md:10-16`, `docs/configuration.md` (`:7`, `:45`, `:71-74`, `:131-134`, `:179`;
   inputs, key, routing, consumer name, `max_live_deliveries` and its default, core NATS at most once),
   `docs/operations.md` (`:6`, `:13`, `:26`, `:68`, `:99-100`; settlement, metrics, parked deliveries),
   `docs/actions.md:9` and the notification beside `:125-135`, `doc.go:122-125`; the ledger row
   (`docs/admission-ledger.yaml:5314`). Check: `task docs:check`, `task ledger:diff -- processor/rule`.
+  Done: the guides, README, `doc.go`, `docs/repository-map.md`'s row and the ledger rows; `task docs:check` 0
+  issues, `task ledger:diff -- processor/rule` exit 0 (`notes/4.4.md`).
 - [ ] 4.5 Forwards, as comments: #789 (PR 4's four semteams action test files and PR 5's `update_kv` end-to-end test
   need entity input; the message key's unkeyed rule; the drain shape), #791 (semboids' runtime controls). Check:
   comment URLs in the PR body.
+  Posted and read back: #789 comment 7289269760, #791 comment 7289272108 (`notes/4.5.md`). Left unticked until the
+  PR body carries the URLs.
 
 - [ ] 4.6 #814 (`design.md` D11): a publish subject matched token-wise against each `jetstream` output port's subjects
   goes to the stream, acknowledged. Settlement of the input: A matching publish waits for the stream acknowledgement. A
@@ -159,6 +171,9 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `agent.task.coordinator` fails classified transient, not sent as core NATS). Premises: `publisher.go:36-66`,
   `internal/flowgraph/flowgraph.go:412`, `docs/configuration.md:77-80` (rewritten to the new routing). Check: each test
   failed first, then passes; `task verify`; `Closes #814` in the PR body.
+  Done on the branch: `publisher.go` matches with `flowgraph.SubjectCovers` at b4d2cc2e; both tests failed first,
+  then pass; four mutation checks, all detections (`notes/4.6.md`). Left unticked until the PR body says
+  `Closes #814`.
 
 ## 5. Land
 

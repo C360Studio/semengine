@@ -3,15 +3,15 @@
 How to run the rule processor, see what it is doing and find out why it refused to start. For its configuration, see
 [configuration.md](configuration.md).
 
-The processor reads no input yet: no message subject and no entity watch feeds it, so no rule fires. Everything below
-is what a running processor does today. Counters that count firings exist but stay at zero until an input does.
+The processor reads messages from its `nats` and `jetstream` input ports and evaluates every message rule for each
+one. It does not watch entities yet.
 
 ## What a start does
 
 The component manager builds the processor from its configuration, then calls `Initialize` and `Start`.
 
-Building reads every rules file once and checks every rule, so a bad rule, an enabled rule or an input port stops the
-boot there. See "What stops the boot" in [configuration.md](configuration.md#what-stops-the-boot).
+Building reads every rules file once and checks every rule, so a bad rule, an enabled rule no input feeds or an input
+port the processor cannot read stops the boot there. See "What stops the boot" in [configuration.md](configuration.md#what-stops-the-boot).
 
 `Start` then:
 
@@ -21,11 +21,72 @@ boot there. See "What stops the boot" in [configuration.md](configuration.md#wha
    example, the NATS connection is gone) fails `Start`, and the processor holds nothing.
 3. Builds what the actions send through: the publisher, the KV writer, the triple writer when
    `enable_graph_integration` is true, and the action executor.
-4. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules.
+4. Binds every input: a core NATS subscription for each `nats` input, and for each `jetstream` input the pack's
+   durable consumer, once its stream exists. A failure here fails `Start`, and what was already bound is stopped.
+5. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules.
 
-A started processor holds no subscription, no goroutine and no run context of its own, because nothing runs between
-`Start` and `Stop`. Ending the context passed to `Start` stops nothing. `Stop` removes the pack's active-rules series
-and drops what `Start` built; a second `Stop` does nothing. The processor starts once: a second `Start` is refused.
+The inputs' work runs under a context of the processor's own, which only `Stop` ends, so ending the context passed to
+`Start` stops nothing. The processor starts once: a second `Start` is refused.
+
+`Stop` stops every input taking messages, lets each message already accepted finish its rules, actions, save and
+settlement, waits for all of that work, then removes the pack's active-rules series. If the context given to `Stop`
+ends first, `Stop` returns that context's error and keeps everything; a later `Stop` waits again. An action that never
+returns therefore keeps `Stop` waiting until its context ends. A second `Stop` after one that returned nil does
+nothing.
+
+## Settling a message
+
+**Settling** a `jetstream` message means telling the server what became of it: acknowledged (done, never delivered
+again), retried after a delay, or terminated (never delivered again). The processor settles each message once, after
+every message rule has been evaluated for it, by what the rules did. While it works, it tells the server the
+message is still in progress, every `heartbeat_interval`, so a message waiting behind a slow one for the same key is
+not delivered again meanwhile.
+
+| What happened | Settlement | Counted as `reason` |
+| --- | --- | --- |
+| Every rule was evaluated; failed actions were logged, counted and saved | Acknowledged | none |
+| The payload declares no fields a rule can read, so no rule was evaluated | Acknowledged | none (`semengine_rule_unreadable_payloads_total`) |
+| Every failure was a transient one before any action, no action was attempted, and another delivery is allowed | Delivered again after 5 s | `transient` |
+| The same, on the last delivery `max_deliver` allows | Terminated | `exhausted` |
+| The message did not decode, or failed validation | Terminated | `decode` |
+| A save met a record another writer changed | Terminated | `conflict` |
+| A rule failed before any action, not transiently (an `entity_id` that is not an entity ID, a condition value that cannot be filled) | Terminated | `invalid` |
+| A save failed after the rule's actions ran | Terminated | `save` |
+| A rule's evaluation panicked | Terminated | `panic` |
+| A rule failed transiently, and an action was attempted for the message | Terminated | `partial` |
+
+A terminal outcome wins over a retry, whatever the rule order. Once any action was attempted for a message, the
+processor never asks for it to be delivered again, because actions are not undone. A publish action whose stream is
+missing counts as an attempted action that failed: the message is acknowledged when the rest completes.
+
+Every row but the first two logs one Error line naming the pack, port, rule, key and reason, counts the reason in
+`semengine_rule_message_failures_total`, and counts one error on the component's health.
+
+A core NATS message is evaluated the same way and logged and counted the same way, but it has nothing to settle: core
+NATS delivers it once.
+
+**What is not promised.** A settlement the server never receives (the connection breaks under it) leaves the message
+unsettled, and the server delivers it again when another delivery is allowed, even after its actions ran or after
+the acknowledgement call reported success. A failed settlement call is logged and counted once as `settle` and not
+tried again. So a product action can now and then run twice for one message. Stopping work on one copy of the
+processor does not stop another replica from receiving the message.
+
+## When the processor stops taking input
+
+Some deliveries cannot be worked on safely: a message that arrives when `max_live_deliveries` messages are already
+held, or one the delivery machinery reports it must stop (its metadata cannot be read, for example). For each, the
+processor leaves the message **unsettled**, for the server to deliver again, logs it at Error, counts it as
+`interrupted`, and then stops taking input on every input:
+
+- every `jetstream` consumer stops asking for messages, so messages not yet delivered stay on their streams;
+- work already running finishes and settles; work waiting for its turn on a key starts no action and is left
+  unsettled too;
+- core NATS messages arriving afterwards are dropped and counted as `interrupted` (the first one per input is logged;
+  core NATS does not deliver them again);
+- Health reports the processor degraded, naming the input, until it is restarted. Nothing restarts it on its own.
+
+Nothing is retried or terminated because of the stop, so no message is ended `exhausted` by it. Restart the
+processor (or its process) to take input again; the server then delivers the unsettled messages again.
 
 `RULE_STATE` keeps every record until something deletes it: it has no expiry, and the processor sets none. A bucket
 that already exists with an expiry or a size limit is corrected or refused when `Start` opens it, as for every bucket
@@ -39,18 +100,21 @@ global registry. With no registry it registers nothing, and the collectors still
 
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
-| `semengine_rule_active_rules` | gauge | `pack_id` | Enabled rules of a running pack; set by `Start`, removed by `Stop`. 0 today, as no enabled rule is accepted |
-| `semengine_rule_events_published_total` | counter | `event_type` | Messages the processor sent. `event_type` is `action_publish`: a publish action's message. A failed publish counts nothing |
+| `semengine_rule_active_rules` | gauge | `pack_id` | Enabled rules of a running pack; set by `Start`, removed by `Stop` |
+| `semengine_rule_messages_total` | counter | `pack_id`, `port`, `keyed` | Messages read and decoded, by input port and whether an `entity_id` keyed them |
+| `semengine_rule_firings_total` | counter | `pack_id`, `rule_id` | Rule evaluations that attempted an action |
+| `semengine_rule_message_failures_total` | counter | `pack_id`, `reason` | Messages not taken to an acknowledgement, by the reasons in "Settling a message", plus `interrupted`, `settle`, and `notification` (a rule-event notification not sent, which changes no message's settlement) |
+| `semengine_rule_unreadable_payloads_total` | counter | `pack_id`, `rule_id`, `payload_type` | For each message rule, messages whose payload declares no fields a rule can read |
+| `semengine_rule_events_published_total` | counter | `event_type` | Messages the processor sent: `action_publish`, a publish action's message, and `rule_event`, a rule-event notification. A failed send counts nothing |
 | `semengine_rule_action_capped_total` | counter | `rule_id`, `action_type` | Actions skipped because their firing count reached the cap |
 | `semengine_rule_action_failures_total` | counter | `action_type`, `class` | Actions that failed, `when` guards that could not be evaluated, and failed `rule.action.capped` writes (`action_type` is `cap_fact`) |
 
 Two processors on one registry share the collectors: each pack's series is told apart by `pack_id`. The action
 counters belong to the action executor, which `Start` builds on the same registry.
 
-The `action_publish` series exists from the start, so a scrape reads 0 rather than no answer.
+The two `events_published_total` series exist from the start, so a scrape reads 0 rather than no answer.
 
-Not present: counters for evaluations, triggers, message buffering and evaluation latency, and any metric for rules
-read from a message subject or an entity watch.
+Not present: counters for evaluations, state transitions and evaluation latency.
 
 ## Status
 
@@ -64,8 +128,9 @@ under the manager's prefix, with `?debug=true`:
 `rules_loaded` counts every rule the pack holds, disabled ones included; `rules_enabled` counts the enabled ones. Both
 are fixed when the processor is built, so the status answers the same before `Start`, after it and after `Stop`.
 
-Health and data flow are the component shell's. The processor reports no stuck state of its own, and its data flow
-counts stay at zero, because no input exists.
+Health and data flow are the component shell's. Data flow counts every message the processor reads, and its bytes;
+each message not fully handled counts one error. Health is degraded, naming the input, once the processor has
+stopped taking input (see above), until it is restarted.
 
 ## Reading a record
 
@@ -77,8 +142,8 @@ nats kv ls RULE_STATE
 nats kv get RULE_STATE "drone-operations.battery-low.acme.logistics.robotics.fleet.drone.drone-007"
 ```
 
-[state-tracking.md](state-tracking.md) lists the record's fields. The processor writes no record yet, because no rule
-fires, so the bucket is empty today.
+[state-tracking.md](state-tracking.md) lists the record's fields. Only keyed messages store records; an unkeyed
+message stores none.
 
 ## Logs
 
@@ -89,15 +154,31 @@ The processor logs through `slog`, on the default logger:
 | `rule action failed` | Error | An action returned an error; the list went on |
 | `rule action skipped at its firing cap` | Warn | An action's count reached its cap |
 | `rule could not write that an action is capped` | Error | The `rule.action.capped` statement could not be written |
+| `rule processor: message terminated (<reason>) ...` | Error | A `jetstream` message was terminated, by a reason in "Settling a message" |
+| `rule processor: message failed transiently before any action ...` | Error | A `jetstream` message will be delivered again after the retry delay |
+| `rule processor: core NATS message not fully handled ...` | Error | A core NATS message's rules failed; it is not delivered again |
+| `rule processor: settling a message failed ...` | Error | The settlement call failed (`settle`) |
+| `rule processor: delivery left unsettled ...` | Error | A delivery was interrupted and the processor stopped taking input |
+| `rule processor: core NATS message not evaluated ...` | Error | A core message's evaluation could not start or ended outside its rules; the processor stopped taking input |
+| `rule processor: core NATS message dropped ...` | Error | The first core message an input dropped after the stop; later ones are counted only |
+| `rule processor: rule-event notification not sent ...` | Error | A notification failed (`notification`); the message is settled by its rules |
+| `rule cannot read this payload type ...` | Warn | Once per rule and payload type: the payload declares no rule-readable fields |
+| `rule evaluated a message with no entity_id ...` | Warn | Once per rule: it evaluated an unkeyed message, which keeps no record (the line names the JSON type when `entity_id` is there but not a string) |
 
-Each line names the rule, and the key where there is one.
+The action lines name the rule, and the key where there is one. The `rule processor:` lines name the pack, the port
+where there is one, and the reason.
 
 ## When something is wrong
 
 | Symptom | Cause and fix |
 | --- | --- |
-| The boot stops with `no input feeds it` | A rule is enabled. Set `"enabled": false` until the processor reads input |
-| The boot stops with `the rule processor reads no input yet` | The configuration has an input port. Remove it |
+| The boot stops with `no input feeds it` | An enabled rule has an `entity.pattern`, or the processor has no input port. Disable the rule, or add a `nats` or `jetstream` input |
+| The boot stops naming an input port | The port's kind, subject count, name, `ack_policy` or `max_ack_pending` cannot be read from; the message says which. See [configuration.md](configuration.md#inputs) |
+| The boot stops naming the payload registry | The processor has an input and the component was given no payload registry to decode messages |
+| `Start` fails naming a stream | A `jetstream` input's stream did not appear. Create it, or start what creates it first |
+| Health is degraded, naming an input | The processor stopped taking input after an interrupted delivery. Read the `delivery left unsettled` line for the cause, then restart it |
+| `semengine_rule_unreadable_payloads_total` rises | A payload type declares no rule-readable fields, so no rule can match it. Implement `message.RuleReadable` on it |
+| A rule's cooldown or cap never applies | Its messages are unkeyed. Send a `core.json.v1` payload with a string `entity_id` |
 | The boot stops naming a key | The key is not a processor setting, is repeated, or has the wrong capitals |
 | The boot stops naming a rule, a source and a position | `Load` refused the rule. The message gives the cause; the rule's source is the file and element, or `inline_rules[<index>]` |
 | `Start` fails naming a pack with projection contracts | No predicate reconciler was given. Call `service.ConfigureRulePackMutations` before starting the components |
@@ -107,5 +188,5 @@ Each line names the rule, and the key where there is one.
 
 ## Not available yet
 
-- Message input, the entity watch and cron rules, and with them any metric, health state or log line about them.
+- The entity watch and cron rules, and with them any metric, health state or log line about them.
 - Reloading rules and changing configuration while the processor runs: a change takes effect at the next boot.

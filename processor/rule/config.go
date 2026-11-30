@@ -152,7 +152,8 @@ type resolvedPorts struct {
 }
 
 // messageInput refuses an input port the processor cannot read messages
-// from. A nats input is admitted. A jetstream input is admitted when the
+// from. A nats or jetstream input declares one subject, its consumer's or
+// subscription's; a nats input is then admitted. A jetstream input is admitted when the
 // pack's consumer can be named for it and each of its messages can be settled
 // on its own with the server bounding the messages awaiting acknowledgement:
 // a port name that cannot be part of a consumer name, the declared ack
@@ -164,15 +165,24 @@ type resolvedPorts struct {
 // code that creates a consumer reads that, so every consumer is built in one
 // place the consumer-policy guard checks.
 func messageInput(packID string, port component.Port) error {
-	switch kind := port.Config.Kind(); kind {
+	kind := port.Config.Kind()
+	if kind != component.PortKindNATS && kind != component.PortKindJetStream {
+		return fmt.Errorf("input port %q (kind %s): the rule processor reads messages from nats and jetstream inputs only",
+			port.Name, kind)
+	}
+	facts, err := port.Facts()
+	if err != nil {
+		return fmt.Errorf("input port %q: %w", port.Name, err)
+	}
+	if subjects := facts.NATSSubjects(); len(subjects) != 1 {
+		return fmt.Errorf("input port %q declares %d subjects; the rule processor reads one subject per input",
+			port.Name, len(subjects))
+	}
+	switch kind {
 	case component.PortKindNATS:
 		return nil
-	case component.PortKindJetStream:
+	default:
 		if err := checkConsumerName(packID, port.Name); err != nil {
-			return fmt.Errorf("input port %q: %w", port.Name, err)
-		}
-		facts, err := port.Facts()
-		if err != nil {
 			return fmt.Errorf("input port %q: %w", port.Name, err)
 		}
 		stream, ok := facts.Stream()
@@ -188,9 +198,6 @@ func messageInput(packID string, port component.Port) error {
 				port.Name, pending)
 		}
 		return nil
-	default:
-		return fmt.Errorf("input port %q (kind %s): the rule processor reads messages from nats and jetstream inputs only",
-			port.Name, kind)
 	}
 }
 

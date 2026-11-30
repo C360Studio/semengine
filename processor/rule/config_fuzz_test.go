@@ -74,6 +74,8 @@ func FuzzDeclarePorts(f *testing.F) {
 		  "subjects": ["a"]}}]}}`,
 		`{"pack_id": "` + strings.Repeat("p", rulepack.MaxPackIDBytes) + `", "ports": {"inputs": [{"name": "input",
 		  "config": {"kind": "jetstream", "stream_name": "S", "subjects": ["a"]}}]}}`,
+		`{"pack_id": "p", "ports": {"inputs": [{"name": "in", "config": {"kind": "jetstream", "stream_name": "S",
+		  "subjects": ["a", "b"]}}]}}`,
 		`{"pack_id": "p", "max_live_deliveries": 0}`,
 		`{"pack_id": "p", "max_live_deliveries": -2}`,
 		`{"pack_id": "p", "max_live_deliveries": 1.5}`,
@@ -131,6 +133,9 @@ func FuzzDeclarePorts(f *testing.F) {
 					if port.AckPolicy == "none" || port.AckPolicy == "all" || port.MaxAckPending < 0 {
 						t.Fatalf("DeclarePorts accepted %q with input %q acknowledging %q, max_ack_pending %d",
 							raw, input.Name, port.AckPolicy, port.MaxAckPending)
+					}
+					if len(port.Subjects) != 1 {
+						t.Fatalf("DeclarePorts accepted %q with input %q of %d subjects", raw, input.Name, len(port.Subjects))
 					}
 					// nats.go's own refusal (jetstream/consumer.go validateConsumerName) is the oracle.
 					name := "rule-" + packID + "-" + input.Name

@@ -297,6 +297,9 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		{"a jetstream input whose consumer name is too long", `{"pack_id": "` + strings.Repeat("p", 246) +
 			`", "ports": {"inputs": [` + jsonText(t, jetStreamInput("zone_stream", nil)) + `]}}`,
 			[]string{"zone_stream", "consumer name", "255"}},
+		{"a jetstream input of two subjects", configJSON(t, map[string]any{"ports": inputs(
+			jetStreamInput("zone_stream", map[string]any{"subjects": []string{"a.>", "b.>"}}))}),
+			[]string{"zone_stream", "2 subjects"}},
 		{"max_live_deliveries of 0", configJSON(t, map[string]any{"max_live_deliveries": 0}), []string{"max_live_deliveries"}},
 		{"a null max_live_deliveries", `{"pack_id": "p", "max_live_deliveries": null}`, []string{"max_live_deliveries", "null"}},
 		{"no pack_id", `{"rules_files": []}`, []string{"pack_id"}},

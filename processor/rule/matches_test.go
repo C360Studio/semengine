@@ -56,11 +56,15 @@ func sensorID(t *testing.T, instance string) string {
 	return semantictest.EntityID(t, "c360", "ops", "robotics", "gcs", "sensor", instance)
 }
 
-// loadRule decodes and loads one rule with the built-in handlers.
+// loadRule decodes and loads one rule with the built-in handlers and
+// lifecycle actions on, as for a rule processor given a lifecycle manager:
+// without one, Load refuses a condition on $entity.lifecycle.
 func loadRule(t *testing.T, rule string) *Rule {
 	t.Helper()
 	declareMatchPredicates()
-	loaded, err := Load(decodeTestRule(t, rule), loadSource, builtinHandlers(t))
+	h, err := NewHandlers(nil, HandlerConfig{TripleWrites: true, LifecycleActions: true})
+	require.NoError(t, err)
+	loaded, err := Load(decodeTestRule(t, rule), loadSource, h)
 	require.NoError(t, err)
 	return loaded
 }
@@ -256,9 +260,9 @@ func TestMatches(t *testing.T) {
 			// nothing is not asked a question it cannot answer.
 			"a disabled rule with a condition needing state": `{"id": "` + matchRuleID + `", "type": "expression",
 			  "enabled": false, "entity": {"pattern": "` + matchPattern + `"},
-			  "conditions": [{"field": "$state.iteration", "operator": "gte", "value": 1}]}`,
+			  "conditions": [{"field": "$prev.workflow.plan.status", "operator": "eq", "value": "pending"}]}`,
 			"a rule with no entity pattern and a condition needing state": `{"id": "` + matchRuleID + `",
-			  "type": "expression", "conditions": [{"field": "$state.iteration", "operator": "gte", "value": 1}]}`,
+			  "type": "expression", "conditions": [{"field": "$prev.workflow.plan.status", "operator": "eq", "value": "pending"}]}`,
 		}
 		for name, rule := range cases {
 			t.Run(name, func(t *testing.T) {
@@ -284,7 +288,7 @@ func TestMatches(t *testing.T) {
 		})
 
 		t.Run("an entity outside the pattern, the condition needing state", func(t *testing.T) {
-			r := loadExpression(t, "and", `[{"field": "$state.iteration", "operator": "gte", "value": 1}]`)
+			r := loadExpression(t, "and", `[{"field": "$prev.workflow.plan.status", "operator": "eq", "value": "pending"}]`)
 			outside := semantictest.EntityID(t, "c360", "ops", "robotics", "gcs", "drone", "001")
 			got, err := r.Matches(t.Context(), entityWith(outside))
 			require.NoError(t, err)
@@ -295,7 +299,6 @@ func TestMatches(t *testing.T) {
 	// Step 4: what a single entity state cannot answer is refused.
 	t.Run("a condition needing state is refused", func(t *testing.T) {
 		cases := map[string]string{
-			"$state.":            `{"field": "$state.iteration", "operator": "gte", "value": 1}`,
 			"$prev.":             `{"field": "$prev.workflow.plan.status", "operator": "eq", "value": "pending"}`,
 			"transition":         `{"field": "workflow.plan.status", "operator": "transition", "value": "done", "from": "pending"}`,
 			"$entity.lifecycle.": `{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "flying"}`,

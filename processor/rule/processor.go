@@ -12,12 +12,16 @@ import (
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
 )
 
-var _ component.Discoverable = (*Processor)(nil)
+var (
+	_ component.Discoverable        = (*Processor)(nil)
+	_ component.DebugStatusProvider = (*Processor)(nil)
+)
 
 // Processor is the rule processor component. It is built from its
 // configuration by the factory Register or RegisterWith registers, which
@@ -44,6 +48,13 @@ type Processor struct {
 	// lifecycleManager is the manager the product registered, nil for none;
 	// the handler set has lifecycle actions on exactly when it is set.
 	lifecycleManager LifecycleManager
+	// status is what DebugStatus reports, fixed at construction.
+	status debugStatus
+	// metrics are the processor's collectors; registry is the metrics
+	// registry they were registered on, which Start hands the executor, nil
+	// for none.
+	metrics  processorMetrics
+	registry *metric.MetricsRegistry
 
 	// lifecycle is the lifecycle state, Health and DataFlow (component.Lifecycle, ADR-108).
 	lifecycle component.Lifecycle
@@ -64,6 +75,13 @@ type Processor struct {
 	states   *StateTracker
 }
 
+// debugStatus is the rule processor's debug status: how many rules it loaded,
+// disabled ones included, and how many of them are enabled.
+type debugStatus struct {
+	RulesLoaded  int `json:"rules_loaded"`
+	RulesEnabled int `json:"rules_enabled"`
+}
+
 // sourcedDefinition is a decoded rule with where it came from.
 type sourcedDefinition struct {
 	def    Definition
@@ -75,8 +93,12 @@ type sourcedDefinition struct {
 // pack's projection contracts, builds the handler set and loads every rule,
 // disabled ones included; the first refusal fails construction. Only once
 // every rule has loaded does it refuse an enabled rule, which no input feeds
-// yet, so a broken rule is named for what is wrong with it.
-func newProcessor(cfg config, outputs []component.Port, client *natsclient.Client, ext Extensions) (*Processor, error) {
+// yet, so a broken rule is named for what is wrong with it. Its collectors
+// are registered on registry, or nowhere when it is nil; a registration the
+// registry refuses fails construction.
+func newProcessor(cfg config, outputs []component.Port, client *natsclient.Client, registry *metric.MetricsRegistry,
+	ext Extensions,
+) (*Processor, error) {
 	defs, err := readDefinitions(cfg)
 	if err != nil {
 		return nil, err
@@ -112,8 +134,19 @@ func newProcessor(cfg config, outputs []component.Port, client *natsclient.Clien
 				d.def.ID, d.source), processorName, "create", "enabled rule")
 		}
 	}
+	status := debugStatus{RulesLoaded: len(rules)}
+	for _, r := range rules {
+		if r.def.Enabled {
+			status.RulesEnabled++
+		}
+	}
+	metrics, err := newProcessorMetrics(registry)
+	if err != nil {
+		return nil, errs.Wrap(err, processorName, "create", "metrics")
+	}
 	return &Processor{outputs: outputs, contracts: contracts, handlers: handlers, rules: rules,
-		client: client, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager}, nil
+		client: client, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager,
+		status: status, metrics: metrics, registry: registry}, nil
 }
 
 // readDefinitions decodes the pack's rules: each rules file's, read once and
@@ -175,6 +208,12 @@ func (p *Processor) Health() component.HealthStatus { return p.lifecycle.Health(
 // DataFlow reports the shell's counts (component.Lifecycle.DataFlow).
 func (p *Processor) DataFlow() component.FlowMetrics { return p.lifecycle.DataFlow() }
 
+// DebugStatus reports how many rules the processor loaded, disabled ones
+// included, and how many are enabled, as the JSON object
+// {"rules_loaded": n, "rules_enabled": m}. Both are fixed at construction, so
+// it never waits for Start or Stop.
+func (p *Processor) DebugStatus() any { return p.status }
+
 // Initialize marks the processor initialized; it does no I/O.
 func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 
@@ -183,8 +222,10 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // refuses, before any I/O and naming the pack, a pack whose projection
 // contracts were never given a predicate reconciler. It acquires RULE_STATE as
 // its owner and builds the publisher, the KV writer, the triple writer when
-// graph integration is on, and the executor, once. An error acquiring the
-// bucket fails Start, which then holds nothing.
+// graph integration is on, and the executor, once, its firing counters on the
+// processor's metrics registry. An error acquiring the bucket fails Start,
+// which then holds nothing. Once all is built, the pack's active-rules series
+// is set to its enabled rules; Stop removes it.
 //
 // A started processor holds no subscription, no goroutine and no run
 // context: it reads no input yet, so nothing runs between Start and Stop, and
@@ -209,7 +250,7 @@ func (p *Processor) start(ctx context.Context) error {
 	if err != nil {
 		return errs.Wrap(err, processorName, "Start", "acquire "+graph.BucketRuleState)
 	}
-	publisher, err := newNATSPublisher(p.client, p.outputs)
+	publisher, err := newNATSPublisher(p.client, p.outputs, p.metrics.published)
 	if err != nil {
 		return err
 	}
@@ -217,7 +258,7 @@ func (p *Processor) start(ctx context.Context) error {
 	if err != nil {
 		return errs.Wrap(err, processorName, "Start", "KV writer")
 	}
-	deps := executorDeps{publisher: publisher, kv: kv}
+	deps := executorDeps{publisher: publisher, kv: kv, registry: p.registry}
 	// Each optional writer is assigned only where it was built: an interface
 	// holding a nil pointer would pass the executor's checks and fail at the
 	// first write.
@@ -242,6 +283,7 @@ func (p *Processor) start(ctx context.Context) error {
 	p.mu.Lock()
 	p.executor, p.states = executor, states
 	p.mu.Unlock()
+	p.metrics.activeRules.WithLabelValues(p.packID).Set(float64(p.status.RulesEnabled))
 	return nil
 }
 
@@ -249,9 +291,10 @@ func (p *Processor) start(ctx context.Context) error {
 // released what Start built; a repeated Stop is a no-op.
 func (p *Processor) Stop(ctx context.Context) error { return p.lifecycle.Stop(ctx) }
 
-// cleanup drops what start built. Nothing runs, so there is nothing to wait
-// for, and it cannot fail.
+// cleanup removes the pack's active-rules series and drops what start built.
+// Nothing runs, so there is nothing to wait for, and it cannot fail.
 func (p *Processor) cleanup(context.Context) error {
+	p.metrics.activeRules.DeleteLabelValues(p.packID)
 	p.mu.Lock()
 	p.executor, p.states = nil, nil
 	p.mu.Unlock()

@@ -101,6 +101,6 @@ func newFactory(ext Extensions) component.Factory {
 		if err != nil {
 			return nil, err
 		}
-		return newProcessor(cfg, outputs, deps.NATSClient, ext)
+		return newProcessor(cfg, outputs, deps.NATSClient, deps.MetricsRegistry, ext)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -13,21 +15,24 @@ import (
 // NATS client. A subject an output port of kind jetstream declares is
 // published to its stream, and the publish waits for the stream's
 // acknowledgement; any other subject is published as a core NATS message,
-// which nothing acknowledges. A failed publish is classified transient. Safe
-// for concurrent use: it changes nothing after construction.
+// which nothing acknowledges. A failed publish is classified transient. Each
+// message sent counts once on published. Safe for concurrent use: it changes
+// nothing after construction.
 type natsPublisher struct {
 	client *natsclient.Client
 	// streamSubjects are the subjects the jetstream output ports declare,
 	// matched exactly.
 	streamSubjects map[string]struct{}
+	published      prometheus.Counter
 }
 
 var _ publisher = (*natsPublisher)(nil)
 
 // newNATSPublisher builds the publisher over client for the processor's output
-// ports. It refuses, classified invalid, a port whose facts cannot be read,
-// rather than send that port's subject as a core message.
-func newNATSPublisher(client *natsclient.Client, outputs []component.Port) (*natsPublisher, error) {
+// ports, counting each message sent on published. It refuses, classified
+// invalid, a port whose facts cannot be read, rather than send that port's
+// subject as a core message.
+func newNATSPublisher(client *natsclient.Client, outputs []component.Port, published prometheus.Counter) (*natsPublisher, error) {
 	streamSubjects := map[string]struct{}{}
 	for _, port := range outputs {
 		facts, err := port.Facts()
@@ -41,7 +46,7 @@ func newNATSPublisher(client *natsclient.Client, outputs []component.Port) (*nat
 			streamSubjects[subject] = struct{}{}
 		}
 	}
-	return &natsPublisher{client: client, streamSubjects: streamSubjects}, nil
+	return &natsPublisher{client: client, streamSubjects: streamSubjects, published: published}, nil
 }
 
 // Publish sends data to subject: to its stream, acknowledged, when a jetstream
@@ -56,5 +61,6 @@ func (p *natsPublisher) Publish(ctx context.Context, subject string, data []byte
 	if err != nil {
 		return errs.WrapTransient(err, processorName, "Publish", "publish to "+subject)
 	}
+	p.published.Inc()
 	return nil
 }

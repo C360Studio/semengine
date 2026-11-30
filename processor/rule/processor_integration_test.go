@@ -20,6 +20,7 @@ import (
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/lifecycletest"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/types"
@@ -31,14 +32,24 @@ const ruleStateStream = natsclient.KVStreamPrefix + graph.BucketRuleState
 // onServer builds the rule processor registered by register from raw, on
 // client, the way the component manager does (Registry.CreateComponent), and
 // initializes it. Its terminal Stop is registered on t's cleanup, under a
-// bound, after the client's close was, so it runs first.
+// bound, after the client's close was, so it runs first. It is given no
+// metrics registry.
 func onServer(t *testing.T, client *natsclient.Client, register func(*component.Registry) error, raw string) *Processor {
+	t.Helper()
+	return onServerWithMetrics(t, client, nil, register, raw)
+}
+
+// onServerWithMetrics is onServer with metrics as the component's metrics
+// registry, nil for none.
+func onServerWithMetrics(t *testing.T, client *natsclient.Client, metrics *metric.MetricsRegistry,
+	register func(*component.Registry) error, raw string,
+) *Processor {
 	t.Helper()
 	registry := component.NewRegistry()
 	require.NoError(t, register(registry))
 	built, err := registry.CreateComponent(processorName, types.ComponentConfig{
 		Type: "processor", Name: processorName, Enabled: true, Config: json.RawMessage(raw),
-	}, component.Dependencies{NATSClient: client}, nil)
+	}, component.Dependencies{NATSClient: client, MetricsRegistry: metrics}, nil)
 	require.NoError(t, err)
 	p := built.(*Processor)
 	require.NoError(t, p.Initialize())
@@ -263,12 +274,17 @@ func TestSetPredicateReconciler(t *testing.T) {
 // TestPublisherRoutesByPort: a publish action's subject that a jetstream
 // output port declares goes to its stream and waits for the stream's
 // acknowledgement; any other subject goes out as a core NATS message. The
-// actions run through the executor Start built.
+// actions run through the executor Start built. Each message sent counts once
+// in semengine_rule_events_published_total{event_type="action_publish"}; a
+// failed publish counts nothing (rule-processor/"Metrics are on the injected
+// registry, per pack").
 func TestPublisherRoutesByPort(t *testing.T) {
 	client := natsfixture.Open(t, shared.Reset(t), openClient)
 	declareTestPredicates()
 	const durable, plain = "rule.alerts.durable", "rule.alerts.plain"
-	p := onServer(t, client, Register, configJSON(t, map[string]any{
+	metrics := metric.NewMetricsRegistry()
+	sent := func() float64 { return gathered(t, metrics, eventsPublishedFamily, "event_type")["action_publish"] }
+	p := onServerWithMetrics(t, client, metrics, Register, configJSON(t, map[string]any{
 		"ports": map[string]any{"outputs": []any{
 			map[string]any{"name": "durable", "config": map[string]any{
 				"kind": "jetstream", "stream_name": "RULE_ALERTS", "subjects": []string{durable}}},
@@ -291,7 +307,9 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	err := publish(0)
 	require.Error(t, err)
 	assert.True(t, errs.IsTransient(err), "a failed publish is transient: %v", err)
+	assert.Zero(t, sent(), "a failed publish is not counted")
 	require.NoError(t, publish(1))
+	assert.Equal(t, float64(1), sent())
 
 	js, err := client.JetStream()
 	require.NoError(t, err)
@@ -299,6 +317,7 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, publish(0))
 	assert.Equal(t, uint64(1), streamInfo(t, client, "RULE_ALERTS").State.Msgs, "the acknowledged message is stored")
+	assert.Equal(t, float64(2), sent())
 
 	received := make(chan []byte, 1)
 	sub, err := client.Subscribe(t.Context(), plain, func(_ context.Context, m *nats.Msg) { received <- m.Data })
@@ -309,6 +328,7 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	require.NoError(t, publish(1))
 	// go test -timeout is the deadline for the message to arrive.
 	assert.NotEmpty(t, <-received)
+	assert.Equal(t, float64(3), sent())
 }
 
 // Requirement: rule-processor/"Construction loads every rule or refuses" (each

@@ -319,6 +319,11 @@ func TestConstructionRefusesWhatCannotRun(t *testing.T) {
 		require.Equal(t, []string{"off-messages", "off-entities"}, ids)
 		require.Zero(t, enabled)
 		require.Empty(t, p.InputPorts())
+		provider, ok := any(p).(component.DebugStatusProvider)
+		require.True(t, ok, "the rule processor reports a debug status")
+		status, err := json.Marshal(provider.DebugStatus())
+		require.NoError(t, err)
+		require.JSONEq(t, `{"rules_loaded": 2, "rules_enabled": 0}`, string(status))
 	})
 }
 

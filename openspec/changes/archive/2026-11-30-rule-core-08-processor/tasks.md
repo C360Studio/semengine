@@ -90,5 +90,7 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 5. Land
 
-- [ ] 5.1 Sync `openspec/specs/rule-processor/`, `rule-state/`, `rule-firing/` and archive the change as the PR's last
+- [x] 5.1 Sync `openspec/specs/rule-processor/`, `rule-state/`, `rule-firing/` and archive the change as the PR's last
   content commit. Check: `task spec:check`.
+  Done: after Codex (gpt-6-astra, high) APPROVE at 416a98a0 (PR #812 comment 7280277860); `task spec:check` passes
+  on the archive commit.

@@ -1,0 +1,56 @@
+# Proposal: rule-core-09-message-input
+
+Approved-by:
+
+Track: `design`. Split plan PR 9. Changes `rule-processor`, `rule-matching` and `harness-boundaries`. Closes #788.
+
+## Why
+
+The rule processor loads and starts a rule pack but reads nothing, so no rule fires. SemStreams' message path
+acknowledged every message whatever happened to it, keyed most messages by their own ID and kept a stored record for
+each one forever, classified its errors by searching their text, and ended its stop without proving that a message
+in progress had finished.
+
+## What changes
+
+- The processor reads messages from core NATS subjects and JetStream streams, and fires the rules that match them.
+- Each message is settled by what happened to its rules: done, tried again only when nothing ran yet, or ended.
+- Stopping finishes every message already taken before the processor lets go of its work.
+- New metrics count messages, firings, failures by reason, and payloads a rule cannot read.
+
+## Decisions you are making by approving
+
+Approving accepts the recommended option of each decision unless you name another.
+
+- **A judge reads the design before any code**, as your ruling of 2026-11-29 allows.
+- **One change in three review parts (recommended).** It is under the size guide. The other way splits core NATS from
+  JetStream and writes the settlement rules twice.
+- **Message inputs are accepted; entity inputs still are not (recommended).** A pack with an enabled message rule now
+  boots when it has a message input. The other way also accepts rules no input can feed.
+- **A message's own entity ID decides its stored state; other messages keep none (recommended).** A plain JSON message
+  carrying an entity ID gets cooldowns, counts and caps per entity. Any other message fires its rules every time it
+  matches and is counted and warned about, instead of leaving a record behind forever. The other ways keep a record per
+  message, or also treat graph payloads as keyed.
+- **Every message rule sees every message input (recommended),** as today, and the docs say so. The other way adds a
+  per-rule subject setting no one has asked for.
+- **Messages for one entity are handled one at a time, with progress signals to the server (recommended).** Long rules
+  are not cut off part way or delivered twice while the connection holds. The other way handles each message where it
+  arrives, as SemStreams did.
+- **A message is tried again only when no rule's action ran (recommended).** Otherwise a failure is logged, counted and
+  the message ended. A dropped connection can still make the server deliver it again, actions included; that is
+  logged and counted, not prevented. The other ways acknowledge everything or retry everything.
+- **Each rule pack reads a stream through its own subscription (recommended).** Two packs on one stream each see every
+  message; copies of one pack share the work. The other way lets two packs split each other's messages.
+- **Stopping waits for messages in progress, proved with a real held action (recommended).**
+- **Seven SemStreams metrics become four, one of them a count of firings (recommended).** That count replaces the old
+  trigger total. The other way carries all seven renamed.
+- **The rule-event notice stays, as a plain JSON object (recommended).** The other way wraps it in a registered message
+  type no consumer reads.
+- **Tests waiting for entity input move to the entity change (recommended).** Measured: none of them needs messages.
+
+## Impact
+
+`processor/rule`, the consumer allowlist in `internal/harness/contract`, the rule docs, the ledger. About 670 production
+and 1,050 test SemStreams lines. semboids still cannot boot: it requires the live rule controls, which come with the
+hot-reload change. semteams is unaffected until entity input lands. Open for you: whether this change also fixes
+wildcard stream publishing (#814), and where the duplicate pack check goes (#815).

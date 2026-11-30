@@ -33,13 +33,14 @@ Approving accepts the recommended option of each decision unless you name anothe
   (it exits and re-enters, as today), or the re-run is held and lost.
 - **Every-N counts per rule and entity, kept across restarts (recommended).** The count runs across entries and steady
   matches and never resets, so a list fires on whichever match reaches a multiple of N; a skipped entry waits for it. A
-  message keyed by its own ID is matched once, so every-N above 1, cooldown and the cap never hold for it; PR 9 settles
-  message keys. Other ways: reset the count on leaving a match, so each entry takes N matches in a row; count a skipped
-  entry as entered, so the entry almost never fires; or one count across all entities.
+  message keyed by its own ID matches once. With N above 1 its list never fires. Cooldown and the firing cap never bind
+  for that key. PR 9 settles message keys. Other ways: reset the count on leaving a match, so each entry takes N matches
+  in a row; count a skipped entry as entered, so the entry almost never fires; or one count across all entities.
 - **The firing cap never resets, as SemStreams intends (recommended).** At most 3 firings per rule, action and entity
   unless the author sets a number or 0 for none, counted in the saved record, failed attempts included; a crash or a
-  failed save after the effect can repeat one. Only an edit starts over; semboids sets 0 on its steering or keeps the
-  stop. The other way resets on leaving a match: enter-and-leave loops go unbounded.
+  failed save after the effect can repeat one. A new cap key starts a fresh count, as does deleting the entity's stored
+  records (PR 10). semboids sets 0 on its steering or keeps the stop. The other way resets on leaving a match:
+  enter-and-leave loops go unbounded.
 - **A capped action leaves a fact on the entity (recommended).** Each skip moves a metric and logs a warning; the first
   adds one statement to the entity through graph-ingest, as any rule's add does, changing neither graph-ingest nor its
   bucket; a failed write is logged and counted. An edited action's old statement stays. Without graph writes only the

@@ -11,6 +11,7 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/config"
+	"github.com/c360studio/semengine/processor/rule"
 	"github.com/c360studio/semengine/types"
 )
 
@@ -203,4 +204,51 @@ func TestComponentManagerRefusesBootWhenAComponentCannotBeBuilt(t *testing.T) {
 	for _, probe := range factories.probes {
 		require.Zero(t, probe.startCalls)
 	}
+}
+
+// TestComponentManagerRefusesADuplicateRulePackID: two enabled rule processors that share a
+// pack_id would share rule-state records and the active-rules series, so construction refuses
+// them, naming the pack ID and both instances, even when neither declares projection contracts
+// and the composition root never calls ConfigureRulePackMutations. A third pack with its own ID
+// is not named.
+func TestComponentManagerRefusesADuplicateRulePackID(t *testing.T) {
+	registry := component.NewRegistry()
+	require.NoError(t, rule.Register(registry))
+	pack := func(packID string) types.ComponentConfig {
+		return types.ComponentConfig{
+			Type: types.ComponentTypeProcessor, Name: "rule-processor", Enabled: true,
+			// A plain output, so the composition needs no graph-ingest to
+			// take the default graph_mutations port.
+			Config: json.RawMessage(`{"pack_id":"` + packID + `","ports":{"outputs":[` +
+				`{"name":"out","config":{"kind":"nats","subject":"rules.` + packID + `"}}]}}`),
+		}
+	}
+	deps := createTestServiceDependencies()
+	deps.NATSClient = newUnconnectedClient(t)
+	configManager, err := config.NewConfigManager(&config.Config{
+		Version:  "1.0.0",
+		Platform: config.PlatformConfig{Org: "acme", ID: "component-manager-test", Type: "test"},
+		Services: make(types.ServiceConfigs),
+		Components: config.ComponentConfigs{
+			"alpha-rules": pack("shared"),
+			"beta-rules":  pack("shared"),
+			"gamma-rules": pack("separate"),
+		},
+	}, deps.NATSClient, deps.Logger)
+	require.NoError(t, err)
+	deps.Manager = configManager
+	deps.ComponentRegistry = registry
+
+	services := NewServiceRegistry()
+	require.NoError(t, services.Register(componentManagerName, NewComponentManager))
+	manager := NewServiceManager(services)
+	// metrics is disabled: its default port is fixed.
+	err = manager.ConfigureFromServices(types.ServiceConfigs{
+		"metrics": {Enabled: false, Config: json.RawMessage(`{}`)},
+	}, deps)
+	require.Error(t, err, "two enabled rule packs with one pack_id must refuse boot")
+	require.ErrorContains(t, err, `"shared"`)
+	require.ErrorContains(t, err, "alpha-rules")
+	require.ErrorContains(t, err, "beta-rules")
+	require.NotContains(t, err.Error(), "gamma-rules")
 }

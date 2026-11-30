@@ -106,10 +106,10 @@ func ConfigureRulePackMutations(manager *Manager) error {
 
 // preflightRulePackMutations runs every binder's preflight before reading any
 // binding, then checks every pack, so one refusal leaves every binder without a
-// reconciler.
+// reconciler. A duplicate pack ID never reaches it: NewComponentManager refuses
+// one at construction.
 func preflightRulePackMutations(binders []ProjectionBinder, client *natsclient.Client) ([]rulePackMutationPlan, error) {
 	plans := make([]rulePackMutationPlan, 0, len(binders))
-	seen := make(map[string]struct{}, len(binders))
 	for index, binder := range binders {
 		if err := binder.PreflightProjectionMutations(); err != nil {
 			return nil, fmt.Errorf("preflight enabled rule processor %d: %w", index, err)
@@ -120,10 +120,6 @@ func preflightRulePackMutations(binders []ProjectionBinder, client *natsclient.C
 		if err := rulepackcontract.ValidateID(packID); err != nil {
 			return nil, fmt.Errorf("enabled rule processor has invalid pack_id: %w", err)
 		}
-		if _, duplicate := seen[packID]; duplicate {
-			return nil, fmt.Errorf("duplicate enabled rule pack_id %q in one composition", packID)
-		}
-		seen[packID] = struct{}{}
 		copies := make([]projection.Contract, len(contracts))
 		for i, contract := range contracts {
 			copies[i] = contract.Clone()

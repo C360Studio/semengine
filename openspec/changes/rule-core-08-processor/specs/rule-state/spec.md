@@ -6,7 +6,7 @@
 
 `NewStateTracker` SHALL build a `StateTracker` over a `natsclient.KVStore` for one rule pack. `StateTracker` SHALL
 store one `MatchState` per rule ID and entity key, its firing state included, under the key
-`<pack ID>.<rule ID>.<entity key>`, so two packs never share a record. `Set` followed by `Get` for the same pair SHALL
+`<pack ID>.<rule ID>.<entity key>`, so two packs never share a record. A save followed by `Get` for the same pair SHALL
 return an equal record. `Get` for a pair with no record SHALL return an error matching `ErrStateNotFound`.
 
 #### Scenario: A record round-trips

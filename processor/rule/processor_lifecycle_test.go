@@ -19,9 +19,12 @@ var _ service.ProjectionBinder = (*Processor)(nil)
 var _ component.LifecycleComponent = (*Processor)(nil)
 
 // reconcilingRule is a disabled rule whose one on_enter action reconciles a
-// predicate of the reconcile tests' contract.
+// predicate of the reconcile tests' contract. It declares every predicate the
+// rule and the contract name, so a test using it runs alone.
 func reconcilingRule(t *testing.T) []any {
 	t.Helper()
+	declareTestPredicates()
+	reconcileTestContracts()
 	return []any{rawRule(t, ruleWithAction("reconciles", reconcileAction(reconcilePredicate, "retired")))}
 }
 

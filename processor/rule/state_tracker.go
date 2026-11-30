@@ -165,18 +165,6 @@ func (st *StateTracker) read(ctx context.Context, ruleID, entityKey string) (Mat
 	return state, entry.Revision, nil
 }
 
-// Set writes state under its RuleID and EntityKey, replacing any record there.
-func (st *StateTracker) Set(ctx context.Context, state MatchState) error {
-	key, data, err := st.encode(state)
-	if err != nil {
-		return err
-	}
-	if _, err := st.kv.Put(ctx, key, data); err != nil {
-		return fmt.Errorf("put rule state %s: %w", key, err)
-	}
-	return nil
-}
-
 // save writes state only if its record is unchanged since it was read at
 // revision: an update at that revision, or, when revision is 0 because
 // nothing was read, a create. A record changed or created meanwhile is not

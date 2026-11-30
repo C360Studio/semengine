@@ -285,9 +285,9 @@ func TestPublisherRoutesByPort(t *testing.T) {
 		return p.executor.run(t.Context(), r.def.ID, r.onEnter[0], &ExecutionContext{EntityID: droneID(t)})
 	}
 
-	// No stream holds the durable subject yet: a stream publish waits for an
-	// acknowledgement no stream sends, and fails; a core publish needs no
-	// listener, and succeeds.
+	// No stream holds the durable subject yet: a stream publish is answered
+	// that nothing listens on the subject, and fails (how soon that answer
+	// comes is not promised); a core publish needs no listener, and succeeds.
 	err := publish(0)
 	require.Error(t, err)
 	assert.True(t, errs.IsTransient(err), "a failed publish is transient: %v", err)

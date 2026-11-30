@@ -116,7 +116,7 @@ func TestStateTrackerRoundTrip(t *testing.T) {
 			ReportedCaps:     []string{"steer"},
 		},
 	}
-	require.NoError(t, tracker.Set(t.Context(), want))
+	require.NoError(t, tracker.save(t.Context(), want, 0))
 
 	got, err := tracker.Get(t.Context(), "low-battery", entityA)
 	require.NoError(t, err)
@@ -144,7 +144,7 @@ func TestStateTrackerRoundTrip(t *testing.T) {
 	assert.NotContains(t, stored, "FireState", "the firing state is not nested")
 
 	t.Run("a record that never fired stores no firing state", func(t *testing.T) {
-		require.NoError(t, tracker.Set(t.Context(), MatchState{RuleID: "quiet", EntityKey: entityA}))
+		require.NoError(t, tracker.save(t.Context(), MatchState{RuleID: "quiet", EntityKey: entityA}, 0))
 		entry, err := bucket.Get(t.Context(), testPackID+".quiet."+entityA)
 		require.NoError(t, err)
 		var stored map[string]any
@@ -174,9 +174,9 @@ func TestStateTracker(t *testing.T) {
 			{"", entityA},
 			{"low-battery", ""},
 		} {
-			err := tracker.Set(t.Context(), MatchState{RuleID: key.ruleID, EntityKey: key.entityKey, IsMatching: true})
-			require.Error(t, err, "Set(%q, %q)", key.ruleID, key.entityKey)
-			assert.True(t, errs.IsInvalid(err), "Set(%q, %q) error %v is not classified invalid", key.ruleID, key.entityKey, err)
+			err := tracker.save(t.Context(), MatchState{RuleID: key.ruleID, EntityKey: key.entityKey, IsMatching: true}, 0)
+			require.Error(t, err, "save(%q, %q)", key.ruleID, key.entityKey)
+			assert.True(t, errs.IsInvalid(err), "save(%q, %q) error %v is not classified invalid", key.ruleID, key.entityKey, err)
 
 			_, err = tracker.Get(t.Context(), key.ruleID, key.entityKey)
 			require.Error(t, err, "Get(%q, %q)", key.ruleID, key.entityKey)
@@ -189,9 +189,9 @@ func TestStateTracker(t *testing.T) {
 	t.Run("a nil context is refused", func(t *testing.T) {
 		tracker, bucket := newStateTracker(t)
 		var nilCtx context.Context
-		err := tracker.Set(nilCtx, MatchState{RuleID: "low-battery", EntityKey: entityA})
+		err := tracker.save(nilCtx, MatchState{RuleID: "low-battery", EntityKey: entityA}, 0)
 		require.Error(t, err)
-		assert.True(t, errs.IsInvalid(err), "Set error %v is not classified invalid", err)
+		assert.True(t, errs.IsInvalid(err), "save error %v is not classified invalid", err)
 		_, err = tracker.Get(nilCtx, "low-battery", entityA)
 		require.Error(t, err)
 		assert.True(t, errs.IsInvalid(err), "Get error %v is not classified invalid", err)
@@ -214,7 +214,7 @@ func TestStateTracker(t *testing.T) {
 			{"r1", entityA}, {"r2", entityA}, {"r1", entityB},
 			{"r1", underscoreSibling}, {"r1", digitSibling}, {"r1", dottedSibling}, {"r1", longerKey},
 		} {
-			require.NoError(t, tracker.Set(t.Context(), MatchState{RuleID: key.ruleID, EntityKey: key.entityKey}))
+			require.NoError(t, tracker.save(t.Context(), MatchState{RuleID: key.ruleID, EntityKey: key.entityKey}, 0))
 		}
 
 		require.NoError(t, tracker.DeleteAllForEntity(t.Context(), entityA))
@@ -236,8 +236,8 @@ func TestStateTracker(t *testing.T) {
 	t.Run("two packs keep their own record for one rule ID", func(t *testing.T) {
 		a, bucket := newStateTracker(t)
 		b := packTracker(t, bucket, "other-pack")
-		require.NoError(t, a.Set(t.Context(), MatchState{RuleID: "steer", EntityKey: entityA, Iteration: 1}))
-		require.NoError(t, b.Set(t.Context(), MatchState{RuleID: "steer", EntityKey: entityA, Iteration: 7}))
+		require.NoError(t, a.save(t.Context(), MatchState{RuleID: "steer", EntityKey: entityA, Iteration: 1}, 0))
+		require.NoError(t, b.save(t.Context(), MatchState{RuleID: "steer", EntityKey: entityA, Iteration: 7}, 0))
 
 		got, err := a.Get(t.Context(), "steer", entityA)
 		require.NoError(t, err)
@@ -252,8 +252,8 @@ func TestStateTracker(t *testing.T) {
 	t.Run("deleting an entity's records keeps another pack's", func(t *testing.T) {
 		a, bucket := newStateTracker(t)
 		b := packTracker(t, bucket, "other-pack")
-		require.NoError(t, a.Set(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA}))
-		require.NoError(t, b.Set(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA}))
+		require.NoError(t, a.save(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA}, 0))
+		require.NoError(t, b.save(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA}, 0))
 
 		require.NoError(t, a.DeleteAllForEntity(t.Context(), entityA))
 		assert.Equal(t, []string{"other-pack.r1." + entityA}, storedKeys(t, bucket))
@@ -263,13 +263,13 @@ func TestStateTracker(t *testing.T) {
 
 	t.Run("a pack ID that is not one key token is refused and nothing is written or deleted", func(t *testing.T) {
 		valid, bucket := newStateTracker(t)
-		require.NoError(t, valid.Set(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA}))
+		require.NoError(t, valid.save(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA}, 0))
 		want := storedKeys(t, bucket)
 		for _, pack := range []string{"*", ">", "a.b", ""} {
 			bad := packTracker(t, bucket, pack)
-			err := bad.Set(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA})
-			require.Error(t, err, "Set with pack %q", pack)
-			assert.True(t, errs.IsInvalid(err), "Set with pack %q: %v is not classified invalid", pack, err)
+			err := bad.save(t.Context(), MatchState{RuleID: "r1", EntityKey: entityA}, 0)
+			require.Error(t, err, "save with pack %q", pack)
+			assert.True(t, errs.IsInvalid(err), "save with pack %q: %v is not classified invalid", pack, err)
 			_, err = bad.Get(t.Context(), "r1", entityA)
 			assert.True(t, errs.IsInvalid(err), "Get with pack %q: %v is not classified invalid", pack, err)
 			err = bad.DeleteAllForEntity(t.Context(), entityA)
@@ -287,7 +287,7 @@ func TestStateTracker(t *testing.T) {
 	t.Run("a wildcard entity ID is refused and every record kept", func(t *testing.T) {
 		tracker, bucket := newStateTracker(t)
 		for _, key := range []struct{ ruleID, entityKey string }{{"r1", entityA}, {"r2", entityB}} {
-			require.NoError(t, tracker.Set(t.Context(), MatchState{RuleID: key.ruleID, EntityKey: key.entityKey}))
+			require.NoError(t, tracker.save(t.Context(), MatchState{RuleID: key.ruleID, EntityKey: key.entityKey}, 0))
 		}
 		want := storedKeys(t, bucket)
 		require.Len(t, want, 2)

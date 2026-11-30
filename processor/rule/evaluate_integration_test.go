@@ -296,11 +296,11 @@ func TestEvaluatorSaveFailure(t *testing.T) {
 		assert.ErrorContains(t, err, `"stored"`)
 		assert.True(t, got.fired.attempted(), "the actions ran before the save failed")
 		assert.Equal(t, []string{"enter"}, s.steps.take())
-		// The store's own answer to a write of the same record: at the pinned
-		// nats.go a write to a deleted bucket, the save's create as this put,
-		// gets no response from its stream. The evaluation's error wraps it, so
-		// its class is the store's.
-		storeErr := s.states.Set(t.Context(), MatchState{RuleID: "stored", EntityKey: id})
+		// The store's own answer to the same write, a create of the record: at
+		// the pinned nats.go a write to a deleted bucket gets no response from
+		// its stream. The evaluation's error wraps it, so its class is the
+		// store's.
+		storeErr := s.states.save(t.Context(), MatchState{RuleID: "stored", EntityKey: id}, 0)
 		require.ErrorIs(t, storeErr, jetstream.ErrNoStreamResponse)
 		assert.ErrorIs(t, err, jetstream.ErrNoStreamResponse)
 		assert.Equal(t, errs.Classify(storeErr), errs.Classify(err), "save error %v, store error %v", err, storeErr)

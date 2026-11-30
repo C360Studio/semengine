@@ -407,6 +407,7 @@ func TestConstructionLoadsOrRefuses(t *testing.T) {
 // array declares none, so the same action is refused as uncovered; a
 // declaration covering it is held as given.
 func TestConstructionProjectionContracts(t *testing.T) {
+	declareTestPredicates()
 	contracts := reconcileTestContracts()
 	reconcile := ruleWithAction("reconciles", `{"type": "reconcile_predicates", "projection_contract": "`+
 		reconcileContract+`", "projection_group": "`+reconcileGroup+`", "predicate": "`+reconcilePredicate+`"}`)

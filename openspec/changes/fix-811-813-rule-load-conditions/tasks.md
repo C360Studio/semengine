@@ -4,7 +4,8 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 1. Approve
 
-- [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+- [x] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:` (done: codex
+  gpt-6.2-astra, high, at `sha256:f6bbacc81f46`).
 
 ## 2. Change
 

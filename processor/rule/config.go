@@ -1,0 +1,123 @@
+package rule
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/projection"
+	"github.com/c360studio/semengine/pkg/rulepack"
+)
+
+// config is the rule processor's configuration. It is decoded strictly from
+// the component's raw configuration, so a key it does not define is refused,
+// naming the key, rather than dropped.
+type config struct {
+	// PackID names the rule pack. Two packs on one deployment need distinct
+	// IDs; replicas of one pack share it.
+	PackID string `json:"pack_id" schema:"required,type:string,category:basic,description:Required stable rule-pack identity; one NATS KV token of letters digits and _ = -"`
+
+	// Ports are the processor's ports; absent, it has the graph_mutations
+	// output only. It reads no input yet, so an input port is refused.
+	Ports *component.PortConfig `json:"ports" schema:"type:ports,category:basic,description:Output ports for rule actions; input ports are refused until the processor reads an input"`
+
+	// RulesFiles are paths of JSON files, each holding one rule object or an
+	// array of them, read once at construction.
+	RulesFiles []string `json:"rules_files" schema:"type:array,category:basic,description:Paths to JSON rule files; each holds one rule object or an array of rules"`
+
+	// InlineRules are rule objects written in the configuration, each decoded
+	// on its own so that a refusal names its position.
+	InlineRules []json.RawMessage `json:"inline_rules" schema:"type:array,category:basic,description:Rule objects written in the configuration"`
+
+	// EnableGraphIntegration lets the pack's actions write triples.
+	EnableGraphIntegration bool `json:"enable_graph_integration" schema:"type:bool,default:false,category:basic,description:Let rule actions write triples to the graph"`
+
+	// ProjectionContracts, when present, are the pack's projection contracts
+	// and must cover every reconcile_predicates action; absent, they are
+	// derived from those actions. An empty array declares none.
+	ProjectionContracts []projection.Contract `json:"projection_contracts" schema:"type:array,category:advanced,description:Optional explicit local projection contract; omit to derive minimal reconcile groups and statically provable entity scope from the rules' actions. Birth predicates indexing profile and message type are explicit-only"`
+}
+
+// configKeys are the keys config declares, read from its JSON tags.
+var configKeys = jsonKeys(reflect.TypeOf(config{}))
+
+// defaultPorts are the ports of a configuration that gives none: the
+// graph_mutations output, through which reconcile actions write.
+func defaultPorts() *component.PortConfig {
+	return &component.PortConfig{
+		Outputs: []component.PortDefinition{{
+			Name: "graph_mutations",
+			Config: component.NATSRequestPort{
+				Subject: graphmutation.SubjectFamily,
+				Interface: &component.InterfaceContract{
+					Type: graphmutation.InterfaceType, Version: graphmutation.InterfaceVersion,
+				},
+			},
+			Required: true,
+		}},
+	}
+}
+
+// resolveConfig decodes raw and resolves its output ports. It refuses a key
+// config does not define, data after the configuration object, a missing or
+// invalid pack_id, a projection_contracts of null and any input port, all
+// classified invalid. It reads no file: it is the one derivation the port
+// declarer and construction share, and reading the rules files is
+// construction's alone.
+func resolveConfig(raw json.RawMessage) (config, []component.Port, error) {
+	refuse := func(err error, action string) (config, []component.Port, error) {
+		return config{}, nil, errs.WrapInvalid(err, processorName, "config", action)
+	}
+	var cfg config
+	if err := component.SafeUnmarshal(raw, &cfg); err != nil {
+		return refuse(err, "decode")
+	}
+	if len(raw) > 0 {
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &keys); err != nil {
+			return refuse(err, "decode")
+		}
+		// encoding/json matches a key without regard to case, so "PACK_ID"
+		// would pass the strict decode as pack_id; a key is the processor's
+		// only as config spells it.
+		if err := checkExactKeys(keys, configKeys); err != nil {
+			return refuse(err, "decode")
+		}
+		// A null decodes as an absent key would, but absent means "derive
+		// the contracts" and null more likely means a template left a value
+		// out.
+		if value, present := keys["projection_contracts"]; present && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return refuse(errors.New("projection_contracts is null; give an array, or leave the key out to derive the contracts"),
+				"projection contracts")
+		}
+	}
+	if err := rulepack.ValidateID(cfg.PackID); err != nil {
+		return refuse(err, "pack_id")
+	}
+	if cfg.Ports == nil {
+		cfg.Ports = defaultPorts()
+	}
+	// shortcut: every input port is refused, until the processor reads messages and watches entities
+	for _, definition := range cfg.Ports.Inputs {
+		port, err := definition.Resolve(component.DirectionInput)
+		if err != nil {
+			return refuse(err, "input port")
+		}
+		return refuse(fmt.Errorf("input port %q (kind %s): the rule processor reads no input yet; remove the port",
+			port.Name, port.Config.Kind()), "input port")
+	}
+	outputs := make([]component.Port, 0, len(cfg.Ports.Outputs))
+	for _, definition := range cfg.Ports.Outputs {
+		port, err := definition.Resolve(component.DirectionOutput)
+		if err != nil {
+			return refuse(err, "output port")
+		}
+		outputs = append(outputs, port)
+	}
+	return cfg, outputs, nil
+}

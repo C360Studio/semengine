@@ -5,9 +5,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 1. Design
 
-- [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under hold-my-beer a
+- [x] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under hold-my-beer a
   judge writes `Judged-by:`. Check: `task spec:queue` shows no hold.
-  Hold: OPEN-Q proposal awaits owner approval
 - [x] 1.2 A cross-provider judge answers, before any code, round 3 of 3: "Is this the right shape for the message path's
   acknowledgement and durability, keeping every round-one decision: the explicit ack policy (`none` and `all` refused,
   omitted meaning explicit); each JetStream input enforcing a finite local limit on live delivery helpers that counts

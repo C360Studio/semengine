@@ -1,6 +1,7 @@
 # Proposal: rule-core-09-message-input
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:19eaa847726d
 
 Track: `design`. Split plan PR 9. Changes `rule-processor`, `rule-matching` and `harness-boundaries`. Closes #788, #814.
 

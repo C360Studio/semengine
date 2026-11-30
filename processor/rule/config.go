@@ -152,27 +152,35 @@ type resolvedPorts struct {
 
 // messageInput refuses an input port the processor cannot read messages
 // from. A nats input is admitted. A jetstream input is admitted when each of
-// its messages can be settled on its own, which takes explicit
-// acknowledgements (an omitted ack policy is explicit), and when the server
-// bounds the messages awaiting acknowledgement: the ack policies none and all,
-// and a max_ack_pending of -1 (unlimited), are refused. Any other kind is
-// refused, naming port and kind.
+// its messages can be settled on its own and the server bounds the messages
+// awaiting acknowledgement: the declared ack policies none and all, and a
+// declared max_ack_pending of -1 (unlimited), are refused, and an omitted
+// policy is left to the consumer configuration, which makes it explicit. Any
+// other kind is refused, naming port and kind.
+//
+// It reads the port's declaration, not its consumer configuration: only the
+// code that creates a consumer reads that, so every consumer is built in one
+// place the consumer-policy guard checks.
 func messageInput(port component.Port) error {
 	switch kind := port.Config.Kind(); kind {
 	case component.PortKindNATS:
 		return nil
 	case component.PortKindJetStream:
-		consumer, err := component.GetConsumerConfig(port)
+		facts, err := port.Facts()
 		if err != nil {
 			return fmt.Errorf("input port %q: %w", port.Name, err)
 		}
-		if consumer.AckPolicy != "explicit" {
-			return fmt.Errorf("input port %q: ack policy %q cannot settle each message on its own; give \"explicit\", or leave ack_policy out",
-				port.Name, consumer.AckPolicy)
+		stream, ok := facts.Stream()
+		if !ok {
+			return fmt.Errorf("input port %q (kind %s) declares no stream", port.Name, kind)
 		}
-		if consumer.MaxAckPending < 0 {
+		if policy := stream.AckPolicy(); policy == "none" || policy == "all" {
+			return fmt.Errorf("input port %q: ack policy %q cannot settle each message on its own; give \"explicit\", or leave ack_policy out",
+				port.Name, policy)
+		}
+		if pending := stream.MaxAckPending(); pending < 0 {
 			return fmt.Errorf("input port %q: max_ack_pending %d leaves unacknowledged messages unbounded; give a positive bound, or leave it out",
-				port.Name, consumer.MaxAckPending)
+				port.Name, pending)
 		}
 		return nil
 	default:

@@ -127,6 +127,15 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		if err := checkConditionField(conditions[i].Field); err != nil {
 			return refuse(position, err)
 		}
+		// Only an action's guard is given $state. fields (checkGuardState).
+		if strings.HasPrefix(conditions[i].Field, "$state.") {
+			return refuse(position, fmt.Errorf(
+				"the field %q is never filled for a rule condition; only an action's when reads %s and %s",
+				conditions[i].Field, stateIterationField, stateMaxIterationsField))
+		}
+		if err := checkLifecycleField(conditions[i].Field, handlers.lifecycleActions); err != nil {
+			return refuse(position, err)
+		}
 		if err := expression.Compile(conditions[i : i+1]); err != nil {
 			return refuse(position, err)
 		}
@@ -268,6 +277,9 @@ func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, stri
 		if err := checkGuardState(decoded.When[i].Field); err != nil {
 			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 		}
+		if err := checkLifecycleField(decoded.When[i].Field, handlers.lifecycleActions); err != nil {
+			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
+		}
 		if def.Type == ruleTypeExpression {
 			if err := checkConditionPath(def.Entity.Pattern != "", decoded.When[i]); err != nil {
 				return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
@@ -299,6 +311,26 @@ func checkGuardState(field string) error {
 	}
 	return fmt.Errorf("the field %q is never filled for a guard, which reads only %s and %s",
 		field, stateIterationField, stateMaxIterationsField)
+}
+
+// checkLifecycleField refuses a condition or guard field under
+// $entity.lifecycle. that would never be filled: any field with lifecycle
+// actions off, as the rule processor then has no lifecycle manager to read it
+// from, and any but the three populateLifecycleStateFields fills.
+func checkLifecycleField(field string, lifecycleActions bool) error {
+	if !strings.HasPrefix(field, lifecyclePrefix) {
+		return nil
+	}
+	if !lifecycleActions {
+		return fmt.Errorf("the field %q is never filled: %s (the handler set was built with lifecycle actions off)",
+			field, noLifecycleManagerText)
+	}
+	switch field {
+	case lifecyclePhaseField, lifecycleTerminalField, lifecycleWorkflowField:
+		return nil
+	}
+	return fmt.Errorf("the field %q is never filled; a lifecycle field is one of %s, %s and %s",
+		field, lifecyclePhaseField, lifecycleTerminalField, lifecycleWorkflowField)
 }
 
 // sameCore reports whether a's four core fields say what decoded's do,

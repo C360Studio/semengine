@@ -169,8 +169,8 @@ action types and a lifecycle manager:
 - Create the manager before registering: the processor checks its rules against it when it is built, and has no
   setter to hand it one later.
 
-A rule condition that reads `$entity.lifecycle.*` is not refused when there is no manager; the fields read as absent.
-This cannot happen yet, because the entity input that would feed such a rule is not present.
+With no manager, `Load` also refuses a rule whose condition or action `when` reads an `$entity.lifecycle.` field:
+nothing would fill it, so the condition would never hold.
 
 ## Not available yet
 

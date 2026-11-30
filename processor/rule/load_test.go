@@ -306,6 +306,34 @@ func TestLoadRefuses(t *testing.T) {
 			cause:        `"page_oncall"`,
 			disabledOnly: true,
 		},
+		{
+			// A rule's conditions are given no $state. field, only an
+			// action's guard is, so the condition could never hold.
+			name: "a state field in a rule condition",
+			rule: `{"id": "r1", "type": "expression",
+			  "conditions": [{"field": "$message.zone", "operator": "eq", "value": "a"},
+			                 {"field": "$state.iteration", "operator": "gte", "value": 0}]}`,
+			position: "conditions[1]",
+			cause:    `"$state.iteration"`,
+		},
+		{
+			// h has lifecycle actions off: there is no manager to read the
+			// entity's phase from.
+			name: "a lifecycle field in a condition with no lifecycle manager",
+			rule: `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},
+			  "conditions": [{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "flying"}]}`,
+			position: "conditions[0]",
+			cause:    "no lifecycle manager",
+		},
+		{
+			name: "a lifecycle field in a guard with no lifecycle manager",
+			rule: `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},
+			  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+			  "on_enter": [{"type": "publish", "subject": "a.b",
+			    "when": [{"field": "$entity.lifecycle.terminal", "operator": "eq", "value": false}]}]}`,
+			position: "on_enter[0].when[0]",
+			cause:    "no lifecycle manager",
+		},
 	}
 	for _, tc := range cases {
 		states := []bool{true, false}
@@ -421,6 +449,41 @@ func TestLoadAccepts(t *testing.T) {
 // TestLoadRefusesReservedSubject puts a publish action with a subject in
 // user.response.> in each action list, and expects each refused at its
 // position.
+// TestLoadLifecycleFieldsWithManager loads, with lifecycle actions on, the
+// three $entity.lifecycle. fields the rule processor fills from its manager,
+// in a condition and in a guard, and refuses any other: nothing fills it.
+func TestLoadLifecycleFieldsWithManager(t *testing.T) {
+	h, err := NewHandlers(nil, HandlerConfig{LifecycleActions: true})
+	require.NoError(t, err)
+	const rule = `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},
+	  "conditions": [{"field": %q, "operator": "eq", "value": "x"}],
+	  "on_enter": [{"type": "publish", "subject": "a.b",
+	    "when": [{"field": %q, "operator": "eq", "value": "x"}]}]}`
+
+	for _, field := range []string{"$entity.lifecycle.phase", "$entity.lifecycle.terminal", "$entity.lifecycle.workflow"} {
+		t.Run(field, func(t *testing.T) {
+			_, err := Load(decodeTestRule(t, fmt.Sprintf(rule, field, field)), loadSource, h)
+			require.NoError(t, err)
+		})
+	}
+
+	const known = "$entity.lifecycle.phase"
+	for position, fields := range map[string][2]string{
+		"conditions[0]":       {"$entity.lifecycle.phse", known},
+		"on_enter[0].when[0]": {known, "$entity.lifecycle.phse"},
+	} {
+		t.Run("an unknown field at "+position, func(t *testing.T) {
+			def := decodeTestRule(t, fmt.Sprintf(rule, fields[0], fields[1]))
+			for _, enabled := range []bool{true, false} {
+				def.Enabled = enabled
+				_, err := Load(def, loadSource, h)
+				require.Error(t, err)
+				assertLoadRefusal(t, err, "r1", position, `"$entity.lifecycle.phse"`)
+			}
+		})
+	}
+}
+
 func TestLoadRefusesReservedSubject(t *testing.T) {
 	declareTestPredicates()
 	h := builtinHandlers(t)

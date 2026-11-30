@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/c360studio/semengine/component"
-	"github.com/c360studio/semengine/internal/flowgraph"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -75,16 +76,31 @@ func (p *natsPublisher) send(ctx context.Context, subject string, data []byte, s
 }
 
 // toStream reports whether a jetstream output port's subject matches
-// subject. A declared subject equal to subject matches even where
-// SubjectCovers reads no subject at all, as for a token mixing a wildcard
-// with other text, which NATS takes as literal text.
+// subject.
 func (p *natsPublisher) toStream(subject string) bool {
 	for _, declared := range p.streamSubjects {
-		if declared == subject || flowgraph.SubjectCovers(declared, subject) {
+		if subjectMatches(declared, subject) {
 			return true
 		}
 	}
 	return false
+}
+
+// subjectMatches reports whether subject matches declared token by token,
+// as NATS matches a subscription: a whole-token `*` in declared stands for
+// one token and a final whole-token `>` for one or more; every other token,
+// one holding `*` or `>` beside other text included, matches only itself.
+func subjectMatches(declared, subject string) bool {
+	want, got := strings.Split(declared, "."), strings.Split(subject, ".")
+	for i, token := range want {
+		if token == ">" && i == len(want)-1 {
+			return len(got) > i
+		}
+		if i == len(got) || (token != "*" && token != got[i]) {
+			return false
+		}
+	}
+	return len(want) == len(got)
 }
 
 // ruleEventsPort is the name of the output port a firing is announced on.
@@ -102,6 +118,10 @@ type ruleEvents struct {
 	// cannot be sent on the port, nil when it can.
 	subject string
 	refusal error
+	// failLogged is set once a failed notification has been logged: later
+	// failures are counted, not logged, so a port that cannot take them does
+	// not flood the log until the processor is restarted.
+	failLogged atomic.Bool
 }
 
 // ruleEvent is the notification's wire form.

@@ -310,6 +310,8 @@ func TestPublisherRoutesByPort(t *testing.T) {
 				"kind": "jetstream", "stream_name": "AGENT_AUDIT", "subjects": []string{"agent.audit.>"}}},
 			map[string]any{"name": "mixed", "config": map[string]any{
 				"kind": "jetstream", "stream_name": "AGENT_MIXED", "subjects": []string{"agent.mixed*"}}},
+			map[string]any{"name": "mixed_tail", "config": map[string]any{
+				"kind": "jetstream", "stream_name": "AGENT_MIXED_TAIL", "subjects": []string{"agent.mixed*.>"}}},
 		}},
 		"inline_rules": []any{
 			rawRule(t, ruleWithAction("durable", `{"type": "publish", "subject": "`+durable+`"}`)),
@@ -318,6 +320,8 @@ func TestPublisherRoutesByPort(t *testing.T) {
 			rawRule(t, ruleWithAction("two-tokens", `{"type": "publish", "subject": "agent.task.coordinator.extra"}`)),
 			rawRule(t, ruleWithAction("tail", `{"type": "publish", "subject": "agent.audit.coordinator.started"}`)),
 			rawRule(t, ruleWithAction("mixed", `{"type": "publish", "subject": "agent.mixed*"}`)),
+			rawRule(t, ruleWithAction("mixed-tail", `{"type": "publish", "subject": "agent.mixed*.x"}`)),
+			rawRule(t, ruleWithAction("one-literal-token", `{"type": "publish", "subject": "agent.task.x*y"}`)),
 		},
 	}))
 	require.NoError(t, p.Start(t.Context()))
@@ -337,12 +341,13 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	assert.Equal(t, float64(1), sent())
 
 	// agent.task.* matches agent.task.coordinator, one token for the `*`,
-	// and agent.audit.> matches a subject two tokens past its prefix; a
-	// token mixing `*` with other text is literal text to NATS, so
-	// agent.mixed* matches only itself. All go to their absent streams and
-	// fail. agent.task.* does not match a subject one token longer, which
+	// and agent.audit.> matches a subject two tokens past its prefix. A
+	// token mixing `*` with other text is literal text to NATS, on either
+	// side: agent.mixed* matches itself, agent.mixed*.> matches
+	// agent.mixed*.x, and agent.task.* matches agent.task.x*y. All go to
+	// their absent streams and fail. agent.task.* does not match a subject one token longer, which
 	// goes out as a core message.
-	for _, i := range []int{2, 4, 5} {
+	for _, i := range []int{2, 4, 5, 6, 7} {
 		err := publish(i)
 		require.Error(t, err, p.rules[i].def.ID)
 		assert.True(t, errs.IsTransient(err), "%s: a failed publish is transient: %v", p.rules[i].def.ID, err)

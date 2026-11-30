@@ -101,16 +101,21 @@ func TestRuleEventNotification(t *testing.T) {
 		require.NoError(t, rig.p.Start(t.Context()))
 		entity := droneID(t)
 
-		info := rig.awaitAcked(t, "in", rig.publish(t, "rule.input.events", wireMessage(t, levelFor(entity, 5))))
-		assert.Equal(t, uint64(1), info.Delivered.Consumer, "delivered once")
-		// The acknowledgement follows the failed send's declaration.
-		assert.Equal(t, 1.0, failures(rig.p, reasonNotification))
+		rig.awaitAcked(t, "in", rig.publish(t, "rule.input.events", wireMessage(t, levelFor(entity, 5))))
+		last := rig.publish(t, "rule.input.events", wireMessage(t, message.NewGenericJSON(map[string]any{"level": 5})))
+		info := rig.awaitAcked(t, "in", last)
+		assert.Equal(t, uint64(2), info.Delivered.Consumer, "each message delivered once")
+		assert.Zero(t, info.NumRedelivered)
+		// Each acknowledgement follows its failed send's declaration. Every
+		// failure is counted; only the first is logged, so a port that cannot
+		// take notifications does not flood the log.
+		assert.Equal(t, 2.0, failures(rig.p, reasonNotification))
 		lines := rig.log.declared(t)
 		require.Len(t, lines, 1, "%+v", lines)
 		assert.Equal(t, reasonNotification, lines[0].Reason)
 		assert.Equal(t, "acted", lines[0].RuleID)
 		assert.Equal(t, entity, lines[0].Key)
-		assert.Equal(t, []actionRun{{"acted", entity}}, rig.script.recorded())
+		assert.Equal(t, []actionRun{{"acted", entity}, {"acted", ""}}, rig.script.recorded())
 		assert.Equal(t, map[string]float64{"action_publish": 0, "rule_event": 0},
 			gathered(t, rig.metrics, eventsPublishedFamily, "event_type"))
 	})

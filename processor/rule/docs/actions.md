@@ -159,9 +159,11 @@ keys:
 | `timestamp` | when the processor sent it, RFC 3339 with nanoseconds, in UTC |
 
 A firing sends one notification however many actions its list holds, failed ones included. A sent notification
-counts in `semengine_rule_events_published_total{event_type="rule_event"}`. One that cannot be sent is logged at Error
-and counted in `semengine_rule_message_failures_total{reason="notification"}`; it changes nothing else, so the message
-is settled by its rules as if the notification had been sent. Without a `rule_events` port, nothing is sent.
+counts in `semengine_rule_events_published_total{event_type="rule_event"}`. One that cannot be sent is counted in
+`semengine_rule_message_failures_total{reason="notification"}`; the first since the processor started is also logged
+at Error, and later ones are counted only, so a port that cannot take notifications (a missing stream, or a
+`rule_events` port naming no subject or several) does not flood the log. A failed notification changes nothing else:
+the message is settled by its rules as if it had been sent. Without a `rule_events` port, nothing is sent.
 
 ## update_kv
 

@@ -5509,7 +5509,7 @@
     the factory touch component.Registry only; substitution and the matches have no goroutine and no I/O beyond one LifecycleManager
     lookup per context and the firing match's one for its lifecycle fields; the unreadable report is the one state a
     match writes, a set on the loaded rule; no package state beyond the declared-key sets. From PR 9:
-    internal/dispatch (the keyed pool), internal/flowgraph (SubjectCovers, the stream-port match), message.Decoder
+    internal/dispatch (the keyed pool), message.Decoder
     over the component's payload registry, nats.go and its jetstream package; Start subscribes each nats input and
     consumes each jetstream input through the pack's durable consumer, creating it, and waits up to about 30
     lookups for its stream; the callbacks start one goroutine per live delivery and the pool's lanes run under a

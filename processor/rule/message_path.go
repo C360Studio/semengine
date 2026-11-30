@@ -139,9 +139,9 @@ func evaluateRule(ctx context.Context, executor *actionExecutor, states *StateTr
 
 // announceFirings counts each rule whose evaluation of in attempted an
 // action and, with a rule_events port, sends that firing's notification. A
-// notification that is not sent is logged at Error and counted (reason
-// notification), and changes nothing else: the message is settled by its
-// rules' outcomes all the same.
+// notification that is not sent is counted (reason notification), the first
+// one of the run also logged at Error, and changes nothing else: the message
+// is settled by its rules' outcomes all the same.
 func (r *runState) announceFirings(ctx context.Context, in inbound, outcomes []ruleOutcome) {
 	p := r.p
 	now := time.Now()
@@ -154,14 +154,18 @@ func (r *runState) announceFirings(ctx context.Context, in inbound, outcomes []r
 			continue
 		}
 		if err := r.events.send(ctx, o.rule.def.ID, in.key, now); err != nil {
-			slog.Default().Error("rule processor: rule-event notification not sent; the message is settled by its rules all the same",
+			p.metrics.failures.WithLabelValues(p.packID, reasonNotification).Inc()
+			if !r.events.failLogged.CompareAndSwap(false, true) {
+				continue
+			}
+			slog.Default().Error("rule processor: rule-event notification not sent; the message is settled by its rules all the same; "+
+				"later failures are counted, not logged, until the processor is restarted",
 				slog.String("pack_id", p.packID),
 				slog.String("reason", reasonNotification),
 				slog.String("rule_id", o.rule.def.ID),
 				slog.String("key", in.key),
 				slog.String("message_id", in.msg.ID()),
 				slog.Any("error", err))
-			p.metrics.failures.WithLabelValues(p.packID, reasonNotification).Inc()
 		}
 	}
 }

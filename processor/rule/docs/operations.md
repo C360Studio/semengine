@@ -161,7 +161,7 @@ The processor logs through `slog`, on the default logger:
 | `rule processor: delivery left unsettled ...` | Error | A delivery was interrupted and the processor stopped taking input |
 | `rule processor: core NATS message not evaluated ...` | Error | A core message's evaluation could not start or ended outside its rules; the processor stopped taking input |
 | `rule processor: core NATS message dropped ...` | Error | The first core message an input dropped after the stop; later ones are counted only |
-| `rule processor: rule-event notification not sent ...` | Error | A notification failed (`notification`); the message is settled by its rules |
+| `rule processor: rule-event notification not sent ...` | Error | The first notification that failed since the processor started; later ones are counted (`notification`), not logged. The message is settled by its rules |
 | `rule cannot read this payload type ...` | Warn | Once per rule and payload type: the payload declares no rule-readable fields |
 | `rule evaluated a message with no entity_id ...` | Warn | Once per rule: it evaluated an unkeyed message, which keeps no record (the line names the JSON type when `entity_id` is there but not a string) |
 

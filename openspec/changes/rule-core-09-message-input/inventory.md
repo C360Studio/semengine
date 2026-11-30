@@ -485,6 +485,9 @@ and rule authors.
 
 ## 16. Follow-ups #811, #813, #814, #815 (none taken into scope)
 
+Ruled after this inventory: the scope judge placed all four in alpha.9 and said "settle #814 before or with PR 9"
+(#9 comment 7280983629). The design takes #814 (D11) and leaves #815 to its own change.
+
 - **#811** (`$state.` condition loads and never matches) and **#813** (`$entity.lifecycle.` condition with no manager):
   both are `Load` changes (`load.go`), placed by PR 8's inventory § 15 in "its own quick change, landed before PR 9 or
   with it", and now claimed by draft #817 (Closes #811, #813). PR 9's code does not edit their seam; their harm becomes

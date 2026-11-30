@@ -22,7 +22,7 @@ that drains on `Stop` and proves it with a held handler (`storage/objectstore/co
 Goals: `nats` and `jetstream` message inputs; decode; the message key; settlement per outcome; `Stop` draining before
 the run context ends; the message-path metrics, the rule-event notification, docs. Non-goals: entity input and
 `kv-watch` (PR 10, #789), cron and timers (PRs 11, 14), hot reload and runtime controls (PR 12, #791), #811 and #813
-(draft #817), #815 (Open Questions).
+(draft #817), #815 (its own change, D11). Also a goal: #814, a wildcard stream port's publish acknowledged (D11).
 
 ## Decisions
 
@@ -154,9 +154,20 @@ Proof: `TestRuleEventNotification`.
 
 **D11. Follow-ups and forwards.**
 
-- #811, #813: out; draft #817 does them. #817 and this PR both edit `processor/rule/docs/configuration.md`; whichever
-  merges second merges `origin/main`. #813 cannot trigger on this path (D2).
-- #814, #815: Open Questions.
+- #811, #813: out; draft #817 does them. The scope ruling says #811 lands before or with PR 9, so this PR merges
+  only after #817 has merged, and merges `origin/main` first (both edit `processor/rule/docs/configuration.md`).
+  #813 cannot trigger on this path (D2).
+- #814: settled here (`Closes #814`, task 4.6), as the scope ruling requires before message rules can first fire
+  (#9 comment 7280983629). Option (a), taken: a `publish` subject that a `jetstream` output port's subject matches
+  under NATS wildcard rules (`*` one token, `>` one or more) goes to the stream, acknowledged; a missing stream fails
+  the action, classified transient (`publisher.go:36-66`; nearest instance `internal/flowgraph/flowgraph.go:412`).
+  That failure comes after the effect (D6 row 1): it is logged and counted, the record is saved, the message is
+  acknowledged, and the publish is not retried.
+  Proof: `TestPublisherRoutesByPort` (port `agent.task.*`, stream absent, publish to `agent.task.coordinator`).
+  (b) a declared fallback (plain NATS, logged and counted): observable, but the loss on a missing or full stream
+  stays.
+- #815: not this PR. The scope ruling places it as its own change after #814, before PR 10 (#789). Until it lands,
+  two processors on one pack is the doubled effect the adopter seam names.
 - Forwarded tests that need entity input move to PR 10 (#789): PR 4's four semteams action test files all run rules
   with an entity pattern, so they move to processor tests on NATS when entity input lands in PR 10 (#789); PR 5's
   `rule_integration_test.go:773-930` (`update_kv` end to end) drives entity state and moves to PR 10 (#789) too.
@@ -188,15 +199,9 @@ rule (PR 7 D6).
 ## Migration Plan
 
 semboids: as Adopter seam, after PR 12. semteams: nothing until PR 10. No stored-state migration. Merge order: #817
-and this PR as D11; #761 (nats.go 1.56.0) first or after, re-running the natsclient tests this design cites.
+first, then this PR after merging `origin/main` (D11); #761 (nats.go 1.56.0) first or after, re-running the
+natsclient tests this design cites.
 
 ## Open Questions
 
-- **#814 (owner):** a `publish` to a subject only a wildcard `jetstream` port matches goes out unacknowledged. No named
-  consumer reaches it here (semteams' `agent.task.*` publishes come from entity rules, PR 10). Recommended: take it in
-  this PR (`Closes #814`, task 4.6): match port subjects token-wise (nearest instance
-  `internal/flowgraph/flowgraph.go:412`), proved by the issue's `TestPublisherRoutesByPort` case; it is small, and PR
-  8's forward asked for it before rules fire. Other way: leave it to PR 10, where its first named trigger is.
-- **#815 (owner):** two processors with one `pack_id` pass boot unless the root calls the binder. Recommended: its own
-  quick change in `service`, before PR 10; this PR documents the doubled effect. Other way: take it here, which adds
-  a `service` change and test to a PR about the message path.
+None. #814 and #815 were placed by the scope ruling (#9 comment 7280983629); D11 records each.

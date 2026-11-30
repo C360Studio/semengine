@@ -2,7 +2,7 @@
 
 Approved-by:
 
-Track: `design`. Split plan PR 9. Changes `rule-processor`, `rule-matching` and `harness-boundaries`. Closes #788.
+Track: `design`. Split plan PR 9. Changes `rule-processor`, `rule-matching` and `harness-boundaries`. Closes #788, #814.
 
 ## Why
 
@@ -47,10 +47,12 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **The rule-event notice stays, as a plain JSON object (recommended).** The other way wraps it in a registered message
   type no consumer reads.
 - **Tests waiting for entity input move to the entity change (recommended).** Measured: none of them needs messages.
+- **A rule's message to a stream named by a wildcard is sent to the stream and confirmed (recommended),** or the
+  action fails, logged and counted. Today it goes out unconfirmed and is lost if the stream is missing. The other way
+  keeps that, logged and counted.
 
 ## Impact
 
 `processor/rule`, the consumer allowlist in `internal/harness/contract`, the rule docs, the ledger. About 670 production
 and 1,050 test SemStreams lines. semboids still cannot boot: it requires the live rule controls, which come with the
-hot-reload change. semteams is unaffected until entity input lands. Open for you: whether this change also fixes
-wildcard stream publishing (#814), and where the duplicate pack check goes (#815).
+hot-reload change. semteams is unaffected until entity input lands. The duplicate pack check (#815) is its own change.

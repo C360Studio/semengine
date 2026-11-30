@@ -74,14 +74,15 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   need entity input; the message key's unkeyed rule; the drain shape), #791 (semboids' runtime controls). Check:
   comment URLs in the PR body.
 
-- [ ] 4.6 #814, if the owner takes it (drop this task if the owner picks the other option): a publish subject matched
+- [ ] 4.6 #814 (`design.md` D11): a publish subject matched
   token-wise against each `jetstream` output port's subjects goes to the stream, acknowledged. Test first: the issue's
   `TestPublisherRoutesByPort` case (a port declaring `agent.task.*`, its stream absent: a publish to
   `agent.task.coordinator` fails classified transient). Premises: `publisher.go:36-66`,
-  `internal/flowgraph/flowgraph.go:412`. Check: the test failed first, then passes; `task verify`; `Closes #814` in the
-  PR body.
+  `internal/flowgraph/flowgraph.go:412`, `docs/configuration.md:77-80` (rewritten to the new routing). Check: the test
+  failed first, then passes; `task verify`; `Closes #814` in the PR body.
 
 ## 5. Land
 
-- [ ] 5.1 Sync `openspec/specs/rule-processor/`, `rule-matching/`, `harness-boundaries/` and archive the change as
-  the PR's last content commit. Check: `task spec:check`.
+- [ ] 5.1 Before archiving: #811's fix (#817) has merged and `origin/main` is merged into this branch (`design.md`
+  D11). Then sync `openspec/specs/rule-processor/`, `rule-matching/`, `harness-boundaries/` and archive the change as
+  the PR's last content commit. Check: `gh issue view 811 --json state` shows CLOSED; `task spec:check`.

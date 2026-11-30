@@ -242,6 +242,20 @@ component's data flow, and each message not fully evaluated as one error.
   one
 - **AND** the test that verifies this is `TestMessageMetrics`
 
+### Requirement: A publish to a stream port's subject is acknowledged
+
+A `publish` action whose subject a `jetstream` output port's subject matches under NATS wildcard rules (`*` one token,
+`>` one or more) SHALL be sent to the stream and wait for its acknowledgement; when the stream cannot take it, the
+action SHALL fail, classified transient. That failure is an action failure after the effect: the message SHALL still
+be acknowledged and the publish SHALL NOT be retried. Any other subject SHALL go out as a core NATS message.
+
+#### Scenario: A wildcard stream port and no stream
+
+- **WHEN** a `jetstream` output port declares `agent.task.*`, its stream is absent, and a rule publishes to
+  `agent.task.coordinator`
+- **THEN** the action fails, classified transient, and is not sent as a core NATS message
+- **AND** the test that verifies this is `TestPublisherRoutesByPort`
+
 ### Requirement: A firing notifies the rule-events port
 
 When an output port is named `rule_events`, each evaluation whose list attempted an action SHALL send through the

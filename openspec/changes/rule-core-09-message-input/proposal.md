@@ -14,7 +14,8 @@ in progress had finished.
 ## What changes
 
 - The processor reads messages from core NATS subjects and JetStream streams, and fires the rules that match them.
-- Each message is settled by what happened to its rules: done, tried again only when nothing ran yet, or ended.
+- Each JetStream message is settled from the outcomes of all its rules and saves. Core NATS inputs use the same rule
+  evaluation and have no acknowledgement.
 - Stopping finishes every message already taken before the processor lets go of its work.
 - New metrics count messages, firings, failures by reason, and payloads a rule cannot read.
 
@@ -27,20 +28,24 @@ Approving accepts the recommended option of each decision unless you name anothe
   JetStream and writes the settlement rules twice.
 - **Message inputs are accepted; entity inputs still are not (recommended).** A pack with an enabled message rule now
   boots when it has a message input. The other way also accepts rules no input can feed.
-- **A message's own entity ID decides its stored state; other messages keep none (recommended).** A plain JSON message
-  carrying an entity ID gets cooldowns, counts and caps per entity. Any other message fires its rules every time it
-  matches and is counted and warned about, instead of leaving a record behind forever. The other ways keep a record per
-  message, or also treat graph payloads as keyed.
+- **Keep rule state per entity (recommended).** A GenericJSON payload with a valid string `entity_id` gets per-entity
+  cooldowns, counts and caps. An invalid ID fails evaluation before any action. Unkeyed messages are counted and
+  evaluated with fresh state, with one warning per rule. A match is a fresh entry, so a rule set to fire every second or
+  later match never reaches that count.
 - **Every message rule sees every message input (recommended),** as today, and the docs say so. The other way adds a
   per-rule subject setting no one has asked for.
-- **Messages for one entity are handled one at a time, and the server hears they are in progress from the moment
-  they arrive (recommended),** so a message waiting behind a slow one is not delivered twice while the connection
-  holds. The other ways start the progress signal only when work begins, or handle each message where it arrives.
-- **A message is tried again only when nothing ran and every error was temporary (recommended).** Otherwise it is
-  logged, counted and ended. If the connection drops mid-message, or too many messages are in hand at once, the
-  processor stops taking messages until a restart; they wait on the stream. A lost confirmation can bring a message
-  back, so an action can repeat (logged, not prevented). The other ways acknowledge or retry everything, or keep going.
-- **Stream inputs confirm each message on its own, with a limit on unconfirmed ones (recommended);** else boot stops.
+- **Process one message per key at a time within each processor (recommended).** Each admitted JetStream delivery starts
+  sending progress before decode or a lane wait and continues through the lane's result.
+- **Settle once from the whole delivery (recommended).** Acknowledge completed evaluations, including reported action
+  failures, and unreadable payloads. Retry after five seconds only if every evaluation error was transient, no action
+  was attempted and another delivery is allowed. A terminal outcome wins in either rule order. A failed settlement call
+  is logged and counted once. Even a locally successful call can be lost without a reported error, so a later delivery
+  can repeat an action.
+- **Use explicit acknowledgements and bound live deliveries per stream input (recommended).** Omitting the ack policy
+  selects explicit; `none`, `all` and unlimited `max_ack_pending` are refused. Each attempt takes a helper slot,
+  including redeliveries. If capacity is full or the helper signals its owner to stop, leave the affected delivery
+  unsettled, stop intake on every input and report degraded health until restart. Core NATS messages sent during that
+  stop can be lost.
 - **Each rule pack reads a stream through its own subscription (recommended).** Two packs on one stream each see every
   message; copies of one pack share the work. The other way lets two packs split each other's messages.
 - **Stopping waits for messages in progress, proved with a real held action (recommended).**
@@ -57,4 +62,5 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 `processor/rule`, the consumer allowlist in `internal/harness/contract`, the rule docs, the ledger. About 670 production
 and 1,050 test SemStreams lines. semboids still cannot boot: it requires the live rule controls, which come with the
-hot-reload change. semteams is unaffected until entity input lands. The duplicate pack check (#815) is its own change.
+hot-reload change. semteams is unaffected until entity input lands. This PR merges after #817. The duplicate pack check
+(#815) is a separate service change before the entity-input PR (#789).

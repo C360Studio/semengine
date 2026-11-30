@@ -27,6 +27,22 @@ return an equal record. `Get` for a pair with no record SHALL return an error ma
 - **THEN** each reads back its own record
 - **AND** the test that verifies this is `TestStateTracker`
 
+### Requirement: Keys are checked before the bucket
+
+`StateTracker` SHALL refuse a pack ID or a rule ID that is not one literal KV key token, and a key that is not a
+literal KV key, before any bucket call, with an error classified invalid. It SHALL refuse a nil context.
+
+#### Scenario: A wildcard in the entity key
+
+- **WHEN** `Get` or a save is called with an entity key holding `*` or `>`, or a rule ID holding a dot
+- **THEN** it returns an error classified invalid, and no record is written
+
+#### Scenario: A pack ID that is not one token
+
+- **WHEN** a tracker built with a pack ID of `*`, `>`, `a.b` or the empty string is asked to read, save or delete
+- **THEN** it returns an error classified invalid, and nothing is written or deleted
+- **AND** the test that verifies this is `TestStateTracker`
+
 ### Requirement: An entity's records are deleted together
 
 `DeleteAllForEntity` SHALL refuse an entity ID that is not a literal KV key, classified invalid, before listing any

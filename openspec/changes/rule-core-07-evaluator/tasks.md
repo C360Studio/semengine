@@ -82,15 +82,18 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 5. Ledger, docs, PR body
 
-- [ ] 5.1 Ledger: the `processor/rule` row (`docs/admission-ledger.yaml:5279`) adds what this PR carries and does not
+- [x] 5.1 Ledger: the `processor/rule` row (`docs/admission-ledger.yaml:5279`) adds what this PR carries and does not
   (inventory § 1; the fence to PR 10, the lane to the first of PRs 10-12 with a submitter) and #702's, #28's and #25's
   items; a `processor/rule/docs/state-tracking.md` row. Keep the `scripts/cover-check.sh` floor. Check:
-  `task ledger:check`, `task cover:check`.
-- [ ] 5.2 Docs: `processor/rule/docs/state-tracking.md` from the pin, rewritten (F14; D3-D9; no pair keys);
+  `task ledger:check`, `task cover:check`. Done at 3108e03f: `task ledger:check` passes (the contract test, `1 carry
+  entries match the pin`); `task cover:check` after a passing `task test:integration` on that tree: `cover: ok
+  (threshold 80%)`, `processor/rule` 94.9% merged. The ledger row names the fence (PR 10) and the lane (the first of
+  PRs 10-12 with a submitter) as not carried.
+- [x] 5.2 Docs: `processor/rule/docs/state-tracking.md` from the pin, rewritten (F14; D3-D9; no pair keys);
   `syntax.md`'s Cooldown section (`:224-231`), its key table rows (`:85`, `:91`), the `when` path refusal and the
   refusal list (`:239-240`: a bad or negative `cooldown` is refused for every rule type);
   `definition.go:51-61`'s doc (per key, kept); `doc.go`; the `processor/rule/` row of `docs/repository-map.md`. Check:
-  `task docs:check`.
+  `task docs:check`. Done at 3d5418c1: `task docs:check` reports `Summary: 0 issues in 0 files` (1802 files linted).
 - [ ] 5.3 The PR body states the carried pin lines as `sed -n a,bp | wc -l` ranges and its adopter section: the cap
   never resets, failed attempts count, `max_iterations: 0` opts out (semboids' steering); cooldown and every-N per
   entity, stored; a held entry waits for the next update; the cap metric and fact, and the predicate PR 8's

@@ -14,8 +14,9 @@ Gates per code task: `task verify` on a clean tree.
 - [x] 2.2 The settlement helpers declare `ack_wait` 2s. Shown able to fail: graph-ingest acknowledging without its
   applied-sequence record fails `TestIntegration_Settlement_ProcessKilledBetweenApplyAndAck`.
 - [x] 2.3 #797 records, per test, the timer behind each wait that is not shortened and why.
-- [ ] 2.4 PR #801 records the `test:integration` time of a CI run before and after.
+- [x] 2.4 PR #801 records the `test:integration` time of a CI run before and after (PR comment 7259989105:
+  792s against 857s to 1101s on `main`).
 
 ## 3. Land
 
-- [ ] 3.1 Archive the change as the PR's last content commit. Check: `task spec:check`.
+- [x] 3.1 Archive the change as the PR's last content commit. Check: `task spec:check`.

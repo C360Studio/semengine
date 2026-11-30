@@ -35,6 +35,6 @@ rule type, enabled or not.
 
 #### Scenario: A guard on the last transition
 
-- **WHEN** a rule has an on_enter action whose `when` reads `$state.last_transition`
-- **THEN** `Load` fails naming the rule, the source and `on_enter[0].when[0]`
+- **WHEN** a rule's first while_true action has a `when` whose second guard reads `$state.last_transition`
+- **THEN** `Load` fails naming the rule, the source and `while_true[0].when[1]`
 - **AND** the test that verifies this is `TestLoadRefuses`

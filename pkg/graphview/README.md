@@ -88,12 +88,21 @@ context to stop.
   frozen copy as current. Reads and attaches return an error matching `ErrNotReady` and `ErrWatcherLost`, each
   attached subscription closes with an error matching `ErrWatcherLost`, then `OnWatcherLost` fires once, and `Run`
   returns an error matching `ErrWatcherLost`. Treat it as an error to act on: report it or build a new view.
-- **`Run` opens the watch under a context derived from its own.** If opening fails, `Run` returns the context's
-  error when the context has ended; otherwise it returns the open error and the view is failed.
+- **`Run` opens the watch under a context that ends with its own, but not while the watch opens.** Ending the
+  context during `WatchAll` lets that call finish, then ends the watch, so a stop that lands while the watch opens
+  no longer leaves the update channel open. A connection lost before nats.go installs its closed handler still
+  can; that case is bounded by `kvwatch.DrainBudget` and reported as `kvwatch.ErrDeliveryOpen`. If opening fails,
+  `Run` returns the context's error when the context has ended; otherwise it returns the open error and the view
+  is failed.
+- **A `WatcherSource`'s `WatchAll` must return on its own.** The context `Run` passes it does not end while the
+  call runs, neither on cancel nor on a deadline, so a `WatchAll` that waits for that context to end holds `Run`
+  until it returns. `Run` does not bound that wait. The consumer-create request has a five-second timeout by
+  default. A synchronous trace callback can still delay `WatchAll` after the reply.
 
 `Run` returns only after every subscription's goroutine and every hook call made by an attach or detach has
-returned, and after the watch's delivery has closed, for at most `kvwatch.DrainBudget` (5 s) after the context
-ends; if the budget runs out the error is joined with `kvwatch.ErrDeliveryOpen`. A hook or decode function that
+returned, and after the watch's delivery has closed, for at most `kvwatch.DrainBudget` (5 s) after the watcher's
+own `Stop` returns, which is after `WatchAll` has returned; the time `WatchAll` takes is not part of that budget. If
+the budget runs out the error is joined with `kvwatch.ErrDeliveryOpen`. A hook or decode function that
 never returns holds `Run`; the component that runs the view bounds its own wait (ADR-113).
 
 How nats.go times a watch's shutdown or its close is not promised. This package's behaviour is shown at the module's

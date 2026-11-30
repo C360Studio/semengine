@@ -38,6 +38,13 @@ type DecodeFunc[T any] func(key string, value []byte, meta EntryMeta) (decoded T
 
 // WatcherSource is the narrow method set the view needs from a KV bucket.
 // jetstream.KeyValue satisfies it; unit tests inject a deterministic fake.
+//
+// WatchAll must return on its own. The context Run passes it ends when Run's
+// context ends, but not while WatchAll runs, on neither a cancel nor a
+// deadline, so a WatchAll that waits for that context to end holds Run until
+// it returns; Run does not bound that wait. The consumer-create request has a
+// five-second timeout by default. A synchronous trace callback can still delay
+// `WatchAll` after the reply.
 type WatcherSource interface {
 	WatchAll(ctx context.Context, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error)
 }
@@ -194,8 +201,10 @@ func New[T any](source WatcherSource, decode DecodeFunc[T], opts ...Option) (*Vi
 // runs, and ErrViewStopped once a Run has returned, for any reason. A
 // replacement is a new view.
 //
-// Run watches under a context it derives from ctx, and reads the watch and
-// the tick window itself. Ending ctx is a stop: reads and attaches return
+// Run watches under a context that ends when ctx ends but not while WatchAll
+// runs (kvwatch.Open), so ending ctx does not cut a WatchAll short: Run waits
+// for it to return (WatcherSource). Run reads the watch and the tick window
+// itself. Ending ctx is a stop: reads and attaches return
 // ErrViewStopped, every attached subscription closes with ErrViewStopped,
 // OnWatcherLost does not fire, and Run returns ctx.Err(). Ending the watch's
 // context closes its update channel too (measured at nats.go v1.54.0; not
@@ -230,9 +239,10 @@ func (v *View[T]) Run(ctx context.Context) error {
 	v.state = stateBootstrap
 	v.mu.Unlock()
 
-	watchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	watcher, err := v.source.WatchAll(watchCtx)
+	// The watch's context ends with ctx, but never while WatchAll runs (kvwatch.Open).
+	watcher, cancel, err := kvwatch.Open(ctx, func(watchCtx context.Context) (jetstream.KeyWatcher, error) {
+		return v.source.WatchAll(watchCtx)
+	})
 	if err != nil {
 		if ctx.Err() != nil {
 			v.stop()

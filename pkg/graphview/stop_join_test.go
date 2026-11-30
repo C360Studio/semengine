@@ -10,16 +10,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// heldWatchSource holds WatchAll until the test releases it, after the watch's context has
-// ended, then hands back a watch that opened late.
+// heldWatchSource holds WatchAll until the test releases it, then hands back a watch that opened
+// late, closed when its context ends, and records whether that context had ended while WatchAll
+// ran.
 type heldWatchSource struct {
-	release chan struct{}
-	watcher *fakeWatcher
+	release      chan struct{}
+	watcher      *fakeWatcher
+	endedInWatch error // written before WatchAll returns, read after Run has returned
 }
 
 func (s *heldWatchSource) WatchAll(ctx context.Context, _ ...jetstream.WatchOpt) (jetstream.KeyWatcher, error) {
-	<-ctx.Done()
 	<-s.release
+	s.endedInWatch = ctx.Err()
 	context.AfterFunc(ctx, s.watcher.lose)
 	return s.watcher, nil
 }
@@ -36,7 +38,7 @@ func TestRunJoinsWatcherAcquisition(t *testing.T) {
 		synctest.Wait() // Run is inside WatchAll
 
 		cancel()
-		synctest.Wait() // the held WatchAll has seen its context end and waits for release
+		synctest.Wait() // Run's context has ended; the held WatchAll waits for release
 		select {
 		case err := <-done:
 			t.Fatalf("Run returned %v before its WatchAll returned", err)
@@ -51,6 +53,7 @@ func TestRunJoinsWatcherAcquisition(t *testing.T) {
 		default:
 			t.Fatal("Run did not return after its WatchAll returned")
 		}
+		require.NoError(t, source.endedInWatch, "the watch's context ended while WatchAll ran")
 		require.Equal(t, int32(1), source.watcher.stops.Load(), "the late watch is stopped before Run returns")
 		_, _, err = view.Get("k")
 		require.ErrorIs(t, err, ErrViewStopped)

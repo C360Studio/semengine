@@ -55,8 +55,11 @@ the error is returned and the record keeps its revision and match: the rest of t
 not recover it again, its next matching update runs while_true, and the next restart recovers it again (at least once,
 D9), the attempt's counts and stamp lost with the save (D6). An evaluation that fails before any action runs (a failed
 lookup, F8, or a match error) changes nothing and its result says no action ran, so the same admitted snapshot evaluated
-again recovers once; such an admission does not count toward the one per key and pass, and PR 10's watcher re-admits the
-snapshot (forwarded to #789), and a caller that does not delays the recovery to the next restart. One match with
+again recovers once; such an admission does not count toward the one per key and pass. PR 10's watcher re-admits the
+snapshot only when the error is classified transient, paced and bounded (a retry before the effect only for a typed
+transient result, ADR-111 D3; forwarded to #789); any other failure, such as a token that cannot resolve, is logged
+once and the key is treated as live, so recovery waits for the next restart, as it does under a caller that never
+re-admits. One match with
 `$prev.*` and `$entity.lifecycle.*` filled (pin `:276-283`; F1). A lifecycle lookup that fails other than
 `lifecycle.ErrEntityNotFound` or `ErrEntityNotLifecycleManaged` fails the evaluation, nothing run or saved (F8). Kind:
 entered is entry, exited is exit, matching with no change is while_true; at bootstrap a saved match that still matches,

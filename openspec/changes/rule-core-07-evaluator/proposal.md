@@ -26,7 +26,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A judge reads the design before any code** (task 1.2), as your ruling of 2026-11-29 on #9 allows.
 - **The fire function is told which list to run, not handed it as the approved sketch has (recommended),** since exits
   and the restart re-run are never held and cron has no cap. The other way leaves those gates to each caller.
-- **The entity fence goes to the entity watch, the owner lane to its first user (recommended),** not carried unused.
+- **The fence goes to the entity watch, the owner lane to its first user (recommended).** The other: carry both unused.
 - **Cooldown holds back what a match fires, per entity (recommended).** Entities no longer share a window, and a restart
   does not reopen it. A held entry fires at the next update or restart after the window; nothing re-checks when it ends.
   Leaving a match and the restart re-run are never held. Other ways: the rule counts as not matching inside the window

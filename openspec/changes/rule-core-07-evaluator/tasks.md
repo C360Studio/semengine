@@ -87,8 +87,8 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   declare it; no every-N gate of its own); #789 (the fence, with overlapping deliveries and revision-0 deletions, and
   ruling item 4; no every-N gate of its own; bootstrap set is the admission: the watcher admits at most one bootstrap
   snapshot per key and pass, hands later deliveries over as live, re-admits a snapshot whose evaluation failed with no
-  action run, and states the SHALL in its spec delta and proves it; the lane if `UpdateWatchBuckets` lands first); #790,
-  #791 (the lane, if first, and item 4 for it).
+  action run only when the error is classified transient, paced and bounded, and states the SHALL in its spec delta
+  and proves it; the lane if `UpdateWatchBuckets` lands first); #790, #791 (the lane, if first, and item 4 for it).
 
 ## 6. Land
 

@@ -332,6 +332,8 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 			jetStreamInput("zone_stream", map[string]any{"ack_policy": "none"}))}), []string{"zone_stream", `"none"`}},
 		{"a jetstream input whose name cannot be in a consumer name", configJSON(t, map[string]any{"ports": inputs(
 			jetStreamInput("zone.stream", nil))}), []string{"zone.stream", "consumer name"}},
+		{"a jetstream input whose name holds '-'", configJSON(t, map[string]any{"ports": inputs(
+			jetStreamInput("zone-stream", nil))}), []string{"zone-stream", "'-'"}},
 		{"a jetstream input whose consumer name is too long", `{"pack_id": "` + strings.Repeat("p", 246) +
 			`", "ports": {"inputs": [` + jsonText(t, jetStreamInput("zone_stream", nil)) + `]}}`,
 			[]string{"zone_stream", "consumer name", "255"}},

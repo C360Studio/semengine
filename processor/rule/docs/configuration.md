@@ -103,7 +103,9 @@ processor is not subscribed, or one whose rules fail, is not delivered again. Ea
 **A `jetstream` input** reads its stream through a durable consumer named `rule-<pack_id>-<port name>`. Replicas of
 one pack share that consumer and split its messages; two packs on one subject each have their own and each read every
 message. The port's name must fit in a consumer name: no white space, `.`, `*`, `>`, `/` or `\`, and the whole name at
-most 255 bytes. The consumer settings come from the port:
+most 255 bytes. It must not hold `-` either, because a `pack_id` may: pack `a-b`'s port `c` and pack `a`'s port `b-c`
+would both be `rule-a-b-c`, and the two packs would split each other's messages. Use `_` instead (`b_c`). The consumer
+settings come from the port:
 
 | Port key | Default | Rule |
 | --- | --- | --- |
@@ -194,7 +196,7 @@ reconciler, naming the pack.
 | `max_live_deliveries` below 1, or `null` | `max_live_deliveries` |
 | An input port of a kind other than `nats` or `jetstream` | The port and its kind |
 | An input port naming no subject or several | The port and the number of subjects |
-| A `jetstream` input whose name cannot be part of its consumer's name | The port and the consumer name |
+| A `jetstream` input whose name holds `-` or cannot be part of its consumer's name | The port and the consumer name |
 | A `jetstream` input with `ack_policy` `none` or `all` | The port and the policy |
 | A `jetstream` input with `max_ack_pending` `-1` | The port |
 | An input port and no payload registry | The payload registry |

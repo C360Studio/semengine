@@ -6,9 +6,9 @@
 
 The port declarer SHALL refuse what construction refuses from the raw configuration alone (an unknown key, a missing or
 invalid `pack_id`, a null `projection_contracts`, data after the object, an input port of a kind other than `nats` or
-`jetstream`, an input port whose name cannot be part of a consumer name, a `jetstream` input whose ack policy is `none`
-or `all` or whose `max_ack_pending` is `-1`, a `max_live_deliveries` below 1), doing no I/O; reading rules files
-is construction's alone.
+`jetstream`, a `jetstream` input port whose name cannot be part of a consumer name or holds `-`, a `jetstream` input
+whose ack policy is `none` or `all` or whose `max_ack_pending` is `-1`, a `max_live_deliveries` below 1), doing no I/O;
+reading rules files is construction's alone.
 
 #### Scenario: The declarer and construction agree
 
@@ -277,13 +277,24 @@ NOT be taken as proof that the server received it: the server MAY deliver the me
 
 A `jetstream` input SHALL be consumed through a durable consumer named `rule-<pack ID>-<port name>`, created through
 natsclient's policy entry point, with the stream required to exist. Two packs on one stream subject SHALL each receive
-every message; processors of one pack SHALL share the consumer.
+every message; processors of one pack SHALL share the consumer. A pack ID may hold `-` and a port name SHALL NOT, so
+the port name is the consumer name's last `-`-separated part and no two packs' consumer names are equal, whichever
+process or connection runs them.
 
 #### Scenario: Two packs on one subject
 
 - **WHEN** packs `a` and `b` each read one `jetstream` input on the same subject and one message is published
 - **THEN** each pack evaluates the message once
 - **AND** the test that verifies this is `TestTwoPacksOneSubject`
+
+#### Scenario: Pack IDs that hold `-`
+
+- **WHEN** pack `a-b` reads a `jetstream` input `c`, and pack `a` is configured with a `jetstream` input `b-c` on the
+  same subject, which would also be consumer `rule-a-b-c`
+- **THEN** construction refuses pack `a`'s port, naming it and the reason; with the port named `b_c` instead, each pack,
+  started on its own connection, evaluates one published message once, through consumers `rule-a-b-c` and
+  `rule-a-b_c`
+- **AND** the test that verifies this is `TestHyphenatedPacksOneSubject`
 
 ### Requirement: Stop finishes every accepted message before the run context ends
 

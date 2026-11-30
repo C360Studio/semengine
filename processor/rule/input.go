@@ -32,7 +32,8 @@ const transientRetryDelay = 5 * time.Second
 
 // consumerName is the durable consumer a pack reads a jetstream input
 // through: replicas of one pack share it and split its messages, and two
-// packs on one subject each read every message.
+// packs on one subject each read every message. Construction refuses a port
+// name holding '-' (checkConsumerName), so no two packs' names are equal.
 func consumerName(packID, port string) string {
 	return "rule-" + packID + "-" + port
 }

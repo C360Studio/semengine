@@ -240,10 +240,20 @@ func (r *streamRig) build(t *testing.T, packID string, ports []map[string]any, e
 	rules ...string,
 ) *Processor {
 	t.Helper()
+	return onServerWithMetrics(t, r.client, r.metrics, r.register, r.packConfig(t, packID, ports, extra, rules...))
+}
+
+// register registers the rule processor with the rig's scriptType action.
+func (r *streamRig) register(registry *component.Registry) error {
+	return RegisterWith(registry, Extensions{Handlers: map[string]ActionHandler{scriptType: r.script}})
+}
+
+// packConfig is build's configuration of pack packID, marshalled.
+func (r *streamRig) packConfig(t *testing.T, packID string, ports []map[string]any, extra map[string]any,
+	rules ...string,
+) string {
+	t.Helper()
 	declareTestPredicates()
-	register := func(registry *component.Registry) error {
-		return RegisterWith(registry, Extensions{Handlers: map[string]ActionHandler{scriptType: r.script}})
-	}
 	inline := make([]any, 0, len(rules))
 	for _, rule := range rules {
 		inline = append(inline, rawRule(t, rule))
@@ -254,7 +264,7 @@ func (r *streamRig) build(t *testing.T, packID string, ports []map[string]any, e
 	}
 	raw, err := json.Marshal(cfg)
 	require.NoError(t, err)
-	return onServerWithMetrics(t, r.client, r.metrics, register, string(raw))
+	return string(raw)
 }
 
 // streamPort is a jetstream input port named name on inputStream reading
@@ -1090,6 +1100,48 @@ func TestTwoPacksOneSubject(t *testing.T) {
 		assert.Equal(t, uint64(1), info.Delivered.Consumer, "pack %s was given the message once", pack)
 	}
 	assert.ElementsMatch(t, []actionRun{{"a", entity}, {"b", entity}}, rig.script.recorded())
+}
+
+// Requirement: rule-processor/"Each pack reads a stream through its own
+// consumer", scenario "Pack IDs that hold '-'". Pack a-b with port c is
+// consumer rule-a-b-c; pack a with port b-c would be named the same and share
+// it, so construction refuses that port, naming it. Pack a with port b_c, on
+// a second connection as a second process would be, reads through its own
+// consumer, and each pack evaluates the one message published once.
+func TestHyphenatedPacksOneSubject(t *testing.T) {
+	rig := newRig(t)
+	second := natsfixture.Open(t, rig.client.URLs(), openClient)
+	secondJS, err := second.JetStream()
+	require.NoError(t, err)
+	other := &streamRig{client: second, js: secondJS, script: rig.script, log: rig.log}
+	const subject = "rule.input.events"
+
+	_, err = buildWith(t, other.register, other.packConfig(t, "a",
+		[]map[string]any{streamPort("b-c", subject, defaultTiming)}, nil, scriptRule("seen", "a", "")))
+	requireRefusal(t, err, "b-c", "'-'")
+
+	packs := map[string]struct {
+		p    *Processor
+		port string
+	}{
+		"a-b": {rig.build(t, "a-b", []map[string]any{streamPort("c", subject, defaultTiming)}, nil,
+			scriptRule("seen", "a-b", "")), "c"},
+		"a": {other.build(t, "a", []map[string]any{streamPort("b_c", subject, defaultTiming)}, nil,
+			scriptRule("seen", "a", "")), "b_c"},
+	}
+	for _, pack := range packs {
+		require.NoError(t, pack.p.Start(t.Context()))
+	}
+	entity := droneID(t)
+	seq := rig.publish(t, subject, wireMessage(t, levelFor(entity, 5)))
+	for id, pack := range packs {
+		info := rig.awaitConsumer(t, id, pack.port, func(info *jetstream.ConsumerInfo) bool {
+			return info.NumAckPending == 0 && info.AckFloor.Stream == seq
+		})
+		assert.Equal(t, "rule-"+id+"-"+pack.port, info.Name)
+		assert.Equal(t, uint64(1), info.Delivered.Consumer, "pack %s was given the message once", id)
+	}
+	assert.ElementsMatch(t, []actionRun{{"a-b", entity}, {"a", entity}}, rig.script.recorded())
 }
 
 // Requirement: rule-processor/"Stop finishes every accepted message before

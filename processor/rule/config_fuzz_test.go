@@ -22,7 +22,8 @@ import (
 // input ports are nats or jetstream inputs, a jetstream input neither
 // acknowledging none or all nor leaving max_ack_pending unlimited, and named
 // so the pack's consumer name holds none of the characters nats.go refuses in
-// one and is at most 255 bytes.
+// one and is at most 255 bytes, and with no '-', so the consumer name, whose
+// last '-'-separated part is the port name, is no other pack's.
 // Construction refuses whatever the declarer refuses, and when it builds, the
 // declared ports are the built processor's. A configuration that names rules
 // files is checked by the declarer alone, so the fuzzer never makes
@@ -71,6 +72,8 @@ func FuzzDeclarePorts(f *testing.F) {
 		`{"pack_id": "p", "ports": {"inputs": [{"name": "in", "config": {"kind": "jetstream", "stream_name": "S",
 		  "subjects": ["a"], "max_ack_pending": -1}}]}}`,
 		`{"pack_id": "p", "ports": {"inputs": [{"name": "in.put", "config": {"kind": "jetstream", "stream_name": "S",
+		  "subjects": ["a"]}}]}}`,
+		`{"pack_id": "a", "ports": {"inputs": [{"name": "b-c", "config": {"kind": "jetstream", "stream_name": "S",
 		  "subjects": ["a"]}}]}}`,
 		`{"pack_id": "` + strings.Repeat("p", rulepack.MaxPackIDBytes) + `", "ports": {"inputs": [{"name": "input",
 		  "config": {"kind": "jetstream", "stream_name": "S", "subjects": ["a"]}}]}}`,
@@ -141,6 +144,12 @@ func FuzzDeclarePorts(f *testing.F) {
 					name := "rule-" + packID + "-" + input.Name
 					if strings.ContainsAny(name, ">*. /\\\t\r\n") || len(name) > 255 {
 						t.Fatalf("DeclarePorts accepted %q with input %q, whose consumer name %q cannot be", raw, input.Name, name)
+					}
+					// The port name is the consumer name's last '-'-separated
+					// part, so a port name holding '-' leaves the name another
+					// pack's too ("a-b" with "c", "a" with "b-c").
+					if strings.Contains(input.Name, "-") {
+						t.Fatalf("DeclarePorts accepted %q with input %q, whose consumer name %q another pack's can equal", raw, input.Name, name)
 					}
 				default:
 					t.Fatalf("DeclarePorts accepted %q with input %q of kind %s", raw, input.Name, input.Config.Kind())

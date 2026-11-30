@@ -209,12 +209,22 @@ const maxConsumerNameBytes = 255
 // checkConsumerName refuses a port name the pack's consumer cannot be named
 // with: one that is empty or holds a character nats.go refuses in a consumer
 // name (white space, '.', '*', '>', '/', '\'; validateConsumerName,
-// jetstream/consumer.go at nats.go v1.55.0, read, not probed), or one making
-// the name longer than the server accepts.
+// jetstream/consumer.go at nats.go v1.55.0, read, not probed), one that holds
+// '-', or one making the name longer than the server accepts.
+//
+// A pack ID may hold '-', so the port name must not: the consumer name's
+// last '-'-separated part is then the port name and the rest the pack ID,
+// and no two packs' inputs share a consumer, whichever process runs them.
+// Pack a-b's port c and pack a's port b-c would both be rule-a-b-c, and each
+// pack would read only the messages the other did not take.
 func checkConsumerName(packID, port string) error {
 	if port == "" || strings.ContainsAny(port, " \t\r\n\f.*>/\\") {
 		return fmt.Errorf("the name cannot be part of the consumer name %q: give a port name without white space, '.', '*', '>', '/' or '\\'",
 			consumerName(packID, port))
+	}
+	if strings.Contains(port, "-") {
+		return fmt.Errorf("the name holds '-', so the consumer name %q could be another pack's too (the port name is its last '-'-separated part): give a port name without '-', such as %q",
+			consumerName(packID, port), strings.ReplaceAll(port, "-", "_"))
 	}
 	if name := consumerName(packID, port); len(name) > maxConsumerNameBytes {
 		return fmt.Errorf("the consumer name %q is %d bytes, more than the server's %d: give a shorter port name",

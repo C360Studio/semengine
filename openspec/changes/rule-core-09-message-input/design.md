@@ -40,38 +40,61 @@ stays refused. With a message input, construction refuses a missing payload regi
 input ports with no enabled rule check; an enabled message rule with no input then loads and never fires (silent).
 Proof: `TestConstructionAdmitsMessageInputs`, `TestDeclarePortsMatchesConstruction` (updated).
 
-**D3. The message key (owner decision; PR 7's forward).** (a, recommended) a `GenericJSON` payload's `entity_id`
-string is the key (inventory § 13; semboids sets it). It becomes `ec.EntityID`, the target of lifecycle actions and the
-default subject of triple actions, so it passes the shared entity-ID validator (`pkg/types/entity_id.go:149`) at
-entry; one that fails it fails each rule's evaluation before any action, classified invalid. Any other message is
-**unkeyed**: each rule evaluates it once with no stored record read or saved, so a match runs `on_enter` every time and
-`on_exit` never; every-N above 1 never fires, cooldown never holds, and no cap binds, the default cap of three
-included (`fire.go:216-224` counts from a fresh record). That is the pin's outcome made explicit, without its one
-stored record per message and rule that nothing deletes (F19). Declared: `semengine_rule_messages_total{…,keyed="false"}`
-counts them, and every rule logs one Warn the first time it is evaluated unkeyed, saying its gates and cap do not
-apply. (b) the pin: key by message ID and store it: unbounded growth of a bucket that never expires. (c) also key a
-payload implementing `graph.Graphable` by its `EntityID()` (`graph/graphable.go:54-56`): a typed identity contract the
-pin deliberately kept separate (`message_handler.go:415-432`); forecloses nothing if added later. (d) refuse the gate
-keys on message rules at load: forecloses per-entity cooldown for keyed messages. Proof: `TestMessageKey` (keyed,
-unkeyed, a non-entity `entity_id`), `TestUnkeyedStoresNothing`.
+**D3. The message key (owner decision; PR 7's forward).** (a, recommended) a `GenericJSON` payload's `entity_id` string
+is the key (inventory § 13; semboids sets it). It becomes `ec.EntityID`, the target of lifecycle actions and the default
+subject of triple actions, so it passes the shared entity-ID validator (`pkg/types/entity_id.go:149`) at entry; one that
+fails it fails each rule's evaluation before any action, classified invalid. Any other message is **unkeyed**: each rule
+evaluates it once with no stored record read or saved, so a match runs `on_enter` every time and `on_exit` never;
+every-N above 1 never fires, cooldown never holds, and no cap binds, the default cap of three included
+(`fire.go:216-224` counts from a fresh record). That is the pin's outcome made explicit, without its one stored record
+per message and rule that nothing deletes (F19). Declared: `semengine_rule_messages_total{…,keyed="false"}` counts them,
+and every rule logs one Warn the first time it is evaluated unkeyed, saying its gates and cap do not apply. (b) the pin:
+key by message ID and store it: unbounded growth of a bucket that never expires. (c) also key a payload implementing
+`graph.Graphable` by its `EntityID()` (`graph/graphable.go:54-56`): a typed identity contract the pin deliberately kept
+separate (`message_handler.go:415-432`); forecloses nothing if added later. (d) refuse the gate keys on message rules at
+load: forecloses per-entity cooldown for keyed messages. Proof: `TestMessageKey` (keyed, unkeyed, a non-entity
+`entity_id`), `TestUnkeyedStoresNothing`.
 
 **D4. Routing.** (a, recommended) every enabled message rule is evaluated, in load order, for every message of every
 message input, as at the pin (P6); documented in `docs/configuration.md`. (b) a per-rule subject filter: a new rule
 key, which no consumer asks for. Seam: a rule written for one subject also reads other inputs' messages whose fields
 match. Proof: `TestEveryRuleSeesEveryInput`.
 
-**D5. Processing: one key at a time, under the run context (judge question).** (a, recommended) the input callback
-decodes, keys and submits to a keyed pool built in `Start` on the run context (PR 7 D2: "PRs 9 and 10 run one key at a
-time"; `keyed-dispatch` spec). A lane runs the message's rule evaluations; a JetStream message runs inside natsclient's
-heartbeat delivery helper (ADR-111 D6; graph-ingest's shape, `keyed_ingest.go:203-245`), so long action lists are not
-redelivered mid-run and the work is not cut by the callback's 30-second context (P10). The processor recovers a panic
-in each rule's evaluation and decides `panic` itself; a panic outside a rule's evaluation reaches the helper, which
-quarantines it, leaving the message unsettled (D6). An unkeyed message takes a lane by its message ID. A submit
-refused because the pool is shutting down is retried (nothing ran). Ack wait and heartbeat come from the port
-(`ack_wait`, `heartbeat_interval`), defaults 30 s and a quarter of it (graph-ingest's, `consume.go:52-62`). (b) inline
-in the callback, as the pin: two inputs evaluate one key at once, the 30-second context ends actions mid-list and the
-delivery is still acknowledged, a panic is Nak'd and re-runs every action (P11). (c) the pool but settled by hand
-(objectstore): no heartbeat, so a list past the ack wait is redelivered while it runs.
+**D5. Processing: one key at a time, under the run context (judge ruling, task 1.2 round 1).** Each message is keyed
+and its rule evaluations run on a keyed pool built in `Start` on the run context (PR 7 D2: "PRs 9 and 10 run one key
+at a time"; `keyed-dispatch` spec). The processor recovers a panic in each rule's evaluation and decides `panic`
+itself; a panic outside a rule's evaluation reaches the helper, which quarantines it (D6, interrupted work). An unkeyed
+message takes a lane by its message ID. Ack wait and heartbeat come from the port (`ack_wait`, `heartbeat_interval`),
+defaults 30 s and a quarter of it (graph-ingest's, `consume.go:52-62`).
+
+**D5 — Delivery lifetime.** For a JetStream input, start the heartbeat helper on the processor's run context when the
+callback accepts the delivery, before decode or any wait for a pool lane. Keep it active through the lane's result. Only
+the lane evaluates rules for the key. Queued work whose delivery context has ended starts no action; work already
+running observes that context and is joined before the helper returns. The helper alone attempts settlement. Core NATS
+uses the same keyed evaluation and drain without JetStream settlement. Test with two input consumers delivering the same
+key to one busy lane: hold the first action, observe progress for the waiting second delivery across its ack wait, then
+release the first and verify both outcomes and action counts on the healthy connection.
+
+The input callback starts each delivery's helper on its own goroutine on the run context and returns at once, so the
+next delivery on the same consumer is accepted, with its own heartbeat, while earlier ones wait for their lane; whether
+nats.go calls one consumer's handler one delivery at a time is not promised (inventory § 12), and the design relies on
+neither answer. `Stop` joins every helper (D8). The helpers running at once are bounded by the consumer's max ack
+pending, since the server delivers no more than that many unacknowledged messages (nats-server's documented consumer
+limit, not probed yet: task 3.1 records a probe at the pinned version). A port `max_ack_pending` of `-1` (unlimited)
+is refused at port declaration and construction, naming the port; `0` keeps the server's default. The busy-lane test
+runs two cases: one consumer delivering two messages for one key, and two consumers delivering one each. Progress for
+the waiting delivery is observed on the server: the test owns a witness consumer on the same stream that never
+acknowledges, with an ack wait twice the rule port's, and fetches the waiting message from it only after the processor
+has counted that message in `semengine_rule_messages_total` (counted before the lane wait). The witness's redelivery
+is the ordering event: a full rule ack wait has passed on the server since the processor accepted the message; then the
+rule consumer shows no message redelivered and the waiting one still pending, and the test releases the first action.
+That the server times the two consumers' ack waits alike within one extra ack wait is not promised (ADR-112); the
+test is shown able to fail by starting the heartbeat in the lane and seeing it go red.
+Other options: (b) inline in the callback, as the pin: two
+inputs evaluate one key at once, the 30-second callback context ends actions mid-list and the delivery is still
+acknowledged, a panic is Nak'd and re-runs every action (P10, P11). (c) the heartbeat started in the lane, as
+graph-ingest does (`keyed_ingest.go:203-245`): a delivery waiting for a busy lane passes its ack wait and runs twice.
+(d) the pool settled by hand (objectstore): no heartbeat at all. Proof: `TestBusyLaneKeepsWaitingDelivery`.
 
 **D6. Settlement (judge question; split correction; #788 forward).** One decision per JetStream message from its
 rules' outcomes (inventory § 4 table; "attempted" is `fireResult.attempted`, `fire.go:88`). Every row but the first
@@ -81,50 +104,77 @@ two logs once at Error (rule, key, reason) and counts `message_failures_total{re
 | --- | --- | --- |
 | every rule evaluated; failed actions were reported, counted and saved (PR 7 D8) | Ack | none (`action_failures_total`) |
 | the payload is not rule-readable, so no rule is evaluated | Ack | none (`unreadable_payloads_total`, D9) |
-| a rule failed transiently before any action, and no rule attempted one in this delivery | Retry after 5 s | `transient` |
-| the same, on the consumer's last delivery (`NumDelivered` at `MaxDeliver`) | Terminate | `exhausted` |
+| every evaluation error is a classified transient failure before any action, no action was attempted in the delivery, and another delivery is allowed | Retry after 5 s | `transient` |
+| the same, with no delivery left (`NumDelivered` at `MaxDeliver`) | Terminate | `exhausted` |
 | decode or validation failed | Terminate | `decode` |
 | a save met a changed record (`errs.ErrRevisionMismatch`, checked before the class) | Terminate | `conflict` |
 | a rule failed before any action, not transient (bad key, unfilled template) | Terminate | `invalid` |
 | a save failed after an action | Terminate | `save` |
 | a rule's evaluation panicked | Terminate | `panic` |
-| a rule failed transiently once another rule attempted an action | Terminate | `partial` |
+| a rule failed transiently and an action was attempted in the delivery | Terminate | `partial` |
 
-The processor's own decision never redelivers a message once an action was attempted (ADR-111 D3). Two outcomes the
-helper reports leave the message unsettled, and the server then redelivers it, actions included: the in-progress signal
-failed (the work is cancelled mid-list, `delivery_settlement.go:357-364`), or metadata was unavailable or a panic
-escaped a rule's evaluation (quarantine, `:321-330`, `:339-347`); reason `interrupted`. An `Ack`, `Nak` or `Term` call
-that fails (`:432`) leaves it unsettled too; reason `settle`. Trigger for both: a dropped connection. The message path
-has no redelivery guard, so these are declared, not prevented: an Error line and the reason counted, as graph-ingest
-declares its interrupted work (`keyed_ingest.go:340-360`, `recordInterruptedWork`); the lane keeps taking input. A
-core NATS message gets the same evaluation and signals and no settlement (at most once, `transport-client` spec
-`:160-170`). (b) always Ack plus the signals: a transient store hiccup loses the message. (c) Nak every error: re-runs
-actions, forbidden by ADR-111 D3. Proof: `TestSettlementByOutcome`, one subtest per reason above, each observing the
-delivery on the server, the log line and the counter; `TestInterruptedDeliveryDeclared` (a short heartbeat interval;
-the connection closed while an action is held; the test waits for the `interrupted` count, then sees the action's
-context ended); `TestSettleFailureDeclared` (heartbeat interval and ack wait longer than the test can run, so no
-in-progress signal is sent; connection closed, then the action released; the test waits for the `settle` count).
+The processor's own decision never redelivers a message once an action was attempted (ADR-111 D3).
 
-**D7. The consumer (split correction; F5).** Created with `GetConsumerConfig` and `ConsumeStreamWithConfigContexts`
-(the run context as handler parent) in one file, `processor/rule/input.go`, added to `policyEntryPointAllowlist`
+**D6 — Consumer policy.** A rule JetStream input requires explicit acknowledgements. An omitted ack policy uses the
+explicit default. Port declaration and construction reject `none` and `all`, naming the port and policy. Test both
+refusals and the default. A delayed retry requires every evaluation error in that delivery to be a classified transient
+failure before any action, zero actions attempted across the whole delivery, and another delivery allowed. A terminal
+outcome takes precedence over retry regardless of rule order.
+
+**D6 — Interrupted work and uncertain settlement.** On `OwnerStopRequired()`, leave the delivery unsettled, log and
+count `interrupted`, and stop further evaluation on the affected delivery lane. Work waiting on that lane must not start
+another action after the stop. Prove this with a second waiting message and a product action. On a terminal-method
+error, log and count `settle` and do not issue another settlement call. A local success does not confirm receipt by the
+server. The server may redeliver if settlement was lost and another attempt is available, including after an action ran
+or after a local success with no error to count. Product actions can therefore repeat. Stopping the local lane does not
+fence another replica.
+
+Graph-ingest keeps its lane running after the helper asks it to stop, and says why: its applied-sequence record makes a
+redelivery apply once (`keyed_ingest.go:340-360`). Rule actions have no such guard, so the rule processor stops the lane
+and, to lose nothing, stops taking input on every input: messages not yet delivered stay on the stream; work that has
+not started an action starts none, and its delivery is left unsettled like the interrupted one, for the server to
+deliver again (to another replica, or after a restart); work already running on other lanes finishes and settles. The
+processor never retries or terminates a message because of the stop, so nothing is ended `exhausted` by it. Each
+delivery it leaves is logged and counted `interrupted`, and Health reports the processor degraded, naming the input,
+until it is restarted; nothing restarts it on its own (the service layer does not act on Health). Core NATS messages
+sent while it is stopped are not received, as core NATS is at most once. A core NATS message gets the same evaluation
+and signals and no settlement (at most once, `transport-client` spec `:160-170`). Other options: (b) always Ack plus the
+signals: a transient store hiccup loses the message. (c) Nak every error: re-runs actions, forbidden by ADR-111 D3. (d)
+keep the lane running after `OwnerStopRequired()`, as graph-ingest does: with no redelivery guard, waiting work runs
+actions the server may deliver again. Proof: `TestSettlementByOutcome`, one subtest per reason above, each observing the
+delivery on the server, the Error line and the counter, and `TestSettlementByOutcome/precedence` (a terminal outcome
+before and after a transient one, in both rule orders, terminates); `TestJetStreamInputAckPolicy` (`none` and `all`
+refused by the port declarer and by construction, naming port and policy; omitted is `explicit`);
+`TestOwnerStopStopsLane` (a short heartbeat interval; the connection closed while a product action is held and a second
+message for the same lane waits; the test waits for the `interrupted` count as its ordering event; the waiting message
+starts no action, the product action ran once, Health is degraded, and a third message published after the count is not
+settled by the processor and stays on the stream, the consumer showing it pending); `TestSettleFailureDeclared`
+(heartbeat interval and ack wait longer than the test can run; the connection closed, then the action released; the test
+waits for the `settle` count, and that count of one is the observable that no second settlement call was made).
+
+**D7. The consumer (split correction; F5).** Created with `GetConsumerConfig` and `ConsumeStreamWithConfigContexts` (the
+run context as handler parent) in one file, `processor/rule/input.go`, added to `policyEntryPointAllowlist`
 (`consumerpolicy_test.go:40-43`); the `harness-boundaries` requirement then names all three files, objectstore's
 included. (a, recommended) the durable is named `rule-<pack ID>-<port name>`: replicas of one pack share it and split
 its messages, two packs on one subject each get every message; construction refuses a port name that cannot be in a
-consumer name. Deliver policy defaults to new (no replay of history on first boot); the stream must exist (`AutoCreate`
-off), awaited as the pin does; that wait is the third copy of one loop (F7, with graph-ingest's and objectstore's),
-left as it is: consolidating it is optional and changes neither's behaviour. (b) the pin's `rule-processor-<subject>`:
-two packs on one subject split each other's messages. (c) objectstore's per-instance hash: replicas of one pack would
-each run every message. Proof: `TestTwoPacksOneSubject`, the consumer guard.
+consumer name. The ack policy is `explicit`, `none` and `all` refused (D6, consumer policy); `max_ack_pending` `-1` is
+refused (D5). Deliver policy defaults to new (no replay of history on first boot); the stream must exist (`AutoCreate`
+off), awaited as the pin does; that wait is the third copy of one loop (F7, with graph-ingest's and objectstore's), left
+as it is: consolidating it is optional and changes neither's behaviour. (b) the pin's `rule-processor-<subject>`: two
+packs on one subject split each other's messages. (c) objectstore's per-instance hash: replicas of one pack would each
+run every message. Proof: `TestTwoPacksOneSubject`, the consumer guard.
 
 **D8. Stop drains before the run context ends (judge ruling 7272585945).** `Stop` stops every input taking messages,
 lets each accepted message finish its rules, actions, save and settlement, joins the consumers' handlers
-(`WaitConsumerHandlers`, not `Closed()`, F12) and the pool, then ends the run context and returns nil. If `Stop`'s
+(`WaitConsumerHandlers`, not `Closed()`, F12), the delivery helpers the callbacks started (D5) and the pool, then
+ends the run context and returns nil. If `Stop`'s
 context ends first it returns that error, leaves the run context live and keeps what it holds for a later `Stop`
 (lifecycle suite). Proof: `TestStopFinishesHeldMessage`, JetStream and core, on objectstore's shape
 (`stop_join_integration_test.go:60-67`): a product action registered through `RegisterWith` blocks until released; the
 test publishes and waits for the action to start; a first `Stop`, under a context the test then cancels, returns that
 context's error while the action is held (the ordering event: stopping has begun and waits); the test releases the
-action, which sees its context live; the record is saved, the message acknowledged, and a second `Stop` returns nil.
+action, which sees its context live; the record is read back as saved, for JetStream the server shows the message
+acknowledged (no acknowledgement pending, the ack floor at its sequence), and a second `Stop` returns nil.
 No test-only hook. Other option: the pin's fake handle in private fields (a back door).
 
 **D9. Metrics and status (PR 8 D9's move; split corrections; decision 1).** On the component's registry:
@@ -181,19 +231,24 @@ Proof: `TestRuleEventNotification`.
 **Adopter seam.** semboids, which binds three runtime-control methods unconditionally (`internal/api/controls.go:7-11`,
 `cmd/semboids/main.go:407-409`), cannot boot on PR 9 and needs PR 12 (#791); earlier use would need semboids to make
 that binding optional. Otherwise a product must: register the payload types its inputs carry (boot error otherwise);
-send `entity_id` in a `GenericJSON` payload for per-entity state (else unkeyed, counted and warned); use JetStream for
-anything that must not be lost or run twice across replicas (core NATS is at most once, and each replica evaluates
-every message, the second save refused). semboids' steering rules keep the default cap of three firings per boid and
-rule (PR 7 D6).
+send `entity_id` in a `GenericJSON` payload for per-entity state (else unkeyed, counted and warned); give a `jetstream`
+input the `explicit` ack policy or none (`none` and `all` are refused at boot, as is `max_ack_pending` `-1`); use
+JetStream for anything that must not be lost (core NATS is at most once, and each replica evaluates every message, the
+second save refused); and expect a product action to repeat now and then, since a lost settlement lets the server
+deliver a message again. semboids' steering rules keep the default cap of three firings per boid and rule (PR 7 D6).
 
 ## Risks / Trade-offs
 
 - A retried message (D6 `transient`) re-evaluates every rule; a rule that saved without acting sees its own record, as
   a next message would, and an every-N entry it stopped counts the same message twice (`evaluation.go:144-150`).
-- A message left unsettled by a dropped connection (`interrupted`, `settle`) is redelivered and its actions run again;
-  declared, not prevented, as the path has no redelivery guard.
-- An action that never returns holds its key's lane and the heartbeat keeps its message; `Stop` is bounded by its
-  context.
+- A settlement lost on the way to the server, or a delivery left unsettled (`interrupted`, `settle`), can be delivered
+  again and its actions run again, even after a local success; declared, not prevented, as the path has no redelivery
+  guard. Stopping a lane does not fence another replica.
+- After `OwnerStopRequired()` the processor takes no input until an operator restarts it; Health says so and nothing
+  restarts it on its own. Its messages wait on the stream, unsettled, and none is ended by the stop; core NATS messages
+  sent meanwhile are not received.
+- An action that never returns holds its key's lane, and the heartbeats keep its message and those waiting behind it;
+  `Stop` is bounded by its context.
 - Two message inputs carrying one key are serialized by the pool, but their order is arrival order, not publish order.
 
 ## Migration Plan

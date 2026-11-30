@@ -6,7 +6,8 @@
 
 The port declarer SHALL refuse what construction refuses from the raw configuration alone (an unknown key, a missing
 or invalid `pack_id`, a null `projection_contracts`, data after the object, an input port of a kind other than `nats`
-or `jetstream`, an input port whose name cannot be part of a consumer name), doing no I/O; reading rules files is
+or `jetstream`, an input port whose name cannot be part of a consumer name, a `jetstream` input whose ack policy is
+`none` or `all` or whose `max_ack_pending` is `-1`), doing no I/O; reading rules files is
 construction's alone.
 
 #### Scenario: The declarer and construction agree
@@ -113,10 +114,10 @@ cap binds. Each rule SHALL log one Warn the first time it is evaluated unkeyed.
 
 ### Requirement: A JetStream message is settled by its rules' outcomes
 
-A JetStream message SHALL be acknowledged when every rule's evaluation returned, failed actions included, or when its
-payload is not rule-readable; redelivered after 5 s only when a rule failed transiently before any action and no rule
-attempted one, except on its last delivery; otherwise terminated, logged once at Error and counted under its reason.
-The processor's own decision SHALL never redeliver a message after an action was attempted.
+A JetStream message SHALL be acknowledged when every rule's evaluation returned, failed actions included, or its
+payload is not rule-readable. It SHALL be redelivered after 5 s only when every evaluation error was a classified
+transient failure before any action, no action was attempted in the delivery, and another delivery is allowed; a
+terminal outcome SHALL win whatever the rule order. Otherwise it SHALL be terminated, logged once and counted.
 
 #### Scenario: transient
 
@@ -161,45 +162,98 @@ The processor's own decision SHALL never redeliver a message after an action was
 - **THEN** the message is terminated, not redelivered, and `reason="partial"` is counted
 - **AND** the test that verifies this is `TestSettlementByOutcome/partial`
 
+#### Scenario: A terminal outcome wins over a retry
+
+- **WHEN** one rule fails transiently before any action and another fails invalid, in either rule order
+- **THEN** the message is terminated, not redelivered, and `reason="invalid"` is counted
+- **AND** the test that verifies this is `TestSettlementByOutcome/precedence`
+
 #### Scenario: Acknowledged
 
 - **WHEN** every rule is evaluated and one action fails, or the payload is not rule-readable
 - **THEN** the message is acknowledged and no message failure is counted
 - **AND** the test that verifies this is `TestSettlementByOutcome/ack`
 
-### Requirement: A delivery left unsettled is declared
+### Requirement: A JetStream input acknowledges each message explicitly
 
-When the in-progress signal fails, the delivery's metadata is unavailable, a panic occurs outside a rule's evaluation,
-or an acknowledgement call fails, the message SHALL be left for the server to redeliver, actions included, and the processor
-SHALL log it at Error and count `reason="interrupted"` or `reason="settle"`; its lanes SHALL keep taking input.
+A `jetstream` input SHALL use the `explicit` ack policy, which an omitted ack policy SHALL mean, and a bounded
+`max_ack_pending`. The port declarer and construction SHALL refuse the ack policies `none` and `all`, naming the port
+and the policy, and a `max_ack_pending` of `-1` (unlimited), naming the port.
 
-#### Scenario: The connection drops while an action is held
+#### Scenario: An ack policy that cannot settle each message
 
-- **WHEN** the port's `heartbeat_interval` is short, and the connection closes while an action is held mid-message
-- **THEN** `reason="interrupted"` is counted, which the test waits for as its ordering event, and the held action's
-  context has ended
-- **AND** the test that verifies this is `TestInterruptedDeliveryDeclared`
+- **WHEN** a `jetstream` input declares the ack policy `none`, or `all`
+- **THEN** the port declarer and construction both fail, naming the port and the policy
+- **AND** the test that verifies this is `TestJetStreamInputAckPolicy`
 
-#### Scenario: The acknowledgement fails
+#### Scenario: Unlimited unacknowledged messages
 
-- **WHEN** the port's `heartbeat_interval` and its `ack_wait` above it are longer than the test can run, so no
-  in-progress signal is sent, and the connection closes and the held action is then released
-- **THEN** `reason="settle"` is counted, which the test waits for, and `reason="interrupted"` is not
-- **AND** the test that verifies this is `TestSettleFailureDeclared`
+- **WHEN** a `jetstream` input declares `max_ack_pending` `-1`
+- **THEN** the port declarer and construction both fail, naming the port
+- **AND** the test that verifies this is `TestJetStreamInputAckPolicy`
 
-### Requirement: A message in progress is not cut off while the connection holds
+#### Scenario: No ack policy given
 
-While a message's evaluations run and the connection holds, the server SHALL be told the message is in progress, and
-the evaluations SHALL run under the processor's run context, not a per-message timeout. A dropped connection is the
-case of "A delivery left unsettled is declared". A panic in a rule's evaluation SHALL be recovered by the
-processor and settle the message as `panic`. A core NATS message SHALL get the same evaluation and signals and no
-settlement.
+- **WHEN** a `jetstream` input declares no ack policy
+- **THEN** its consumer is created with the `explicit` ack policy
+
+### Requirement: A delivery's progress is reported from the moment it is accepted
+
+For a JetStream input, the delivery's heartbeat SHALL start on the run context when the input accepts the delivery,
+before decode or any wait for a lane, on its own goroutine so the callback returns at once, and last until the lane's
+result; only the lane SHALL evaluate the key's rules,
+and only the heartbeat helper SHALL attempt settlement. Queued work whose delivery context has ended SHALL start no
+action; running work SHALL observe that context and be joined first.
+
+#### Scenario: A delivery waiting behind a busy lane
+
+- **WHEN** one consumer delivers two messages for one key, or two consumers deliver one each, the first message's
+  action is held, and a witness consumer the test owns, with twice the rule port's ack wait and never acknowledging,
+  redelivers the second message fetched after the processor counted it
+- **THEN** the rule consumer shows no message redelivered and the second still pending; once the first is released on
+  a healthy connection, each message's outcome and action count is what one evaluation gives
+- **AND** the test that verifies this is `TestBusyLaneKeepsWaitingDelivery`
+
+### Requirement: A rule's panic settles its message
+
+A panic in a rule's evaluation SHALL be recovered by the processor and terminate the message as `panic`. A core NATS
+message SHALL get the same keyed evaluation, signals and drain, and no settlement.
 
 #### Scenario: A panicking action
 
 - **WHEN** a product action panics while a message is evaluated
 - **THEN** the message is terminated and not redelivered, and `reason="panic"` is counted
 - **AND** the test that verifies this is `TestSettlementByOutcome/panic`
+
+### Requirement: Interrupted work stops the processor's input
+
+When the heartbeat helper reports that its owner must stop, the processor SHALL leave that delivery unsettled, log it at
+Error, count `reason="interrupted"`, stop taking input on every input, and report Health degraded, naming the input,
+until restarted. Work that has not started an action SHALL start none and leave its delivery unsettled; the processor
+SHALL NOT retry or terminate a message because of the stop.
+
+#### Scenario: The connection drops with an action held and a message waiting
+
+- **WHEN** the port's `heartbeat_interval` is short, a product action is held, a second message for the same lane is
+  waiting, and the connection closes
+- **THEN** `reason="interrupted"` is counted, which the test waits for as its ordering event; the waiting message
+  starts no action, the product action ran once, Health reports the processor degraded, and a third message published
+  after the count is not settled by the processor and stays on the stream, the consumer showing it pending
+- **AND** the test that verifies this is `TestOwnerStopStopsLane`
+
+### Requirement: A failed settlement call is counted once
+
+When an acknowledgement, retry or termination call returns an error, the processor SHALL log it at Error, count
+`reason="settle"` and make no second settlement call for that delivery. A settlement call that returns no error SHALL
+NOT be taken as proof that the server received it: the server MAY deliver the message again, actions included.
+
+#### Scenario: The acknowledgement fails
+
+- **WHEN** the port's `heartbeat_interval` and its `ack_wait` above it are longer than the test can run, so no
+  in-progress signal is sent, and the connection closes and the held action is then released
+- **THEN** `reason="settle"` is counted once, which the test waits for, and `reason="interrupted"` is not; the count of
+  one is the observable that no second settlement call was made
+- **AND** the test that verifies this is `TestSettleFailureDeclared`
 
 ### Requirement: Each pack reads a stream through its own consumer
 
@@ -216,15 +270,16 @@ every message; processors of one pack SHALL share the consumer.
 ### Requirement: Stop finishes every accepted message before the run context ends
 
 `Stop` SHALL stop every input taking messages, let each accepted message finish its evaluations, actions, saves and
-settlement under a live run context, join every consumer's handlers and the keyed pool, then end the run context and
-return nil. When `Stop`'s context ends first it SHALL return that error, leave the run context live and keep what it
-holds for a later `Stop`.
+settlement under a live run context, join every consumer's handlers, every delivery's heartbeat and the keyed pool, then
+end the run context and return nil. When `Stop`'s context ends first it SHALL return that error, leave the run context
+live and keep what it holds for a later `Stop`.
 
 #### Scenario: A message held in an action
 
 - **WHEN** an action is held mid-message and a first `Stop`, under a context the test then cancels, returns that error
-- **THEN** the action is still held with its context live; once released, the record is saved, the message is
-  acknowledged, and a second `Stop` returns nil
+- **THEN** the action is still held with its context live; once released, the record reads back as saved, for a
+  JetStream input the server shows no acknowledgement pending and the ack floor at the message's sequence, and a
+  second `Stop` returns nil
 - **AND** the test that verifies this is `TestStopFinishesHeldMessage`
 
 ### Requirement: The message path is counted

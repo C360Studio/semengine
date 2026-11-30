@@ -33,12 +33,14 @@ Approving accepts the recommended option of each decision unless you name anothe
   message, or also treat graph payloads as keyed.
 - **Every message rule sees every message input (recommended),** as today, and the docs say so. The other way adds a
   per-rule subject setting no one has asked for.
-- **Messages for one entity are handled one at a time, with progress signals to the server (recommended).** Long rules
-  are not cut off part way or delivered twice while the connection holds. The other way handles each message where it
-  arrives, as SemStreams did.
-- **A message is tried again only when no rule's action ran (recommended).** Otherwise a failure is logged, counted and
-  the message ended. A dropped connection can still make the server deliver it again, actions included; that is
-  logged and counted, not prevented. The other ways acknowledge everything or retry everything.
+- **Messages for one entity are handled one at a time, and the server hears they are in progress from the moment
+  they arrive (recommended),** so a message waiting behind a slow one is not delivered twice while the connection
+  holds. The other ways start the progress signal only when work begins, or handle each message where it arrives.
+- **A message is tried again only when nothing ran and every error was temporary (recommended).** Otherwise it is
+  logged, counted and ended. If the connection drops mid-message, the processor stops taking messages until a restart;
+  they wait on the stream. A lost confirmation can still bring a message back, so a product's action can repeat; that is
+  logged and counted, not prevented. The other ways acknowledge or retry everything, or keep the line running.
+- **Stream inputs confirm each message on its own, with a limit on unconfirmed ones (recommended);** else boot stops.
 - **Each rule pack reads a stream through its own subscription (recommended).** Two packs on one stream each see every
   message; copies of one pack share the work. The other way lets two packs split each other's messages.
 - **Stopping waits for messages in progress, proved with a real held action (recommended).**

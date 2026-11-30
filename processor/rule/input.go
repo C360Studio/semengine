@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -79,11 +80,8 @@ func (p *Processor) bindInputs(ctx, runCtx context.Context, run *runState) error
 		if err != nil {
 			return errs.WrapInvalid(err, processorName, "Start", "input port "+port.Name)
 		}
+		// Construction refused an input with other than one subject.
 		subjects := facts.NATSSubjects()
-		if len(subjects) != 1 {
-			return errs.WrapInvalid(fmt.Errorf("input port %q declares %d subjects; the rule processor reads one subject per input",
-				port.Name, len(subjects)), processorName, "Start", "input port "+port.Name)
-		}
 		if facts.Kind() == component.PortKindNATS {
 			input := &subjectInput{p: p, run: run, port: port.Name}
 			subscription, err := p.client.Subscribe(ctx, subjects[0], func(_ context.Context, msg *nats.Msg) {
@@ -220,13 +218,13 @@ type streamInput struct {
 // processor's input.
 func (in *streamInput) accept(ctx context.Context, msg jetstream.Msg) {
 	if reason := in.run.haltReason(); reason != "" {
-		in.p.interrupt(in.run, in.port, msg, errors.New("the processor has stopped taking input"))
+		in.refuse(msg, errIntakeStopped)
 		return
 	}
 	select {
 	case in.slots <- struct{}{}:
 	default:
-		in.p.interrupt(in.run, in.port, msg, fmt.Errorf(
+		in.refuse(msg, fmt.Errorf(
 			"the delivery arrived with %d deliveries live, the input's max_live_deliveries", cap(in.slots)))
 		return
 	}
@@ -235,6 +233,18 @@ func (in *streamInput) accept(ctx context.Context, msg jetstream.Msg) {
 		defer in.run.helpers.Done()
 		defer func() { <-in.slots }()
 		in.deliver(ctx, msg)
+	}()
+}
+
+// refuse leaves a delivery the callback admits no helper for unsettled and
+// declares it interrupted. The declaration waits for the consumers to end,
+// which can wait for this callback to return, so it runs on its own
+// goroutine, joined with the helpers.
+func (in *streamInput) refuse(msg jetstream.Msg, cause error) {
+	in.run.helpers.Add(1)
+	go func() {
+		defer in.run.helpers.Done()
+		in.p.interrupt(in.run, in.port, msg, cause)
 	}()
 }
 
@@ -314,6 +324,10 @@ type subjectInput struct {
 	p    *Processor
 	run  *runState
 	port string
+	// dropLogged is set once a message dropped because the processor
+	// stopped taking input has been logged: later drops are counted only, so
+	// a busy subject does not flood the log until the restart.
+	dropLogged atomic.Bool
 }
 
 // accept is the subscription callback. It reads the message and hands its
@@ -323,7 +337,7 @@ type subjectInput struct {
 func (in *subjectInput) accept(runCtx context.Context, msg *nats.Msg) {
 	p := in.p
 	if in.run.haltReason() != "" {
-		p.interruptCore(in.run, in.port, msg.Subject, errors.New("the processor has stopped taking input"))
+		in.drop(msg.Subject)
 		return
 	}
 	read, err := p.readMessage(msg.Data)
@@ -335,7 +349,11 @@ func (in *subjectInput) accept(runCtx context.Context, msg *nats.Msg) {
 	p.countMessage(in.port, read)
 	job := func(laneCtx context.Context) {
 		result := in.run.runJob(laneCtx, read)
-		if result.lost != nil {
+		switch {
+		case errors.Is(result.lost, errIntakeStopped):
+			in.drop(msg.Subject)
+			return
+		case result.lost != nil:
 			p.interruptCore(in.run, in.port, msg.Subject, result.lost)
 			return
 		}
@@ -346,4 +364,19 @@ func (in *subjectInput) accept(runCtx context.Context, msg *nats.Msg) {
 	if err := in.run.pool.SubmitBlocking(runCtx, laneKey(read), job); err != nil {
 		p.interruptCore(in.run, in.port, msg.Subject, fmt.Errorf("the message did not reach its lane: %w", err))
 	}
+}
+
+// drop declares a core message dropped because the processor stopped taking
+// input: each is counted interrupted, with one shell error, and the first on
+// this input is logged at Error, saying the later ones are counted only.
+func (in *subjectInput) drop(subject string) {
+	p := in.p
+	if in.dropLogged.CompareAndSwap(false, true) {
+		slog.Default().Error("rule processor: core NATS message dropped, as the processor has stopped taking input; "+
+			"later drops on this input are counted, not logged, until the processor is restarted",
+			slog.String("pack_id", p.packID), slog.String("port", in.port), slog.String("subject", subject),
+			slog.String("reason", reasonInterrupted), slog.String("health", in.run.haltReason()))
+	}
+	p.metrics.failures.WithLabelValues(p.packID, reasonInterrupted).Inc()
+	p.lifecycle.CountError()
 }

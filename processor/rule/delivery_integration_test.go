@@ -359,6 +359,23 @@ func awaitFailures(t *testing.T, p *Processor, reason string, n float64) {
 	require.Equal(t, map[string]float64{reason: n}, counted)
 }
 
+// awaitFailuresUnless is awaitFailures that also watches for the wrong
+// outcome: once wrong names one, the test fails at once, rather than waiting
+// on a count that will never come until the go test deadline.
+func awaitFailuresUnless(t *testing.T, p *Processor, reason string, n float64, wrong func() string) {
+	t.Helper()
+	type seen struct {
+		total float64
+		wrong string
+	}
+	got, err := probe.Await(t.Context(), func(context.Context) (seen, error) {
+		return seen{total: declaredTotal(p), wrong: wrong()}, nil
+	}, func(s seen) bool { return s.wrong != "" || s.total >= n })
+	require.NoError(t, err)
+	require.Empty(t, got.wrong)
+	awaitFailures(t, p, reason, n)
+}
+
 // terminatedAdvisory is the part of the server's advisory for a terminated
 // message these tests read.
 type terminatedAdvisory struct {
@@ -390,21 +407,22 @@ func (r *streamRig) terminations(t *testing.T, port string) <-chan terminatedAdv
 	return got
 }
 
-// silenceReads makes reading the record of rule ruleID for key time out,
-// a transient failure, and every other record read fail at once with no
-// responder, a failure that is not transient; writes still land. RULE_STATE
-// stops answering direct reads and a subscriber that never replies takes
-// the one record's. restore undoes it.
-func (r *streamRig) silenceReads(t *testing.T, ruleID, key string) (restore func()) {
+// refuseReads stops RULE_STATE answering direct reads, so every record read
+// finds no responder, as while the server restarts: a transient failure.
+// Writes still land. When ruleID is given, a subscriber the test owns
+// answers that rule's record for key as the server does for a record that
+// does not exist, so that rule reads no record and goes on. restore undoes
+// both.
+func (r *streamRig) refuseReads(t *testing.T, ruleID, key string) (restore func()) {
 	t.Helper()
-	restore, err := r.silence(t.Context(), t, ruleID, key)
+	restore, err := r.refuse(t.Context(), t, ruleID, key)
 	require.NoError(t, err)
 	return restore
 }
 
-// silence is silenceReads for a caller off the test's goroutine, which
-// cannot fail the test itself: it returns the error.
-func (r *streamRig) silence(ctx context.Context, t *testing.T, ruleID, key string) (restore func(), err error) {
+// refuse is refuseReads for a caller off the test's goroutine, which cannot
+// fail the test itself: it returns the error.
+func (r *streamRig) refuse(ctx context.Context, t *testing.T, ruleID, key string) (restore func(), err error) {
 	t.Helper()
 	stream, err := r.js.Stream(ctx, natsclient.KVStreamPrefix+graph.BucketRuleState)
 	if err != nil {
@@ -415,19 +433,30 @@ func (r *streamRig) silence(ctx context.Context, t *testing.T, ruleID, key strin
 	if _, err := r.js.UpdateStream(ctx, cfg); err != nil {
 		return nil, err
 	}
-	subject := "$JS.API.DIRECT.GET." + natsclient.KVStreamPrefix + graph.BucketRuleState + ".$KV." +
-		graph.BucketRuleState + "." + testPackID + "." + ruleID + "." + key
-	silent, err := r.client.Subscribe(ctx, subject, func(context.Context, *nats.Msg) {})
-	if err != nil {
-		return nil, err
+	var notFound *natsclient.Subscription
+	if ruleID != "" {
+		subject := "$JS.API.DIRECT.GET." + natsclient.KVStreamPrefix + graph.BucketRuleState + ".$KV." +
+			graph.BucketRuleState + "." + testPackID + "." + ruleID + "." + key
+		// The server's answer to a direct read of a subject it holds no
+		// message for: no data and the status 404 (nats.go
+		// jetstream/stream.go convertDirectGetMsgResponseToMsg reads it as
+		// not found).
+		notFound, err = r.client.Subscribe(ctx, subject, func(_ context.Context, msg *nats.Msg) {
+			_ = msg.RespondMsg(&nats.Msg{Header: nats.Header{"Status": []string{"404"}}})
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	var once sync.Once
 	restore = func() {
 		once.Do(func() {
 			drainCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if err := silent.Drain(drainCtx); err != nil {
-				t.Errorf("drain the silent reader: %v", err)
+			if notFound != nil {
+				if err := notFound.Drain(drainCtx); err != nil {
+					t.Errorf("drain the not-found reader: %v", err)
+				}
 			}
 			cfg.AllowDirect = true
 			if _, err := r.js.UpdateStream(drainCtx, cfg); err != nil {
@@ -469,11 +498,11 @@ func (r *streamRig) requireTerminated(t *testing.T, advisories <-chan terminated
 // shows it (a termination advisory and the ack floor, or a redelivery), the
 // one Error line naming reason, rule and key, and the reason's count.
 //
-// A transient failure before any action is a record read that times out: the
-// test stops RULE_STATE answering direct reads and lets one record's read go
-// to a subscriber that never replies. The other records' reads then fail at
-// once with no responder, which is not transient, and is the invalid failure
-// of the precedence case; writes land throughout.
+// A transient failure before any action is a record read with no responder:
+// the test stops RULE_STATE answering direct reads, as a server restarting
+// does, while writes land. In the precedence case a subscriber the test owns
+// answers the invalid rule's read as "no record", so that rule goes on to its
+// unfillable condition.
 func TestSettlementByOutcome(t *testing.T) {
 	in := []map[string]any{streamPort("in", "rule.input.events", map[string]any{
 		"ack_wait": "2s", "heartbeat_interval": "500ms", "max_deliver": 3,
@@ -483,7 +512,7 @@ func TestSettlementByOutcome(t *testing.T) {
 
 	t.Run("transient", func(t *testing.T) {
 		rig := newStreamRig(t, in, nil, scriptRule("only", "only", ""))
-		restore := rig.silenceReads(t, "only", entity)
+		restore := rig.refuseReads(t, "", "")
 		seq := rig.publish(t, subject, wireMessage(t, levelFor(entity, 5)))
 
 		awaitFailures(t, rig.p, reasonTransient, 1)
@@ -502,7 +531,7 @@ func TestSettlementByOutcome(t *testing.T) {
 			"ack_wait": "2s", "heartbeat_interval": "500ms", "max_deliver": 1,
 		})}
 		rig := newStreamRig(t, last, nil, scriptRule("only", "only", ""))
-		rig.silenceReads(t, "only", entity)
+		rig.refuseReads(t, "", "")
 		advisories := rig.terminations(t, "in")
 		seq := rig.publish(t, subject, wireMessage(t, levelFor(entity, 5)))
 
@@ -515,11 +544,30 @@ func TestSettlementByOutcome(t *testing.T) {
 
 	t.Run("decode", func(t *testing.T) {
 		rig := newStreamRig(t, in, nil, scriptRule("only", "only", ""))
+		// A delivery handed to the consumer callback first: its one terminal
+		// call is a termination, never an acknowledgement. The advisory below
+		// cannot show the difference by its absence without a deadline.
+		handed := &recordingMsg{data: []byte("not a message"),
+			meta: &jetstream.MsgMetadata{NumDelivered: 1, Sequence: jetstream.SequencePair{Stream: 1, Consumer: 1}}}
+		rig.streamInput(t, "in").accept(t.Context(), handed)
+		_, err := probe.Await(t.Context(), func(context.Context) (int, error) {
+			_, terminal := handed.counts()
+			return terminal, nil
+		}, func(n int) bool { return n > 0 })
+		require.NoError(t, err)
+		calls, _ := handed.counts()
+		require.Equal(t, 1, calls["Term"], "the undecodable delivery is terminated: %v", calls)
+		awaitFailures(t, rig.p, reasonDecode, 1)
+
 		advisories := rig.terminations(t, "in")
 		seq := rig.publish(t, subject, []byte("not a message"))
 
-		awaitFailures(t, rig.p, reasonDecode, 1)
-		requireOneError(t, rig.log, reasonDecode, "", "")
+		awaitFailures(t, rig.p, reasonDecode, 2)
+		// Each delivery's line is written before it is counted.
+		for _, line := range rig.log.declared(t) {
+			assert.Equal(t, reasonDecode, line.Reason)
+		}
+		assert.Len(t, rig.log.declared(t), 2)
 		rig.requireTerminated(t, advisories, "in", seq)
 		assert.Empty(t, rig.script.recorded(), "no rule was evaluated")
 	})
@@ -588,8 +636,9 @@ func TestSettlementByOutcome(t *testing.T) {
 	t.Run("partial", func(t *testing.T) {
 		rig := newStreamRig(t, in, nil, scriptRule("acted", "acted", ""), scriptRule("reads", "reads", ""))
 		rig.script.on("acted", func(ctx context.Context) error {
-			// The next rule's record read times out; this rule's save lands.
-			_, err := rig.silence(ctx, t, "reads", entity)
+			// The next rule's record read finds no responder; this rule's save
+			// lands.
+			_, err := rig.refuse(ctx, t, "", "")
 			return err
 		})
 		advisories := rig.terminations(t, "in")
@@ -603,20 +652,22 @@ func TestSettlementByOutcome(t *testing.T) {
 	})
 
 	t.Run("precedence", func(t *testing.T) {
-		for name, order := range map[string][]string{
-			"transient first": {"transient", "refused"},
-			"invalid first":   {"refused", "transient"},
+		unfillable := fmt.Sprintf(`{"id": "unfillable", "type": "expression",
+		  "conditions": [{"field": "$message.level", "operator": "eq", "value": "$message.absent"}],
+		  "on_enter": %s}`, script("unfillable"))
+		for name, rules := range map[string][]string{
+			"transient first": {scriptRule("transient", "transient", ""), unfillable},
+			"invalid first":   {unfillable, scriptRule("transient", "transient", "")},
 		} {
 			t.Run(name, func(t *testing.T) {
-				rig := newStreamRig(t, in, nil, scriptRule(order[0], order[0], ""), scriptRule(order[1], order[1], ""))
-				rig.silenceReads(t, "transient", entity)
+				rig := newStreamRig(t, in, nil, rules...)
+				rig.refuseReads(t, "unfillable", entity)
 				advisories := rig.terminations(t, "in")
 				seq := rig.publish(t, subject, wireMessage(t, levelFor(entity, 5)))
 
 				awaitFailures(t, rig.p, reasonInvalid, 1)
-				requireOneError(t, rig.log, reasonInvalid, "refused", entity)
+				requireOneError(t, rig.log, reasonInvalid, "unfillable", entity)
 				rig.requireTerminated(t, advisories, "in", seq)
-				assert.Zero(t, failures(rig.p, reasonTransient))
 				assert.Empty(t, rig.script.recorded())
 			})
 		}
@@ -777,8 +828,14 @@ func TestHelperAdmissionLimit(t *testing.T) {
 	again := &recordingMsg{data: data, meta: &jetstream.MsgMetadata{NumDelivered: 2,
 		Sequence: jetstream.SequencePair{Stream: seq, Consumer: 2}}}
 	rig.streamInput(t, "in").accept(t.Context(), again)
-	// accept declares a refused delivery before it returns.
-	assert.Equal(t, 1.0, failures(rig.p, reasonInterrupted))
+	// The refusal is declared once the input has stopped; the count is its
+	// last step. A helper started for the second attempt reads its data.
+	awaitFailuresUnless(t, rig.p, reasonInterrupted, 1, func() string {
+		if calls, _ := again.counts(); calls["Data"] > 0 {
+			return "a helper took the delivery over the limit"
+		}
+		return ""
+	})
 	calls, terminal := again.counts()
 	assert.Zero(t, terminal, "%v", calls)
 	assert.Zero(t, calls["Data"], "no helper read the second attempt")
@@ -808,10 +865,9 @@ func TestHelperAdmissionLimit(t *testing.T) {
 // on a connection that still works; in the second, with
 // max_live_deliveries 2, a real message for another key arrives at the
 // limit. The test waits for the interrupted count, sees Health degraded
-// naming the input, then waits for the server to show no pull request
-// outstanding on the processor's consumer before it publishes a third
-// message, which stays on the stream. Released, the held message is
-// acknowledged, and the waiting one starts no action and is left unsettled.
+// naming the input, and publishes a third message, which stays on the
+// stream. Released, the held message is acknowledged, and the waiting one
+// starts no action and is left unsettled.
 func TestOwnerStopStopsLane(t *testing.T) {
 	const subject = "rule.input.events"
 	for _, tc := range []struct {
@@ -844,8 +900,10 @@ func TestOwnerStopStopsLane(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// The waiting message, were it evaluated, would run the rule's
+			// while_true action.
 			rig := newStreamRig(t, []map[string]any{streamPort("in", subject, tc.port)}, tc.extra,
-				scriptRule("held", "hold", ""))
+				scriptRule("held", "hold", "while"))
 			held := newHold(t)
 			rig.script.on("hold", held.do)
 			entity := droneID(t)
@@ -859,21 +917,40 @@ func TestOwnerStopStopsLane(t *testing.T) {
 			}, func(n float64) bool { return n == 2 })
 			require.NoError(t, err)
 
+			// An evaluation the processor should refuse runs an action
+			// instead: the waiting message's while_true, or the entry of the
+			// message for another key.
+			ranMore := func() string {
+				if ran := rig.script.recorded(); len(ran) > 1 {
+					return fmt.Sprintf("a refused evaluation ran: %v", ran)
+				}
+				return ""
+			}
 			tc.interrupt(t, rig)
-			awaitFailures(t, rig.p, reasonInterrupted, 1)
+			awaitFailuresUnless(t, rig.p, reasonInterrupted, 1, ranMore)
 			health := rig.p.Health()
 			assert.Equal(t, "degraded", health.Status)
 			assert.Contains(t, health.LastError, "input in")
 
-			// The input stopped pulling: once the server lists no pull
-			// request, nothing published can be delivered to it.
-			rig.awaitConsumer(t, testPackID, "in", func(info *jetstream.ConsumerInfo) bool { return info.NumWaiting == 0 })
+			// The interruption is counted once the consumer is closed, and
+			// it closes only once the unsubscribe of its pull request holds
+			// the connection lock it keeps until the UNSUB is written (see
+			// haltIntake). This publish goes on the same connection after it,
+			// so the server, which delivers to a pull request only while its
+			// reply subject has interest (nats-server v2.15.0 consumer.go:4642), can
+			// no longer deliver the third message: it drops the request and
+			// keeps the message. An input still pulling would be delivered
+			// it, which fails here.
 			third := rig.publish(t, subject, wireMessage(t, levelFor(sensorID(t, "003"), 5)))
-			assert.Equal(t, uint64(1), rig.consumerOf(t, testPackID, "in").NumPending, "the third message is on the stream")
+			stopped := rig.awaitConsumer(t, testPackID, "in", func(info *jetstream.ConsumerInfo) bool {
+				return info.Delivered.Stream >= third || (info.NumWaiting == 0 && info.NumPending == 1)
+			})
+			require.Less(t, stopped.Delivered.Stream, third, "the third message was delivered: the input still pulls")
 
 			held.free()
-			// The waiting message's evaluation found the input stopped.
-			awaitFailures(t, rig.p, reasonInterrupted, 2)
+			// The waiting message's evaluation finds the input stopped and is
+			// declared interrupted.
+			awaitFailuresUnless(t, rig.p, reasonInterrupted, 2, ranMore)
 			info := rig.awaitConsumer(t, testPackID, "in", func(info *jetstream.ConsumerInfo) bool {
 				return info.AckFloor.Stream == first
 			})
@@ -1064,4 +1141,35 @@ func TestStopFinishesHeldMessage(t *testing.T) {
 			assert.Equal(t, []actionRun{{"hold", entity}}, rig.script.recorded())
 		})
 	}
+}
+
+// Requirement: rule-processor/"Interrupted work stops the processor's
+// input". Once an interruption has stopped the processor's input, each core
+// NATS message that still arrives is dropped and counted, and only the first
+// drop on the input is logged: the log is not flooded until a restart.
+func TestCoreDropsLoggedOnce(t *testing.T) {
+	const coreSubject = "rule.core.events"
+	rig := newStreamRig(t, []map[string]any{
+		streamPort("in", "rule.input.events", defaultTiming), natsInput("core", coreSubject),
+	}, nil, scriptRule("only", "only", ""))
+	rig.streamInput(t, "in").accept(t.Context(),
+		&recordingMsg{metaErr: errors.New("the delivery's metadata cannot be read")})
+	awaitFailures(t, rig.p, reasonInterrupted, 1)
+
+	entity := droneID(t)
+	for range 2 {
+		require.NoError(t, rig.client.Publish(t.Context(), coreSubject, wireMessage(t, levelFor(entity, 5))))
+	}
+	// Each drop is counted after its log line, if it writes one.
+	awaitFailures(t, rig.p, reasonInterrupted, 3)
+	var core []logLine
+	for _, line := range rig.log.declared(t) {
+		if line.Port == "core" {
+			core = append(core, line)
+		}
+	}
+	require.Len(t, core, 1, "%+v", core)
+	assert.Equal(t, reasonInterrupted, core[0].Reason)
+	assert.Empty(t, rig.script.recorded(), "no dropped message was evaluated")
+	assert.Equal(t, "degraded", rig.p.Health().Status)
 }

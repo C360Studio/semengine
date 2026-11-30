@@ -114,24 +114,43 @@ func (r *runState) haltReason() string {
 	return r.halt
 }
 
+// errIntakeStopped is why work that had not started when the processor
+// stopped taking input starts none.
+var errIntakeStopped = errors.New("the processor has stopped taking input")
+
 // haltIntake stops the processor taking input, the first time: every
 // consumer stops pulling, so messages not yet delivered stay on their
 // streams, and core messages arriving from now on are dropped and declared
 // by their callback. Work already on a lane finishes; work not yet started
 // starts none (runJob).
-func (r *runState) haltIntake(port string, cause error) {
+//
+// It returns every consumer's Closed channel. nats.go closes it only once
+// the subscription is marked closed, which the unsubscribe does while it
+// holds the connection lock it keeps until the UNSUB is written (nats.go
+// v1.55.0 jetstream/pull.go:314-324 and 855-868, nats.go:3798-3887 and
+// 5598-5636; read, and TestOwnerStopStopsLane relies on it): once all are
+// closed, anything the processor's connection sends later reaches the
+// server after the unsubscribes, and the server delivers nothing to a pull
+// request whose reply subject has no interest. A consumer bound while Start is still
+// running, after the halt, is stopped when it is recorded and is not in the
+// list.
+func (r *runState) haltIntake(port string, cause error) []<-chan struct{} {
 	r.mu.Lock()
-	if r.halt != "" {
-		r.mu.Unlock()
-		return
+	first := r.halt == ""
+	if first {
+		r.halt = fmt.Sprintf("input %s: a delivery was interrupted (%v); the processor takes no input on any input until it is restarted",
+			port, cause)
 	}
-	r.halt = fmt.Sprintf("input %s: a delivery was interrupted (%v); the processor takes no input on any input until it is restarted",
-		port, cause)
 	consumers := slices.Clone(r.consumers)
 	r.mu.Unlock()
+	closed := make([]<-chan struct{}, 0, len(consumers))
 	for _, handle := range consumers {
-		handle.Stop()
+		if first {
+			handle.Stop()
+		}
+		closed = append(closed, handle.Closed())
 	}
+	return closed
 }
 
 // evaluate submits in's evaluation to its key's lane under ctx, the
@@ -151,7 +170,7 @@ func (r *runState) evaluate(ctx context.Context, in inbound) laneResult {
 // action. A panic outside every rule's evaluation is returned as lost.
 func (r *runState) runJob(ctx context.Context, in inbound) (result laneResult) {
 	if r.haltReason() != "" {
-		return laneResult{lost: errors.New("the processor stopped taking input before the message's evaluation started")}
+		return laneResult{lost: errIntakeStopped}
 	}
 	if err := ctx.Err(); err != nil {
 		return laneResult{lost: fmt.Errorf("the delivery ended before its evaluation started: %w", err)}
@@ -175,11 +194,15 @@ func laneKey(in inbound) string {
 
 // interrupt declares a jetstream delivery the processor leaves unsettled,
 // for the server to deliver again, and stops the processor taking input:
-// one Error line, Health degraded naming the input, then one count of
-// interrupted and one shell error. The stop comes first, so a reader that
-// sees the count also sees the processor stopped.
+// Health degraded naming the input, every consumer unsubscribed, then one
+// Error line, one count of interrupted and one shell error. The stop comes
+// first, so a reader that sees the count also sees the processor stopped.
+// It waits for the consumers to end, so it never runs on a consumer's
+// delivery goroutine (a consumer callback starts it on its own goroutine).
 func (p *Processor) interrupt(run *runState, port string, msg jetstream.Msg, cause error) {
-	run.haltIntake(port, cause)
+	for _, closed := range run.haltIntake(port, cause) {
+		<-closed
+	}
 	slog.Default().Error("rule processor: delivery left unsettled for the server to deliver again; "+
 		"the processor takes no input until it is restarted",
 		append(deliveryAttrs(p.packID, port, msg), slog.String("reason", reasonInterrupted), slog.Any("error", cause))...)
@@ -190,7 +213,9 @@ func (p *Processor) interrupt(run *runState, port string, msg jetstream.Msg, cau
 // interruptCore is interrupt for a core message, which is lost: core NATS
 // delivers it once.
 func (p *Processor) interruptCore(run *runState, port, subject string, cause error) {
-	run.haltIntake(port, cause)
+	for _, closed := range run.haltIntake(port, cause) {
+		<-closed
+	}
 	slog.Default().Error("rule processor: core NATS message not evaluated and not delivered again; "+
 		"the processor takes no input until it is restarted",
 		slog.String("pack_id", p.packID), slog.String("port", port), slog.String("subject", subject),

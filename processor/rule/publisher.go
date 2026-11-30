@@ -75,10 +75,12 @@ func (p *natsPublisher) send(ctx context.Context, subject string, data []byte, s
 }
 
 // toStream reports whether a jetstream output port's subject matches
-// subject.
+// subject. A declared subject equal to subject matches even where
+// SubjectCovers reads no subject at all, as for a token mixing a wildcard
+// with other text, which NATS takes as literal text.
 func (p *natsPublisher) toStream(subject string) bool {
 	for _, declared := range p.streamSubjects {
-		if flowgraph.SubjectCovers(declared, subject) {
+		if declared == subject || flowgraph.SubjectCovers(declared, subject) {
 			return true
 		}
 	}

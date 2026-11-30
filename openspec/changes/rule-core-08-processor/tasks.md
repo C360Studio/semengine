@@ -63,11 +63,15 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 4. Unit C: metrics, status, predicate, docs
 
-- [ ] 4.1 Metrics and status (D9). Premises: `metric/registry.go:29`; `fire.go:348-376`; `component/discovery.go:76`.
+- [x] 4.1 Metrics and status (D9). Premises: `metric/registry.go:29`; `fire.go:348-376`; `component/discovery.go:76`.
   Check: `TestMetricsTwoPacksOneRegistry`, `TestNoGlobalRegistration`, `TestDebugStatus`.
-- [ ] 4.2 `vocabulary.RuleActionCapped` declared in `init`; `fire.go:100` uses it; tests stop declaring it (D8).
+  Done: c6eaeb69; each failed first (`notes/4.1.md`) and passes in `task verify` at c6eaeb69 (local, clean tree);
+  four NATS-only mutation checks not run (permission refused).
+- [x] 4.2 `vocabulary.RuleActionCapped` declared in `init`; `fire.go:100` uses it; tests stop declaring it (D8).
   Premises: `vocabulary/lifecycle.go:16-26`; `fire_test.go:783`; `evaluate_integration_test.go:427`. Check:
   `TestCapPredicateDeclared`, `TestCapReported` (refused write case).
+  Done: 0a2be962; failing-first runs and mutation checks in `notes/4.2.md`; both pass in `task verify` at c6eaeb69
+  (local, clean tree).
 - [ ] 4.3 Docs: `processor/rule/README.md`, `docs/configuration.md`, `docs/operations.md` rewritten from the pin to
   what exists; `processor/rule/docs/state-tracking.md` for D6-D8 (the key at `:44` and `:246`, the declared predicate
   at `:164-165`, the save at `:199`); `doc.go:112-116`; `service/doc.go:293`; `docs/repository-map.md:95`; ADR-110

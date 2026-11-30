@@ -152,6 +152,48 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 	return recorded{save: &next, kind: kind, fired: fired}, nil
 }
 
+// recordSaveBudget bounds the save that follows an evaluation's actions.
+const recordSaveBudget = 3 * time.Second
+
+// evaluate evaluates r for ev over the key's record in states: it reads the
+// record, runs the record step, which fires the list the evaluation selects,
+// and saves what the step says to save, once, after the list ran.
+//
+// The save runs under a context the caller's cancellation does not end,
+// bounded by recordSaveBudget, so a caller stopping while an action runs
+// still keeps the record of what ran. A failed save is returned wrapping the
+// store's error, its class kept, and nothing of it is kept here: a later
+// evaluation sees the record as it was before and can fire again, so an
+// action runs at least once. A failed read, and the record step's errors,
+// are returned before any action runs, with nothing saved. A call the step
+// saves nothing for, such as one cooldown holds or a replay, writes nothing.
+//
+// Evaluations of different keys may run at once. Two of one key at once
+// promise nothing beyond the last save winning: callers evaluate a key one
+// evaluation at a time.
+func (e *actionExecutor) evaluate(ctx context.Context, states *StateTracker, r *Rule, ev evaluation) (recorded, error) {
+	var saved *MatchState
+	stored, err := states.Get(ctx, r.def.ID, ev.key)
+	switch {
+	case err == nil:
+		saved = &stored
+	case !errors.Is(err, ErrStateNotFound):
+		return recorded{}, fmt.Errorf("rule %q: key %s: read the record: %w", r.def.ID, ev.key, err)
+	}
+	step, err := e.recordStep(ctx, r, saved, ev)
+	if err != nil || step.save == nil {
+		return step, err
+	}
+	// The actions have run: the record of them is saved even when the
+	// caller has stopped meanwhile, within a bound.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordSaveBudget)
+	defer cancel()
+	if err := states.Set(saveCtx, *step.save); err != nil {
+		return step, fmt.Errorf("rule %q: key %s: save the record: %w", r.def.ID, ev.key, err)
+	}
+	return step, nil
+}
+
 // notParticipant reports whether a lifecycle lookup failed only because the
 // entity is not a lifecycle participant, which leaves its lifecycle fields
 // absent.

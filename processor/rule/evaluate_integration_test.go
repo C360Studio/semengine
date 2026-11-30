@@ -321,9 +321,26 @@ func TestEvaluatorSaveFailure(t *testing.T) {
 		got, err := s.evaluate(t, r, levelAt(t, 3, 1, at(0)))
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "read the record")
+		// The bucket's stream is gone, so the read finds no responder: a
+		// failure a later read can outlive, as while the server restarts.
+		assert.True(t, errs.IsTransient(err), "a failed read is transient: %v", err)
 		assert.False(t, got.fired.attempted())
 		assert.Empty(t, s.steps.take())
 		assert.Empty(t, s.hooks.take())
+	})
+
+	t.Run("a stored record that does not decode is invalid and runs nothing", func(t *testing.T) {
+		s := newStoredRules(t)
+		r := s.load(t, fmt.Sprintf(stepsRule, ""))
+		_, err := s.bucket.Put(t.Context(), testPackID+".stored."+droneID(t), []byte("not a record"))
+		require.NoError(t, err)
+
+		got, err := s.evaluate(t, r, levelAt(t, 3, 1, at(0)))
+		require.Error(t, err)
+		assert.True(t, errs.IsInvalid(err), "reading it again gives the same answer: %v", err)
+		assert.False(t, errs.IsTransient(err))
+		assert.False(t, got.fired.attempted())
+		assert.Empty(t, s.steps.take())
 	})
 
 	t.Run("with a cap of 3 and two attempts saved, a lost third save lets that attempt run again", func(t *testing.T) {

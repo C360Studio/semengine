@@ -5,7 +5,7 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 ## 1. Design
 
-- [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval. The inventory review passes, the design review passes; the
+- [x] 1.1 The inventory review passes, the design review passes; the
   owner fills `Approved-by:`, or under hold-my-beer a judge writes `Judged-by:`. Check: `task spec:queue` shows no hold.
 - [x] 1.2 A cross-provider judge answers, before any code, "Are construction-time loading that refuses what no input
   can feed, the manager and product types at registration, an owner-only `RULE_STATE` row with a conflict-refusing

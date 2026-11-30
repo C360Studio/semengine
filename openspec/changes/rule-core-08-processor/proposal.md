@@ -1,6 +1,7 @@
 # Proposal: rule-core-08-processor
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:8b52d4ebf918
 
 Track: `design`. Split plan PR 8. Adds `rule-processor`; changes `rule-state` and `rule-firing`. Closes #787.
 

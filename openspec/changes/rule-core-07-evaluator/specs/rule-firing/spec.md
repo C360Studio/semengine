@@ -186,7 +186,7 @@ SHALL be no match, not a failure.
 
 #### Scenario: A guard that cannot be evaluated
 
-- **WHEN** an action's `when` compares a text field with `gt`
+- **WHEN** an action's `when` applies `length_eq` with a value that is not a number, such as `"abc"`
 - **THEN** the action does not run, the failure metric rose by one, and the next action runs
 - **AND** the test that verifies this is `TestWhenErrorIsFailure`
 

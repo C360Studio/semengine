@@ -23,8 +23,8 @@ report that no action ran.
 
 #### Scenario: A failed lookup at bootstrap
 
-- **WHEN** the lifecycle lookup fails transiently on an admitted snapshot of a saved match, and the snapshot is
-  evaluated again
+- **WHEN** the lifecycle lookup fails transiently on an admitted snapshot of a saved match, and that rule alone is
+  evaluated again on the same snapshot
 - **THEN** the first evaluation runs and saves nothing and says no action ran, and the second runs on_recovery once
 - **AND** the test that verifies this is `TestEvaluatorLifecycleLookup`
 

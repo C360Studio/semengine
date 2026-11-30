@@ -29,6 +29,9 @@ type Rule struct {
 	// are empty: the checked actions are in the lists below.
 	def Definition
 
+	// cooldown is def.Cooldown parsed, 0 for none.
+	cooldown time.Duration
+
 	onEnter    []loadedAction
 	onExit     []loadedAction
 	whileTrue  []loadedAction
@@ -89,6 +92,20 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		return refuse("type", fmt.Errorf("rule type %q is not %q or %q", def.Type, ruleTypeExpression, ruleTypeCron))
 	}
 
+	// Every rule type is checked, as cron calls fire with the cooldown too.
+	var cooldown time.Duration
+	if def.Cooldown != "" {
+		parsed, err := time.ParseDuration(def.Cooldown)
+		if err != nil {
+			return refuse("cooldown", fmt.Errorf("cooldown %q is not a duration: %w", def.Cooldown, err))
+		}
+		// A negative window holds nothing, so the cooldown would quietly be
+		// off.
+		if parsed < 0 {
+			return refuse("cooldown", fmt.Errorf("cooldown %q is negative; give 0 or more", def.Cooldown))
+		}
+		cooldown = parsed
+	}
 	if def.FireEveryNEvents < 0 {
 		return refuse("fire_every_n_events", fmt.Errorf("must be 0 or more, got %d", def.FireEveryNEvents))
 	}
@@ -115,7 +132,7 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		}
 	}
 
-	rule := &Rule{def: def}
+	rule := &Rule{def: def, cooldown: cooldown}
 	rule.def.Conditions = conditions
 	rule.def.OnEnter, rule.def.OnExit, rule.def.WhileTrue, rule.def.OnRecovery, rule.def.Actions = nil, nil, nil, nil, nil
 	for _, list := range []struct {
@@ -131,7 +148,7 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 	} {
 		for i, a := range list.in {
 			position := fmt.Sprintf("%s[%d]", list.label, i)
-			loaded, at, err := loadAction(def.ID, a, handlers)
+			loaded, at, err := loadAction(def, a, handlers)
 			if err != nil {
 				return refuse(position+at, err)
 			}
@@ -143,9 +160,8 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 
 // checkExpressionRule checks what only an expression rule needs: at least
 // one condition, each with a field and a known operator and reading only what
-// the rule's path has, a logic of `and` or `or`, and a cooldown that is a
-// duration. It returns the position of a
-// refusal with its cause.
+// the rule's path has, and a logic of `and` or `or`. It returns the position
+// of a refusal with its cause.
 func checkExpressionRule(def Definition) (string, error) {
 	if len(def.Conditions) == 0 {
 		return "conditions", errors.New("an expression rule needs at least one condition")
@@ -167,11 +183,6 @@ func checkExpressionRule(def Definition) (string, error) {
 	}
 	if def.Logic != "" && def.Logic != "and" && def.Logic != "or" {
 		return "logic", fmt.Errorf("logic %q is not \"and\" or \"or\"", def.Logic)
-	}
-	if def.Cooldown != "" {
-		if _, err := time.ParseDuration(def.Cooldown); err != nil {
-			return "cooldown", fmt.Errorf("cooldown %q is not a duration: %w", def.Cooldown, err)
-		}
 	}
 	return "", nil
 }
@@ -213,10 +224,12 @@ func checkConditionField(field string) error {
 	return nil
 }
 
-// loadAction checks one action and returns it with its `when` compiled and
-// its firing-cap key. On a refusal it returns the position inside the action
-// (such as `.when[0]`), empty for the action itself, and the cause.
-func loadAction(ruleID string, a Action, handlers Handlers) (loadedAction, string, error) {
+// loadAction checks one action of def and returns it with its `when`
+// compiled and its firing-cap key. An expression rule's `when` is checked
+// against the rule's path as its conditions are. On a refusal it returns the
+// position inside the action (such as `.when[0]`), empty for the action
+// itself, and the cause.
+func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, string, error) {
 	notDecoded := func(cause string) (loadedAction, string, error) {
 		return loadedAction{}, "", fmt.Errorf("%s: build the action by decoding its JSON", cause)
 	}
@@ -252,15 +265,40 @@ func loadAction(ruleID string, a Action, handlers Handlers) (loadedAction, strin
 		if err := checkConditionField(decoded.When[i].Field); err != nil {
 			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 		}
+		if err := checkGuardState(decoded.When[i].Field); err != nil {
+			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
+		}
+		if def.Type == ruleTypeExpression {
+			if err := checkConditionPath(def.Entity.Pattern != "", decoded.When[i]); err != nil {
+				return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
+			}
+		}
 		if err := expression.Compile(decoded.When[i : i+1]); err != nil {
 			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 		}
 	}
-	key, err := capKey(ruleID, decoded)
+	key, err := capKey(def.ID, decoded)
 	if err != nil {
 		return loadedAction{}, "", err
 	}
 	return loadedAction{Action: decoded, key: key}, "", nil
+}
+
+// The two $state. fields a guard is given, from the record the actions get.
+const (
+	stateIterationField     = "$state.iteration"
+	stateMaxIterationsField = "$state.max_iterations"
+)
+
+// checkGuardState refuses a `when` field under $state. other than the two a
+// guard is given: any other is never filled, so the guard would quietly never
+// hold.
+func checkGuardState(field string) error {
+	if !strings.HasPrefix(field, "$state.") || field == stateIterationField || field == stateMaxIterationsField {
+		return nil
+	}
+	return fmt.Errorf("the field %q is never filled for a guard, which reads only %s and %s",
+		field, stateIterationField, stateMaxIterationsField)
 }
 
 // sameCore reports whether a's four core fields say what decoded's do,

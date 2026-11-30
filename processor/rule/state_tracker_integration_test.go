@@ -84,47 +84,71 @@ func storedKeys(t *testing.T, bucket jetstream.KeyValue) []string {
 	return keys
 }
 
-func TestStateTracker(t *testing.T) {
+// Requirement: rule-state/"A rule's stored state is kept per rule and entity",
+// the round trip, the firing state included.
+func TestStateTrackerRoundTrip(t *testing.T) {
 	entityA := semantictest.EntityID(t, "c360", "platform1", "robotics", "mav1", "drone", "a")
-	entityB := semantictest.EntityID(t, "c360", "platform1", "robotics", "mav1", "drone", "b")
+	tracker, bucket := newStateTracker(t)
+	want := MatchState{
+		RuleID:         "low-battery",
+		EntityKey:      entityA,
+		IsMatching:     true,
+		LastTransition: "entered",
+		TransitionAt:   time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC),
+		SourceRevision: 42,
+		LastChecked:    time.Date(2026, 11, 26, 9, 5, 0, 0, time.UTC),
+		Iteration:      2,
+		MaxIterations:  3,
+		FieldValues:    map[string]string{"workflow.plan.status": "approved"},
+		FireState: FireState{
+			FiredAt:          time.Date(2026, 11, 26, 9, 4, 0, 0, time.UTC),
+			MatchCount:       5,
+			ActionIterations: map[string]int{"steer": 3, "3f2a9c0d1e4b5a67": 1},
+			ReportedCaps:     []string{"steer"},
+		},
+	}
+	require.NoError(t, tracker.Set(t.Context(), want))
 
-	t.Run("a record round-trips under rule ID dot entity key", func(t *testing.T) {
-		tracker, bucket := newStateTracker(t)
-		want := MatchState{
-			RuleID:         "low-battery",
-			EntityKey:      entityA,
-			IsMatching:     true,
-			LastTransition: "entered",
-			TransitionAt:   time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC),
-			SourceRevision: 42,
-			LastChecked:    time.Date(2026, 11, 26, 9, 5, 0, 0, time.UTC),
-			Iteration:      2,
-			MaxIterations:  3,
-			FieldValues:    map[string]string{"workflow.plan.status": "approved"},
-		}
-		require.NoError(t, tracker.Set(t.Context(), want))
+	got, err := tracker.Get(t.Context(), "low-battery", entityA)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
 
-		got, err := tracker.Get(t.Context(), "low-battery", entityA)
-		require.NoError(t, err)
-		assert.Equal(t, want, got)
+	// The stored layout operators read by hand: one key, `<rule ID>.<entity key>`,
+	// holding the record's JSON field names, the firing state's beside the others.
+	require.Equal(t, []string{"low-battery." + entityA}, storedKeys(t, bucket))
+	entry, err := bucket.Get(t.Context(), "low-battery."+entityA)
+	require.NoError(t, err)
+	var stored map[string]any
+	require.NoError(t, json.Unmarshal(entry.Value(), &stored))
+	assert.Equal(t, "low-battery", stored["rule_id"])
+	assert.Equal(t, entityA, stored["entity_key"])
+	assert.Equal(t, true, stored["is_matching"])
+	assert.Equal(t, "entered", stored["last_transition"])
+	assert.InDelta(t, 42, stored["source_revision"], 0)
+	assert.InDelta(t, 2, stored["iteration"], 0)
+	assert.InDelta(t, 3, stored["max_iterations"], 0)
+	assert.Equal(t, map[string]any{"workflow.plan.status": "approved"}, stored["field_values"])
+	assert.Equal(t, "2026-11-26T09:04:00Z", stored["fired_at"])
+	assert.InDelta(t, 5, stored["match_count"], 0)
+	assert.Equal(t, map[string]any{"steer": 3.0, "3f2a9c0d1e4b5a67": 1.0}, stored["action_iterations"])
+	assert.Equal(t, []any{"steer"}, stored["reported_caps"])
+	assert.NotContains(t, stored, "FireState", "the firing state is not nested")
 
-		// The stored layout operators read by hand: one key, `<rule ID>.<entity key>`,
-		// holding the record's JSON field names.
-		require.Equal(t, []string{"low-battery." + entityA}, storedKeys(t, bucket))
-		entry, err := bucket.Get(t.Context(), "low-battery."+entityA)
+	t.Run("a record that never fired stores no firing state", func(t *testing.T) {
+		require.NoError(t, tracker.Set(t.Context(), MatchState{RuleID: "quiet", EntityKey: entityA}))
+		entry, err := bucket.Get(t.Context(), "quiet."+entityA)
 		require.NoError(t, err)
 		var stored map[string]any
 		require.NoError(t, json.Unmarshal(entry.Value(), &stored))
-		assert.Equal(t, "low-battery", stored["rule_id"])
-		assert.Equal(t, entityA, stored["entity_key"])
-		assert.Equal(t, true, stored["is_matching"])
-		assert.Equal(t, "entered", stored["last_transition"])
-		assert.InDelta(t, 42, stored["source_revision"], 0)
-		assert.InDelta(t, 2, stored["iteration"], 0)
-		assert.InDelta(t, 3, stored["max_iterations"], 0)
-		assert.Equal(t, map[string]any{"workflow.plan.status": "approved"}, stored["field_values"])
-		assert.NotContains(t, stored, "action_iterations")
+		for _, key := range []string{"fired_at", "match_count", "action_iterations", "reported_caps"} {
+			assert.NotContains(t, stored, key)
+		}
 	})
+}
+
+func TestStateTracker(t *testing.T) {
+	entityA := semantictest.EntityID(t, "c360", "platform1", "robotics", "mav1", "drone", "a")
+	entityB := semantictest.EntityID(t, "c360", "platform1", "robotics", "mav1", "drone", "b")
 
 	t.Run("a pair never saved is not found", func(t *testing.T) {
 		tracker, _ := newStateTracker(t)

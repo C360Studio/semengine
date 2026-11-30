@@ -199,6 +199,24 @@ func TestLoadRefuses(t *testing.T) {
 			cause:    `"soon"`,
 		},
 		{
+			// A negative window would hold nothing, so the author's cooldown
+			// would quietly be off.
+			name: "a negative cooldown",
+			rule: `{"id": "r1", "type": "expression", "cooldown": "-5m",
+			  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}]}`,
+			position: "cooldown",
+			cause:    `"-5m" is negative`,
+		},
+		{
+			// A cron call is held by the cooldown too, so a disabled cron rule's
+			// is checked like any other.
+			name:         "a cron rule's cooldown that is not a duration",
+			rule:         `{"id": "r1", "type": "cron", "schedule": "@daily", "cooldown": "soon"}`,
+			disabledOnly: true,
+			position:     "cooldown",
+			cause:        `"soon"`,
+		},
+		{
 			name: "an entity pattern that is not six positions",
 			rule: `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.test.*"},
 			  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}]}`,
@@ -241,6 +259,45 @@ func TestLoadRefuses(t *testing.T) {
 			  "conditions": [{"field": "$message.x", "operator": "eq", "value": "a"}]}`,
 			position: "conditions[0]",
 			cause:    `runs on entities, which have no message, so the field "$message.x"`,
+		},
+		{
+			name: "a message field in an entity rule's action guard",
+			rule: `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},
+			  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+			  "on_enter": [{"type": "publish", "subject": "a.b",
+			    "when": [{"field": "$message.x", "operator": "eq", "value": "a"}]}]}`,
+			position: "on_enter[0].when[0]",
+			cause:    `runs on entities, which have no message, so the field "$message.x"`,
+		},
+		{
+			name: "an entity token in a message rule's action guard",
+			rule: `{"id": "r1", "type": "expression",
+			  "conditions": [{"field": "$message.zone", "operator": "eq", "value": "a"}],
+			  "on_exit": [{"type": "publish", "subject": "a.b"},
+			    {"type": "publish", "subject": "a.c", "when": [
+			      {"field": "$state.iteration", "operator": "gte", "value": 1},
+			      {"field": "$message.zone", "operator": "eq", "value": "zone-$entity.id"}]}]}`,
+			position: "on_exit[1].when[1]",
+			cause:    `runs on messages, which have no entity, so the value "zone-$entity.id"`,
+		},
+		{
+			name: "a state field a guard is never given",
+			rule: `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},
+			  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+			  "while_true": [{"type": "publish", "subject": "a.b", "when": [
+			    {"field": "$state.max_iterations", "operator": "gte", "value": 1},
+			    {"field": "$state.last_transition", "operator": "eq", "value": "entered"}]}]}`,
+			position: "while_true[0].when[1]",
+			cause:    `"$state.last_transition"`,
+		},
+		{
+			name: "a state field a cron guard is never given",
+			rule: `{"id": "r1", "type": "cron", "enabled": false, "schedule": "@daily",
+			  "actions": [{"type": "publish", "subject": "a.b", "when": [
+			    {"field": "$state.iterations", "operator": "lt", "value": 3}]}]}`,
+			position:     "actions[0].when[0]",
+			cause:        `"$state.iterations"`,
+			disabledOnly: true,
 		},
 		{
 			name:         "a cron rule action of an unknown type",

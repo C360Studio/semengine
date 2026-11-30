@@ -5236,13 +5236,14 @@
   contract: >-
     describes Definition and DecodeDefinition's strict keys, the entity or message path a pattern decides and Load's
     refusal of a condition its path never has, a missing required field as no match, the condition template values
-    the one scan fills and an unresolved one as an error, the built-in action types and their keys, cooldown as checked
-    at load only, and what Load refuses
+    the one scan fills and an unresolved one as an error, the built-in action types and their keys, cooldown as a
+    duration Load checks (a negative one refused) and the evaluation applies per rule and entity from the stored
+    record, and what Load refuses
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no ${entity.field}, $related.* or pair rules
-    (related_patterns), no entity watch_buckets; type is required and enabled defaults to true; cooldown is checked
-    at load and applied nowhere yet; the rules_files and inline_rules processor configuration is not documented (the
+    (related_patterns), no entity watch_buckets; type is required and enabled defaults to true; cooldown is applied per
+    entity by the evaluation, which nothing outside tests calls yet, and a negative one is refused; the rules_files and inline_rules processor configuration is not documented (the
     processor is PR 8); links to guides not yet ported are dropped; examples use three-part predicates
   proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/2.6.md of the change)
   owner: rule-core-06-expression-rules developer
@@ -5273,6 +5274,31 @@
   owner: rule-core-04-graph-actions developer; rule-core-05-state-actions technical writer
   disposition: adapt
 
+- source_path: processor/rule/docs/state-tracking.md
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the rule-author and rule-operator guide to the stored record per rule and key and the gates in front of a rule's
+    actions, for rule JSON authors in semteams and semboids; carried with processor/rule's evaluation
+    (rule-core-07-evaluator)
+  destination: processor/rule/docs/state-tracking.md
+  contract: >-
+    describes the transitions and the list each runs, the record's fields, the revision guard, the gate order and
+    which gates bind each list, the per-key cooldown (it holds entries and while_true, never an exit or a recovery;
+    nothing re-checks a key when its window ends), the per-key every-N count that never resets, the firing cap
+    (failed attempts count, never resets, 0 means none) with its counter, Warn and rule.action.capped statement, a
+    failed action, a guard that cannot be evaluated and a deny, the save after the actions (at least once), and
+    recovery at bootstrap with the admitted-snapshot exception at the saved revision
+  dependencies_and_side_effects: none; a document
+  known_risks: >-
+    rewritten where the pin's text and code disagreed: no RULE_STATE bucket configuration or TTL, no pair keys, no
+    entity-pair rules; the cooldown and every-N are per key and stored, where the pin kept them per rule in memory.
+    Not carried: the pin's debugging output for a bucket this package does not create, links to guides not yet
+    ported. A lost save can let an action run again, including one at its cap's last permitted attempt
+  proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/2.1.md, 3.1.md and 4.1.md of
+    the change)
+  owner: rule-core-07-evaluator technical writer
+  disposition: adapt
+
 # Change rule-core-02-definitions (PR #758, epic #9): processor/rule ported in part as adapt, PR 2 of the rule-core
 # split plan (owner approval PR #758 comment 7168133081; watch-bucket ruling on PR #758; Fable APPROVE 7168081578).
 
@@ -5290,7 +5316,8 @@
     from PR 4, rewritten from actions.go, triple_mutator.go and deny.go, with docs/actions.md; builtin_kv.go,
     kv_writer.go, builtin_reconcile.go, projection_contracts.go, projection_targets.go and builtin_lifecycle.go from
     PR 5, rewritten from actions.go, actions_lifecycle.go, kv_writer.go, projection_derivation.go and
-    projection_targets.go). PRs 5-12 add state and lifecycle
+    projection_targets.go; fire.go and evaluation.go from PR 7, rewritten from stateful_evaluator.go, with
+    state_tracker.go's FireState and docs/state-tracking.md). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5371,15 +5398,36 @@
     act on the context's entity through the manager: workflow, phase, reason and each string of set fill with
     the one scan before the manager is called, the workflow is found by the entity when absent, each set key must
     pass AssertRuleWritable and set applies in the transition's one update with source rule. LifecycleManager gains
-    TransitionWith, Complete, Fail and AssertRuleWritable
+    TransitionWith, Complete, Fail and AssertRuleWritable. Added by rule-core-07-evaluator (the rule-firing spec,
+    requirements in rule-state and rule-definitions), with #25's, #28's and #702's items: the unexported evaluation
+    reads the key's record, finds the transition and fires the list it selects, then saves the record once after
+    the actions under a context the caller's cancellation does not end, bounded to 3 s; a failed save is returned
+    wrapping the store's error and an action runs at least once. A revision at or below the saved one (both above 0)
+    changes nothing, except an admitted bootstrap snapshot at the saved revision for a record that says matching
+    and a rule that opted in to recovery, which recovers; a recovery counts as an entry. A lifecycle lookup that
+    fails other than for an entity the manager does not know or does not manage fails the evaluation with nothing
+    run or saved. MatchState embeds FireState (FiredAt, MatchCount, ActionIterations, ReportedCaps), stored at the
+    record's top level. The cooldown is per rule and key from FiredAt: it holds entries and while_true, never an
+    exit or a recovery, a held call saves nothing, and nothing re-checks a key when its window ends.
+    fire_every_n_events is per key in MatchCount, counts entries and while_true, never resets, and an entry it
+    stops is not recorded. An action's firing cap counts attempts before the run, failed ones included, never
+    resets, and 0 means none (#702). A skip at the cap moves semengine_rule_action_capped_total, logs a Warn and, on
+    the first skip per rule, cap key and entity, adds one rule.action.capped statement `<rule ID>:<cap key>`
+    through the triple writer, noted in ReportedCaps. A failed action is logged, counted in
+    semengine_rule_action_failures_total{action_type,class} and the list goes on; a `when` that cannot be evaluated
+    is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
+    `when` the rule's path can never fill, a `when` on a $state. field other than $state.iteration and
+    $state.max_iterations, and a negative cooldown, and checks the cooldown for every rule type, cron included.
+    NewHandlers with a product's handlers fires the semboids steering pack (#25)
   dependencies_and_side_effects: >-
-    natsclient (key validators; KVStore for StateTracker; the KV writer), graph/kvcatalog (CheckGenericWrite),
+    natsclient (key validators; KVStore for StateTracker; the KV writer), metric (the firing counters), graph/kvcatalog (CheckGenericWrite),
     pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
     pkg/lifecycle (phase constants), graph (EntityState), message (RuleReadable), processor/rule/expression,
     vocabulary, internal/graphmutation (the triple writer), crypto/sha256, encoding/json, reflect, log/slog, sync;
     a triple action sends NATS requests to graph-ingest's exact read and graph.mutation.> operations, a publish
     action one publish, both bounded by natsclient.DefaultRequestTimeout and the caller's context; StateTracker reads and writes the rule-state
-    records in its bucket; substitution and the matches have no goroutine and no I/O beyond one LifecycleManager
+    records in its bucket, and an evaluation reads one record and writes one after its actions, the write under
+    context.WithoutCancel bounded to 3 s; two Prometheus counters, registered only given a metrics registry; substitution and the matches have no goroutine and no I/O beyond one LifecycleManager
     lookup per context and the firing match's one for its lifecycle fields; the unreadable report is the one state a
     match writes, a set on the loaded rule; no package state beyond the declared-key sets
   known_risks: >-
@@ -5387,11 +5435,11 @@
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
     approve, related_patterns, entity watch_buckets with ErrorCodeEntityWatchBucketUnsupported, and the pin's
     shape-only fingerprint (an edit to any body key now starts a fresh count; stored counts are not migrated).
-    effectiveMaxIterations and isUnlimited wait for the fire path (PR 7). Moved to PR 8: rule_loader.go, schema.go,
+    effectiveMaxIterations and isUnlimited are the fire path's: the cap is read where the action is fired. Moved to PR 8: rule_loader.go, schema.go,
     status.go. Enabled cron rules are refused until PR 11 (shortcut in load.go). Not carried from the pin's
     execution context and state files: the $caller.* and $related.* namespaces, RelatedID, Related and pair keys,
     $schedule.* and Schedule (PR 11), SubstituteVariablesWithIterVar, the iteration overlay and ResolveListValue,
-    ActionIterations (PR 7), StateTracker.Delete, the nil-bucket branches, the nine-regex substitution passes and
+    StateTracker.Delete, the nil-bucket branches, the nine-regex substitution passes and
     the pin's mock bucket. Changed: .length counts every value (it returned an error marker for a scalar); a
     template is read once; StateTracker takes natsclient.KVStore, not jetstream.KeyValue. The record's writer, the
     RULE_STATE bucket and its catalog row are PR 8's. PR 6, not carried: MatchesWithLifecycle and the failed-lookup
@@ -5405,7 +5453,7 @@
     absent required field, and false for a rule with no pattern or an entity outside it; a malformed entity ID is an
     error; the firing match fails on an unfilled value template where the pin compared it as text; the message
     match has no empty-payload return. Shortcuts: the firing match ignores a failed lifecycle lookup, leaving the
-    lifecycle fields absent (PR 7 decides); the unreadable report is a log line with no metric (PR 8). PR 4, not
+    lifecycle fields absent (decided in PR 7: the evaluation fails); the unreadable report is a log line with no metric (PR 8). PR 4, not
     carried: the four executor constructors and their setters, the closed action-type switch, ExecuteAddTriple,
     ExecuteRemoveTriple, ParseTTL, MutationTimeout, the TripleMutator and Publisher interfaces, the executor's
     platform field and logger, the revision tracker, the predicate fill, related_id in the envelope, the Debug lines,
@@ -5415,8 +5463,8 @@
     skip; ttl on add and update, update's properties and remove's object are refused at load; a remove clears only
     what rules wrote; an update is one conditional replace, not a remove then an add; a mismatch retries; an
     unfilled object, property or publish subject fails the action; the envelope's time is UTC. Port refactor
-    class:port-refactor #27 (publish_agent leaves the core; the import guard holds it) is retired here; #25 stays
-    open until the processor wiring (PR 7). Uncovered:
+    class:port-refactor #27 (publish_agent leaves the core; the import guard holds it) is retired here. #25 and #28
+    are retired by PR 7. Uncovered:
     exactly one unreadable Warn against a check-then-store report set survives at -cpu 1 (notes/2.4.md of
     rule-core-06-expression-rules). The cover floor (80%) is unchanged. PR 5, not carried: the pin's KVWriter
     interface and the writer's cache, logger and bucket-create path (a bucket must exist), cloneProjectionContracts
@@ -5437,7 +5485,25 @@
     switch is refused at load, and a reconcile retries a conflict known to have committed nothing, where the pin
     sent once. Port refactor class:port-refactor #294 (the write-guard pair becomes CheckGenericWrite) is retired
     here. A product handler set built by NewHandlers holds no projection contracts, so every reconcile action it
-    holds is refused at load until the rule processor builds the set (PR 8). The cover floor (80%) is unchanged
+    holds is refused at load until the rule processor builds the set (PR 8). PR 7, carried: 561 production and
+    2,405 test pin lines (2,966), rewritten from stateful_evaluator.go as fire.go and evaluation.go. Not carried:
+    StatefulEvaluator, NewStatefulEvaluator, Evaluation, ActionExecutorInterface, the setters and the logger default,
+    the pair-rule path; the entity evaluation fence (entity_evaluation_fence.go, 227 lines, and its test) goes to
+    PR 10, which justifies or replaces it, so overlapping in-flight deliveries and revision-0 deletions are not
+    deduplicated here; the owner lane (owner_lane.go, 167 lines, and its test) goes to the first of PRs 10, 11 and
+    12 that has a submitter; revision_tracking_test.go and state_cleanup_integration_test.go to PR 10; the gate-pass
+    metric test of fire_every_n_events to PR 9 and its rule-update tests to PR 12; the dead cooldown_active gauge,
+    RULE_STATE's catalog row and the registration of the rule.action.capped predicate to PR 8; semteams' two
+    evaluator tests to PR 8. Changed from the pin: an admitted bootstrap snapshot at the saved revision recovers
+    (the pin skipped every equal revision); the cooldown is per key, stored, and holds entries, where the pin made a
+    matching rule exit inside its window; fire_every_n_events is per key, stored and kept across a reload, where
+    the pin counted per rule in memory; a lifecycle lookup failure and a broken `when` are failures, where the pin
+    ignored the first and logged and skipped the second; a cap skip is counted and written as a statement, where
+    the pin logged a Warn. Port refactor class:port-refactor #702 (a per-key cooldown and a firing cap that says
+    when it stops an action) is retired here. Shortcuts: a cap on a cron action is not refused at load (the cron
+    rule's change); a rule condition on a $state. field loads and never holds; a lost save can let an action run
+    again after its cap's last permitted attempt. Uncovered: the save's root context, which no test observes
+    (review only). The cover floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -5468,10 +5534,20 @@
     TestReconcileRun), reconcile_integration_test.go (TestReconcileAction), builtin_lifecycle_test.go
     (TestLifecycleActions), builtin_lifecycle_integration_test.go (TestLifecycleTransitionAction),
     graph/kvcatalog (TestCheckGenericWrite), TestBuiltinCheck and TestNewActionExecutorRefuses cases; notes/2.3.md,
-    2.4.md, 3.2.md to 3.4.md and 4.3.md of change rule-core-05-state-actions record the choices the design left open
+    2.4.md, 3.2.md to 3.4.md and 4.3.md of change rule-core-05-state-actions record the choices the design left open;
+    PR 7: fire_test.go (TestFireGates, TestCooldown, TestFireEveryN, TestFiringCap, TestCapReported,
+    TestFailedActionContinues, TestWhenErrorIsFailure, TestDenyStopsList), fire_prop_test.go (TestFireModel),
+    evaluation_test.go (TestEvaluatorTransitions, TestEvaluatorStaleRevision, TestEvaluatorGatedCalls,
+    TestEvaluatorLifecycleLookup, TestHandlersGetRecordCopy), evaluation_prop_test.go (TestRecordModel),
+    evaluate_test.go (TestSemboidsPackFires, TestEvaluatorConcurrentKeys), evaluate_integration_test.go
+    (TestEvaluatorSavesAfterActions, TestEvaluatorSavesWhenCancelled, TestEvaluatorSaveFailure,
+    TestCooldownSurvivesRestart, TestRecoveryNotHeld, TestCapFactFiresSecondRule),
+    state_tracker_integration_test.go (TestStateTrackerRoundTrip), TestLoadRefuses and
+    TestNewActionExecutorRefuses cases; notes/2.1.md, 3.1.md and 4.1.md of change rule-core-07-evaluator record
+    failing-first output, the generated runs, the mutation checks and the choices the design left open
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
-    rule-core-04-graph-actions developer; rule-core-05-state-actions developer
+    rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer
   disposition: adapt
 
 # Change rule-core-03-context (PR #759, epic #9): ADR-048 carried with the substitution code.

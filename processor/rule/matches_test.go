@@ -76,7 +76,7 @@ func loadExpression(t *testing.T, logic, conditions string) *Rule {
 // fire runs the firing entity match with no lifecycle lookup.
 func fire(t *testing.T, r *Rule, state *gtypes.EntityState) (bool, error) {
 	t.Helper()
-	return r.matchEntity(t.Context(), state, nil)
+	return r.match(t.Context(), &ExecutionContext{EntityID: state.ID, Entity: state})
 }
 
 // matchCase is one rule, one entity and the verdict a person wrote for it.
@@ -482,7 +482,7 @@ func TestUnresolvedValueTemplate(t *testing.T) {
 				r, err := Load(def, path, handlers)
 				require.NoError(t, err)
 
-				fired, err := r.matchEntity(t.Context(), entity, nil)
+				fired, err := fire(t, r, entity)
 				require.NoError(t, err)
 				assert.True(t, fired, "firing match")
 

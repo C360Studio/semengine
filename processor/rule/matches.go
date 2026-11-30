@@ -75,38 +75,32 @@ func (r *Rule) Matches(ctx context.Context, state *gtypes.EntityState) (bool, er
 			return false, errs.Classified(errs.ErrorInvalid, fmt.Errorf("rule.Matches: rule %q: %w", r.def.ID, err))
 		}
 	}
-	return r.matchEntity(ctx, state, nil)
+	return r.match(ctx, &ExecutionContext{EntityID: state.ID, Entity: state})
 }
 
-// matchEntity is the entity match: the one the rule processor fires on, and
-// the one Matches asks. It answers on the conditions alone, since the rule
-// processor picks a rule by its entity pattern before calling it. A disabled
-// rule, or one with no conditions, does not match.
+// match is the match the rule processor fires on, for an entity or a
+// message, and the one Matches asks. It answers on the conditions alone,
+// since the rule processor picks the rules an entity or a message reaches
+// before calling it. A disabled rule, or one with no conditions, does not
+// match.
 //
-// lookup fills $entity.lifecycle.* fields and condition values for the
-// entity; with a nil lookup they stay absent and unfilled. Condition values
-// are filled under ctx, and one whose tokens do not resolve is an error. An
-// absent required field is no match, with no error; any other evaluation
-// error is returned with the rule ID.
-func (r *Rule) matchEntity(ctx context.Context, state *gtypes.EntityState, lookup LifecycleManager) (bool, error) {
+// The conditions read ec's entity, its condition fields ($prev.* and
+// $entity.lifecycle.*, which the caller fills) and its message; their values
+// are filled from ec under ctx, and one whose tokens do not resolve is an
+// error. An absent required field is no match, with no error; any other
+// evaluation error is returned with the rule ID.
+func (r *Rule) match(ctx context.Context, ec *ExecutionContext) (bool, error) {
 	if !r.def.Enabled || len(r.def.Conditions) == 0 {
 		return false, nil
 	}
 
-	fields := expression.StateFields{}
-	// shortcut: a failed lifecycle lookup leaves the lifecycle fields
-	// absent and is not reported, until the firing path that owns the
-	// lookup decides how a failure is reported
-	_ = populateLifecycleStateFields(ctx, lookup, state.ID, fields)
-
-	ec := &ExecutionContext{EntityID: state.ID, Entity: state, Lifecycle: lookup}
 	conditions, err := substituteConditionValues(ctx, r.def.Conditions, ec)
 	if err != nil {
 		return false, fmt.Errorf("rule %q: %w", r.def.ID, err)
 	}
 
-	matched, err := expression.NewExpressionEvaluator().EvaluateWithStateAndMessage(state, fields, nil,
-		expression.LogicalExpression{Conditions: conditions, Logic: r.def.Logic})
+	matched, err := expression.NewExpressionEvaluator().EvaluateWithStateAndMessage(ec.Entity, ec.conditionFields,
+		expression.MessageFields(ec.MessageData), expression.LogicalExpression{Conditions: conditions, Logic: r.def.Logic})
 	switch {
 	case err == nil:
 		return matched, nil

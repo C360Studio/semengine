@@ -53,8 +53,10 @@ type Definition struct {
 	// 2nd, 4th, 6th matching events; N=10 fires on the 10th, 20th, 30th.
 	//
 	// The match check still runs on every event; only the action is gated.
-	// The count is per rule, not per entity, and starts again when the rule
-	// definition is replaced, so a policy change begins with a fresh rhythm.
+	// The count is kept per entity (or per message key) in the rule's stored
+	// record for it, so it survives a restart and a reload of the rule, and it
+	// never resets. It counts a key's entries and steady matches, not its exits
+	// or recoveries.
 	//
 	// This is a separate dimension from the time-based cooldown; neither
 	// replaces the other.

@@ -50,6 +50,11 @@ type ExecutionContext struct {
 	// lifecycleLookup keeps the one lookup of EntityID in Lifecycle, found or
 	// failed, so the templates of one evaluation ask the manager once.
 	lifecycleLookup *lifecycleLookupResult
+
+	// conditionFields are the $state.*, $prev.* and $entity.lifecycle.* fields
+	// the evaluation's match read, which each action's `when` reads too; nil
+	// holds none.
+	conditionFields expression.StateFields
 }
 
 // RuleID returns the ID of the rule whose state the context holds, or "" when

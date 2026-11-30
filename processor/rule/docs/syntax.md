@@ -18,7 +18,7 @@ type Definition struct {
     Enabled          bool                             // absent means true
     Conditions       []expression.ConditionExpression // what must hold (expression rules)
     Logic            string                           // "and" or "or"; absent means "and"
-    Cooldown         string                           // a Go duration, such as "5m"; checked at load only
+    Cooldown         string                           // a Go duration, such as "5m": the least time between firings for one entity
     Entity           EntityConfig                     // the entities the rule watches
     Metadata         map[string]interface{}           // the author's notes; the engine never reads it
     OnEnter          []Action                         // when the conditions start to hold
@@ -27,7 +27,7 @@ type Definition struct {
     OnRecovery       []Action                         // on restart, if they still hold
     RerunOnRecovery  bool                             // re-run on_enter on restart when there is no on_recovery
     MaxIterations    int                              // read by conditions as $state.max_iterations; not a limit
-    FireEveryNEvents int                              // fire on every Nth match; 0 and 1 mean every match
+    FireEveryNEvents int                              // fire on every Nth match, per entity; 0 and 1 mean every match
     Schedule         string                           // cron rules: a 5-field expression or @hourly and the like
     Actions          []Action                         // cron rules: the actions each tick fires
 }
@@ -82,13 +82,13 @@ declared key spelt with another case (`"ID"` for `"id"`) or a key repeated in an
 | `enabled` | bool | `true` | Whether the rule runs; a disabled rule is checked at load all the same |
 | `conditions` | array | refused (expression) | At least one condition for an expression rule |
 | `logic` | string | `"and"` | `and`: every condition holds; `or`: at least one does |
-| `cooldown` | string | `""` | A Go duration; see [Cooldown](#cooldown) |
+| `cooldown` | string | `""` | A Go duration; the least time between two firings for one entity; see [Cooldown](#cooldown) |
 | `entity` | object | no pattern | `pattern`: the entities the rule watches |
 | `metadata` | object | none | The author's notes; nothing reads them |
 | `on_enter`, `on_exit`, `while_true`, `on_recovery` | array | `[]` | Actions, by when they fire |
 | `rerun_on_recovery` | bool | `false` | Re-run `on_enter` on restart for a rule with no `on_recovery` |
-| `max_iterations` | int | `0` | The value a condition reads as `$state.max_iterations` |
-| `fire_every_n_events` | int | `0` | Fire the actions on every Nth match only; never negative |
+| `max_iterations` | int | `0` | The value an action's `when` reads as `$state.max_iterations`; not a limit |
+| `fire_every_n_events` | int | `0` | Fire the actions on every Nth match, counted per entity and kept; never negative |
 | `schedule`, `actions` | string, array | | Cron rules only |
 
 An enabled cron rule is refused at load, as nothing in this repository yet fires a rule on a schedule. A disabled one
@@ -170,7 +170,7 @@ is never compared with the unfilled text.
 | `$entity.triple.<predicate>.triples` | Every value, as JSON array text; `[]` when none |
 | `$entity.lifecycle.phase`, `.terminal`, `.workflow`, `.workflow_def` | The entity's lifecycle state, when a lifecycle manager knows it |
 | `$message.<path>` | A field the message's payload declares |
-| `$state.iteration`, `$state.max_iterations` | The rule's match state for the entity, where the caller has it |
+| `$state.iteration`, `$state.max_iterations` | The rule's stored record for the entity, in an action's `when` and templates; no other `$state.` field is given |
 | `$now` | The current time, UTC, RFC 3339 |
 
 `.value` lets a condition compare two of the entity's triples and stay quiet on entities that lack the second:
@@ -191,7 +191,8 @@ A `$` that starts no template name, such as the end-of-text anchor in `^done$`, 
 ## Actions
 
 An action is a JSON object with a `type`. Every action may carry `when` (a list of conditions that must also hold),
-`id` and `max_iterations` (its firing cap: absent means 3, `0` means no cap). The other keys belong to its type.
+`id` and `max_iterations` (its firing cap: absent means 3, `0` means no cap; failed attempts count and the count never
+resets, see [state-tracking.md](state-tracking.md)). The other keys belong to its type.
 
 ```json
 {
@@ -227,8 +228,16 @@ rule pack's projection contracts. What each built-in does when its rule fires is
 {"cooldown": "5m"}
 ```
 
-`cooldown` must be a Go duration (`30s`, `5m`, `1h`); `Load` refuses anything else. Nothing in this repository applies
-it yet: a rule does not wait between firings, and asking whether a rule matches (`Matches`) ignores it.
+`cooldown` must be a Go duration (`30s`, `5m`, `1h`) of zero or more; `Load` refuses anything else, for every rule type.
+
+It is the least time between two firings of the rule for one entity. The time is stored with the rule's record for that
+entity (see [state-tracking.md](state-tracking.md)), so two entities do not share a window and a restart or a reload
+does not reopen it. A firing starts the window when it attempts at least one action, whatever the outcome.
+
+A cooldown holds back what a match fires: an `on_enter` or `while_true` list inside the window runs nothing and is not
+recorded. It never holds an `on_exit` or an `on_recovery`. Nothing re-checks an entity when its window ends: a held
+entry fires at the next update, message or replay that evaluates the entity and finds it still matching. Asking whether
+a rule matches (`Matches`) ignores the cooldown.
 
 ## What Load refuses
 
@@ -237,9 +246,13 @@ the position (such as `on_enter[1].when[0]`) and the cause:
 
 - an `id` that is not one KV literal token, and a `type` other than `expression` or `cron`;
 - an expression rule with no conditions, a condition with no field or no operator, an unknown operator, a `logic`
-  other than `and` or `or`, and a `cooldown` that is not a duration;
+  other than `and` or `or`;
+- a `cooldown` that is not a duration or is negative, for every rule type;
 - a condition field that is not a declared predicate and does not start with `$`, or that is rule-opaque;
-- a condition that reads what the rule's path never has (`$entity.` without a pattern, `$message.` with one);
+- a condition, or an action's `when`, that reads what the rule's path never has (`$entity.` without a pattern,
+  `$message.` with one);
+- an action's `when` on a `$state.` field other than `$state.iteration` and `$state.max_iterations`, for every rule
+  type: no other field is given to a guard;
 - a bad or templated `regex` pattern;
 - an `entity.pattern` that is not six positions of literal segments or `*`;
 - a negative `fire_every_n_events` or action `max_iterations`, and `rerun_on_recovery` with no `on_enter` or

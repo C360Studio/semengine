@@ -10,14 +10,16 @@ these records over a `natsclient.KVStore`, checking every key before the bucket 
 ### Requirement: A rule's stored state is kept per rule and entity
 
 `NewStateTracker` SHALL build a `StateTracker` over a `natsclient.KVStore`. `StateTracker` SHALL store one `MatchState`
-per rule ID and entity key, under the key `<rule ID>.<entity key>`.
-`Set` followed by `Get` for the same pair SHALL return an equal record. `Get` for a pair with no record SHALL return an
-error matching `ErrStateNotFound`.
+per rule ID and entity key, its firing state included, under the key `<rule ID>.<entity key>`. `Set` followed by `Get`
+for the same pair SHALL return an equal record. `Get` for a pair with no record SHALL return an error matching
+`ErrStateNotFound`.
 
 #### Scenario: A record round-trips
 
-- **WHEN** a record with `IsMatching`, `Iteration`, `SourceRevision` and `FieldValues` set is saved and read back
+- **WHEN** a record with `IsMatching`, `Iteration`, `SourceRevision`, `FieldValues` and a firing state holding
+  `FiredAt`, `MatchCount`, `ActionIterations` and a reported cap key is saved and read back
 - **THEN** the record read equals the one saved
+- **AND** the test that verifies this is `TestStateTrackerRoundTrip`
 
 #### Scenario: No record yet
 

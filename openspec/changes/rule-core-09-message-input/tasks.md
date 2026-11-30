@@ -8,20 +8,24 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 - [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under hold-my-beer a
   judge writes `Judged-by:`. Check: `task spec:queue` shows no hold.
   Hold: OPEN-Q proposal awaits owner approval
-- [ ] 1.2 A cross-provider judge answers, before any code, round 2 of 3: "Is this the right shape for the message path's
-  acknowledgement and durability: every JetStream input uses the explicit ack policy (`none` and `all` refused, an
-  omitted policy meaning explicit) and a bounded max ack pending (`-1` refused); the input callback starts each
-  delivery's heartbeat helper on its own goroutine on the run context and returns, the heartbeat running from
-  acceptance, before decode or a lane wait, until the lane's result, the helper alone settling and queued work whose
-  delivery ended starting no action; a message redelivered after a delay only when every evaluation error was a
-  classified transient before any action, no action was attempted in the delivery and another delivery is allowed, a
-  terminal outcome winning whatever the rule order; on the helper's owner-stop signal the delivery is left unsettled and
-  counted `interrupted`, and the processor stops taking input on every input, so work not yet started starts no action
-  and stays unsettled, undelivered messages stay on the stream, nothing is retried or ended by the processor because of
-  the stop, and Health reports degraded until an operator restarts it; a failed settlement call counted `settle` once
-  with no second call; no promise that a local settlement success reached the server, so a product's action can repeat;
-  rule panics recovered by the processor; and `Stop` joining inputs, heartbeats and lanes before the run context ends?"
-  (`design.md` D5, D6, D8), recording `Judged-by:` on PR #816 (owner ruling, #9 comment 7256403168), or the owner
+- [ ] 1.2 A cross-provider judge answers, before any code, round 3 of 3: "Is this the right shape for the message path's
+  acknowledgement and durability, keeping every round-one decision: the explicit ack policy (`none` and `all` refused,
+  omitted meaning explicit); each JetStream input enforcing a finite local limit on live delivery helpers that counts
+  every delivery attempt, redeliveries of one sequence included (the processor setting `max_live_deliveries`, a given
+  value below 1 refused, defaulting to twice the input's effective `max_ack_pending`, nats-server's 1000 when omitted or
+  zero; `max_ack_pending` `-1` refused), capacity reserved before a helper starts and released only after it has
+  finished, a delivery at capacity left unsettled with no helper or action and declared through the owner-stop path; the
+  callback starting each admitted helper on its own goroutine on the run context and returning, the heartbeat running
+  from acceptance until the lane's result; the delayed-retry condition with a terminal outcome winning whatever the rule
+  order; on the owner-stop signal or at capacity, the delivery left unsettled, counted `interrupted`, the processor's
+  input stopped on every input with nothing retried or ended because of the stop, and Health degraded until an operator
+  restarts it; a failed settlement call counted `settle` once, proven by a recording test message given to a started
+  processor's consumer callback with exactly one terminal call; the input stop proven on a live connection by a
+  recording message whose metadata fails, and through the helper limit; a failed stream publish counting as an attempted
+  action, never falling back to core NATS or requesting the input's redelivery, the input's outcome left to D6 (Ack when
+  otherwise complete, Terminate `conflict` on a later revision conflict); no promise that a local settlement success
+  reached the server; rule panics recovered; and `Stop` joining inputs, helpers and lanes before the run context ends?"
+  (`design.md` D5, D6, D8, D11), recording `Judged-by:` on PR #816 (owner ruling, #9 comment 7256403168), or the owner
   declines. Check: the comment URL.
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
 
@@ -35,11 +39,11 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   (`entity_id` keyed; a typed payload unkeyed, with one Warn per rule; an `entity_id` that fails the entity-ID validator
   fails each rule before any action), `TestUnkeyedStoresNothing`, `TestEveryRuleSeesEveryInput`,
   `TestJetStreamInputAckPolicy` (`none` and `all` each refused by the port declarer and by construction, naming port and
-  policy; `max_ack_pending` `-1` refused by both, naming the port; an omitted policy creates the consumer with
-  `explicit`). Premises: `component/port_codec.go:370`, `component/port_jetstream.go:102`, `:128`, `:144-145`,
-  `config.go:110-118`, `processor.go:125-132`, `register.go:96-104`, `evaluation.go:180-201`,
-  `pkg/types/entity_id.go:149`, `fire.go:216-224`, pin `message_handler.go:433-446`. Check: each failed against a stub
-  (`notes/2.2.md`), then passes.
+  policy; `max_ack_pending` `-1` refused by both, naming the port; a given `max_live_deliveries` below 1 refused by
+  both, naming the key; an omitted policy creates the consumer with `explicit`). Premises:
+  `component/port_codec.go:370`, `component/port_jetstream.go:102`, `:128`, `:144-145`, `config.go:110-118`,
+  `processor.go:125-132`, `register.go:96-104`, `evaluation.go:180-201`, `pkg/types/entity_id.go:149`,
+  `fire.go:216-224`, pin `message_handler.go:433-446`. Check: each failed against a stub (`notes/2.2.md`), then passes.
 - [ ] 2.3 Admission, payload registry, decode and validate, the key, unkeyed evaluation without a record, routing
   (D2-D4). Premises: `component/dependencies.go:49`, `processor/graph-ingest/ingest.go:45-52`,
   `state_tracker.go:127`. Check: 2.2 passes; `task verify`.
@@ -55,22 +59,51 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   fetches the second message only after the processor counted it in `semengine_rule_messages_total`; the witness's
   redelivery is the ordering event, after which the rule consumer shows no message redelivered and the second still
   pending; then the first is released on a healthy connection and each message's outcome and action count is one
-  evaluation's; shown able to fail by starting the heartbeat in the lane and seeing it go red);
-  `TestOwnerStopStopsLane` (short heartbeat; a product action held and a second message for the same lane
-  waiting; the connection closed; the test waits for the `interrupted` count; the waiting message starts no action, the
-  product action ran once, Health degraded naming the input, and a third message published after the count is not
-  settled by the processor and stays on the stream, the consumer showing it pending); `TestSettleFailureDeclared`
-  (heartbeat interval and ack wait longer than the test runs; the connection closed, then the action released; waits for
-  the `settle` count, whose value of one is the observable that no second settlement call was made, `interrupted` zero);
-  `TestTwoPacksOneSubject`; `TestStopFinishesHeldMessage` (JetStream and core, D8: the record read back as saved, and
-  for JetStream the server's consumer info shows no acknowledgement pending and the ack floor at the message's
-  sequence); the lifecycle suite with a message input. `notes/3.1.md` records a probe at the pinned nats-server that a
-  consumer delivers no more than its max ack pending unacknowledged messages (D5), or says the bound is not promised.
-  Premises: `evaluation.go:180-201`, `fire.go:88`, `natsclient/delivery_settlement.go:249`, `:310-372`, `:432`,
-  `natsclient/owned_delivery.go:43-50`, `:232`, `natsclient/stream.go:576-589`,
+  evaluation's; shown able to fail by starting the heartbeat in the lane and seeing it go red); `TestOwnerStopStopsLane`
+  and `TestSettleFailureDeclared` (below); `TestHelperAdmissionLimit` (below); `TestTwoPacksOneSubject`;
+  `TestStopFinishesHeldMessage` (JetStream and core, D8: the record read back as saved, and for JetStream the server's
+  consumer info shows no acknowledgement pending and the ack floor at the message's sequence); the lifecycle suite with
+  a message input. Premises: `evaluation.go:180-201`, `fire.go:88`, `natsclient/delivery_settlement.go:249`, `:310-372`,
+  `:432`, `natsclient/owned_delivery.go:43-50`, `:232`, `natsclient/stream.go:576-589`,
   `processor/graph-ingest/keyed_ingest.go:340-360`, `component/lifecycle_type.go:102`,
   `storage/objectstore/stop_join_integration_test.go:60-69`. Check: each failed against a stub (`notes/3.1.md`), then
-  passes under `-race`.
+  passes under `-race`. Each JetStream input enforces a finite local limit on live delivery helpers, counting each
+  delivery attempt, including redeliveries of the same stream sequence. Admission reserves capacity before launching a
+  helper and releases it only after that helper has finished. An accepted delivery starts its heartbeat before decode or
+  a lane wait. If a delivery arrives at capacity, the processor leaves it unsettled, starts no action or helper for it,
+  and declares the interruption through D6's stop and Health path. A declared max_ack_pending of -1 is refused. An
+  omitted or zero value still requires a finite local limit. Test admission at a limit of one with the first attempt
+  held and a second attempt of the same sequence presented. Verify that only one helper was admitted, the second attempt
+  started no action, and shutdown joins the held helper. TestSettleFailureDeclared waits for the delivery helpers to
+  join and verifies one reported settlement failure and zero interruptions. Exercise the processor's delivery path with
+  a test message implementing jetstream.Msg that records Ack, Nak, NakWithDelay and Term calls and returns an error on
+  the first terminal call. After the helper has joined, assert exactly one terminal call in total. An extra call whose
+  error is ignored must fail this assertion. TestOwnerStopStopsLane keeps the held action and the second waiting
+  message. For the intake-stop assertion, trigger the owner-stop result while a real input connection is still usable,
+  or restore connectivity and demonstrate it before publishing the third message. Verify degraded Health naming the
+  input, no action for the waiting message, and the third message still pending. Show the intake assertion fails when
+  the stop-taking-input step is removed while the interrupted metric and degraded Health remain. The local limit is the
+  processor setting `max_live_deliveries`, applied to each JetStream input; a given value below 1 is refused at port
+  declaration and construction, naming the key. Omitted, it is twice the input's effective max ack pending: the port's
+  `max_ack_pending` when positive, else nats-server's default of 1000 (`JsDefaultMaxAckPending`,
+  `server/consumer.go:609` at v2.15.3; read, not probed, ADR-112). Twice, not equal: a helper releases its slot only
+  after it finishes, and its `Ack` (`delivery_settlement.go:425`) does not wait for the server, so the server can free a
+  pending slot and send the next message before the acknowledged helper has released its own; a limit equal to max ack
+  pending would turn ordinary backpressure into a full stop. `TestHelperAdmissionLimit` sets `max_live_deliveries` to 1
+  through configuration and presents the second attempt through the consumer callback of a started processor, an
+  in-package call with no production hook. In both tests the delivery path is the consumer callback of a started
+  processor, called by an in-package test; no production hook is added. `TestSettleFailureDeclared` hands that callback
+  its recording message. `TestOwnerStopStopsLane` holds the product action of a real delivery on the live input, with a
+  second real delivery for the same key waiting on its lane; it then hands the same consumer callback a trigger, a
+  recording message whose `Metadata()` returns an error, so the helper returns a real owner-stop result before running
+  any work (`natsclient/delivery_settlement.go:321-323`) while the connection still works; the trigger never reaches a
+  lane. The test waits for the `interrupted` count as its ordering event. Before publishing the third message it waits
+  for the server to show no pull request outstanding on the processor's consumer, so the check does not rest on timing;
+  with the input stop removed from the owner-stop branch, that wait never completes, or the third message is delivered.
+  A second case reaches the same stop through the helper limit: with `max_live_deliveries` 2 and the port's
+  `max_ack_pending` above it, a real message for another key arrives at capacity. How long a stopped consume's pull
+  request stays listed on the server is not promised; task 3.1 records a probe at the pinned version. Premise for the
+  default: nats-server v2.15.3 `server/consumer.go:609`.
 - [ ] 3.2 The keyed pool on the run context; the input callback starting each delivery's helper on its own goroutine and
   returning, the heartbeat held across the lane wait; on the owner-stop signal, every input stopped and work not yet
   started left unsettled; per-rule panic recovery, the settlement table and its precedence, core subscriptions, `Stop`'s
@@ -79,9 +112,9 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `component/lifecycle_type.go:63`. Check: 3.1 passes; `task verify`.
 - [ ] 3.3 The consumer in `processor/rule/input.go` through `GetConsumerConfig` and `ConsumeStreamWithConfigContexts`,
   named `rule-<pack ID>-<port name>`; the file added to `policyEntryPointAllowlist`; the `harness-boundaries` delta
-  (D7). Premises: `internal/harness/contract/consumerpolicy_test.go:40-43`, `openspec/specs/harness-boundaries/spec.md:1039-1065`,
-  pin `processor.go:1093-1186`. Check: the consumer guard passes and fails on a planted caller outside the list;
-  `task verify`.
+  (D7). Premises: `internal/harness/contract/consumerpolicy_test.go:40-43`,
+  `openspec/specs/harness-boundaries/spec.md:1039-1065`, pin `processor.go:1093-1186`. Check: the consumer guard passes
+  and fails on a planted caller outside the list; `task verify`.
 
 ## 4. Unit C: metrics, notification, docs
 
@@ -94,19 +127,24 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 - [ ] 4.3 Carried tests rewritten to the harness rules: pin `payload_projection_test.go:302-428`,
   `payload_projection_integration_test.go` (no sleeps, no own deadlines). Premise: inventory § 2. Check: `task verify`.
 - [ ] 4.4 Docs: `processor/rule/README.md:10-16`, `docs/configuration.md` (`:7`, `:45`, `:71-74`, `:131-134`, `:179`;
-  inputs, key, routing, consumer name, core NATS at most once), `docs/operations.md` (`:6`, `:13`, `:26`, `:68`,
-  `:99-100`; settlement, metrics, parked deliveries), `docs/actions.md:9` and the notification beside `:125-135`,
-  `doc.go:122-125`; the ledger row (`docs/admission-ledger.yaml:5314`). Check: `task docs:check`,
-  `task ledger:diff -- processor/rule`.
+  inputs, key, routing, consumer name, `max_live_deliveries` and its default, core NATS at most once),
+  `docs/operations.md` (`:6`, `:13`, `:26`, `:68`, `:99-100`; settlement, metrics, parked deliveries),
+  `docs/actions.md:9` and the notification beside `:125-135`, `doc.go:122-125`; the ledger row
+  (`docs/admission-ledger.yaml:5314`). Check: `task docs:check`, `task ledger:diff -- processor/rule`.
 - [ ] 4.5 Forwards, as comments: #789 (PR 4's four semteams action test files and PR 5's `update_kv` end-to-end test
   need entity input; the message key's unkeyed rule; the drain shape), #791 (semboids' runtime controls). Check:
   comment URLs in the PR body.
 
-- [ ] 4.6 #814 (`design.md` D11): a publish subject matched
-  token-wise against each `jetstream` output port's subjects goes to the stream, acknowledged. Test first: the issue's
-  `TestPublisherRoutesByPort` case (a port declaring `agent.task.*`, its stream absent: a publish to
-  `agent.task.coordinator` fails classified transient). Premises: `publisher.go:36-66`,
-  `internal/flowgraph/flowgraph.go:412`, `docs/configuration.md:77-80` (rewritten to the new routing). Check: the test
+- [ ] 4.6 #814 (`design.md` D11): a publish subject matched token-wise against each `jetstream` output port's subjects
+  goes to the stream, acknowledged. Settlement of the input: A matching publish waits for the stream acknowledgement. A
+  publish error is a classified transient action failure and counts as an attempted action. The publisher does not fall
+  back to core NATS. The processor does not request redelivery of the input for that failure. D6 decides the input
+  outcome across all rules and saves: a reported publish failure with every evaluation otherwise complete yields Ack; a
+  subsequent record revision conflict yields Terminate with reason `conflict`. Tests first:
+  `TestStreamPublishFailureSettlement` (Ack when the rest completes, Terminate `conflict` when the save then conflicts)
+  and the issue's `TestPublisherRoutesByPort` case (a port declaring `agent.task.*`, its stream absent: a publish to
+  `agent.task.coordinator` fails classified transient, not sent as core NATS). Premises: `publisher.go:36-66`,
+  `internal/flowgraph/flowgraph.go:412`, `docs/configuration.md:77-80` (rewritten to the new routing). Check: each test
   failed first, then passes; `task verify`; `Closes #814` in the PR body.
 
 ## 5. Land

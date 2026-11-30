@@ -4,11 +4,11 @@
 
 ### Requirement: The port declarer refuses what the raw configuration shows
 
-The port declarer SHALL refuse what construction refuses from the raw configuration alone (an unknown key, a missing
-or invalid `pack_id`, a null `projection_contracts`, data after the object, an input port of a kind other than `nats`
-or `jetstream`, an input port whose name cannot be part of a consumer name, a `jetstream` input whose ack policy is
-`none` or `all` or whose `max_ack_pending` is `-1`), doing no I/O; reading rules files is
-construction's alone.
+The port declarer SHALL refuse what construction refuses from the raw configuration alone (an unknown key, a missing or
+invalid `pack_id`, a null `projection_contracts`, data after the object, an input port of a kind other than `nats` or
+`jetstream`, an input port whose name cannot be part of a consumer name, a `jetstream` input whose ack policy is `none`
+or `all` or whose `max_ack_pending` is `-1`, a `max_live_deliveries` below 1), doing no I/O; reading rules files
+is construction's alone.
 
 #### Scenario: The declarer and construction agree
 
@@ -201,9 +201,9 @@ and the policy, and a `max_ack_pending` of `-1` (unlimited), naming the port.
 
 For a JetStream input, the delivery's heartbeat SHALL start on the run context when the input accepts the delivery,
 before decode or any wait for a lane, on its own goroutine so the callback returns at once, and last until the lane's
-result; only the lane SHALL evaluate the key's rules,
-and only the heartbeat helper SHALL attempt settlement. Queued work whose delivery context has ended SHALL start no
-action; running work SHALL observe that context and be joined first.
+result; only the lane SHALL evaluate the key's rules, and only the heartbeat helper SHALL attempt settlement. Queued
+work whose delivery context has ended SHALL start no action; running work SHALL observe that context and be joined
+first.
 
 #### Scenario: A delivery waiting behind a busy lane
 
@@ -213,6 +213,20 @@ action; running work SHALL observe that context and be joined first.
 - **THEN** the rule consumer shows no message redelivered and the second still pending; once the first is released on
   a healthy connection, each message's outcome and action count is what one evaluation gives
 - **AND** the test that verifies this is `TestBusyLaneKeepsWaitingDelivery`
+
+### Requirement: Live delivery helpers are limited per input
+
+Each JetStream input SHALL limit its live delivery helpers, counting every delivery attempt, redeliveries included:
+`max_live_deliveries` when given, else twice the input's `max_ack_pending` (1000 when omitted or zero). Admission SHALL
+reserve capacity before a helper starts and release it only after the helper has finished. A delivery at capacity SHALL
+be left unsettled, start no action or helper, and be declared as interrupted work.
+
+#### Scenario: A second attempt of a held sequence at a limit of one
+
+- **WHEN** `max_live_deliveries` is 1, the first attempt's action is held, and a second attempt of the same stream
+  sequence is presented to the consumer callback of the started processor
+- **THEN** only one helper was admitted, the second attempt started no action, and `Stop` joins the held helper
+- **AND** the test that verifies this is `TestHelperAdmissionLimit`
 
 ### Requirement: A rule's panic settles its message
 
@@ -227,18 +241,22 @@ message SHALL get the same keyed evaluation, signals and drain, and no settlemen
 
 ### Requirement: Interrupted work stops the processor's input
 
-When the heartbeat helper reports that its owner must stop, the processor SHALL leave that delivery unsettled, log it at
+When the heartbeat helper reports that its owner must stop, or a delivery arrives at the helper limit, the processor
+SHALL leave that delivery unsettled, log it at
 Error, count `reason="interrupted"`, stop taking input on every input, and report Health degraded, naming the input,
 until restarted. Work that has not started an action SHALL start none and leave its delivery unsettled; the processor
 SHALL NOT retry or terminate a message because of the stop.
 
-#### Scenario: The connection drops with an action held and a message waiting
+#### Scenario: Owner stop with an action held and a message waiting
 
-- **WHEN** the port's `heartbeat_interval` is short, a product action is held, a second message for the same lane is
-  waiting, and the connection closes
-- **THEN** `reason="interrupted"` is counted, which the test waits for as its ordering event; the waiting message
-  starts no action, the product action ran once, Health reports the processor degraded, and a third message published
-  after the count is not settled by the processor and stays on the stream, the consumer showing it pending
+- **WHEN** a real delivery's product action is held and a second for the same lane waits on a live connection, and
+  the consumer callback of the started processor is then given a recording message whose `Metadata()` returns an
+  error, or, in a second case, a message for another key arrives at `max_live_deliveries` 2; the test waits for the
+  `interrupted` count and then for no pull request outstanding on the processor's consumer before publishing a third
+  message
+- **THEN** Health reports the processor degraded, naming the input, the waiting message starts no action, and the third
+  message stays pending on the stream; with the step that stops taking input removed, while the `interrupted` count
+  and degraded Health remain, the test fails
 - **AND** the test that verifies this is `TestOwnerStopStopsLane`
 
 ### Requirement: A failed settlement call is counted once
@@ -247,12 +265,12 @@ When an acknowledgement, retry or termination call returns an error, the process
 `reason="settle"` and make no second settlement call for that delivery. A settlement call that returns no error SHALL
 NOT be taken as proof that the server received it: the server MAY deliver the message again, actions included.
 
-#### Scenario: The acknowledgement fails
+#### Scenario: The first terminal call fails
 
-- **WHEN** the port's `heartbeat_interval` and its `ack_wait` above it are longer than the test can run, so no
-  in-progress signal is sent, and the connection closes and the held action is then released
-- **THEN** `reason="settle"` is counted once, which the test waits for, and `reason="interrupted"` is not; the count of
-  one is the observable that no second settlement call was made
+- **WHEN** the consumer callback of a started processor is given a test message implementing `jetstream.Msg` that
+  records `Ack`, `Nak`, `NakWithDelay` and `Term` calls and returns an error on the first terminal call
+- **THEN** after the delivery helpers have joined, one settlement failure is reported, no interruption is, and exactly
+  one terminal call was made in total, so an extra call whose error is ignored fails the test
 - **AND** the test that verifies this is `TestSettleFailureDeclared`
 
 ### Requirement: Each pack reads a stream through its own consumer
@@ -300,9 +318,9 @@ component's data flow, and each message not fully evaluated as one error.
 ### Requirement: A publish to a stream port's subject is acknowledged
 
 A `publish` action whose subject a `jetstream` output port's subject matches under NATS wildcard rules (`*` one token,
-`>` one or more) SHALL be sent to the stream and wait for its acknowledgement; when the stream cannot take it, the
-action SHALL fail, classified transient. That failure is an action failure after the effect: the message SHALL still
-be acknowledged and the publish SHALL NOT be retried. Any other subject SHALL go out as a core NATS message.
+`>` one or more) SHALL be sent to the stream and wait for the stream acknowledgement; a publish error SHALL be a
+classified transient action failure that counts as an attempted action, with no fallback to core NATS, and the
+processor SHALL NOT request redelivery of the input for it. Any other subject SHALL go out as a core NATS message.
 
 #### Scenario: A wildcard stream port and no stream
 
@@ -310,6 +328,24 @@ be acknowledged and the publish SHALL NOT be retried. Any other subject SHALL go
   `agent.task.coordinator`
 - **THEN** the action fails, classified transient, and is not sent as a core NATS message
 - **AND** the test that verifies this is `TestPublisherRoutesByPort`
+
+### Requirement: A failed stream publish leaves the input's outcome to its rules
+
+After a stream publish fails, the input's settlement SHALL be decided across all rules and saves as "A JetStream message
+is settled by its rules' outcomes" requires: a reported publish failure with every evaluation otherwise complete SHALL
+yield Ack, and a subsequent record revision conflict SHALL yield Terminate with reason `conflict`.
+
+#### Scenario: The publish fails and the rest completes
+
+- **WHEN** a rule's stream publish fails and every evaluation otherwise completes
+- **THEN** the message is acknowledged and not redelivered
+- **AND** the test that verifies this is `TestStreamPublishFailureSettlement`
+
+#### Scenario: The publish fails and the save then conflicts
+
+- **WHEN** a rule's stream publish fails and its record save then meets a record another writer changed
+- **THEN** the message is terminated and `reason="conflict"` is counted
+- **AND** the test that verifies this is `TestStreamPublishFailureSettlement`
 
 ### Requirement: A firing notifies the rule-events port
 

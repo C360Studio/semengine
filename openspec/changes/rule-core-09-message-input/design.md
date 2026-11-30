@@ -78,23 +78,35 @@ release the first and verify both outcomes and action counts on the healthy conn
 The input callback starts each delivery's helper on its own goroutine on the run context and returns at once, so the
 next delivery on the same consumer is accepted, with its own heartbeat, while earlier ones wait for their lane; whether
 nats.go calls one consumer's handler one delivery at a time is not promised (inventory § 12), and the design relies on
-neither answer. `Stop` joins every helper (D8). The helpers running at once are bounded by the consumer's max ack
-pending, since the server delivers no more than that many unacknowledged messages (nats-server's documented consumer
-limit, not probed yet: task 3.1 records a probe at the pinned version). A port `max_ack_pending` of `-1` (unlimited)
-is refused at port declaration and construction, naming the port; `0` keeps the server's default. The busy-lane test
-runs two cases: one consumer delivering two messages for one key, and two consumers delivering one each. Progress for
-the waiting delivery is observed on the server: the test owns a witness consumer on the same stream that never
-acknowledges, with an ack wait twice the rule port's, and fetches the waiting message from it only after the processor
-has counted that message in `semengine_rule_messages_total` (counted before the lane wait). The witness's redelivery
-is the ordering event: a full rule ack wait has passed on the server since the processor accepted the message; then the
-rule consumer shows no message redelivered and the waiting one still pending, and the test releases the first action.
-That the server times the two consumers' ack waits alike within one extra ack wait is not promised (ADR-112); the
-test is shown able to fail by starting the heartbeat in the lane and seeing it go red.
-Other options: (b) inline in the callback, as the pin: two
-inputs evaluate one key at once, the 30-second callback context ends actions mid-list and the delivery is still
-acknowledged, a panic is Nak'd and re-runs every action (P10, P11). (c) the heartbeat started in the lane, as
-graph-ingest does (`keyed_ingest.go:203-245`): a delivery waiting for a busy lane passes its ack wait and runs twice.
-(d) the pool settled by hand (objectstore): no heartbeat at all. Proof: `TestBusyLaneKeepsWaitingDelivery`.
+neither answer. `Stop` joins every helper (D8). Each JetStream input enforces a finite local limit on live delivery
+helpers, counting each delivery attempt, including redeliveries of the same stream sequence. Admission reserves capacity
+before launching a helper and releases it only after that helper has finished. An accepted delivery starts its heartbeat
+before decode or a lane wait. If a delivery arrives at capacity, the processor leaves it unsettled, starts no action or
+helper for it, and declares the interruption through D6's stop and Health path. A declared max_ack_pending of -1 is
+refused. An omitted or zero value still requires a finite local limit. Test admission at a limit of one with the first
+attempt held and a second attempt of the same sequence presented. Verify that only one helper was admitted, the second
+attempt started no action, and shutdown joins the held helper. The local limit is the processor setting
+`max_live_deliveries`, applied to each JetStream input; a given value below 1 is refused at port declaration and
+construction, naming the key. Omitted, it is twice the input's effective max ack pending: the port's `max_ack_pending`
+when positive, else nats-server's default of 1000 (`JsDefaultMaxAckPending`, `server/consumer.go:609` at v2.15.3; read,
+not probed, ADR-112). Twice, not equal: a helper releases its slot only after it finishes, and its `Ack`
+(`delivery_settlement.go:425`) does not wait for the server, so the server can free a pending slot and send the next
+message before the acknowledged helper has released its own; a limit equal to max ack pending would turn ordinary
+backpressure into a full stop. `TestHelperAdmissionLimit` sets `max_live_deliveries` to 1 through configuration and
+presents the second attempt through the consumer callback of a started processor, an in-package call with no production
+hook. The busy-lane test runs two cases: one consumer delivering two messages for one key, and two consumers delivering
+one each. Progress for the waiting delivery is observed on the server: the test owns a witness consumer on the same
+stream that never acknowledges, with an ack wait twice the rule port's, and fetches the waiting message from it only
+after the processor has counted that message in `semengine_rule_messages_total` (counted before the lane wait). The
+witness's redelivery is the ordering event: a full rule ack wait has passed on the server since the processor accepted
+the message; then the rule consumer shows no message redelivered and the waiting one still pending, and the test
+releases the first action. That the server times the two consumers' ack waits alike within one extra ack wait is not
+promised (ADR-112); the test is shown able to fail by starting the heartbeat in the lane and seeing it go red. Proof of
+the limit: `TestHelperAdmissionLimit`. Other options: (b) inline in the callback, as the pin: two inputs evaluate one
+key at once, the 30-second callback context ends actions mid-list and the delivery is still acknowledged, a panic is
+Nak'd and re-runs every action (P10, P11). (c) the heartbeat started in the lane, as graph-ingest does
+(`keyed_ingest.go:203-245`): a delivery waiting for a busy lane passes its ack wait and runs twice. (d) the pool settled
+by hand (objectstore): no heartbeat at all. Proof: `TestBusyLaneKeepsWaitingDelivery`.
 
 **D6. Settlement (judge question; split correction; #788 forward).** One decision per JetStream message from its
 rules' outcomes (inventory § 4 table; "attempted" is `fireResult.attempted`, `fire.go:88`). Every row but the first
@@ -134,23 +146,43 @@ redelivery apply once (`keyed_ingest.go:340-360`). Rule actions have no such gua
 and, to lose nothing, stops taking input on every input: messages not yet delivered stay on the stream; work that has
 not started an action starts none, and its delivery is left unsettled like the interrupted one, for the server to
 deliver again (to another replica, or after a restart); work already running on other lanes finishes and settles. The
-processor never retries or terminates a message because of the stop, so nothing is ended `exhausted` by it. Each
-delivery it leaves is logged and counted `interrupted`, and Health reports the processor degraded, naming the input,
-until it is restarted; nothing restarts it on its own (the service layer does not act on Health). Core NATS messages
-sent while it is stopped are not received, as core NATS is at most once. A core NATS message gets the same evaluation
-and signals and no settlement (at most once, `transport-client` spec `:160-170`). Other options: (b) always Ack plus the
-signals: a transient store hiccup loses the message. (c) Nak every error: re-runs actions, forbidden by ADR-111 D3. (d)
-keep the lane running after `OwnerStopRequired()`, as graph-ingest does: with no redelivery guard, waiting work runs
-actions the server may deliver again. Proof: `TestSettlementByOutcome`, one subtest per reason above, each observing the
-delivery on the server, the Error line and the counter, and `TestSettlementByOutcome/precedence` (a terminal outcome
-before and after a transient one, in both rule orders, terminates); `TestJetStreamInputAckPolicy` (`none` and `all`
-refused by the port declarer and by construction, naming port and policy; omitted is `explicit`);
-`TestOwnerStopStopsLane` (a short heartbeat interval; the connection closed while a product action is held and a second
-message for the same lane waits; the test waits for the `interrupted` count as its ordering event; the waiting message
-starts no action, the product action ran once, Health is degraded, and a third message published after the count is not
-settled by the processor and stays on the stream, the consumer showing it pending); `TestSettleFailureDeclared`
-(heartbeat interval and ack wait longer than the test can run; the connection closed, then the action released; the test
-waits for the `settle` count, and that count of one is the observable that no second settlement call was made).
+processor never retries or terminates a message because of the stop, so nothing is ended `exhausted` by it. A delivery
+that arrives at the helper limit (D5) takes the same path: it starts no helper or action, is left unsettled, and stops
+the processor's input. Each delivery it leaves is logged and counted `interrupted`, and Health reports the processor
+degraded, naming the input, until it is restarted; nothing restarts it on its own (the service layer does not act on
+Health). Core NATS messages sent while it is stopped are not received, as core NATS is at most once. A core NATS message
+gets the same evaluation and signals and no settlement (at most once, `transport-client` spec `:160-170`). Other
+options: (b) always Ack plus the signals: a transient store hiccup loses the message. (c) Nak every error: re-runs
+actions, forbidden by ADR-111 D3. (d) keep the lane running after `OwnerStopRequired()`, as graph-ingest does: with no
+redelivery guard, waiting work runs actions the server may deliver again. Proof: `TestSettlementByOutcome`, one subtest
+per reason above, each observing the delivery on the server, the Error line and the counter, and
+`TestSettlementByOutcome/precedence` (a terminal outcome before and after a transient one, in both rule orders,
+terminates); `TestJetStreamInputAckPolicy` (`none` and `all` refused by the port declarer and by construction, naming
+port and policy; omitted is `explicit`).
+
+TestSettleFailureDeclared waits for the delivery helpers to join and verifies one reported settlement failure and zero
+interruptions. Exercise the processor's delivery path with a test message implementing jetstream.Msg that records Ack,
+Nak, NakWithDelay and Term calls and returns an error on the first terminal call. After the helper has joined, assert
+exactly one terminal call in total. An extra call whose error is ignored must fail this assertion.
+
+TestOwnerStopStopsLane keeps the held action and the second waiting message. For the intake-stop assertion, trigger the
+owner-stop result while a real input connection is still usable, or restore connectivity and demonstrate it before
+publishing the third message. Verify degraded Health naming the input, no action for the waiting message, and the third
+message still pending. Show the intake assertion fails when the stop-taking-input step is removed while the interrupted
+metric and degraded Health remain.
+
+In both tests the delivery path is the consumer callback of a started processor, called by an in-package test; no
+production hook is added. `TestSettleFailureDeclared` hands that callback its recording message.
+`TestOwnerStopStopsLane` holds the product action of a real delivery on the live input, with a second real delivery for
+the same key waiting on its lane; it then hands the same consumer callback a trigger, a recording message whose
+`Metadata()` returns an error, so the helper returns a real owner-stop result before running any work
+(`natsclient/delivery_settlement.go:321-323`) while the connection still works; the trigger never reaches a lane. The
+test waits for the `interrupted` count as its ordering event. Before publishing the third message it waits for the
+server to show no pull request outstanding on the processor's consumer, so the check does not rest on timing; with the
+input stop removed from the owner-stop branch, that wait never completes, or the third message is delivered. A second
+case reaches the same stop through the helper limit: with `max_live_deliveries` 2 and the port's `max_ack_pending` above
+it, a real message for another key arrives at capacity. How long a stopped consume's pull request stays listed on the
+server is not promised; task 3.1 records a probe at the pinned version.
 
 **D7. The consumer (split correction; F5).** Created with `GetConsumerConfig` and `ConsumeStreamWithConfigContexts` (the
 run context as handler parent) in one file, `processor/rule/input.go`, added to `policyEntryPointAllowlist`
@@ -207,15 +239,16 @@ Proof: `TestRuleEventNotification`.
 - #811, #813: out; draft #817 does them. The scope ruling says #811 lands before or with PR 9, so this PR merges
   only after #817 has merged, and merges `origin/main` first (both edit `processor/rule/docs/configuration.md`).
   #813 cannot trigger on this path (D2).
-- #814: settled here (`Closes #814`, task 4.6), as the scope ruling requires before message rules can first fire
-  (#9 comment 7280983629). Option (a), taken: a `publish` subject that a `jetstream` output port's subject matches
-  under NATS wildcard rules (`*` one token, `>` one or more) goes to the stream, acknowledged; a missing stream fails
-  the action, classified transient (`publisher.go:36-66`; nearest instance `internal/flowgraph/flowgraph.go:412`).
-  That failure comes after the effect (D6 row 1): it is logged and counted, the record is saved, the message is
-  acknowledged, and the publish is not retried.
-  Proof: `TestPublisherRoutesByPort` (port `agent.task.*`, stream absent, publish to `agent.task.coordinator`).
-  (b) a declared fallback (plain NATS, logged and counted): observable, but the loss on a missing or full stream
-  stays.
+- #814: settled here (`Closes #814`, task 4.6), as the scope ruling requires before message rules can first fire (#9
+  comment 7280983629). Option (a), taken: a `publish` subject that a `jetstream` output port's subject matches under
+  NATS wildcard rules (`*` one token, `>` one or more) goes to the stream; a missing stream fails the action, classified
+  transient (`publisher.go:36-66`; nearest instance `internal/flowgraph/flowgraph.go:412`). A matching publish waits for
+  the stream acknowledgement. A publish error is a classified transient action failure and counts as an attempted
+  action. The publisher does not fall back to core NATS. The processor does not request redelivery of the input for that
+  failure. D6 decides the input outcome across all rules and saves: a reported publish failure with every evaluation
+  otherwise complete yields Ack; a subsequent record revision conflict yields Terminate with reason `conflict`. Proof:
+  `TestPublisherRoutesByPort` (port `agent.task.*`, stream absent, publish to `agent.task.coordinator`). (b) a declared
+  fallback (plain NATS, logged and counted): observable, but the loss on a missing or full stream stays.
 - #815: not this PR. The scope ruling places it as its own change after #814, before PR 10 (#789). Until it lands,
   two processors on one pack is the doubled effect the adopter seam names.
 - Forwarded tests that need entity input move to PR 10 (#789): PR 4's four semteams action test files all run rules
@@ -244,9 +277,12 @@ deliver a message again. semboids' steering rules keep the default cap of three 
 - A settlement lost on the way to the server, or a delivery left unsettled (`interrupted`, `settle`), can be delivered
   again and its actions run again, even after a local success; declared, not prevented, as the path has no redelivery
   guard. Stopping a lane does not fence another replica.
-- After `OwnerStopRequired()` the processor takes no input until an operator restarts it; Health says so and nothing
+- After `OwnerStopRequired()`, or a delivery at the helper limit, the processor takes no input until an operator
+  restarts it; Health says so and nothing
   restarts it on its own. Its messages wait on the stream, unsettled, and none is ended by the stop; core NATS messages
   sent meanwhile are not received.
+- A redelivery burst after a long pause (a process paused past its ack wait) can still reach the helper limit, and
+  then stops input; declared through the `interrupted` count and Health, not prevented.
 - An action that never returns holds its key's lane, and the heartbeats keep its message and those waiting behind it;
   `Stop` is bounded by its context.
 - Two message inputs carrying one key are serialized by the pool, but their order is arrival order, not publish order.

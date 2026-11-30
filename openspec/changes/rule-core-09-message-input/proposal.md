@@ -37,9 +37,9 @@ Approving accepts the recommended option of each decision unless you name anothe
   they arrive (recommended),** so a message waiting behind a slow one is not delivered twice while the connection
   holds. The other ways start the progress signal only when work begins, or handle each message where it arrives.
 - **A message is tried again only when nothing ran and every error was temporary (recommended).** Otherwise it is
-  logged, counted and ended. If the connection drops mid-message, the processor stops taking messages until a restart;
-  they wait on the stream. A lost confirmation can still bring a message back, so a product's action can repeat; that is
-  logged and counted, not prevented. The other ways acknowledge or retry everything, or keep the line running.
+  logged, counted and ended. If the connection drops mid-message, or too many messages are in hand at once, the
+  processor stops taking messages until a restart; they wait on the stream. A lost confirmation can bring a message
+  back, so an action can repeat (logged, not prevented). The other ways acknowledge or retry everything, or keep going.
 - **Stream inputs confirm each message on its own, with a limit on unconfirmed ones (recommended);** else boot stops.
 - **Each rule pack reads a stream through its own subscription (recommended).** Two packs on one stream each see every
   message; copies of one pack share the work. The other way lets two packs split each other's messages.

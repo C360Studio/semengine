@@ -103,11 +103,7 @@ func newProcessor(cfg config, outputs []component.Port, client *natsclient.Clien
 	if err != nil {
 		return nil, err
 	}
-	plain := make([]Definition, len(defs))
-	for i, d := range defs {
-		plain[i] = d.def
-	}
-	contracts, err := projectionContracts(plain, cfg.ProjectionContracts)
+	contracts, err := projectionContracts(defs, cfg.ProjectionContracts)
 	if err != nil {
 		return nil, errs.WrapInvalid(err, processorName, "create", "projection contracts")
 	}

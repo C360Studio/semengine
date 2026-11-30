@@ -349,6 +349,9 @@ func TestConstructionLoadsOrRefuses(t *testing.T) {
 	})
 
 	unknownType := ruleWithAction("second", `{"type": "no_such_type"}`)
+	// The pack's projection contracts are worked out before any rule loads,
+	// and their refusal names the source too.
+	noContract := ruleWithAction("broken", `{"type": "reconcile_predicates"}`)
 	refused := []struct {
 		name string
 		raw  func(t *testing.T) (raw string, want []string)
@@ -368,6 +371,24 @@ func TestConstructionLoadsOrRefuses(t *testing.T) {
 					rawRule(t, messageRule("first", false)), rawRule(t, unknownType),
 				}}),
 				[]string{`"second"`, "inline_rules[1]", "on_enter[0]"}
+		}},
+		{"a malformed reconcile action in an inline rule", func(t *testing.T) (string, []string) {
+			return configJSON(t, map[string]any{"inline_rules": []any{
+					rawRule(t, messageRule("first", false)), rawRule(t, noContract),
+				}}),
+				[]string{`rule "broken" (source inline_rules[1]): on_enter[0]: `, "no projection_contract"}
+		}},
+		{"a malformed reconcile action in an array file", func(t *testing.T) (string, []string) {
+			path := writeFile(t, "rules.json", "["+messageRule("first", false)+", "+noContract+"]")
+			return configJSON(t, map[string]any{"rules_files": []string{path}}),
+				[]string{`rule "broken" (source ` + path + `[1]): on_enter[0]: `, "no projection_contract"}
+		}},
+		{"a reconcile action on an undeclared predicate", func(t *testing.T) (string, []string) {
+			return configJSON(t, map[string]any{"inline_rules": []any{
+					rawRule(t, ruleWithAction("undeclared", `{"type": "reconcile_predicates", "projection_contract": "c",
+					  "projection_group": "g", "predicate": "`+undeclaredPredicate+`"}`)),
+				}}),
+				[]string{`rule "undeclared" (source inline_rules[0]): on_enter[0]: `, undeclaredPredicate, "not declared"}
 		}},
 		{"an inline rule with an unknown key", func(t *testing.T) (string, []string) {
 			return configJSON(t, map[string]any{"inline_rules": []any{
@@ -425,7 +446,7 @@ func TestConstructionProjectionContracts(t *testing.T) {
 	require.Equal(t, []string{reconcilePredicate}, derived.contracts[0].Groups[0].Predicates)
 
 	_, err := build(t, configJSON(t, map[string]any{"inline_rules": rules, "projection_contracts": []any{}}))
-	requireRefusal(t, err, "reconciles", reconcileContract)
+	requireRefusal(t, err, `rule "reconciles" (source inline_rules[0]): on_enter[0]: `, reconcileContract)
 
 	declared := mustBuild(t, configJSON(t, map[string]any{"inline_rules": rules, "projection_contracts": contracts}))
 	require.Equal(t, contracts, declared.contracts)

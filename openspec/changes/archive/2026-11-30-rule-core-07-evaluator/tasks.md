@@ -115,5 +115,5 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 6. Land
 
-- [ ] 6.1 Sync `openspec/specs/rule-state/`, `rule-definitions/` and `rule-firing/` and archive the change as the PR's
+- [x] 6.1 Sync `openspec/specs/rule-state/`, `rule-definitions/` and `rule-firing/` and archive the change as the PR's
   last content commit. Check: `task spec:check`.

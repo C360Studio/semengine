@@ -35,15 +35,23 @@ func declareDerivePredicates() {
 	}
 }
 
-// decodeDefinitions decodes each rule's JSON, as a rules file holds it.
-func decodeDefinitions(t require.TestingT, rules ...string) []Definition {
-	defs := make([]Definition, 0, len(rules))
-	for _, rule := range rules {
-		def, err := DecodeDefinition([]byte(rule), decodeSource)
+// decodeDefinitions decodes each rule's JSON as the elements of an array
+// rules file, the rule at index i with the source decodeSource[i].
+func decodeDefinitions(t require.TestingT, rules ...string) []sourcedDefinition {
+	defs := make([]sourcedDefinition, 0, len(rules))
+	for i, rule := range rules {
+		source := fmt.Sprintf("%s[%d]", decodeSource, i)
+		def, err := DecodeDefinition([]byte(rule), source)
 		require.NoError(t, err, rule)
-		defs = append(defs, def)
+		defs = append(defs, sourcedDefinition{def: def, source: source})
 	}
 	return defs
+}
+
+// placeText is how a refusal names the action at list[position] of rule id,
+// whose source is decodeSource[index].
+func placeText(id string, index int, list string, position int) string {
+	return fmt.Sprintf("rule %q (source %s[%d]): %s[%d]: ", id, decodeSource, index, list, position)
 }
 
 // reconcileBody is a reconcile action's JSON; subject is left out when empty.
@@ -155,7 +163,7 @@ func TestProjectionContracts(t *testing.T) {
 				}))
 				got, err := projectionContracts(defs, nil)
 				if tc.wantErr != "" {
-					requireInvalidNaming(t, err, tc.wantErr, `"subject"`, "on_enter[0]")
+					requireInvalidNaming(t, err, tc.wantErr, placeText("subject", 0, "on_enter", 0))
 					assert.Nil(t, got)
 					return
 				}
@@ -173,7 +181,8 @@ func TestProjectionContracts(t *testing.T) {
 			ruleJSON("alpha-rule", "c360.platform1.robotics.alpha.drone.*", map[string][]string{"on_enter": {action}}),
 		)
 		got, err := projectionContracts(defs, nil)
-		requireInvalidNaming(t, err, "conflicting", `"alpha-rule" on_enter[0]`, `"zeta-rule" on_exit[0]`)
+		requireInvalidNaming(t, err, placeText("zeta-rule", 0, "on_exit", 0), "conflicting",
+			`at rule "alpha-rule" (source `+decodeSource+`[1]) on_enter[0] and`)
 		assert.NotContains(t, err.Error(), "c360.platform1.robotics.*.drone.*")
 		assert.Nil(t, got)
 
@@ -182,6 +191,38 @@ func TestProjectionContracts(t *testing.T) {
 		got, err = projectionContracts(defs, declared)
 		require.NoError(t, err)
 		assert.Equal(t, declared, got)
+	})
+
+	t.Run("an action its derived contract cannot hold is refused naming it", func(t *testing.T) {
+		cases := []struct {
+			name, pattern, group, predicate, wantErr string
+		}{
+			{"an undeclared predicate", derivePattern, "state", "test.derive.undeclared", "not declared"},
+			{"a group name that is not one token", derivePattern, "two words", deriveAlpha, "two words"},
+			{"a malformed entity pattern", "c360.platform1.*", "state", deriveAlpha, "entity pattern"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				defs := decodeDefinitions(t,
+					ruleJSON("fine", derivePattern, map[string][]string{"on_enter": {reconcileBody("c", "state", deriveAlpha, "")}}),
+					ruleJSON("held", tc.pattern, map[string][]string{"on_exit": {reconcileBody("h", tc.group, tc.predicate, "")}}),
+				)
+				got, err := projectionContracts(defs, nil)
+				requireInvalidNaming(t, err, placeText("held", 1, "on_exit", 0), tc.wantErr)
+				assert.Nil(t, got)
+			})
+		}
+
+		t.Run("one predicate in two groups of a contract", func(t *testing.T) {
+			defs := decodeDefinitions(t,
+				ruleJSON("second", derivePattern, map[string][]string{"on_enter": {reconcileBody("c", "status", deriveAlpha, "")}}),
+				ruleJSON("first", derivePattern, map[string][]string{"on_enter": {reconcileBody("c", "state", deriveAlpha, "")}}),
+			)
+			got, err := projectionContracts(defs, nil)
+			requireInvalidNaming(t, err, placeText("second", 0, "on_enter", 0), `"status"`,
+				`group "state" at rule "first" (source `+decodeSource+`[1]) on_enter[0]`)
+			assert.Nil(t, got)
+		})
 	})
 
 	t.Run("declared contracts must cover every action", func(t *testing.T) {
@@ -202,33 +243,35 @@ func TestProjectionContracts(t *testing.T) {
 		got[0].Groups[0].Predicates[0] = deriveOther
 		assert.Equal(t, deriveBeta, superset[0].Groups[0].Predicates[0], "the result is a copy")
 
+		// A refusal of the declared set as a whole names no action.
+		at := placeText("override", 0, "on_enter", 0)
 		cases := []struct {
 			name    string
 			change  func([]projection.Contract) []projection.Contract
-			wantErr string
+			wantErr []string
 		}{
 			{"an empty set", func([]projection.Contract) []projection.Contract { return []projection.Contract{} },
-				`missing contract "override"`},
+				[]string{at, `missing contract "override"`}},
 			{"a missing predicate", func(in []projection.Contract) []projection.Contract {
 				in[0].Groups[0].Predicates = []string{deriveBeta}
 				return in
-			}, "does not cover predicate"},
+			}, []string{at, "does not cover predicate"}},
 			{"a group in append mode", func(in []projection.Contract) []projection.Contract {
 				in[0].Groups[0].Mode = projection.ModeAppend
 				return in
-			}, "mode"},
+			}, []string{at, "mode"}},
 			{"a narrower pattern", func(in []projection.Contract) []projection.Contract {
 				in[0].EntityPattern = "c360.platform1.robotics.mav1.drone.001"
 				return in
-			}, "does not contain"},
+			}, []string{at, "does not contain"}},
 			{"a repeated contract", func(in []projection.Contract) []projection.Contract {
 				return append(in, in[0])
-			}, "duplicate contract"},
+			}, []string{"declared projection contracts", "duplicate contract"}},
 		}
 		for _, tc := range cases {
 			t.Run("refuses "+tc.name, func(t *testing.T) {
 				_, err := projectionContracts(defs, tc.change(cloneContracts(superset)))
-				requireInvalidNaming(t, err, tc.wantErr)
+				requireInvalidNaming(t, err, tc.wantErr...)
 			})
 		}
 	})
@@ -238,7 +281,7 @@ func TestProjectionContracts(t *testing.T) {
 			"on_enter": {reconcileBody("dynamic", "state", deriveAlpha, "$entity.triple.agent.lineage.run-loop-entity-id")},
 		}))
 		_, err := projectionContracts(defs, nil)
-		requireInvalidNaming(t, err, `"dynamic"`, "on_enter[0]")
+		requireInvalidNaming(t, err, placeText("dynamic", 0, "on_enter", 0), "declared projection contracts")
 
 		declared := []projection.Contract{{Name: "dynamic", EntityPattern: derivePattern,
 			Groups: []projection.PredicateGroup{reconcileGroupOf("state", deriveAlpha)}}}
@@ -248,7 +291,7 @@ func TestProjectionContracts(t *testing.T) {
 
 		declared[0].Groups[0].Predicates = []string{deriveOther}
 		_, err = projectionContracts(defs, declared)
-		requireInvalidNaming(t, err, "does not cover predicate")
+		requireInvalidNaming(t, err, placeText("dynamic", 0, "on_enter", 0), "does not cover predicate")
 	})
 
 	t.Run("of several refusing actions the least by rule, list and position is named", func(t *testing.T) {
@@ -263,7 +306,7 @@ func TestProjectionContracts(t *testing.T) {
 			}),
 		)
 		_, err := projectionContracts(defs, nil)
-		requireInvalidNaming(t, err, `rule "a" on_exit[1]`, "projection_contract")
+		requireInvalidNaming(t, err, placeText("a", 1, "on_exit", 1), "projection_contract")
 		for _, other := range []string{`rule "b"`, "actions[0]"} {
 			assert.NotContains(t, err.Error(), other)
 		}
@@ -274,7 +317,7 @@ func TestProjectionContracts(t *testing.T) {
 			ruleJSON("a", derivePattern, map[string][]string{"on_enter": {reconcileBody("c", "state", "notapredicate", "")}}),
 		)
 		_, err := projectionContracts(defs, nil)
-		requireInvalidNaming(t, err, `rule "a" on_enter[0]`, "notapredicate")
+		requireInvalidNaming(t, err, placeText("a", 0, "on_enter", 0), "notapredicate")
 	})
 
 	t.Run("a rule ID given twice is refused, the least such ID named", func(t *testing.T) {
@@ -381,7 +424,7 @@ func TestProjectionContracts(t *testing.T) {
 }
 
 // reversed returns defs in the opposite order.
-func reversed(defs []Definition) []Definition {
+func reversed(defs []sourcedDefinition) []sourcedDefinition {
 	out := slices.Clone(defs)
 	slices.Reverse(out)
 	return out
@@ -400,7 +443,7 @@ const (
 // rules in another order, and fails unless both give equal contracts or the
 // same refusal. A witness names which of the two it must be. It reports
 // whether the pack derived contracts.
-func checkRuleOrderLaw(t require.TestingT, defs, shuffled []Definition, declared []projection.Contract, want orderLawOutcome) bool {
+func checkRuleOrderLaw(t require.TestingT, defs, shuffled []sourcedDefinition, declared []projection.Contract, want orderLawOutcome) bool {
 	first, firstErr := projectionContracts(defs, cloneContracts(declared))
 	second, secondErr := projectionContracts(shuffled, cloneContracts(declared))
 	switch want {

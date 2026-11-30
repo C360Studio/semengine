@@ -168,12 +168,18 @@ const recordSaveBudget = 3 * time.Second
 // are returned before any action runs, with nothing saved. A call the step
 // saves nothing for, such as one cooldown holds or a replay, writes nothing.
 //
-// Evaluations of different keys may run at once. Two of one key at once
-// promise nothing beyond the last save winning: callers evaluate a key one
-// evaluation at a time.
+// The save writes only if the record is unchanged since the read: at the
+// revision read, or as a create when there was none. A record another writer
+// saved meanwhile stands, and the error matches errs.ErrRevisionMismatch,
+// classified invalid and never transient, so the evaluation is not run again
+// for it: retrying would decide from a record the actions never saw.
+//
+// Evaluations of different keys may run at once. Callers evaluate a key one
+// evaluation at a time; two of one key at once, in one process or two, leave
+// the first save and refuse the second.
 func (e *actionExecutor) evaluate(ctx context.Context, states *StateTracker, r *Rule, ev evaluation) (recorded, error) {
 	var saved *MatchState
-	stored, err := states.Get(ctx, r.def.ID, ev.key)
+	stored, revision, err := states.read(ctx, r.def.ID, ev.key)
 	switch {
 	case err == nil:
 		saved = &stored
@@ -188,7 +194,7 @@ func (e *actionExecutor) evaluate(ctx context.Context, states *StateTracker, r *
 	// caller has stopped meanwhile, within a bound.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordSaveBudget)
 	defer cancel()
-	if err := states.Set(saveCtx, *step.save); err != nil {
+	if err := states.save(saveCtx, *step.save, revision); err != nil {
 		return step, fmt.Errorf("rule %q: key %s: save the record: %w", r.def.ID, ev.key, err)
 	}
 	return step, nil

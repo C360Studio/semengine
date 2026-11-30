@@ -290,7 +290,8 @@
 // each pack ID and refuses a duplicate, copies and validates each pack's
 // contracts, refuses contracts when there is no NATS client, and gives each pack
 // that has contracts one projection.MutationClient through SetPredicateReconciler.
-// No rule processor is in this tree yet, so today the call has no effect.
+// processor/rule's Processor is the binder in this tree: it reports its pack ID and
+// contracts, and takes the reconciler once, before it starts.
 //
 // /openapi.json takes its schemas only from the registry RegisterOpenAPISpec
 // fills, and the component manager's flowgraph and validate responses refer to

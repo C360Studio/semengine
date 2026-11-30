@@ -773,10 +773,11 @@ func TestCapReported(t *testing.T) {
 		assert.Equal(t, []string{"steer"}, st.ReportedCaps)
 	})
 
-	t.Run("an undeclared predicate's refused write is logged and counted at each skip", func(t *testing.T) {
-		// The real writer refuses an undeclared predicate before sending. The
-		// predicate is declared by the composition, so this test runs on an
-		// empty vocabulary.
+	t.Run("a refused write is logged and counted at each skip", func(t *testing.T) {
+		// The real writer refuses, before sending, a predicate the vocabulary
+		// does not declare. The vocabulary package declares the cap
+		// predicate, so the test empties the vocabulary to have the writer
+		// refuse it.
 		restore := vocabulary.SnapshotRegistry()
 		t.Cleanup(restore)
 		vocabulary.ClearRegistry()
@@ -805,6 +806,13 @@ func TestCapReported(t *testing.T) {
 		assert.InDelta(t, 2, f.counter(t, failuresTotal, map[string]string{"action_type": "cap_fact", "class": "invalid"}), 0)
 		assert.Empty(t, st.ReportedCaps)
 	})
+}
+
+// Requirement: rule-firing/"A capped action is reported", scenario "The
+// predicate is declared with no call". Nothing in this test declares a
+// predicate; the spelling is written out, so a renamed predicate fails it.
+func TestCapPredicateDeclared(t *testing.T) {
+	require.NoError(t, vocabulary.RequireDeclaredPredicate("rule.action.capped"))
 }
 
 // Requirement: rule-firing/"A failed action does not stop the list".

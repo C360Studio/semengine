@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/pkg/errs"
 )
 
 // transition is the change in a rule's match between two evaluations, stored as
@@ -80,17 +81,23 @@ type FireState struct {
 	ReportedCaps []string `json:"reported_caps,omitempty"`
 }
 
-// StateTracker stores MatchState records in a KV bucket under the key
-// `<rule ID>.<entity key>`.
+// StateTracker stores one rule pack's MatchState records in a KV bucket under
+// the key `<pack ID>.<rule ID>.<entity key>`, so two packs on one server never
+// share a record, whatever their rule IDs.
 type StateTracker struct {
-	kv *natsclient.KVStore
+	kv     *natsclient.KVStore
+	packID string
 }
 
 // ErrStateNotFound is returned by Get when no record is stored for the pair.
 var ErrStateNotFound = errors.New("rule state not found")
 
-// NewStateTracker returns a StateTracker over kv.
-func NewStateTracker(kv *natsclient.KVStore) *StateTracker { return &StateTracker{kv: kv} }
+// NewStateTracker returns the StateTracker of the rule pack packID over kv. A
+// pack ID that is not one literal key token is refused, classified invalid,
+// by every call, before the bucket is touched.
+func NewStateTracker(kv *natsclient.KVStore, packID string) *StateTracker {
+	return &StateTracker{kv: kv, packID: packID}
+}
 
 // detectTransition gives the transition between the previous and the current match.
 func detectTransition(wasMatching, nowMatching bool) transition {
@@ -104,14 +111,27 @@ func detectTransition(wasMatching, nowMatching bool) transition {
 	}
 }
 
-// stateKey builds a record's key, refusing a rule ID that is not one literal key
-// token and a key that is not a literal key, so no wildcard reaches the bucket.
-// The entity key need not be an entity ID: the message path keys by message ID.
-func stateKey(ruleID, entityKey string) (string, error) {
+// checkPack refuses a pack ID that is not one literal key token, so no
+// wildcard or separator in it reaches a key or a filter.
+func (st *StateTracker) checkPack() error {
+	if err := natsclient.ValidateKVLiteralToken(st.packID); err != nil {
+		return fmt.Errorf("rule state pack ID %q: %w", st.packID, err)
+	}
+	return nil
+}
+
+// stateKey builds a record's key, refusing a pack ID or rule ID that is not
+// one literal key token and a key that is not a literal key, so no wildcard
+// reaches the bucket. The entity key need not be an entity ID: the message
+// path keys by message ID.
+func (st *StateTracker) stateKey(ruleID, entityKey string) (string, error) {
+	if err := st.checkPack(); err != nil {
+		return "", err
+	}
 	if err := natsclient.ValidateKVLiteralToken(ruleID); err != nil {
 		return "", fmt.Errorf("rule state rule ID %q: %w", ruleID, err)
 	}
-	key := ruleID + "." + entityKey
+	key := st.packID + "." + ruleID + "." + entityKey
 	if err := natsclient.ValidateKVLiteralKey(key); err != nil {
 		return "", fmt.Errorf("rule state key %q: %w", key, err)
 	}
@@ -120,48 +140,85 @@ func stateKey(ruleID, entityKey string) (string, error) {
 
 // Get reads the record for ruleID and entityKey, or returns ErrStateNotFound.
 func (st *StateTracker) Get(ctx context.Context, ruleID, entityKey string) (MatchState, error) {
-	key, err := stateKey(ruleID, entityKey)
+	state, _, err := st.read(ctx, ruleID, entityKey)
+	return state, err
+}
+
+// read reads the record for ruleID and entityKey with the revision it is
+// stored at, or returns ErrStateNotFound.
+func (st *StateTracker) read(ctx context.Context, ruleID, entityKey string) (MatchState, uint64, error) {
+	key, err := st.stateKey(ruleID, entityKey)
 	if err != nil {
-		return MatchState{}, err
+		return MatchState{}, 0, err
 	}
 	entry, err := st.kv.Get(ctx, key)
 	if err != nil {
 		if errors.Is(err, natsclient.ErrKVKeyNotFound) {
-			return MatchState{}, ErrStateNotFound
+			return MatchState{}, 0, ErrStateNotFound
 		}
-		return MatchState{}, fmt.Errorf("get rule state %s: %w", key, err)
+		return MatchState{}, 0, fmt.Errorf("get rule state %s: %w", key, err)
 	}
 	var state MatchState
 	if err := json.Unmarshal(entry.Value, &state); err != nil {
-		return MatchState{}, fmt.Errorf("decode rule state %s: %w", key, err)
+		return MatchState{}, 0, fmt.Errorf("decode rule state %s: %w", key, err)
 	}
-	return state, nil
+	return state, entry.Revision, nil
 }
 
-// Set writes state under its RuleID and EntityKey, replacing any record there.
-func (st *StateTracker) Set(ctx context.Context, state MatchState) error {
-	key, err := stateKey(state.RuleID, state.EntityKey)
+// save writes state only if its record is unchanged since it was read at
+// revision: an update at that revision, or, when revision is 0 because
+// nothing was read, a create. A record changed or created meanwhile is not
+// written, and the error matches errs.ErrRevisionMismatch, is classified
+// invalid, never transient, and satisfies natsclient.IsKVConflictError: the
+// other writer's record stands, and a caller does not retry, because the
+// record would no longer describe what ran.
+func (st *StateTracker) save(ctx context.Context, state MatchState, revision uint64) error {
+	key, data, err := st.encode(state)
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(state)
-	if err != nil {
-		return fmt.Errorf("encode rule state %s: %w", key, err)
+	if revision == 0 {
+		_, err = st.kv.Create(ctx, key, data)
+	} else {
+		_, err = st.kv.Update(ctx, key, data, revision)
 	}
-	if _, err := st.kv.Put(ctx, key, data); err != nil {
-		return fmt.Errorf("put rule state %s: %w", key, err)
+	switch {
+	case err == nil:
+		return nil
+	case natsclient.IsKVConflictError(err):
+		return errs.ClassifiedCode(errs.ErrorInvalid, errs.CodeRevisionMismatch,
+			fmt.Errorf("save rule state %s: the record changed since it was read at revision %d: %w", key, revision, err))
+	default:
+		return fmt.Errorf("save rule state %s: %w", key, err)
 	}
-	return nil
 }
 
-// DeleteAllForEntity deletes every rule's record for entityID. It refuses an ID
-// that is not a literal key, so a wildcard deletes nothing. It tries every
-// record and returns the failures joined, each naming its key. It returns nil when no record matches.
+// encode returns state's key and its stored JSON.
+func (st *StateTracker) encode(state MatchState) (string, []byte, error) {
+	key, err := st.stateKey(state.RuleID, state.EntityKey)
+	if err != nil {
+		return "", nil, err
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return "", nil, fmt.Errorf("encode rule state %s: %w", key, err)
+	}
+	return key, data, nil
+}
+
+// DeleteAllForEntity deletes every record of the tracker's pack for entityID,
+// and no other pack's. It refuses an ID that is not a literal key, and a pack
+// ID that is not one literal key token, so a wildcard deletes nothing. It
+// tries every record and returns the failures joined, each naming its key. It
+// returns nil when no record matches.
 func (st *StateTracker) DeleteAllForEntity(ctx context.Context, entityID string) error {
+	if err := st.checkPack(); err != nil {
+		return err
+	}
 	if err := natsclient.ValidateKVLiteralKey(entityID); err != nil {
 		return fmt.Errorf("rule state entity ID %q: %w", entityID, err)
 	}
-	keys, err := st.kv.KeysByFilter(ctx, "*."+entityID)
+	keys, err := st.kv.KeysByFilter(ctx, st.packID+".*."+entityID)
 	if err != nil {
 		return fmt.Errorf("list rule state for %s: %w", entityID, err)
 	}

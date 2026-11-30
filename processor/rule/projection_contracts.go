@@ -21,11 +21,13 @@ type reconcileObligation struct {
 	templated bool   // the subject is a template, or the firing entity of a rule with no pattern
 }
 
-// actionPlace is where an action sits in a pack: its rule, its list and its
-// position in the list. Places sort by rule ID, then list in the order of
-// actionListOrder, then position.
+// actionPlace is where an action sits in a pack: its rule, the rule's source,
+// its list and its position in the list. Places sort by rule ID, then list in
+// the order of actionListOrder, then position; a pack gives each rule ID once,
+// so the source never breaks a tie.
 type actionPlace struct {
 	rule     string
+	source   string
 	list     int
 	position int
 }
@@ -34,7 +36,12 @@ type actionPlace struct {
 var actionListOrder = []string{"on_enter", "on_exit", "while_true", "on_recovery", "actions"}
 
 func (p actionPlace) String() string {
-	return fmt.Sprintf("rule %q %s[%d]", p.rule, actionListOrder[p.list], p.position)
+	return fmt.Sprintf("rule %q (source %s) %s", p.rule, p.source, p.action())
+}
+
+// action names the action's list and position, such as `on_enter[1]`.
+func (p actionPlace) action() string {
+	return fmt.Sprintf("%s[%d]", actionListOrder[p.list], p.position)
 }
 
 func comparePlaces(a, b actionPlace) int {
@@ -54,16 +61,19 @@ type placedRefusal struct {
 // With declared nil, it derives one reconcile-mode contract per contract
 // name, whose entity pattern is the action's literal subject or, with no
 // subject or $entity.id, the rule's entity pattern; it refuses a templated
-// subject, a rule with no entity pattern, and two patterns under one name,
-// which it never widens to a pattern covering both. With declared non-nil, an
+// subject, a rule with no entity pattern, an action no valid contract could
+// hold (an undeclared predicate, say), one predicate in two groups of a
+// contract, and two patterns under one name, which it never widens to a
+// pattern covering both. With declared non-nil, an
 // empty set included, it returns a copy of declared, refused unless it covers
 // every action's contract, group, reconcile mode, predicate and, where the
 // action has one, entity pattern.
 //
 // Every action is checked, and of the refused ones the least by rule ID, list
-// and position is named, so the result does not depend on the order of defs.
-// Every refusal is classified invalid.
-func projectionContracts(defs []Definition, declared []projection.Contract) ([]projection.Contract, error) {
+// and position is named, with its rule's source, as Load names a refusal, so
+// the result does not depend on the order of defs. Every refusal is
+// classified invalid.
+func projectionContracts(defs []sourcedDefinition, declared []projection.Contract) ([]projection.Contract, error) {
 	// Places are ordered by rule ID, so the named refusal is the same in any
 	// rule order only while each ID is given once.
 	if err := refuseRepeatedRuleIDs(defs); err != nil {
@@ -101,14 +111,14 @@ func projectionContracts(defs []Definition, declared []projection.Contract) ([]p
 
 // refuseRepeatedRuleIDs refuses a pack giving one rule ID twice, naming the
 // least such ID.
-func refuseRepeatedRuleIDs(defs []Definition) error {
+func refuseRepeatedRuleIDs(defs []sourcedDefinition) error {
 	seen := make(map[string]bool, len(defs))
 	var repeated []string
-	for _, def := range defs {
-		if seen[def.ID] {
-			repeated = append(repeated, def.ID)
+	for _, d := range defs {
+		if seen[d.def.ID] {
+			repeated = append(repeated, d.def.ID)
 		}
-		seen[def.ID] = true
+		seen[d.def.ID] = true
 	}
 	if len(repeated) == 0 {
 		return nil
@@ -118,16 +128,17 @@ func refuseRepeatedRuleIDs(defs []Definition) error {
 
 // reconcileObligations reads every reconcile action of defs, sorted by place,
 // and the refusals of those it cannot read.
-func reconcileObligations(defs []Definition) ([]reconcileObligation, []placedRefusal) {
+func reconcileObligations(defs []sourcedDefinition) ([]reconcileObligation, []placedRefusal) {
 	var obligations []reconcileObligation
 	var refusals []placedRefusal
-	for _, def := range defs {
+	for _, d := range defs {
+		def := d.def
 		for list, actions := range [][]Action{def.OnEnter, def.OnExit, def.WhileTrue, def.OnRecovery, def.Actions} {
 			for position, a := range actions {
 				if a.Type != ActionTypeReconcilePredicates {
 					continue
 				}
-				at := actionPlace{rule: def.ID, list: list, position: position}
+				at := actionPlace{rule: def.ID, source: d.source, list: list, position: position}
 				target, err := decodeReconcile(a.Body)
 				if err != nil {
 					refusals = append(refusals, placedRefusal{at, err})
@@ -158,12 +169,15 @@ func reconcileObligations(defs []Definition) ([]reconcileObligation, []placedRef
 
 // deriveContracts builds one contract per contract name from obligations,
 // which are sorted by place, and the refusals of the actions it cannot cover:
-// a templated subject, and a pattern other than the one the first action
-// under its name gave.
+// a templated subject, an action whose own contract, holding it alone, is not
+// valid, a pattern other than the one the first action under its name gave,
+// and a predicate an earlier action put in another group of the contract.
 func deriveContracts(obligations []reconcileObligation) ([]projection.Contract, []placedRefusal) {
 	type derived struct {
 		first  reconcileObligation
 		groups map[string][]string
+		// byPredicate is the first action placing each predicate.
+		byPredicate map[string]reconcileObligation
 	}
 	byName := make(map[string]*derived)
 	var refusals []placedRefusal
@@ -175,9 +189,19 @@ func deriveContracts(obligations []reconcileObligation) ([]projection.Contract, 
 					"and is never widened to match every entity")})
 			continue
 		}
+		// Checked alone, so that a refusal names the action rather than the
+		// derived set.
+		alone := projection.Contract{Name: o.target.Contract, EntityPattern: o.pattern,
+			Groups: []projection.PredicateGroup{{Name: o.target.Group, Mode: projection.ModeReconcile,
+				Predicates: []string{o.target.Predicate}}}}
+		if err := alone.Validate(); err != nil {
+			refusals = append(refusals, placedRefusal{o.at, err})
+			continue
+		}
 		contract := byName[o.target.Contract]
 		if contract == nil {
-			contract = &derived{first: o, groups: make(map[string][]string)}
+			contract = &derived{first: o, groups: make(map[string][]string),
+				byPredicate: make(map[string]reconcileObligation)}
 			byName[o.target.Contract] = contract
 		} else if contract.first.pattern != o.pattern {
 			refusals = append(refusals, placedRefusal{o.at, fmt.Errorf(
@@ -186,8 +210,14 @@ func deriveContracts(obligations []reconcileObligation) ([]projection.Contract, 
 				o.target.Contract, contract.first.pattern, contract.first.at, o.pattern)})
 			continue
 		}
-		if !slices.Contains(contract.groups[o.target.Group], o.target.Predicate) {
+		if earlier, ok := contract.byPredicate[o.target.Predicate]; !ok {
+			contract.byPredicate[o.target.Predicate] = o
 			contract.groups[o.target.Group] = append(contract.groups[o.target.Group], o.target.Predicate)
+		} else if earlier.target.Group != o.target.Group {
+			refusals = append(refusals, placedRefusal{o.at, fmt.Errorf(
+				"projection contract %q holds predicate %q in group %q at %s and in group %q here; a predicate "+
+					"belongs to one group of a contract", o.target.Contract, o.target.Predicate,
+				earlier.target.Group, earlier.at, o.target.Group)})
 		}
 	}
 	contracts := make([]projection.Contract, 0, len(byName))
@@ -237,13 +267,15 @@ func uncovered(declared []projection.Contract, obligations []reconcileObligation
 }
 
 // leastRefusal returns the refusal of the least place, classified invalid
-// and naming it, or nil when there is none.
+// and naming its rule, source and action in Load's form, or nil when there is
+// none.
 func leastRefusal(refusals []placedRefusal) error {
 	if len(refusals) == 0 {
 		return nil
 	}
 	least := slices.MinFunc(refusals, func(a, b placedRefusal) int { return comparePlaces(a.at, b.at) })
-	return errs.Classified(errs.ErrorInvalid, fmt.Errorf("%s: %w", least.at, least.cause))
+	return errs.Classified(errs.ErrorInvalid,
+		fmt.Errorf("rule %q (source %s): %s: %w", least.at.rule, least.at.source, least.at.action(), least.cause))
 }
 
 // patternContains reports whether every entity ID matching the six-position

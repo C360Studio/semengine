@@ -502,7 +502,8 @@
     constants, PredicateRole/WithRole, EntityTypeIRI, RelationshipIRI, SubjectIRI,
     RegisterPredicate, IsSymmetricPredicate, HasInverse, DiscoverInversePredicates); extended in
     #234, #237, #251, #256, and ADR-114 with CoreIdentityAlias (the framework alias predicate
-    `core.identity.alias`, ADR-114), LookupByIRI, entity-type class metadata, ProjectionSpec
+    `core.identity.alias`, ADR-114), RuleActionCapped (`rule.action.capped`, declared in init beside the lifecycle
+    predicates; processor/rule writes it at the first skip at a firing cap), LookupByIRI, entity-type class metadata, ProjectionSpec
     (and pure ProjectionSpec.Validate), PackSpec (and pure PackSpec.Validate), W3C Turtle PN_PREFIX
     and IRIREF validation, and strict alias_priority rejection; doc.go and README.md updated to match.
     ParsePredicate keeps no memo; parseDomainCategory removed (#219)
@@ -510,7 +511,8 @@
     vocabulary/*_test.go (16 test files covering predicate syntax, registration, reverse IRI lookup,
     entity-type class metadata, projection specs, declarative JSON/YAML packs, hierarchy,
     relationships, namespace authority, and the framework alias predicate
-    (TestCoreIdentityAliasIsDeclared in identity_test.go); FuzzParsePredicateAgreesWithGrammar in
+    (TestCoreIdentityAliasIsDeclared in identity_test.go) and the rule cap predicate (TestCapPredicateDeclared in
+    processor/rule/fire_test.go); FuzzParsePredicateAgreesWithGrammar in
     predicate_parse_test.go replaces predicate_memo_test.go)
   owner: setup-04a-01-floor developer
   disposition: adapt
@@ -2206,7 +2208,10 @@
     QueryVerbs on graph.query.*, enveloped, the last two with the same reply GlobalSearchData; (28) the requests
     graph-query sends to the time-range and bounds verbs, TemporalRangeRequest (start_time and end_time in RFC 3339,
     limit, min_revision) and SpatialBoundsRequest (north, south, east, west, limit, min_revision)
-    (graph/query_search_types.go), which change 7's responders decode; the pin sent startTime and endTime
+    (graph/query_search_types.go), which change 7's responders decode; the pin sent startTime and endTime; and, in
+    rule-core-08-processor: (29) BucketRuleState ("RULE_STATE") and its kvcatalog row, owner "rule processor",
+    operational class, no lifecycle, written only by its owner, created by it, one version per record, so
+    CheckGenericWrite refuses it and update_kv cannot write it (ADR-110 amendment 2026-11-30; the pin had no row)
   dependencies_and_side_effects: >-
     message, pkg/errs, pkg/types, vocabulary (in-set); stdlib; no NATS import in graph root;
     graph/kvcatalog imports natsclient and nats.go/jetstream
@@ -2226,7 +2231,9 @@
     TestNewQueryResponseRefusesEmptyProducer), graph/query_global_search_types_test.go (TestGlobalSearchTypesWire), graph/query_verbs_test.go
     (TestQueryVerbsDeclareEachRespondersVerbs),
     graph/query_search_types_test.go (TestSearchRequestTypesWire),
-    internal/harness/contract/graphtransport_test.go
+    internal/harness/contract/graphtransport_test.go; graph/kvcatalog/kvcatalog_test.go
+    (TestKVCatalog_DeclaredPolicies and TestKVCatalog_EveryRowValidates cover the RULE_STATE row; a
+    TestCheckGenericWrite row refuses it)
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -5293,7 +5300,9 @@
     rewritten where the pin's text and code disagreed: no RULE_STATE bucket configuration or TTL, no pair keys, no
     entity-pair rules; the cooldown and every-N are per key and stored, where the pin kept them per rule in memory.
     Not carried: the pin's debugging output for a bucket this package does not create, links to guides not yet
-    ported. A lost save can let an action run again, including one at its cap's last permitted attempt
+    ported. A lost save can let an action run again, including one at its cap's last permitted attempt. Changed by
+    rule-core-08-processor: the key carries the pack ID, the predicate is declared by the vocabulary package, and a
+    save refuses a record changed since the read, where the page said the last save wins
   proving_tests: n/a (task docs:check lints it; claims checked against the code, notes/2.1.md, 3.1.md and 4.1.md of
     the change)
   owner: rule-core-07-evaluator technical writer
@@ -5317,7 +5326,10 @@
     kv_writer.go, builtin_reconcile.go, projection_contracts.go, projection_targets.go and builtin_lifecycle.go from
     PR 5, rewritten from actions.go, actions_lifecycle.go, kv_writer.go, projection_derivation.go and
     projection_targets.go; fire.go and evaluation.go from PR 7, rewritten from stateful_evaluator.go, with
-    state_tracker.go's FireState and docs/state-tracking.md). PRs 5-12 add state and lifecycle
+    state_tracker.go's FireState and docs/state-tracking.md; register.go, config.go, processor.go, publisher.go,
+    metrics.go, README.md, docs/configuration.md and docs/operations.md from PR 8, rewritten from factory.go,
+    config.go, config_validation.go, rule_loader.go, processor.go, publisher.go, metrics.go and status.go;
+    schema.go from PR 8, with the inline-rule shape added). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5340,8 +5352,8 @@
     .length the count of every value;
     $state.*, $now, $message.<path> and the four $entity.lifecycle.* fields read from the context, the lifecycle
     ones through LifecycleManager with one lookup per context. MatchState is the stored evaluation record and
-    StateTracker (NewStateTracker over natsclient.KVStore, Get, Set, DeleteAllForEntity) keeps it, each key checked
-    by ValidateKVLiteralKey, an absent record ErrStateNotFound. The expression change: SubstitutionPrefixes() drops
+    StateTracker (NewStateTracker over natsclient.KVStore, Get, DeleteAllForEntity) keeps it, each key checked
+    by ValidateKVLiteralKey, an absent record ErrStateNotFound (the key and the save are changed in PR 8, below). The expression change: SubstitutionPrefixes() drops
     $related. and $caller., which nothing fills, so a regex or template holding them is literal text. Added by
     rule-core-06-expression-rules (the rule-matching spec, one requirement each in rule-definitions and
     rule-conditions): (*Rule).Matches(ctx, state) answers whether a loaded rule's conditions hold for an entity, in a
@@ -5418,7 +5430,38 @@
     is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
     `when` the rule's path can never fill, a `when` on a $state. field other than $state.iteration and
     $state.max_iterations, and a negative cooldown, and checks the cooldown for every rule type, cron included.
-    NewHandlers with a product's handlers fires the semboids steering pack (#25)
+    NewHandlers with a product's handlers fires the semboids steering pack (#25). Added by rule-core-08-processor
+    (the rule-processor spec, requirements in rule-state and rule-firing), with #787's items: Register(registry) and
+    RegisterWith(registry, Extensions{Handlers, LifecycleManager}) each register "rule-processor" once with its
+    schema and DeclarePorts; RegisterWith copies the handler map and refuses, classified invalid and naming the type,
+    a nil handler, an empty or built-in name and a lifecycle manager that is a nil pointer, registering nothing; a
+    manager turns HandlerConfig.LifecycleActions on, none leaves it off, so Load refuses a lifecycle action. The
+    configuration decodes strictly onto its defaults (pack_id, ports, rules_files, inline_rules,
+    enable_graph_integration, projection_contracts): a key it does not define, a repeated key, a key of other
+    capitals, trailing data, a missing or invalid pack_id, a null projection_contracts and every input port are
+    refused naming the cause; DeclarePorts refuses the same from the raw configuration and reads no file. Absent
+    ports, the pack has the graph_mutations output only. Construction reads each rules file once (an array for a
+    first byte of [, source <path>[<i>]; else one object, source the path; inline rules inline_rules[<i>]), loads
+    every rule, disabled ones included, derives the projection contracts and builds the handler set; the first
+    refusal fails construction naming rule, source, position and cause; only then is an enabled rule refused (no
+    input feeds it), so a broken rule is named for itself. The processor is a component.Lifecycle: Start refuses a
+    pack with projection contracts and no reconciler before any I/O, acquires RULE_STATE as its owner
+    (kvcatalog.EnsureCatalogBucket), builds the publisher, KV writer, triple writer (only with graph integration on)
+    and the executor once, with the processor's metrics registry, and holds nothing if any step fails; it holds no
+    subscription, goroutine or run context; Stop and a repeated Stop return nil and a second Start is refused. The
+    publisher sends a subject a jetstream output port declares exactly to its stream, acknowledged, and any other as a
+    core message; a failed publish is classified transient. SetPredicateReconciler refuses a nil reconciler, a pack
+    without contracts, a second call and a call after Start; ProjectionBindings returns the pack ID and a copy of the
+    contracts; PreflightProjectionMutations returns nil. Records are keyed <pack ID>.<rule ID>.<entity key>, the
+    tracker is built for its pack and DeleteAllForEntity deletes only that pack's records. The save is a write at
+    the revision the evaluation read (Create when it read none): a record changed meanwhile is not written, and the
+    error matches errs.ErrRevisionMismatch, is classified invalid, never transient, and satisfies
+    natsclient.IsKVConflictError. Metrics on the component's registry through RegisterOrGet, none without one:
+    semengine_rule_active_rules{pack_id} (enabled rules, set at Start, deleted at Stop) and
+    semengine_rule_events_published_total{event_type} (action_publish per message a publish action sent); the
+    executor's firing counters register on the same registry. DebugStatus returns {rules_loaded, rules_enabled},
+    fixed at construction. The rule.action.capped predicate is vocabulary.RuleActionCapped, declared in the
+    vocabulary package's init, so a cap statement is refused only for a reason the triple writer gives
   dependencies_and_side_effects: >-
     natsclient (key validators; KVStore for StateTracker; the KV writer), metric (the firing counters), graph/kvcatalog (CheckGenericWrite),
     pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
@@ -5427,7 +5470,10 @@
     a triple action sends NATS requests to graph-ingest's exact read and graph.mutation.> operations, a publish
     action one publish, both bounded by natsclient.DefaultRequestTimeout and the caller's context; StateTracker reads and writes the rule-state
     records in its bucket, and an evaluation reads one record and writes one after its actions, the write under
-    context.WithoutCancel bounded to 3 s; two Prometheus counters, registered only given a metrics registry; substitution and the matches have no goroutine and no I/O beyond one LifecycleManager
+    context.WithoutCancel bounded to 3 s; two Prometheus counters, registered only given a metrics registry (and, from
+    PR 8, two more, registered on the component's registry: active rules and events published); Start opens the
+    RULE_STATE bucket through the catalog and sends publish actions over the NATS client; Register, RegisterWith and
+    the factory touch component.Registry only; substitution and the matches have no goroutine and no I/O beyond one LifecycleManager
     lookup per context and the firing match's one for its lifecycle fields; the unreadable report is the one state a
     match writes, a set on the loaded rule; no package state beyond the declared-key sets
   known_risks: >-
@@ -5503,7 +5549,29 @@
     when it stops an action) is retired here. Shortcuts: a cap on a cron action is not refused at load (the cron
     rule's change); a rule condition on a $state. field loads and never holds; a lost save can let an action run
     again after its cap's last permitted attempt. Uncovered: the save's root context, which no test observes
-    (review only). The cover floor (80%) is unchanged
+    (review only). The cover floor (80%) is unchanged. PR 8, carried: about 1,274 production and 1,218 test pin lines,
+    rewritten (inventory.md of rule-core-08-processor). Not carried: Config and NewConfig (the configuration is
+    unexported), the setters and the logger default, Meta, the platform refusal, GetRuleMetrics and the per-rule
+    subject list, the pin's entity_watch_buckets, debounce_delay_ms, startup_attempts and startup_interval_ms keys
+    (refused until PR 10 adds them with their readers) and its message_cache, buffer_window_size,
+    alert_cooldown_period and consumer keys, the control_commands default output, the graph-event identity in the
+    pack_id doc, sync.Once with MustRegister, the cooldown_active, buffer_size and buffer_expired_total collectors,
+    graph_event_rejections, governance and foreign-firing metrics and the pin's action_failures_total (the executor's
+    replaces it), the runtime-configuration surface, and docs/custom-rules.md, entity-watching.md and examples.md
+    (PRs 2, 10 and 12). Moved: the message path with its seven collectors and the unreadable-payload metric (PR 9),
+    the entity watch, readiness and debounce (PR 10), cron (PR 11), hot reload and the runtime config (PR 12), the
+    drain proof (PR 9). Changed from the pin: construction refuses what no input can feed (an input port, an
+    enabled rule) and loads every rule once, disabled ones included; Start fails when RULE_STATE cannot be
+    acquired, where the pin logged and ran on; records are per pack and RULE_STATE is a catalog row, owner-only, so
+    update_kv refuses it (the pin had neither); the save refuses a record changed since the read, where the pin's
+    put let the last save win; the publisher matches a jetstream port subject exactly among all its subjects, where
+    the pin matched a port declaring one; the metrics sit on the injected registry under the semengine_ namespace,
+    where the pin's sat under semstreams_ and registered once per process; DebugStatus is two counts. Shortcuts: every input port
+    and every enabled rule is refused until PRs 9 and 10 admit them (shortcut notes in config.go and processor.go); a
+    lifecycle condition with no manager reads nothing; two processors of one pack ID on one registry share one
+    active-rules series. Uncovered: the five NATS-only mutation checks of notes/3.3.md, not run; those of
+    notes/4.1.md were run by the in-session reviewer, all detections. The cover
+    floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -5544,10 +5612,92 @@
     TestCooldownSurvivesRestart, TestRecoveryNotHeld, TestCapFactFiresSecondRule),
     state_tracker_integration_test.go (TestStateTrackerRoundTrip), TestLoadRefuses and
     TestNewActionExecutorRefuses cases; notes/2.1.md, 3.1.md and 4.1.md of change rule-core-07-evaluator record
-    failing-first output, the generated runs, the mutation checks and the choices the design left open
+    failing-first output, the generated runs, the mutation checks and the choices the design left open; PR 8:
+    processor_test.go (TestConfigRefusesUnknownKeys, TestDeclarePortsMatchesConstruction,
+    TestConstructionRefusesWhatCannotRun, TestConstructionLoadsOrRefuses, TestRegisterWith,
+    TestLifecycleRuleNeedsManager, TestConstructionRefusesRuleStateWrite), schema_test.go (TestRuleProcessorSchema),
+    processor_integration_test.go (TestRuleProcessorLifecycleSuite, TestStartRefusesContractsWithoutReconciler,
+    TestStartFailsWithoutBucket, TestSetPredicateReconciler, TestPublisherRoutesByPort, TestRulesFilesReadOnce),
+    processor_lifecycle_test.go (TestProjectionBindings), processor_metrics_integration_test.go
+    (TestMetricsTwoPacksOneRegistry, TestNoGlobalRegistration, TestDebugStatus), evaluate_test.go
+    (TestEvaluationRefusesChangedRecord), evaluate_integration_test.go (TestStateTrackerRefusesChangedRecord),
+    state_tracker_integration_test.go (TestStateTracker with two packs), fire_test.go (TestCapPredicateDeclared,
+    TestCapReported); notes/2.2.md to 4.2.md of change rule-core-08-processor record failing-first output, mutation
+    checks and the choices the design left open
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
-    rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer
+    rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;
+    rule-core-08-processor developer
+  disposition: adapt
+
+# Change rule-core-08-processor (PR #812, epic #9): the rule processor's three guides, PR 8 of the rule-core split plan.
+
+- source_path: processor/rule/README.md
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the entry page of the rule processor for a developer who registers it in semteams or semboids: what it does,
+    how to register and configure it, where it keeps state, and which guides to read next
+  destination: processor/rule/README.md
+  contract: >-
+    says what works today (construction that checks every rule and refuses an input port and an enabled rule; a Start
+    that opens RULE_STATE and builds the executor; metrics and status) and what is not yet available (message input,
+    the entity watch, cron rules, hot reload); shows Register, RegisterWith with Extensions and one configuration
+    whose rule loads; lists the package's files and the guides
+  dependencies_and_side_effects: none; a document
+  known_risks: >-
+    rewritten where the pin's text and code disagreed: its NewConfig and NewProcessor quick start, its entity-watching
+    and message-buffering claims, its semstreams_ metric names, and its entity-ID, nil-safety and graph-integration
+    default sections. Not carried: the links to guides not yet ported (entity-watching.md, custom-rules.md,
+    examples.md)
+  proving_tests: >-
+    n/a (task docs:check lints it; the example configuration was checked against DeclarePorts, DecodeDefinition and
+    Load; claims checked against the code at the head of rule-core-08-processor)
+  owner: rule-core-08-processor technical writer
+  disposition: adapt
+
+- source_path: processor/rule/docs/configuration.md
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the configuration reference of the rule processor for the developer or operator who writes a rule pack's
+    configuration in semteams or semboids
+  destination: processor/rule/docs/configuration.md
+  contract: >-
+    describes the six keys (pack_id, ports, rules_files, inline_rules, enable_graph_integration,
+    projection_contracts) with their defaults, that any other key, a repeated key, a key of other capitals and trailing
+    data are refused, that an input port and an enabled rule are refused until an input exists, how a rules file and
+    an inline rule are read and sourced, which mistakes stop the boot and what each names, and Register, RegisterWith
+    and Extensions
+  dependencies_and_side_effects: none; a document
+  known_risks: >-
+    rewritten where the pin's text and code disagreed: no message_cache, buffer, alert-cooldown, consumer or
+    entity-watch keys, no runtime configuration and no graph-event publication. Says that how the server handles a
+    core message sent to a subject a stream captures is not promised
+  proving_tests: >-
+    n/a (task docs:check lints it; the refusals checked against processor_test.go's TestConfigRefusesUnknownKeys,
+    TestDeclarePortsMatchesConstruction, TestConstructionRefusesWhatCannotRun and TestRegisterWith)
+  owner: rule-core-08-processor technical writer
+  disposition: adapt
+
+- source_path: processor/rule/docs/operations.md
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the operator's guide to running the rule processor: what a start does, its metrics and status, how to read a
+    stored record, its log lines, and what each refusal means
+  destination: processor/rule/docs/operations.md
+  contract: >-
+    describes Start's steps and refusals (reconciler check, RULE_STATE acquisition, the executor), that a started
+    processor holds no subscription or goroutine, the four metrics (active rules, events published, actions capped,
+    action failures), the debug status {rules_loaded, rules_enabled}, how to read a RULE_STATE record by its key, the
+    three log lines, and a table from each symptom to its cause; says what is not available yet
+  dependencies_and_side_effects: none; a document
+  known_risks: >-
+    rewritten where the pin's text and code disagreed: no evaluation, trigger, buffer or latency metrics, no runtime
+    configuration, no entity-watch debugging, no deep health check. Not carried: the tuning and performance advice
+    for code not here
+  proving_tests: >-
+    n/a (task docs:check lints it; the metrics checked against TestMetricsTwoPacksOneRegistry and TestDebugStatus,
+    the log lines against fire.go)
+  owner: rule-core-08-processor technical writer
   disposition: adapt
 
 # Change rule-core-03-context (PR #759, epic #9): ADR-048 carried with the substitution code.

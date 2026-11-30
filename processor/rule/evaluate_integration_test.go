@@ -113,7 +113,7 @@ func (s *storedRules) restart(t *testing.T) {
 	bucket, err := js.KeyValue(t.Context(), ruleStateConfig.Bucket)
 	require.NoError(t, err)
 	s.handlers, s.executor, s.bucket = handlers, executor, bucket
-	s.states = NewStateTracker(s.client.NewKVStore(bucket))
+	s.states = NewStateTracker(s.client.NewKVStore(bucket), testPackID)
 }
 
 func (s *storedRules) load(t *testing.T, rule string) *Rule {
@@ -150,7 +150,7 @@ func (s *storedRules) record(t *testing.T, r *Rule, key string) MatchState {
 // nats.go's own handle: it moves at every write and at nothing else.
 func (s *storedRules) writes(t *testing.T, r *Rule, key string) uint64 {
 	t.Helper()
-	entry, err := s.bucket.Get(t.Context(), r.def.ID+"."+key)
+	entry, err := s.bucket.Get(t.Context(), testPackID+"."+r.def.ID+"."+key)
 	require.NoError(t, err)
 	return entry.Revision()
 }
@@ -296,10 +296,11 @@ func TestEvaluatorSaveFailure(t *testing.T) {
 		assert.ErrorContains(t, err, `"stored"`)
 		assert.True(t, got.fired.attempted(), "the actions ran before the save failed")
 		assert.Equal(t, []string{"enter"}, s.steps.take())
-		// The store's own answer to the same write: at the pinned nats.go a put
-		// to a deleted bucket gets no response from its stream. The
-		// evaluation's error wraps it, so its class is the store's.
-		storeErr := s.states.Set(t.Context(), MatchState{RuleID: "stored", EntityKey: id})
+		// The store's own answer to the same write, a create of the record: at
+		// the pinned nats.go a write to a deleted bucket gets no response from
+		// its stream. The evaluation's error wraps it, so its class is the
+		// store's.
+		storeErr := s.states.save(t.Context(), MatchState{RuleID: "stored", EntityKey: id}, 0)
 		require.ErrorIs(t, storeErr, jetstream.ErrNoStreamResponse)
 		assert.ErrorIs(t, err, jetstream.ErrNoStreamResponse)
 		assert.Equal(t, errs.Classify(storeErr), errs.Classify(err), "save error %v, store error %v", err, storeErr)
@@ -335,7 +336,7 @@ func TestEvaluatorSaveFailure(t *testing.T) {
 			s.mustEvaluate(t, r, levelAt(t, []int{3, 1}[(rev-1)%2], rev, at(time.Duration(rev)*time.Second)))
 		}
 		assert.Equal(t, []string{"steer", "steer"}, s.hooks.take())
-		twoSaved, err := s.bucket.Get(t.Context(), "capped."+id)
+		twoSaved, err := s.bucket.Get(t.Context(), testPackID+".capped."+id)
 		require.NoError(t, err)
 		require.Equal(t, 2, s.record(t, r, id).ActionIterations["steer"])
 
@@ -347,7 +348,7 @@ func TestEvaluatorSaveFailure(t *testing.T) {
 		// The bucket as a lost last save leaves it: the record two attempts
 		// saved.
 		s.recreate(t)
-		_, err = s.bucket.Put(t.Context(), "capped."+id, twoSaved.Value())
+		_, err = s.bucket.Put(t.Context(), testPackID+".capped."+id, twoSaved.Value())
 		require.NoError(t, err)
 		s.mustEvaluate(t, r, levelAt(t, 3, 5, at(6*time.Second)))
 		assert.Equal(t, []string{"steer"}, s.hooks.take(), "the third attempt runs again")
@@ -357,6 +358,99 @@ func TestEvaluatorSaveFailure(t *testing.T) {
 		s.mustEvaluate(t, r, levelAt(t, 3, 7, at(8*time.Second)))
 		assert.Empty(t, s.hooks.take(), "the saved count has reached the cap")
 	})
+}
+
+// secondProcess is another process running the same pack over s's bucket: its
+// own handlers, executor and state tracker, sharing only what the bucket
+// holds.
+func secondProcess(t *testing.T, s *storedRules) *storedRules {
+	t.Helper()
+	other := &storedRules{client: s.client, steps: &stepHandler{}, hooks: &hookHandler{}}
+	other.restart(t)
+	return other
+}
+
+// Requirement: rule-state/"A save does not overwrite a record changed since it
+// was read", scenario "Another writer saved first". A second process on the
+// same pack evaluates the same rule and key while the first one's actions
+// run, between its read and its save. The first save writes nothing, its
+// error is the revision conflict, classified invalid and never transient, and
+// the stored record is the second process's.
+func TestStateTrackerRefusesChangedRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// before are the levels evaluated, one revision each, before the
+		// interleaved evaluation.
+		before []int
+		// level is the first process's level in the interleaved evaluation;
+		// the second process evaluates the same level one revision later.
+		level int
+		// ran is what the first process's step ran in it.
+		ran string
+	}{
+		{name: "nothing was read, so the save is a create", level: 3, ran: "enter"},
+		{name: "a record was read, so the save is at its revision", before: []int{3}, level: 1, ran: "exit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStoredRules(t)
+			other := secondProcess(t, s)
+			r := s.load(t, fmt.Sprintf(stepsRule, ""))
+			otherRule := other.load(t, fmt.Sprintf(stepsRule, ""))
+			id := droneID(t)
+			for i, level := range tc.before {
+				s.mustEvaluate(t, r, levelAt(t, level, uint64(i+1), at(time.Duration(i)*time.Second)))
+			}
+			s.steps.take()
+			rev := uint64(len(tc.before) + 1)
+
+			var otherSaved MatchState
+			var afterOther uint64
+			s.hooks.set(func(ctx context.Context, _ *ExecutionContext) error {
+				// The first process has read the record and is running its
+				// actions; the second evaluates the same key to completion.
+				got := other.mustEvaluate(t, otherRule, levelAt(t, tc.level, rev+1, at(time.Minute)))
+				require.NotNil(t, got.save, "the second process saves a record")
+				otherSaved = *got.save
+				afterOther = s.writes(t, r, id)
+				return nil
+			})
+			_, err := s.evaluate(t, r, levelAt(t, tc.level, rev, at(time.Duration(rev)*time.Second)))
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, errs.ErrRevisionMismatch)
+			assert.True(t, natsclient.IsKVConflictError(err), "IsKVConflictError(%v)", err)
+			assert.True(t, errs.IsInvalid(err), "classified invalid: %v", err)
+			assert.False(t, errs.IsTransient(err), "never transient, so no redelivery runs the actions again: %v", err)
+			assert.Equal(t, errs.ErrorInvalid, errs.Classify(err))
+			assert.ErrorContains(t, err, `"stored"`)
+			assert.Equal(t, []string{tc.ran}, s.steps.take(), "the first process's actions ran")
+			assert.Equal(t, []string{tc.ran}, other.steps.take(), "the second process's actions ran")
+
+			assert.Equal(t, afterOther, s.writes(t, r, id), "the first save wrote nothing")
+			assert.Equal(t, otherSaved, s.record(t, r, id), "the stored record is the second process's")
+			assert.Equal(t, rev+1, s.record(t, r, id).SourceRevision)
+		})
+	}
+}
+
+// Requirement: rule-state/"A save does not overwrite a record changed since it
+// was read": a key whose record was deleted reads as having none, so its next
+// save is a create, which writes over the deletion.
+func TestEvaluatorSavesAfterDelete(t *testing.T) {
+	s := newStoredRules(t)
+	r := s.load(t, fmt.Sprintf(stepsRule, ""))
+	id := droneID(t)
+	s.mustEvaluate(t, r, levelAt(t, 3, 1, at(0)))
+	require.NoError(t, s.states.DeleteAllForEntity(t.Context(), id))
+	_, err := s.states.Get(t.Context(), r.def.ID, id)
+	require.ErrorIs(t, err, ErrStateNotFound)
+	s.steps.take()
+
+	s.mustEvaluate(t, r, levelAt(t, 3, 2, at(time.Second)))
+	assert.Equal(t, []string{"enter"}, s.steps.take(), "with no record the match enters again")
+	got := s.record(t, r, id)
+	assert.True(t, got.IsMatching)
+	assert.Equal(t, uint64(2), got.SourceRevision)
 }
 
 // Requirement: rule-firing/"Cooldown holds back entries per rule and entity",
@@ -418,13 +512,10 @@ func TestRecoveryNotHeld(t *testing.T) {
 }
 
 // Requirement: rule-firing/"A capped action is reported", "A second rule
-// reacts", against a real graph-ingest. The test declares the predicate, as
-// the rule processor's registration does.
+// reacts", against a real graph-ingest. The test does not declare the cap
+// predicate: the vocabulary package does.
 func TestCapFactFiresSecondRule(t *testing.T) {
 	declareTestPredicates()
-	restore := vocabulary.SnapshotRegistry()
-	t.Cleanup(restore)
-	vocabulary.Register(capFactPredicate)
 	stack := startGraphStack(t)
 	_, err := stack.client.CreateKeyValueBucket(t.Context(), ruleStateConfig)
 	require.NoError(t, err)
@@ -432,7 +523,7 @@ func TestCapFactFiresSecondRule(t *testing.T) {
 	require.NoError(t, err)
 	bucket, err := js.KeyValue(t.Context(), ruleStateConfig.Bucket)
 	require.NoError(t, err)
-	states := NewStateTracker(stack.client.NewKVStore(bucket))
+	states := NewStateTracker(stack.client.NewKVStore(bucket), testPackID)
 
 	steps := &stepHandler{}
 	handlers, err := NewHandlers(map[string]ActionHandler{stepType: steps}, HandlerConfig{TripleWrites: true})
@@ -470,7 +561,7 @@ func TestCapFactFiresSecondRule(t *testing.T) {
 	}
 	assert.Equal(t, []string{"steer"}, steps.take(), "the second entry is skipped at the cap")
 	assert.InDelta(t, 1, f.counter(t, cappedTotal, map[string]string{"rule_id": "capper", "action_type": stepType}), 0)
-	facts := stack.statementsOf(t, id, capFactPredicate)
+	facts := stack.statementsOf(t, id, vocabulary.RuleActionCapped)
 	require.Len(t, facts, 1)
 	assert.Equal(t, "capper:steer", facts[0].Object)
 	assert.Equal(t, "rule_engine", facts[0].Source)

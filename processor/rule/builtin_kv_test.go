@@ -114,6 +114,7 @@ func TestUpdateKVRun(t *testing.T) {
 			{"ENTITY_STATES", "graph-ingest"},
 			{"GRAPH_STATUS", "readiness producers"},
 			{"semengine_config_acme_dep", "config.Manager"},
+			{"RULE_STATE", "rule processor"},
 		} {
 			executor, err := run(t, `{"type": "update_kv", "bucket": "$message.bucket", "key": "platform_identity",
 			  "payload": {"id": "forged"}}`,

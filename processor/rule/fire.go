@@ -13,6 +13,7 @@ import (
 	"github.com/c360studio/semengine/pkg/errs"
 	semtypes "github.com/c360studio/semengine/pkg/types"
 	"github.com/c360studio/semengine/processor/rule/expression"
+	"github.com/c360studio/semengine/vocabulary"
 )
 
 // fireKind is which of a rule's lists a call to fire runs. The gates in front
@@ -94,13 +95,8 @@ func (r fireResult) attempted() bool {
 	return false
 }
 
-// capFactPredicate is the statement a rule's first skip at an action's firing
-// cap adds to the entity, its object `<rule ID>:<cap key>`, so another rule
-// can match on it. The composition declares it.
-const capFactPredicate = "rule.action.capped"
-
 // capFactLabel is the action_type the failures counter files a failed
-// capFactPredicate write under.
+// vocabulary.RuleActionCapped write under.
 const capFactLabel = "cap_fact"
 
 // kindGates is what the gates do for one kind of call.
@@ -283,8 +279,9 @@ func (e *actionExecutor) reportFailure(ctx context.Context, r *Rule, a loadedAct
 
 // reportCap reports one skip of a at its firing cap for key: it counts the
 // skip and logs a Warn, and on the first skip for the rule, cap key and key
-// it adds the capFactPredicate statement to the entity, noting it in st so
-// that later skips add none. A failed write is logged at Error, counted, and
+// it adds the vocabulary.RuleActionCapped statement, its object
+// `<rule ID>:<cap key>`, to the entity, noting it in st so that later skips
+// add none. A failed write is logged at Error, counted, and
 // tried again at the next skip. With triple writes off, or a key that is not
 // an entity ID, nothing is written and the Warn says why.
 func (e *actionExecutor) reportCap(ctx context.Context, r *Rule, a loadedAction, st *FireState, key string, count, limit int) {
@@ -303,7 +300,7 @@ func (e *actionExecutor) reportCap(ctx context.Context, r *Rule, a loadedAction,
 	slog.Default().WarnContext(ctx, "rule action skipped at its firing cap", attrs...)
 }
 
-// writeCapFact adds the capFactPredicate statement for a skip of a, unless st
+// writeCapFact adds the vocabulary.RuleActionCapped statement for a skip of a, unless st
 // already notes it. It returns why nothing could be written, or "" when the
 // statement was written, was already noted, or the write failed and was
 // reported.
@@ -317,7 +314,7 @@ func (e *actionExecutor) writeCapFact(ctx context.Context, r *Rule, a loadedActi
 	if err := semtypes.ValidateEntityID(key); err != nil {
 		return "the key is not an entity ID"
 	}
-	if err := e.deps.triples.add(ctx, r.def.ID, key, capFactPredicate, r.def.ID+":"+a.key); err != nil {
+	if err := e.deps.triples.add(ctx, r.def.ID, key, vocabulary.RuleActionCapped, r.def.ID+":"+a.key); err != nil {
 		class := errs.Classify(err).String()
 		e.metrics.failures.WithLabelValues(capFactLabel, class).Inc()
 		slog.Default().ErrorContext(ctx, "rule could not write that an action is capped",

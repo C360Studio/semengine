@@ -1,0 +1,79 @@
+# rule-state Specification
+
+## MODIFIED Requirements
+
+### Requirement: A rule's stored state is kept per rule and entity
+
+`NewStateTracker` SHALL build a `StateTracker` over a `natsclient.KVStore` for one rule pack. `StateTracker` SHALL
+store one `MatchState` per rule ID and entity key, its firing state included, under the key
+`<pack ID>.<rule ID>.<entity key>`, so two packs never share a record. `Set` followed by `Get` for the same pair SHALL
+return an equal record. `Get` for a pair with no record SHALL return an error matching `ErrStateNotFound`.
+
+#### Scenario: A record round-trips
+
+- **WHEN** a record with `IsMatching`, `Iteration`, `SourceRevision`, `FieldValues` and a firing state holding
+  `FiredAt`, `MatchCount`, `ActionIterations` and a reported cap key is saved and read back
+- **THEN** the record read equals the one saved
+- **AND** the test that verifies this is `TestStateTrackerRoundTrip`
+
+#### Scenario: No record yet
+
+- **WHEN** `Get` is called for a rule and entity never saved
+- **THEN** the error matches `ErrStateNotFound`
+
+#### Scenario: Two packs, one rule ID
+
+- **WHEN** packs `a` and `b` each save a record for rule `steer` and entity E
+- **THEN** each reads back its own record
+- **AND** the test that verifies this is `TestStateTracker`
+
+### Requirement: An entity's records are deleted together
+
+`DeleteAllForEntity` SHALL refuse an entity ID that is not a literal KV key, classified invalid, before listing any
+key. It SHALL delete every record of its own pack whose entity key is the given entity ID and no other record, SHALL
+return nil on a bucket with no matching record, and SHALL return an error naming each record it failed to delete.
+
+#### Scenario: Other entities are kept
+
+- **WHEN** records exist for rules `r1` and `r2` on entity A and for `r1` on entity B, and `DeleteAllForEntity(A)` is
+  called
+- **THEN** both of A's records are gone and B's remains
+
+#### Scenario: Another pack's records are kept
+
+- **WHEN** packs `a` and `b` hold records for entity A and pack `a` calls `DeleteAllForEntity(A)`
+- **THEN** pack `b`'s record remains
+
+#### Scenario: A wildcard entity ID
+
+- **WHEN** `DeleteAllForEntity` is called with `>` or with an ID holding `*`
+- **THEN** it returns an error classified invalid, and every record remains
+
+#### Scenario: An empty bucket
+
+- **WHEN** `DeleteAllForEntity` is called on a bucket with no records
+- **THEN** it returns nil
+
+## ADDED Requirements
+
+### Requirement: The rule-state bucket is the rule engine's own
+
+`RULE_STATE` SHALL have a row in `graph/kvcatalog` naming the rule processor as owner, with no lifecycle retention,
+owner-only writes and history 1, and `kvcatalog.CheckGenericWrite` SHALL refuse it.
+
+#### Scenario: A rule writes the state bucket
+
+- **WHEN** an `update_kv` action names `RULE_STATE`
+- **THEN** `Load` refuses it, naming the bucket's owner
+
+### Requirement: A save does not overwrite a record changed since it was read
+
+A save SHALL be written only at the revision the evaluation read (a create when it read none). A save that finds the
+record changed SHALL write nothing and return an error classified as a conflict, leaving the record the other writer
+saved.
+
+#### Scenario: Another writer saved first
+
+- **WHEN** an evaluation reads a record, another writer saves it, and the evaluation then saves
+- **THEN** the evaluation returns a conflict error, and the stored record is the other writer's
+- **AND** the test that verifies this is `TestStateTrackerRefusesChangedRecord`

@@ -51,6 +51,33 @@ type MatchState struct {
 	MaxIterations int `json:"max_iterations,omitempty"`
 	// FieldValues holds the watched field values seen at that evaluation.
 	FieldValues map[string]string `json:"field_values,omitempty"`
+
+	// FireState is what the gates in front of the rule's actions read and
+	// write: its fields are stored beside the others, at the record's top
+	// level.
+	FireState
+}
+
+// FireState is one rule's firing state for one key: what its cooldown, its
+// fire_every_n_events count and its actions' firing caps have seen. It is
+// kept in the key's MatchState, so a restart or a reload of the rule keeps
+// it.
+type FireState struct {
+	// FiredAt is when a call last attempted one of the rule's actions for this
+	// key, an exit excepted; the rule's cooldown runs from it. Zero when no
+	// such call has.
+	FiredAt time.Time `json:"fired_at,omitzero"`
+	// MatchCount counts the entry and while_true matches fire_every_n_events
+	// has seen for this key, when it is above 1. It never resets.
+	MatchCount int `json:"match_count,omitempty"`
+	// ActionIterations counts, by firing-cap key, how many times each action
+	// was attempted for this key, failed attempts included. A count never
+	// resets; an action whose count has reached its cap is skipped.
+	ActionIterations map[string]int `json:"action_iterations,omitempty"`
+	// ReportedCaps lists, sorted, the firing-cap keys whose skip at the cap has
+	// been written to the entity as a rule.action.capped statement, so later
+	// skips write none.
+	ReportedCaps []string `json:"reported_caps,omitempty"`
 }
 
 // StateTracker stores MatchState records in a KV bucket under the key

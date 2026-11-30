@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
 )
@@ -13,21 +14,23 @@ import (
 // the KV writer, the triple writer exactly when the handler set writes
 // triples, the predicate reconciler exactly when the set holds projection
 // contracts, and the lifecycle manager exactly when the set has lifecycle
-// actions on.
+// actions on; and the registry its counters register on, nil for none.
 type executorDeps struct {
 	publisher  publisher
 	kv         kvWriter
 	triples    graphWriter
 	reconciler projection.PredicateReconciler
 	lifecycle  LifecycleManager
+	registry   *metric.MetricsRegistry
 }
 
 // actionExecutor runs one action of one rule through the handler its type has
-// in the set. It is built once and changes nothing after; runs may be
-// concurrent.
+// in the set, and fires a rule's action lists. It is built once and changes
+// nothing after; runs and firings may be concurrent.
 type actionExecutor struct {
 	handlers Handlers
 	deps     executorDeps
+	metrics  fireMetrics
 }
 
 // newActionExecutor builds the executor. It refuses, classified invalid, a set
@@ -38,7 +41,8 @@ type actionExecutor struct {
 // a manager with them off. The KV writer is required so that an update_kv
 // action never succeeds having written nothing; a composition that holds
 // contracts and never hands over the reconciler fails here, before any rule
-// fires.
+// fires. Given a registry, it registers the firing counters on it and refuses
+// a registration the registry refuses; given none, it registers nothing.
 func newActionExecutor(h Handlers, deps executorDeps) (*actionExecutor, error) {
 	refuse := func(cause string) (*actionExecutor, error) {
 		return nil, errs.Classified(errs.ErrorInvalid, errors.New("rule action executor: "+cause))
@@ -63,7 +67,11 @@ func newActionExecutor(h Handlers, deps executorDeps) (*actionExecutor, error) {
 	case !h.lifecycleActions && deps.lifecycle != nil:
 		return refuse("a lifecycle manager is given and the handler set was built with lifecycle actions off")
 	}
-	return &actionExecutor{handlers: h, deps: deps}, nil
+	metrics, err := newFireMetrics(deps.registry)
+	if err != nil {
+		return nil, fmt.Errorf("rule action executor: %w", err)
+	}
+	return &actionExecutor{handlers: h, deps: deps, metrics: metrics}, nil
 }
 
 // run runs a, a loaded action of the rule ruleID, with ec: it calls Run on

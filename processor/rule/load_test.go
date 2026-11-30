@@ -199,6 +199,15 @@ func TestLoadRefuses(t *testing.T) {
 			cause:    `"soon"`,
 		},
 		{
+			// A cron call is held by the cooldown too, so a disabled cron rule's
+			// is checked like any other.
+			name:         "a cron rule's cooldown that is not a duration",
+			rule:         `{"id": "r1", "type": "cron", "schedule": "@daily", "cooldown": "soon"}`,
+			disabledOnly: true,
+			position:     "cooldown",
+			cause:        `"soon"`,
+		},
+		{
 			name: "an entity pattern that is not six positions",
 			rule: `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.test.*"},
 			  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}]}`,

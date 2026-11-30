@@ -29,6 +29,9 @@ type Rule struct {
 	// are empty: the checked actions are in the lists below.
 	def Definition
 
+	// cooldown is def.Cooldown parsed, 0 for none.
+	cooldown time.Duration
+
 	onEnter    []loadedAction
 	onExit     []loadedAction
 	whileTrue  []loadedAction
@@ -89,6 +92,15 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		return refuse("type", fmt.Errorf("rule type %q is not %q or %q", def.Type, ruleTypeExpression, ruleTypeCron))
 	}
 
+	// Every rule type is checked, as cron calls fire with the cooldown too.
+	var cooldown time.Duration
+	if def.Cooldown != "" {
+		parsed, err := time.ParseDuration(def.Cooldown)
+		if err != nil {
+			return refuse("cooldown", fmt.Errorf("cooldown %q is not a duration: %w", def.Cooldown, err))
+		}
+		cooldown = parsed
+	}
 	if def.FireEveryNEvents < 0 {
 		return refuse("fire_every_n_events", fmt.Errorf("must be 0 or more, got %d", def.FireEveryNEvents))
 	}
@@ -115,7 +127,7 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		}
 	}
 
-	rule := &Rule{def: def}
+	rule := &Rule{def: def, cooldown: cooldown}
 	rule.def.Conditions = conditions
 	rule.def.OnEnter, rule.def.OnExit, rule.def.WhileTrue, rule.def.OnRecovery, rule.def.Actions = nil, nil, nil, nil, nil
 	for _, list := range []struct {
@@ -143,9 +155,8 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 
 // checkExpressionRule checks what only an expression rule needs: at least
 // one condition, each with a field and a known operator and reading only what
-// the rule's path has, a logic of `and` or `or`, and a cooldown that is a
-// duration. It returns the position of a
-// refusal with its cause.
+// the rule's path has, and a logic of `and` or `or`. It returns the position
+// of a refusal with its cause.
 func checkExpressionRule(def Definition) (string, error) {
 	if len(def.Conditions) == 0 {
 		return "conditions", errors.New("an expression rule needs at least one condition")
@@ -167,11 +178,6 @@ func checkExpressionRule(def Definition) (string, error) {
 	}
 	if def.Logic != "" && def.Logic != "and" && def.Logic != "or" {
 		return "logic", fmt.Errorf("logic %q is not \"and\" or \"or\"", def.Logic)
-	}
-	if def.Cooldown != "" {
-		if _, err := time.ParseDuration(def.Cooldown); err != nil {
-			return "cooldown", fmt.Errorf("cooldown %q is not a duration: %w", def.Cooldown, err)
-		}
 	}
 	return "", nil
 }

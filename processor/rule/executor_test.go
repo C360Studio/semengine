@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/harness/semantictest"
+	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -140,8 +141,15 @@ type testExecutor struct {
 // manager exactly when h has lifecycle actions on.
 func newTestExecutor(t *testing.T, h Handlers) testExecutor {
 	t.Helper()
+	return newTestExecutorWith(t, h, nil)
+}
+
+// newTestExecutorWith is newTestExecutor with the counters registered on
+// registry, none when it is nil.
+func newTestExecutorWith(t *testing.T, h Handlers, registry *metric.MetricsRegistry) testExecutor {
+	t.Helper()
 	te := testExecutor{publisher: &standInPublisher{}, kv: &standInKV{}}
-	deps := executorDeps{publisher: te.publisher, kv: te.kv}
+	deps := executorDeps{publisher: te.publisher, kv: te.kv, registry: registry}
 	if h.tripleWrites {
 		te.triples = &standInTriples{}
 		deps.triples = te.triples

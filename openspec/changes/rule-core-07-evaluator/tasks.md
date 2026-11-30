@@ -97,8 +97,8 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 - [x] 5.3 The PR body states the carried pin lines as `sed -n a,bp | wc -l` ranges and its adopter section: the cap
   never resets, failed attempts count, `max_iterations: 0` opts out (semboids' steering); cooldown and every-N per
   entity, stored; a held entry waits for the next update; the cap metric and fact, and the predicate PR 8's
-  registration declares; a broken `when` is a counted failure; semteams' evaluator tests move to PR 8. Done: PR #810 body, sections
-  "Carried pin lines" and "Adopters".
+  registration declares; a broken `when` is a counted failure; semteams' evaluator tests move to PR 8.
+  Done: PR #810 body, sections "Carried pin lines" and "Adopters".
 - [x] 5.4 Forwards, as comments: #787 (PR 8 declares `rule.action.capped`, the framework's first declared predicate,
   through the vocabulary namespace authority; hands the registry; `RULE_STATE`'s catalog row; the dead `cooldown_active`
   gauge); #788 (a message keyed by its own ID defeats every-N, cooldown and the cap: make them hold, refuse them, or

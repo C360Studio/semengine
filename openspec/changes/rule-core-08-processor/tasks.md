@@ -7,11 +7,12 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 
 - [ ] 1.1 Hold: OPEN-Q proposal awaits owner approval. The inventory review passes, the design review passes; the
   owner fills `Approved-by:`, or under hold-my-beer a judge writes `Judged-by:`. Check: `task spec:queue` shows no hold.
-- [ ] 1.2 A cross-provider judge answers, before any code, "Are construction-time loading that refuses what no input
+- [x] 1.2 A cross-provider judge answers, before any code, "Are construction-time loading that refuses what no input
   can feed, the manager and product types at registration, an owner-only `RULE_STATE` row with a conflict-refusing
   save and per-pack keys, the executor built once in `Start` with no run context, and the drain proof moved to PR 9 the
   right shape for the processor's boot path, connection ownership and registration?" (`design.md` D2, D3, D5-D7),
   recording `Judged-by:` on PR #812 (owner ruling, #9 comment 7256403168), or the owner declines. Check: the comment URL.
+  Done: Yes at 7d0772c3, codex (gpt-6.2-astra, high), PR #812 comment 7272585945.
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
 
 ## 2. Unit A: configuration, registration, loading

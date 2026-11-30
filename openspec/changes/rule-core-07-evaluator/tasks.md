@@ -20,7 +20,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 - [ ] 2.1 Tests first, each seen to fail first: `TestFireGates` (each row of D3's table), `TestCooldown` (two entities;
   a held entry; an exit not held; a replay of a held revision after the window fires;
-  `expression_factory_test.go:364-407` rewritten without sleep), `TestRecoveryNotHeld`, `TestFireEveryN`
+  `expression_factory_test.go:364-407` rewritten without sleep), `TestFireEveryN`
   (`fire_every_n_events_test.go:1-107` per key; the Nth match in a row enters; the count carries across an exit; N = 1
   counts nothing), `TestFiringCap` (pin `action_maxiterations_test.go:51-238`, `:310-356`), `TestCapReported` (metric
   per skip; one statement once; none with writes off, the Warn naming why; an undeclared predicate's refused write
@@ -45,18 +45,23 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   `TestEvaluatorLifecycleLookup` (not found leaves the fields absent; any other error fails, nothing saved),
   `TestHandlersGetRecordCopy`, an every-N-gated entry left unrecorded and a cooldown-held call saving nothing (D3);
   `TestLoadRefuses` gains a `when` its path can never fill.
-- [ ] 3.2 The record step (D2, D3): revision guard, one match with `$prev.*` and lifecycle fields (`matches.go:91-119`
-  takes them; the shortcut at `:97-100` goes), transition and kind, recovery, what a stopped call saves; previous
-  values captured for every list's `when`. `loadAction` (`load.go:219-264`) applies the path check to `when`.
+- [ ] 3.2 The record step (D2, D3): revision guard with the admitted bootstrap exception, one match with `$prev.*` and
+  lifecycle fields (`matches.go:91-119` takes them; the shortcut at `:97-100` goes), transition and kind, recovery, what
+  a stopped call saves; previous values captured for every list's `when`. `loadAction` (`load.go:219-264`) applies the
+  path check to `when`.
 
 ## 4. Unit C: the evaluation over the store
 
 - [ ] 4.1 Tests first, integration on the package's shared NATS server (`natsfixture.Open`):
   `TestEvaluatorSavesAfterActions` (pin `stateful_integration_test.go`), `TestEvaluatorSavesWhenCancelled` (pin
   `stateful_evaluator_persist_test.go`), `TestEvaluatorSaveFailure` (a handler deletes the bucket; the error returns;
-  the test creates the bucket again and the rerun fires again), `TestCooldownSurvivesRestart` (a second evaluation
-  over the same bucket), `TestCapFactFiresSecondRule` (graph-ingest; the predicate declared by the test); unit
-  `TestSemboidsPackFires` (#25) and `TestEvaluatorConcurrentKeys` (`-race`).
+  the test creates the bucket again and the rerun fires again; with a cap of 3 and two attempts saved, the third
+  attempt's lost save lets it run again), `TestCooldownSurvivesRestart` (a second evaluation over the same bucket),
+  `TestRecoveryNotHeld` (a rule with on_recovery saves a match at revision 7; a new evaluation over the same bucket,
+  inside the cooldown, evaluates revision 7 as the admitted bootstrap snapshot and on_recovery runs once; controls: a
+  live delivery of revision 7 and a bootstrap snapshot of revision 6 run nothing), `TestCapFactFiresSecondRule`
+  (graph-ingest; the predicate declared by the test); unit `TestSemboidsPackFires` (#25) and
+  `TestEvaluatorConcurrentKeys` (`-race`).
 - [ ] 4.2 The evaluation (D2, D9): read, record step, `fire`, one bounded detached save (`stateful_evaluator.go:247`),
   the save error returned; the lifecycle manager from the executor; no logger default, no setters.
 
@@ -75,11 +80,12 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   entity, stored; a held entry waits for the next update; the cap metric and fact, and the predicate PR 8's
   registration declares; a broken `when` is a counted failure; semteams' evaluator tests move to PR 8.
 - [ ] 5.4 Forwards, as comments: #787 (PR 8 declares `rule.action.capped`, the framework's first declared predicate,
-  through the vocabulary namespace authority; hands the registry; `RULE_STATE`'s catalog row; the dead
-  `cooldown_active` gauge); #788 (a message keyed by its own ID defeats every-N, cooldown and the cap: make them hold,
-  refuse them, or declare it; no every-N gate of its own); #789 (the fence, with overlapping deliveries and revision-0
-  deletions, and ruling item 4; no every-N gate of its own; the lane if `UpdateWatchBuckets` lands first); #790, #791
-  (the lane, if first, and item 4 for it).
+  through the vocabulary namespace authority; hands the registry; `RULE_STATE`'s catalog row; the dead `cooldown_active`
+  gauge); #788 (a message keyed by its own ID defeats every-N, cooldown and the cap: make them hold, refuse them, or
+  declare it; no every-N gate of its own); #789 (the fence, with overlapping deliveries and revision-0 deletions, and
+  ruling item 4; no every-N gate of its own; the watcher admits at most one bootstrap snapshot per key and pass, hands
+  later deliveries over as live, and proves it; the lane if `UpdateWatchBuckets` lands first); #790, #791 (the lane, if
+  first, and item 4 for it).
 
 ## 6. Land
 

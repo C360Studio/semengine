@@ -22,14 +22,23 @@ bootstrap, a saved match that still matches SHALL run on_recovery when the rule 
 
 ### Requirement: A replayed revision changes nothing
 
-An evaluation whose revision is above 0 and at or below the saved record's `SourceRevision` SHALL run no list and leave
-the record unchanged.
+An evaluation whose revision is above 0 and below the saved record's `SourceRevision` SHALL run no list and leave the
+record unchanged. One at the saved revision SHALL do the same, unless it is the bootstrap snapshot its caller admitted
+for the key in this pass, the saved record says matching, the rule still matches and it opted in to recovery; that one
+SHALL run recovery. The caller SHALL admit at most one bootstrap snapshot per key and pass.
 
 #### Scenario: A redelivered revision
 
-- **WHEN** revision 7 is evaluated after the record saved revision 7
+- **WHEN** revision 7 is delivered live after the record saved revision 7
 - **THEN** no action runs and the record is unchanged
 - **AND** the test that verifies this is `TestEvaluatorStaleRevision`
+
+#### Scenario: Controls for recovery at the saved revision
+
+- **WHEN** a rule with on_recovery saved a match at revision 7, and revision 7 is delivered live, and revision 6 is
+  evaluated as a bootstrap snapshot
+- **THEN** neither runs a list
+- **AND** the test that verifies this is `TestRecoveryNotHeld`
 
 ### Requirement: The gates run in one order
 
@@ -98,27 +107,36 @@ read from the stored record, so a restart or reload inside it does not reopen it
 
 #### Scenario: A restart inside the window
 
-- **WHEN** a rule fires for a key and a new evaluator over the same bucket evaluates it matching inside the window
+- **WHEN** a rule with no on_recovery fires for a key and a new evaluator over the same bucket evaluates it matching
+  inside the window
 - **THEN** nothing runs
 - **AND** the test that verifies this is `TestCooldownSurvivesRestart`
 
 #### Scenario: Recovery inside the window
 
-- **WHEN** a rule with on_recovery fired for a key and is evaluated at bootstrap, still matching, inside its window
-- **THEN** on_recovery runs
+- **WHEN** a rule with on_recovery saved a match for a key at revision 7, and after a restart inside its window the
+  admitted bootstrap snapshot of the unchanged entity, revision 7, is evaluated
+- **THEN** on_recovery runs once
 - **AND** the test that verifies this is `TestRecoveryNotHeld`
 
 ### Requirement: No action runs more than its cap
 
 An action's count for a rule, its firing-cap key and a key SHALL rise before the action runs, whether or not it then
 fails. An action whose count has reached its cap SHALL not run. A nil `max_iterations` SHALL mean 3 and 0 no cap. A
-count SHALL not reset when the rule exits or the process restarts.
+count SHALL not reset when the rule exits or the process restarts. The cap SHALL bound the attempts the saved record
+counts: an attempt whose save is lost, to a crash or a failed save, can run again.
 
 #### Scenario: The default cap over five entries
 
 - **WHEN** a rule with one on_enter action and no `max_iterations` enters five times for one key
 - **THEN** the action runs three times
 - **AND** the test that verifies this is `TestFiringCap`
+
+#### Scenario: A lost save
+
+- **WHEN** a cap of 3 has two attempts saved and the save after the third attempt fails
+- **THEN** a later evaluation of the same match runs the action again
+- **AND** the test that verifies this is `TestEvaluatorSaveFailure`
 
 ### Requirement: A capped action is reported
 

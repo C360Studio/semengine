@@ -39,18 +39,29 @@ PR 10), cron (`cron_scheduler.go:261`, PR 11) and runtime config (`runtime_confi
 whichever of PRs 10, 11, 12 lands first with one, and that PR's design answers item 4 for it. (b) carry both now, with
 no caller.
 
-**D2. The evaluation (message and entity paths).** In: the loaded rule, the key (entity ID, or PR 9's message key),
-the entity or message fields, the revision, bootstrap, `now`. A revision at or below the saved one (both above 0)
-changes nothing (pin `:155-162`, ADR-111 D4). One match with `$prev.*` and `$entity.lifecycle.*` filled (pin
+**D2. The evaluation (message and entity paths).** In: the loaded rule, the key (entity ID, or PR 9's message key), the
+entity or message fields, the revision, bootstrap, `now`. A revision below the saved one (both above 0) changes nothing
+(pin `:155-162`, ADR-111 D4), and so does an equal one, with one exception: the bootstrap snapshot its caller admitted
+for this key in this bootstrap pass, when the saved record says matching, the rule still matches and it opted in to
+recovery, runs recovery (below). An equal revision delivered live, or at bootstrap without that saved match or that
+opt-in, changes nothing. The pin skips every equal revision first (`stateful_evaluator.go:155-181`), so a restart over
+an unchanged entity never recovers. The evaluation cannot tell passes apart: a recovery that saves leaves the record at
+the same revision and match, so a second admitted snapshot would recover again. The caller admits at most one bootstrap
+snapshot per key and pass and hands any later delivery over as live; for entities that is PR 10's watcher (at the pin
+`Bootstrap` holds until the watch's end-of-replay marker, `entity_watcher.go:502-533`; that a watch replays a key only
+once is not promised here, so PR 10 states and proves it; forwarded to #789). If the recovery's save fails, the error is
+returned and the record keeps its revision and match: the rest of the pass sees the key as live and does not recover it
+again, its next matching update runs while_true, and the next restart recovers it again (at least once, D9), the
+attempt's counts and stamp lost with the save (D6). One match with `$prev.*` and `$entity.lifecycle.*` filled (pin
 `:276-283`; F1). A lifecycle lookup that fails other than `lifecycle.ErrEntityNotFound` or
 `ErrEntityNotLifecycleManaged` fails the evaluation, nothing run or saved (F8). Kind: entered is entry, exited is exit,
 matching with no change is while_true; at bootstrap a saved match that still matches, for a rule that opted in, is
 recovery, running on_recovery, else on_enter (pin `:172-181`, `:465-476`, ADR-111 D5). `last_transition` and
 `transition_at` are kept through evaluations without one (PR 3 D8; F9). Handlers get a copy of the record (PR 3 D7);
-`ec.Lifecycle` is the executor's manager (PR 5). `when` uses the firing's fields and context (F2). Kept: previous
-values only for fields a transition condition names, in every list's `when` (F13); `$now` on the wall clock. Other
-option for both: `$prev.<any field>` (0 uses) and `$now` from `now`. Concurrent evaluations of one key promise
-nothing (the last save wins); PRs 9 and 10 run one key at a time (`keyed-dispatch`). Proof: `TestEvaluatorTransitions`,
+`ec.Lifecycle` is the executor's manager (PR 5). `when` uses the firing's fields and context (F2). Kept: previous values
+only for fields a transition condition names, in every list's `when` (F13); `$now` on the wall clock. Other option for
+both: `$prev.<any field>` (0 uses) and `$now` from `now`. Concurrent evaluations of one key promise nothing (the last
+save wins); PRs 9 and 10 run one key at a time (`keyed-dispatch`). Proof: `TestEvaluatorTransitions`,
 `TestEvaluatorStaleRevision`, `TestEvaluatorLifecycleLookup`, `TestHandlersGetRecordCopy`.
 
 **D3. Gate order and what a stopped call saves.** Cooldown first: a held call changes no `FireState`. Then every-N: with
@@ -106,9 +117,11 @@ message/entity path" corrections (`split.md:77`, `:86`; forwarded to #788, #789)
 **D6. The firing cap (owner decision; #702's question).** Counted before the run, so a failed attempt counts (P2, F11;
 ADR-111 D3); at the cap the action is skipped; `max_iterations: 0` is no cap; nil is 3 (`action_id.go:15`). (a,
 recommended) the count never resets, as the pin intends (`state_tracker.go:53-58`, "Counts persist across rule
-entries/exits so the cap covers the entire match-cycle for an entity"; P2): it bounds enter/exit loops. Only an edit
-(a new cap key) or deleting the entity's records (PR 10) starts it again. semboids' steering hit it at the pin
-(inventory § 5) and opts out with 0 or keeps the stop. (b) reset on exit: then it bounds only while_true. Proof:
+entries/exits so the cap covers the entire match-cycle for an entity"; P2): it bounds enter/exit loops. Only an edit (a
+new cap key) or deleting the entity's records (PR 10) starts it again. semboids' steering hit it at the pin (inventory §
+5) and opts out with 0 or keeps the stop. The cap bounds the attempts the saved record counts: at a cap of 3 with two
+attempts saved, a third action's effect followed by a crash or a failed save can run again after restart (D9); the cap
+fact's fixed tuple makes its own repeat harmless (D7). (b) reset on exit: then it bounds only while_true. Proof:
 `TestFiringCap` (the pin's `action_maxiterations_test.go` cases).
 
 **D7. A cap says so (owner decision; #702).** Each skip at the cap moves `semengine_rule_action_capped_total{rule_id,
@@ -162,10 +175,10 @@ unexported; `MatchState` gains the embedded `FireState` (contract line: `rule-st
 semteams' two contract tests move to PR 8's processor, following PR 4 D3's precedent for its executor tests. (b) export
 one evaluator type and constructor. The registry: the executor's metrics come from `*metric.MetricsRegistry` through
 `RegisterOrGet`; PR 8 hands the component's; given none, it registers nothing. ADRs: none ported; ADR-041 and ADR-111
-D2-D5 kept; ADR-047's lifecycle fields kept as requirements (PR 5 D6). Changed from the pin: cooldown per key, stored,
-holding entries (D4); every-N per key, stored, deferring entries (D5); a lookup failure or a broken `when` is a failure
-(D2, D8); the cap fact (D7). `state-tracking.md` comes over rewritten: no `RULE_STATE` TTL, no pair keys, the gates
-(F14).
+D2-D5 kept; ADR-047's lifecycle fields kept as requirements (PR 5 D6). Changed from the pin: an admitted bootstrap
+snapshot at the saved revision recovers (D2); cooldown per key, stored, holding entries (D4); every-N per key, stored,
+deferring entries (D5); a lookup failure or a broken `when` is a failure (D2, D8); the cap fact (D7).
+`state-tracking.md` comes over rewritten: no `RULE_STATE` TTL, no pair keys, the gates (F14).
 
 ## Adopters, issues, merge order, risks
 

@@ -79,7 +79,8 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   items; a `processor/rule/docs/state-tracking.md` row. Keep the `scripts/cover-check.sh` floor. Check:
   `task ledger:check`, `task cover:check`.
 - [ ] 5.2 Docs: `processor/rule/docs/state-tracking.md` from the pin, rewritten (F14; D3-D9; no pair keys);
-  `syntax.md`'s Cooldown section (`:224-231`), its key table rows (`:85`, `:91`) and the `when` path refusal;
+  `syntax.md`'s Cooldown section (`:224-231`), its key table rows (`:85`, `:91`), the `when` path refusal and the
+  refusal list (`:239-240`: a bad or negative `cooldown` is refused for every rule type);
   `definition.go:51-61`'s doc (per key, kept); `doc.go`; the `processor/rule/` row of `docs/repository-map.md`. Check:
   `task docs:check`.
 - [ ] 5.3 The PR body states the carried pin lines as `sed -n a,bp | wc -l` ranges and its adopter section: the cap

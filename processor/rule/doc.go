@@ -66,8 +66,8 @@
 //
 // # Firing and state
 //
-// A loaded rule fires through the package's unexported evaluation, which the
-// rule processor will call. It reads the rule's stored record for the key (an
+// A loaded rule fires through the package's unexported evaluation, which an
+// input of the rule processor calls; none exists yet. It reads the rule's stored record for the key (an
 // entity ID, or a message's key), decides from the match and the record
 // whether the rule entered, exited or kept matching, runs the list that
 // selects, and saves the record once, after the actions. The cooldown,
@@ -109,9 +109,18 @@
 //	    return err
 //	}
 //
-// Nothing in this package watches entities or reads messages yet: the rule
-// processor that does is not here, so no code outside tests calls the
-// evaluation. Load is where a rule source checks its rules before any of them
-// fires. An enabled cron rule is refused, as nothing yet fires one on its
-// schedule.
+// # The rule processor
+//
+// Register and RegisterWith register the rule processor, which builds a rule
+// pack from its configuration: it reads each rules file once, checks every
+// rule with Load, disabled ones included, and refuses what cannot run. Its
+// Start opens the RULE_STATE bucket, where the evaluation keeps its records
+// under `<pack ID>.<rule ID>.<entity key>`, and builds the executor that
+// runs actions; its collectors register on the component's metrics registry.
+// docs/configuration.md and docs/operations.md describe both.
+//
+// Nothing in this package watches entities or reads messages yet, so no code
+// outside tests calls the evaluation, and the processor refuses an input port
+// and every enabled rule. An enabled cron rule is refused too, as nothing yet
+// fires one on its schedule.
 package rule

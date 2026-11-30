@@ -17,6 +17,16 @@ in that list are unchanged; #141 stays open for spatial and temporal.
 (the predicate and its wording, named below). Its three sites are the ones Decision 1 names: `update_kv`'s load check
 on a literal bucket, its run after filling, and the rule processor's KV writer before it opens a bucket.
 
+**Amendment, 2026-11-30 (rule-core-08-processor, PR #812, #787).** The rule processor's `RULE_STATE` bucket is a
+catalog row: owner "rule processor", operational class, no lifecycle, written only by its owner, so `update_kv`
+refuses it and no rule can rewrite a cap or a cooldown. Q1 binds its read-then-save under Decision 2. The actions of a
+rule run between the evaluation's read of a record and its save, and `UpdateWithRetryRead` would, on a conflict, decide
+again from a newer record that the actions never saw, without running them, so the save would no longer describe what
+ran. The save is therefore a caller-fenced write, which Decision 2 names for this case: an `Update` at the revision
+read, or a `Create` when none was read. A record changed in the meantime is not written; the error is classified
+invalid (`errs.ErrRevisionMismatch`), never transient, so a redelivery does not run the actions again. This is the
+reason that Consequences asks a hand-rolled compare-and-set to give.
+
 Lines in this repository are cited on `main` at `9d1dd87` or on PR #93's branch at `3d66c91`
 (`claude/setup-04a-02-ingest-kernel`, change 2, not yet merged), which establishes the seam; design D15, D21 and D23
 and `entity_writes.go` were read at that head and are re-checked if they change before this record merges.

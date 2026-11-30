@@ -5,9 +5,10 @@ what the rule is evaluated for: an entity ID, or a message's key on the message 
 per rule and key. It also holds what the rule's cooldown, `fire_every_n_events` and action caps need, so they survive a
 restart.
 
-This page describes the evaluation as the code in this package runs it. The rule processor that supplies the bucket,
-the watch and the messages is not present; see [syntax.md](syntax.md) for the rule JSON and [actions.md](actions.md)
-for what each action does.
+This page describes the evaluation as the code in this package runs it. The rule processor opens the bucket the
+records live in, `RULE_STATE`; the inputs that would call the evaluation (messages, the entity watch, cron) are not
+present yet, so no record is written today. See [syntax.md](syntax.md) for the rule JSON and
+[actions.md](actions.md) for what each action does.
 
 ## Why track state
 
@@ -41,10 +42,16 @@ and which still matches runs `on_recovery`. See [Recovery](#recovery-at-bootstra
 
 ## The record
 
-One JSON record per rule and key, stored under the KV key `<rule ID>.<key>`. The rule ID is one KV literal token (no
-`.`), and the whole key must be a literal KV key, so no wildcard reaches the bucket. The code reads and writes it
-through `StateTracker`, over a KV bucket the caller opens. There is no per-record expiry: nothing in this package ages
-a record out. A record is removed only when `DeleteAllForEntity` deletes every rule's record for an entity.
+One JSON record per rule and key, stored in the `RULE_STATE` bucket under the KV key
+`<pack ID>.<rule ID>.<key>`. The **pack ID** is the `pack_id` of the rule pack's configuration, so two packs on one
+server never share a record, even when their rule IDs match. The pack ID and the rule ID are each one KV literal
+token (no `.`), and the whole key must be a literal KV key, so no wildcard reaches the bucket. The code reads and
+writes records through `StateTracker`, built for one pack.
+
+Only the rule processor writes `RULE_STATE`: the bucket is owned, so a rule's `update_kv` action refuses it, and a
+rule cannot rewrite a cap or a cooldown. There is no per-record expiry: nothing in this package ages a record out. A
+record is removed only when `DeleteAllForEntity` deletes the pack's records for an entity, and it never deletes
+another pack's. Removing the records of a rule that no longer exists is not done by anything yet.
 
 | Field | Meaning |
 | --- | --- |
@@ -161,9 +168,10 @@ A skip at the cap says so, three ways:
 - A warning is logged at every skip, naming the rule, the cap key, the key, the count and the cap.
 - The first skip for a rule, cap key and entity adds one statement to the entity: predicate `rule.action.capped`,
   object `<rule ID>:<cap key>`, written like an `add_triple` action. Another rule can match on it. The record notes it
-  in `reported_caps`, so later skips and restarts add none. The predicate must be declared by whoever composes the
-  rule engine. No statement is written, and the warning says why, when triple writes are off or the key is not an entity
-  ID. A write that fails is logged at Error, counted in `semengine_rule_action_failures_total` under
+  in `reported_caps`, so later skips and restarts add none. The `vocabulary` package declares the predicate
+  (`vocabulary.RuleActionCapped`) when it loads, so a program does nothing to enable it. No statement is written, and
+  the warning says why, when triple writes are off or the key is not an entity ID. A write that fails, a refused
+  one included, is logged at Error, counted in `semengine_rule_action_failures_total` under
   `action_type="cap_fact"`, and tried again at the next skip.
 
 ### When an action fails
@@ -196,8 +204,13 @@ A call saves nothing when a cooldown held it, when its revision was stale, and w
 failed read, a failed lifecycle lookup, a match that could not be answered); those return their error or their result
 and leave the stored record alone.
 
-Two evaluations of one key at the same time promise nothing beyond the last save winning; the caller evaluates a key
-one evaluation at a time.
+The save is fenced by the record's revision. It writes only if the record is still as the evaluation read it: an update
+at the revision read, or, when the evaluation found no record, a create. If another writer changed or created the
+record in the meantime, nothing is written and the error says the record changed; the other writer's record stands. The
+error is classified invalid, never transient, and does not retry: the actions have already run, so deciding again
+from the newer record would save something that no longer describes what ran, and a retried delivery would run the
+actions a second time. Another process evaluating the same pack, rule and key therefore fails loudly instead of
+overwriting. The caller still evaluates a key one evaluation at a time within a process.
 
 ## Recovery at bootstrap
 
@@ -243,11 +256,12 @@ held entry would never fire.
 
 ## Debugging a record
 
-The record is JSON under `<rule ID>.<key>` in the state bucket the rule processor was given. With the `nats` command:
+The record is JSON under `<pack ID>.<rule ID>.<key>` in `RULE_STATE`. With the `nats` command, for the pack
+`drone-operations`:
 
 ```bash
-nats kv get <bucket> "battery-low-alert.acme.logistics.robotics.fleet.drone.drone-007"
-nats kv ls <bucket> | grep battery-low-alert
+nats kv get RULE_STATE "drone-operations.battery-low-alert.acme.logistics.robotics.fleet.drone.drone-007"
+nats kv ls RULE_STATE | grep drone-operations.battery-low-alert
 ```
 
 ```json
@@ -268,7 +282,7 @@ nats kv ls <bucket> | grep battery-low-alert
 ## Limits
 
 - State is per rule and key. A rule has no memory shared across keys.
-- A rule cannot read another rule's record.
+- A rule cannot read another rule's record, or another pack's.
 - There is no way to edit a record by hand through this package.
 - The evaluation takes the key as given. A caller that keys each message by that message's own ID makes every
   evaluation a new key, so every-N above 1 never fires and the cooldown and caps never hold.

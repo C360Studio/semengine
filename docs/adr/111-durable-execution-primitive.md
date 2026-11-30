@@ -11,6 +11,12 @@ everything else is an owner question with options and costs. SemStreams facts ar
 SemStreams commit `8b99efe9`, cited `path:line`; SemEngine facts are on `main` at `522bf3a` or on PR #93's branch at
 `3d66c91` (cited `#93:path:line`). The inventory behind it is the claim's inventory file on PR #165.
 
+**Amendment, 2026-11-30 (rule-core-08-processor, PR #812, #787).** Question 2, where execution state lives, is
+answered for the rule processor's state: it is a bucket, `RULE_STATE`, one record per rule pack, rule and key, keyed
+`<pack ID>.<rule ID>.<entity key>`, owned by the rule processor (the amendment to ADR-110 gives its row and its save).
+Question 2 stays as ruled for every other execution kind. How the records of a removed rule or a finished unit are
+reclaimed stays with #24; the processor sets no expiry.
+
 ## Context
 
 SemEngine has two halves (#8, 2026-10-01, comment 5930151428): the live knowledge graph, and "the **durable-execution

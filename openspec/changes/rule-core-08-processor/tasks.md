@@ -72,11 +72,15 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `TestCapPredicateDeclared`, `TestCapReported` (refused write case).
   Done: 0a2be962; failing-first runs and mutation checks in `notes/4.2.md`; both pass in `task verify` at c6eaeb69
   (local, clean tree).
-- [ ] 4.3 Docs: `processor/rule/README.md`, `docs/configuration.md`, `docs/operations.md` rewritten from the pin to
+- [x] 4.3 Docs: `processor/rule/README.md`, `docs/configuration.md`, `docs/operations.md` rewritten from the pin to
   what exists; `processor/rule/docs/state-tracking.md` for D6-D8 (the key at `:44` and `:246`, the declared predicate
   at `:164-165`, the save at `:199`); `doc.go:112-116`; `service/doc.go:293`; `docs/repository-map.md:95`; ADR-110
   and ADR-111 amendment lines; ledger rows (`docs/admission-ledger.yaml:5305`, kvcatalog's, three doc rows). Check:
   `task docs:check`, `task ledger:diff -- processor/rule`.
+  Done: `task docs:check` (0 issues in 0 files), `task ledger:diff -- processor/rule` (exit 0; the ledger rows for
+  `processor/rule`, the graph row's `RULE_STATE` item, `vocabulary` and the three guides added), `task ledger:check`
+  and `task spec:check` pass (local). The guides are `processor/rule/README.md`,
+  `processor/rule/docs/configuration.md` and `operations.md`; the split plan's "ADRs and guidance" names those paths.
 - [ ] 4.4 Forwards, as comments: #788 (drain proof; message keys and ports admitted; unreadable metric; semteams'
   message-path tests; semboids needs PR 12's controls), #789 (entity rules admitted; semteams' two evaluator tests;
   PR 10's keys), #791 (semboids' controls), #68 and #196 (sites adopted). Check: comment URLs

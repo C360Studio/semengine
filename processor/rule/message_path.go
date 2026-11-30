@@ -2,6 +2,7 @@ package rule
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -120,15 +121,53 @@ func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecuto
 // for an unkeyed message, that such a message has no record: its cooldown,
 // fire_every_n_events and firing caps do not apply, and every match runs
 // on_enter. One report per loaded rule says so without flooding the log; a
-// rule loaded again reports again.
+// rule loaded again reports again. When the message that triggers the report
+// has an entity_id that is not a string, the line says so and names its JSON
+// kind, so the operator looks at the value's type rather than for a missing
+// field.
 func (r *Rule) reportUnkeyed(ctx context.Context, msg message.Message) {
 	if !r.unkeyedReported.CompareAndSwap(false, true) {
 		return
 	}
+	cause := "rule evaluated a message with no entity_id"
+	remedy := "send a core.json.v1 payload with an entity_id for per-entity state"
+	if kind, present := entityIDKind(msg); present {
+		cause = "rule evaluated a message whose entity_id is a JSON " + kind + ", not a string, so the message is unkeyed"
+		remedy = "send the entity_id as a string holding an entity ID for per-entity state"
+	}
 	slog.Default().WarnContext(ctx,
-		"rule evaluated a message with no entity_id: no record is read or saved for it, so its cooldown, "+
+		cause+": no record is read or saved for it, so its cooldown, "+
 			"fire_every_n_events and firing caps do not apply and every match runs on_enter",
 		slog.String("rule_id", r.def.ID),
 		slog.String("payload_type", payloadTypeLabel(msg)),
-		slog.String("remedy", "send a core.json.v1 payload with an entity_id for per-entity state"))
+		slog.String("remedy", remedy))
+}
+
+// entityIDKind returns the JSON kind of a core.json.v1 payload's entity_id
+// that is present and not a string, and whether there is one.
+func entityIDKind(msg message.Message) (string, bool) {
+	payload, ok := msg.Payload().(*message.GenericJSONPayload)
+	if !ok || payload == nil {
+		return "", false
+	}
+	value, present := payload.Data["entity_id"]
+	if !present {
+		return "", false
+	}
+	switch value.(type) {
+	case string:
+		return "", false
+	case nil:
+		return "null", true
+	case bool:
+		return "boolean", true
+	case json.Number, float64, int, int64:
+		return "number", true
+	case map[string]any:
+		return "object", true
+	case []any:
+		return "array", true
+	default:
+		return fmt.Sprintf("%T", value), true
+	}
 }

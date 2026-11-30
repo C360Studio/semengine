@@ -193,17 +193,41 @@ func TestMessageKey(t *testing.T) {
 	t.Run("anything else is unkeyed, with one Warn per rule", func(t *testing.T) {
 		log := captureWarnings(t)
 		p, recorder := startedMessageProcessor(t, levelRule("first", 3, ""), levelRule("second", 3, ""))
+
+		// An entity_id that is a number is unkeyed, and the one Warn it
+		// triggers names the value's type, not a missing field.
+		outcomes := receive(t, p, message.NewGenericJSON(map[string]any{"entity_id": 42, "level": 5}))
+		requireNoErrors(t, outcomes)
+		require.Equal(t, []actionRun{{"first", ""}, {"second", ""}}, recorder.take())
+		warned := map[string]int{}
+		for _, w := range log.take(t) {
+			require.Equal(t, "WARN", w.Level)
+			assert.Contains(t, w.Msg, "entity_id is a JSON number, not a string", "rule %s", w.RuleID)
+			assert.NotContains(t, w.Msg, "no entity_id", "rule %s", w.RuleID)
+			assert.Contains(t, w.Remedy, "as a string", "rule %s", w.RuleID)
+			warned[w.RuleID]++
+		}
+		require.Equal(t, map[string]int{"first": 1, "second": 1}, warned)
+
 		for _, payload := range []message.Payload{
 			&entityFieldPayload{EntityID: droneID(t), Level: 5},
 			message.NewGenericJSON(map[string]any{"level": 5}),
-			message.NewGenericJSON(map[string]any{"entity_id": 42, "level": 5}),
 		} {
 			outcomes := receive(t, p, payload)
 			requireNoErrors(t, outcomes)
 			require.Equal(t, []actionRun{{"first", ""}, {"second", ""}}, recorder.take(), "%T", payload)
 		}
 		require.Empty(t, ruleStateKeys(t, p))
-		require.Equal(t, map[string]int{"first": 1, "second": 1}, unkeyedWarnings(t, log))
+		require.Empty(t, unkeyedWarnings(t, log), "each rule warned once, for the first unkeyed message")
+	})
+
+	t.Run("a message with no entity_id is named as such", func(t *testing.T) {
+		log := captureWarnings(t)
+		p, _ := startedMessageProcessor(t, levelRule("first", 3, ""))
+		requireNoErrors(t, receive(t, p, message.NewGenericJSON(map[string]any{"level": 5})))
+		warnings := log.take(t)
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0].Msg, "a message with no entity_id")
 	})
 
 	for name, entityID := range map[string]string{

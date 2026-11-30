@@ -51,8 +51,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 - [x] 2.3 Admission, payload registry, decode and validate, the key, unkeyed evaluation without a record, routing
   (D2-D4). Premises: `component/dependencies.go:49`, `processor/graph-ingest/ingest.go:45-52`,
   `state_tracker.go:127`. Check: 2.2 passes; `task verify`.
-  Done: `processor/rule/message_path.go`, `config.go`, `processor.go`; choices in `notes/2.3.md`; `task verify` passed
-  on the clean tree at this commit.
+  Done: `processor/rule/message_path.go`, `config.go`, `processor.go`; choices in `notes/2.3.md`; `task verify` failed
+  at 9f5852a7 and passed on the clean tree at ee5f4b64 (`notes/2.3.md`, "Verify runs").
 
 ## 3. Unit B: lanes, settlement, consumer, drain
 

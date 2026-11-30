@@ -6,8 +6,8 @@ covers the nine built-in actions, `publish`, `add_triple`, `remove_triple`, `upd
 `reconcile_predicates`, `lifecycle_transition`, `lifecycle_complete` and `lifecycle_fail`, and how a product adds an
 action type of its own.
 
-The code that decides when a rule fires, the rule processor, is not in this package yet. What this guide describes
-is what one action does once its rule has fired.
+The rule processor builds the handler set and the action runner when it starts, but it has no input yet, so no rule
+fires in a running program. What this guide describes is what one action does once its rule has fired.
 
 ## Templates in an action
 
@@ -215,8 +215,7 @@ When a pack is refused, the error names the first action by rule ID, then list (
 given in. A rule ID given twice is refused.
 
 A handler set a product builds with `NewHandlers` holds no contracts, so `Load` refuses every
-`reconcile_predicates` action in it. Only the rule processor's own build, which is not in this package yet, gives a
-set its pack's contracts.
+`reconcile_predicates` action in it. Only the rule processor's own build gives a set its pack's contracts.
 
 When the rule fires, the action sends one reconcile of its group for the subject:
 
@@ -273,8 +272,8 @@ fails the action, and nothing is applied.
 
 These actions need lifecycle actions switched on for the handler set, `HandlerConfig{LifecycleActions: true}`, and
 a lifecycle manager to run through. With the switch off (the zero value), `Load` refuses every lifecycle action,
-saying the rule processor has no lifecycle manager. The rule processor, which is not in this package yet, sets the
-switch when a lifecycle manager is registered with it.
+saying the rule processor has no lifecycle manager. The rule processor sets the switch when a lifecycle manager is
+given to `RegisterWith` in `Extensions`.
 
 ## A product's action type
 

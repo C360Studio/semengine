@@ -66,7 +66,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
 - [x] 4.1 Metrics and status (D9). Premises: `metric/registry.go:29`; `fire.go:348-376`; `component/discovery.go:76`.
   Check: `TestMetricsTwoPacksOneRegistry`, `TestNoGlobalRegistration`, `TestDebugStatus`.
   Done: c6eaeb69; each failed first (`notes/4.1.md`) and passes in `task verify` at c6eaeb69 (local, clean tree);
-  four NATS-only mutation checks not run (permission refused).
+  the four NATS-only mutation checks, not run by the developer (permission refused), were run by the in-session
+  reviewer in a copy outside the tree, all detections (`notes/4.1.md`).
 - [x] 4.2 `vocabulary.RuleActionCapped` declared in `init`; `fire.go:100` uses it; tests stop declaring it (D8).
   Premises: `vocabulary/lifecycle.go:16-26`; `fire_test.go:783`; `evaluate_integration_test.go:427`. Check:
   `TestCapPredicateDeclared`, `TestCapReported` (refused write case).
@@ -81,10 +82,11 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `processor/rule`, the graph row's `RULE_STATE` item, `vocabulary` and the three guides added), `task ledger:check`
   and `task spec:check` pass (local). The guides are `processor/rule/README.md`,
   `processor/rule/docs/configuration.md` and `operations.md`; the split plan's "ADRs and guidance" names those paths.
-- [ ] 4.4 Forwards, as comments: #788 (drain proof; message keys and ports admitted; unreadable metric; semteams'
+- [x] 4.4 Forwards, as comments: #788 (drain proof; message keys and ports admitted; unreadable metric; semteams'
   message-path tests; semboids needs PR 12's controls), #789 (entity rules admitted; semteams' two evaluator tests;
   PR 10's keys), #791 (semboids' controls), #68 and #196 (sites adopted). Check: comment URLs
   in the PR body.
+  Done: #788 7277377203, #789 7277377715, #791 7277378326, #68 7277378736, #196 7277379214, listed in PR #812's body.
 
 ## 5. Land
 

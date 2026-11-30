@@ -5569,7 +5569,8 @@
     where the pin's sat under semstreams_ and registered once per process; DebugStatus is two counts. Shortcuts: every input port
     and every enabled rule is refused until PRs 9 and 10 admit them (shortcut notes in config.go and processor.go); a
     lifecycle condition with no manager reads nothing; two processors of one pack ID on one registry share one
-    active-rules series. Uncovered: the NATS-only mutation checks of notes/3.3.md and 4.1.md, not run. The cover
+    active-rules series. Uncovered: the five NATS-only mutation checks of notes/3.3.md, not run; those of
+    notes/4.1.md were run by the in-session reviewer, all detections. The cover
     floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go

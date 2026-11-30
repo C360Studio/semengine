@@ -5689,12 +5689,14 @@
     (TestSettlementByOutcome, TestSettleFailureDeclared, TestHelperAdmissionLimit, TestOwnerStopStopsLane,
     TestBusyLaneKeepsWaitingDelivery, TestTwoPacksOneSubject, TestStopFinishesHeldMessage,
     TestCoreDropsLoggedOnce), settle_test.go (TestDecide, TestLiveDeliveryLimit), processor_integration_test.go
-    (TestRuleProcessorLifecycleSuiteWithInputs, TestPublisherRoutesByPort's wildcard cases),
+    (TestRuleProcessorLifecycleSuiteWithInputs, TestFailedStartCleanupRetainsExactHandlesForLaterStop, the
+    lifecycle-suite failed-cleanup branch, TestPublisherRoutesByPort's wildcard cases),
     processor_metrics_integration_test.go (TestMessageMetrics), notification_integration_test.go
     (TestRuleEventNotification), stream_publish_integration_test.go (TestStreamPublishFailureSettlement),
     payload_projection_integration_test.go (TestTypedPayloadFieldsReachActions), and
-    internal/harness/contract/consumerpolicy_test.go's allowlist; notes/2.1.md to 4.6.md of change
-    rule-core-09-message-input record failing-first output, mutation checks and the choices the design left open
+    internal/harness/contract/consumerpolicy_test.go's allowlist; notes/2.1.md to 4.6.md, review-1.md and
+    review-2.md of change rule-core-09-message-input record failing-first output, mutation checks and the choices
+    the design left open
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;

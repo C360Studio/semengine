@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/lifecycletest"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -435,4 +438,69 @@ func TestRuleProcessorLifecycleSuiteWithInputs(t *testing.T) {
 		require.NoError(t, p.Stop(t.Context()))
 		assert.Empty(t, held(p))
 	})
+}
+
+// Requirement: lifecycle-suite/"Each ported component proves its
+// failed-cleanup branch". A deploy where a product action is slow and an input
+// stream does not exist yet: the first input, a nats one, is bound and accepts
+// a message whose action is held, while Start waits for the second input's
+// stream. Start's context ends there. Start fails, and its rollback cannot
+// finish the held action within its five-second bound, so Start reports both
+// failures and keeps exactly what it held when the action began: the
+// executor, the rule state, the message path and the core subscription, and
+// no consumer, as the stream was never found. Released, the action finishes
+// under a live run context, and a later Stop joins it, sees its record saved
+// and leaves nothing held.
+func TestFailedStartCleanupRetainsExactHandlesForLaterStop(t *testing.T) {
+	const coreSubject = "rule.core.events"
+	rig := newRig(t)
+	p := rig.build(t, testPackID, []map[string]any{
+		natsInput("core", coreSubject),
+		streamPort("late", "rule.late.events", map[string]any{"stream_name": "RULE_LATE"}),
+	}, nil, scriptRule("held", "hold", ""))
+	hold := newHold(t)
+	rig.script.on("hold", hold.do)
+
+	startCtx, endStart := context.WithCancel(t.Context())
+	defer endStart()
+	started := make(chan error, 1)
+	go func() { started <- p.Start(startCtx) }()
+
+	// held reads the subscription under the lock it is recorded under, after
+	// Subscribe returned, so the server has it, and the publish below travels
+	// on the processor's own connection after it.
+	_, err := probe.Await(t.Context(), func(context.Context) ([]string, error) { return held(p), nil },
+		func(names []string) bool {
+			return slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, "subscription ") })
+		})
+	require.NoError(t, err)
+	entity := droneID(t)
+	require.NoError(t, rig.client.Publish(t.Context(), coreSubject, wireMessage(t, levelFor(entity, 5))))
+	<-hold.entered
+	bound := held(p)
+	require.Len(t, bound, 4, "an executor, the rule state, the message path and a subscription: %v", bound)
+
+	// RULE_LATE never exists, and Start's wait for it gives up only after
+	// about fifty seconds of lookups, so the end of Start's context is what
+	// fails it.
+	endStart()
+	err = <-started
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled, "the startup failure")
+	assert.Contains(t, err.Error(), "input late: stream RULE_LATE", "the startup failure names its input")
+	assert.ErrorIs(t, err, context.DeadlineExceeded, "the rollback's failure, at its own bound")
+	assert.Contains(t, err.Error(), "drain the message path", "the rollback's failure names what it could not do")
+	assert.Equal(t, bound, held(p), "exactly what was held is kept for Stop")
+	assert.Equal(t, []actionRun{{"hold", entity}}, rig.script.recorded())
+
+	hold.free()
+	require.NoError(t, p.Stop(t.Context()))
+	// Stop returned nil after the held action returned.
+	require.NoError(t, hold.ctxErr, "the action's run context outlived the failed Start")
+	assert.Empty(t, held(p))
+	bucket, err := rig.js.KeyValue(t.Context(), graph.BucketRuleState)
+	require.NoError(t, err)
+	record, err := NewStateTracker(rig.client.NewKVStore(bucket), testPackID).Get(t.Context(), "held", entity)
+	require.NoError(t, err)
+	assert.True(t, record.IsMatching, "the record was saved")
 }

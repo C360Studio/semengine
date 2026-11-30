@@ -19,9 +19,10 @@ Track: `quick`. No spec Requirement is added and one capability changes: a scena
 
 - `Load` refuses a rule condition whose field starts with `$state.`, naming the rule, the source and
   `conditions[<i>]`, enabled or not.
-- With lifecycle actions off, `Load` refuses a condition or `when` whose field starts with `$entity.lifecycle.`,
-  naming the position and saying the rule processor has no lifecycle manager. With them on, `phase`, `terminal` and
-  `workflow` load; any other `$entity.lifecycle.` field is refused, as nothing ever fills it.
+- An `$entity.lifecycle.` field in a condition or action `when` requires lifecycle actions to be on.
+  In an otherwise valid entity rule, `Load` names the position and the missing lifecycle manager when they are off.
+  With them on, entity rules may read `phase`, `terminal` and `workflow`. Unknown lifecycle fields are refused.
+  Message rules continue to refuse all `$entity.` fields.
 - `processor/rule/docs/configuration.md` and `conditions.md` say so, replacing the sentence that such a condition is
   not refused.
 

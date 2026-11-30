@@ -281,6 +281,25 @@ func TestLoadRefuses(t *testing.T) {
 			cause:    `runs on messages, which have no entity, so the value "zone-$entity.id"`,
 		},
 		{
+			name: "a state field a guard is never given",
+			rule: `{"id": "r1", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},
+			  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+			  "while_true": [{"type": "publish", "subject": "a.b", "when": [
+			    {"field": "$state.max_iterations", "operator": "gte", "value": 1},
+			    {"field": "$state.last_transition", "operator": "eq", "value": "entered"}]}]}`,
+			position: "while_true[0].when[1]",
+			cause:    `"$state.last_transition"`,
+		},
+		{
+			name: "a state field a cron guard is never given",
+			rule: `{"id": "r1", "type": "cron", "enabled": false, "schedule": "@daily",
+			  "actions": [{"type": "publish", "subject": "a.b", "when": [
+			    {"field": "$state.iterations", "operator": "lt", "value": 3}]}]}`,
+			position:     "actions[0].when[0]",
+			cause:        `"$state.iterations"`,
+			disabledOnly: true,
+		},
+		{
 			name:         "a cron rule action of an unknown type",
 			rule:         `{"id": "r1", "type": "cron", "enabled": false, "schedule": "@daily", "actions": [{"type": "page_oncall"}]}`,
 			position:     "actions[0]",

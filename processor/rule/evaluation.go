@@ -134,8 +134,8 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 	// what is saved nor what later guards read.
 	handed := cloneRecord(next)
 	ec.State = &handed
-	fields["$state.iteration"] = handed.Iteration
-	fields["$state.max_iterations"] = handed.MaxIterations
+	fields[stateIterationField] = handed.Iteration
+	fields[stateMaxIterationsField] = handed.MaxIterations
 
 	fired := e.fire(ctx, r, kind, &next.FireState, ec, ev.now)
 	switch {

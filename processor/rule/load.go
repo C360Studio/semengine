@@ -265,6 +265,9 @@ func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, stri
 		if err := checkConditionField(decoded.When[i].Field); err != nil {
 			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 		}
+		if err := checkGuardState(decoded.When[i].Field); err != nil {
+			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
+		}
 		if def.Type == ruleTypeExpression {
 			if err := checkConditionPath(def.Entity.Pattern != "", decoded.When[i]); err != nil {
 				return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
@@ -279,6 +282,23 @@ func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, stri
 		return loadedAction{}, "", err
 	}
 	return loadedAction{Action: decoded, key: key}, "", nil
+}
+
+// The two $state. fields a guard is given, from the record the actions get.
+const (
+	stateIterationField     = "$state.iteration"
+	stateMaxIterationsField = "$state.max_iterations"
+)
+
+// checkGuardState refuses a `when` field under $state. other than the two a
+// guard is given: any other is never filled, so the guard would quietly never
+// hold.
+func checkGuardState(field string) error {
+	if !strings.HasPrefix(field, "$state.") || field == stateIterationField || field == stateMaxIterationsField {
+		return nil
+	}
+	return fmt.Errorf("the field %q is never filled for a guard, which reads only %s and %s",
+		field, stateIterationField, stateMaxIterationsField)
 }
 
 // sameCore reports whether a's four core fields say what decoded's do,

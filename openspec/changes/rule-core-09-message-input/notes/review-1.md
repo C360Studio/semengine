@@ -57,3 +57,23 @@ Tests:
 - Mutation checks (`GOFLAGS=-tags=integration task mutate:check`, 3 + 3 + 1 runs each), both detections: the flag not
   kept on the panic path, expected `delivery_integration_test.go:664`; every panic counted as attempted, expected
   `message_path_integration_test.go:320`.
+
+## Finding 3 (MEDIUM): the unkeyed text said every-N does not apply
+
+`docs/configuration.md`, the `reportUnkeyed` Warn and the `evaluateMessage` and `reportUnkeyed` comments now say what
+`design.md` D3 and `TestUnkeyedStoresNothing` show: a match runs `on_enter` every time and `on_exit` never;
+`fire_every_n_events` above 1 never fires, as each count starts fresh; a cooldown never holds; and no cap binds, the
+default cap of three included. `TestMessageKey/a message with no entity_id is named as such` now checks the Warn
+says so; with `message_path.go` at e680054d (the old text) as the mutant it failed at
+`message_path_integration_test.go:244` (`task mutate:check`, detection).
+
+## Finding 4 (MEDIUM): "arrival order" was stronger than the code
+
+`streamInput.accept` starts a helper goroutine per delivery, and the helper decodes and submits to the key's lane;
+the pool keeps submission order, so a later delivery's helper can submit first. `docs/configuration.md` and the
+`delivery.go` comment now promise only that messages of one key run one at a time, in the order they reach the
+key's queue, which is not promised to be the order they were published or delivered in. No behaviour changed and no
+test was added: the claim was narrowed, not a mechanism added.
+
+`design.md:288` ("their order is arrival order, not publish order") is looser than the code in the same way. It is
+approved, digest-locked text and is left as it is; the spec delta makes no order claim beyond "one at a time".

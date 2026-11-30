@@ -16,8 +16,10 @@ import (
 )
 
 // The keyed pool's shape: messages of one key are evaluated one at a time,
-// in arrival order, on one of ruleLanes lanes, each queueing laneQueueDepth
-// messages before a submit waits.
+// in the order they are submitted, on one of ruleLanes lanes, each queueing
+// laneQueueDepth messages before a submit waits. A jetstream delivery is
+// submitted by its own helper goroutine, so that order is not the order the
+// deliveries arrived or were published in.
 const (
 	ruleLanes      = 8
 	laneQueueDepth = 64

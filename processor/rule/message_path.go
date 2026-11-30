@@ -90,8 +90,8 @@ func messageKey(msg message.Message) (string, error) {
 // evaluated over its record, read before the actions and saved after them
 // (actionExecutor.evaluate). An unkeyed message is evaluated over a fresh
 // record that is neither read nor saved (actionExecutor.evaluateUnkeyed), and
-// each rule warns, the first time, that its gates and cap do not apply to it
-// (reportUnkeyed). A message whose entity_id is not an entity ID fails each
+// each rule warns, the first time, that nothing carries from one such
+// message to the next (reportUnkeyed). A message whose entity_id is not an entity ID fails each
 // rule's evaluation, classified invalid, before any action, with nothing read
 // or saved.
 func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecutor, states *StateTracker,
@@ -238,9 +238,10 @@ func payloadTypeLabel(msg message.Message) string {
 }
 
 // reportUnkeyed logs at Warn, the first time this loaded rule is evaluated
-// for an unkeyed message, that such a message has no record: its cooldown,
-// fire_every_n_events and firing caps do not apply, and every match runs
-// on_enter. One report per loaded rule says so without flooding the log; a
+// for an unkeyed message, that such a message has no record, so each match
+// is an entry: on_enter runs every time and on_exit never,
+// fire_every_n_events above 1 never fires, a cooldown never holds and no
+// firing cap binds. One report per loaded rule says so without flooding the log; a
 // rule loaded again reports again. When the message that triggers the report
 // has an entity_id that is not a string, the line says so and names its JSON
 // kind, so the operator looks at the value's type rather than for a missing
@@ -256,8 +257,8 @@ func (r *Rule) reportUnkeyed(ctx context.Context, msg message.Message) {
 		remedy = "send the entity_id as a string holding an entity ID for per-entity state"
 	}
 	slog.Default().WarnContext(ctx,
-		cause+": no record is read or saved for it, so its cooldown, "+
-			"fire_every_n_events and firing caps do not apply and every match runs on_enter",
+		cause+": no record is read or saved for it, so each match is an entry: on_enter runs every time and on_exit never, "+
+			"fire_every_n_events above 1 never fires, a cooldown never holds and no firing cap binds",
 		slog.String("rule_id", r.def.ID),
 		slog.String("payload_type", payloadTypeLabel(msg)),
 		slog.String("remedy", remedy))

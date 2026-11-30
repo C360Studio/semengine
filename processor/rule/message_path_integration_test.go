@@ -240,6 +240,9 @@ func TestMessageKey(t *testing.T) {
 		warnings := log.take(t)
 		require.Len(t, warnings, 1)
 		assert.Contains(t, warnings[0].Msg, "a message with no entity_id")
+		// What TestUnkeyedStoresNothing shows a rule does with no record.
+		assert.Contains(t, warnings[0].Msg, "on_enter runs every time and on_exit never")
+		assert.Contains(t, warnings[0].Msg, "fire_every_n_events above 1 never fires")
 	})
 
 	for name, entityID := range map[string]string{

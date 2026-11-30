@@ -90,10 +90,13 @@ because the processor does not watch entities yet, and so is an enabled message 
 **The message key.** A message is **keyed** when its payload is a `core.json.v1` (generic JSON) payload whose
 `entity_id` is a string holding an entity ID. A keyed message is evaluated against the record its rule keeps for
 that entity (see [state-tracking.md](state-tracking.md)), so cooldowns, `fire_every_n_events` and firing caps apply,
-and messages of one key are evaluated one at a time, in the order they arrive. Any other message is **unkeyed**: a
-typed payload (even one with an `entity_id` field), or a generic payload without a string `entity_id`. An unkeyed
-message is evaluated against a fresh record that is neither read nor saved, so no cooldown, `fire_every_n_events`
-or cap applies and every match runs `on_enter`; each rule logs this once, at Warn. An `entity_id` string that is not
+and messages of one key are evaluated one at a time. They take their turn in the order they reach the key's queue,
+which is not promised to be the order they were published or delivered in: each `jetstream` delivery is decoded and
+queued by its own goroutine, so a later delivery can be queued first. Any other message is **unkeyed**: a typed
+payload (even one with an `entity_id` field), or a generic payload without a string `entity_id`. An unkeyed message
+is evaluated against a fresh record that is neither read nor saved, so a match runs `on_enter` every time and
+`on_exit` never; `fire_every_n_events` above 1 never fires, as each count starts fresh, a cooldown never holds, and no
+cap binds, the default cap of three included. Each rule logs this once, at Warn. An `entity_id` string that is not
 an entity ID fails every rule before any action.
 
 **A `nats` input** is a core NATS subscription. Core NATS delivers a message at most once: a message sent while the

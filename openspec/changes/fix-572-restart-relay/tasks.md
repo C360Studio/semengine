@@ -4,8 +4,7 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 1. Approve
 
-- [ ] 1.1 OPEN-Q: the owner fills `Approved-by:`. Under hold-my-beer the judge rules instead with `Judged-by:` in
-  `proposal.md`.
+- [x] 1.1 The judge approved the proposal and recorded the digest in `proposal.md`.
 
 ## 2. Change
 

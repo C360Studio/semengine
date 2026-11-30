@@ -1,6 +1,7 @@
 # Proposal: fix-572-restart-relay
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:60006e5d1c16
 
 Track: `quick`. Test files only: no spec Requirement is added, no capability under `openspec/specs/` changes, and no
 production file changes. Closes #572.

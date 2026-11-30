@@ -146,9 +146,9 @@ core NATS message instead.
 ## The rule-event notification
 
 When the processor has an output port named `rule_events`, each rule evaluation that attempted an action (a
-**firing**), one whose action then panicked included, also sends one notification on that port's subject, through the same publisher as a publish action, so a
-`jetstream` port's notification is acknowledged by its stream. The notification is a JSON object with exactly these
-keys:
+**firing**), one whose action then panicked included, also sends one notification on that port's subject, through the
+same publisher as a publish action, so a `jetstream` port's notification is acknowledged by its stream. The
+notification is a JSON object with exactly these keys:
 
 | Key | Value |
 | --- | --- |

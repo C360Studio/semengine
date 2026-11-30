@@ -1,6 +1,7 @@
 # Proposal: fix-811-813-rule-load-conditions
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:f6bbacc81f46
 
 Track: `quick`. No spec Requirement is added and one capability changes: a scenario of `rule-definitions`'
 "Load returns a ready rule or refuses it" names the two new refusals. Closes #811. Closes #813.

@@ -20,7 +20,7 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 ## 2. Unit A: the fire function
 
-- [ ] 2.1 Tests first, each seen to fail first: `TestFireGates` (each row of D3's table), `TestCooldown` (two entities;
+- [x] 2.1 Tests first, each seen to fail first: `TestFireGates` (each row of D3's table), `TestCooldown` (two entities;
   a held entry; an exit not held; a replay of a held revision after the window fires;
   `expression_factory_test.go:364-407` rewritten without sleep), `TestFireEveryN`
   (`fire_every_n_events_test.go:1-107` per key; the Nth match in a row enters; the count carries across an exit; N = 1
@@ -29,12 +29,15 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   logged and counted as `cap_fact` at each skip), `TestFailedActionContinues` (pin
   `stateful_evaluator_test.go:1383-1420`, `action_failure_metrics_test.go`, product stand-ins),
   `TestWhenErrorIsFailure`, `TestDenyStopsList` (`:1337-1382`); actions decoded from JSON, product stand-in handlers in
-  a `NewHandlers` set.
-- [ ] 2.2 `FireState` embedded in `MatchState` (`state_tracker.go:28-54`): `FiredAt`, `MatchCount`,
-  `ActionIterations`, the reported cap keys; `TestStateTrackerRoundTrip` covers them.
-- [ ] 2.3 `fire` on the executor (design Fit, D3, D6-D8) over `run` (`executor.go:74`): cooldown, every-N, `when`
+  a `NewHandlers` set. Done at 17ccb834: each failed first against a stub `fire` (`notes/2.1.md`, "Seen to fail");
+  `TestWhenErrorIsFailure` uses `length_eq` and an unresolved token, as `gt` on text never fails (`notes/2.1.md`, "For
+  the architect").
+- [x] 2.2 `FireState` embedded in `MatchState` (`state_tracker.go:28-54`): `FiredAt`, `MatchCount`,
+  `ActionIterations`, the reported cap keys; `TestStateTrackerRoundTrip` covers them. Done at 17ccb834:
+  `ReportedCaps`; `TestStateTrackerRoundTrip` (integration) passes, a hand mutation fails it (`notes/2.1.md`).
+- [x] 2.3 `fire` on the executor (design Fit, D3, D6-D8) over `run` (`executor.go:74`): cooldown, every-N, `when`
   with the firing's context, cap, run, deny stop; the two counters through `metric.RegisterOrGet` on the given
-  registry, none without one; the fact through the executor's triple writer.
+  registry, none without one; the fact through the executor's triple writer. Done at 17ccb834 (`processor/rule/fire.go`).
 - [ ] 2.4 `task mutate:check` on the gate order, the cap comparison, the deny stop and the once-only fact; the generated
   check `TestFireModel` (D10) drives `fire` and the record step against a reference model written from D3 and the
   `rule-firing` requirements, seed and completed checks recorded, its assertions shown to run; results and reasons in

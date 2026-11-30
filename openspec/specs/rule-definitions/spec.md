@@ -58,6 +58,20 @@ skip a refused rule and continue.
   predicate, a refused regex pattern, or `rerun_on_recovery` with neither `on_enter` nor `on_recovery`
 - **THEN** `Load` fails naming the rule, the source and the cause, whether the rule is enabled or not
 
+#### Scenario: A condition that nothing fills is refused
+
+- **WHEN** a rule condition reads a `$state.` field, or a condition or action `when` reads an `$entity.lifecycle.`
+  field other than `phase`, `terminal` and `workflow`
+- **THEN** `Load` fails naming the rule, the source, the position and the field, whether the rule is enabled or not
+
+#### Scenario: Lifecycle fields need a lifecycle manager
+
+- **GIVEN** an otherwise valid expression rule with an `entity.pattern` whose condition or action `when` reads
+  `$entity.lifecycle.phase`
+- **WHEN** the handler set has lifecycle actions off
+- **THEN** `Load` fails naming the rule, the source, the position and the missing lifecycle manager
+- **AND** with lifecycle actions on, the same rule loads
+
 #### Scenario: An enabled cron rule is refused until timers exist
 
 - **WHEN** an enabled rule has `type: "cron"`

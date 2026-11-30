@@ -32,6 +32,10 @@ The evaluator reads each condition's field from one place, chosen by its name, i
 1. `$state.<name>`, `$prev.<field>` and `$entity.lifecycle.<name>` come from the state fields the caller passes:
    the rule's match state, previous values, and lifecycle values the caller resolved. They are never read from a
    triple or the message.
+   The rule processor fills `$prev.<field>` and `$entity.lifecycle.phase`, `.terminal` and `.workflow` (these only
+   when it has a lifecycle manager) for a rule's conditions and its actions' `when`, and `$state.iteration` and
+   `$state.max_iterations` for an action's `when` only. `Load` refuses a condition on any other of these fields,
+   since it would never hold.
 2. `$message.<path>` comes from the inbound message, walking nested objects along the dotted path
    (`$message.tool_args.command`).
 3. Any other name is a predicate. With an entity, the evaluator reads the first triple carrying that predicate; if

@@ -38,23 +38,28 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 - [x] 2.3 `fire` on the executor (design Fit, D3, D6-D8) over `run` (`executor.go:74`): cooldown, every-N, `when`
   with the firing's context, cap, run, deny stop; the two counters through `metric.RegisterOrGet` on the given
   registry, none without one; the fact through the executor's triple writer. Done at 17ccb834 (`processor/rule/fire.go`).
-- [ ] 2.4 `task mutate:check` on the gate order, the cap comparison, the deny stop and the once-only fact; the generated
+- [x] 2.4 `task mutate:check` on the gate order, the cap comparison, the deny stop and the once-only fact; the generated
   check `TestFireModel` (D10) drives `fire` and the record step against a reference model written from D3 and the
   `rule-firing` requirements, seed and completed checks recorded, its assertions shown to run; results and reasons in
-  `notes/2.1.md`.
+  `notes/2.1.md`. Done: `TestFireModel` at 17ccb834, and its sibling `TestRecordModel` for the record step at
+  54fdc5e8, each with named witnesses before the generated run; seeds, completed checks and detections in
+  `notes/2.1.md`, "Generated checks" and "Mutation checks".
 
 ## 3. Unit B: the evaluation's record step
 
-- [ ] 3.1 Tests first: `TestEvaluatorTransitions` (pin `stateful_rule_test.go:1-243`,
+- [x] 3.1 Tests first: `TestEvaluatorTransitions` (pin `stateful_rule_test.go:1-243`,
   `stateful_evaluator_test.go:18-168`, `:216-490`, `:525-1116`), `TestEvaluatorStaleRevision` (`:1117-1318`),
   `TestEvaluatorLifecycleLookup` (not found leaves the fields absent; any other error fails, nothing saved, no action
   reported run; the same bootstrap snapshot again recovers once), `TestHandlersGetRecordCopy`, an every-N-gated entry
   left unrecorded and a cooldown-held call saving nothing (D3); `TestLoadRefuses` gains a `when` its path can never
-  fill.
-- [ ] 3.2 The record step (D2, D3): revision guard with the admitted bootstrap exception, one match with `$prev.*` and
+  fill. Done at 6ffafd23 and 54fdc5e8: each seen to fail first against a stub (`notes/3.1.md`, "Seen to fail"), plus
+  `TestEvaluatorGatedCalls` for D3's two cases and a `TestNewActionExecutorRefuses` case for a counter registered
+  with other labels; the bootstrap reading of a rule with no recovery list is for the architect (`notes/3.1.md`).
+- [x] 3.2 The record step (D2, D3): revision guard with the admitted bootstrap exception, one match with `$prev.*` and
   lifecycle fields (`matches.go:91-119` takes them; the shortcut at `:97-100` goes), transition and kind, recovery, what
   a stopped call saves; previous values captured for every list's `when`. `loadAction` (`load.go:219-264`) applies the
-  path check to `when`.
+  path check to `when`. Done at 54fdc5e8 (`processor/rule/evaluation.go`) and 6ffafd23 (`load.go`; a negative
+  `cooldown` refused too); mutation detections in `notes/2.1.md`.
 
 ## 4. Unit C: the evaluation over the store
 

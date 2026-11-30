@@ -6,7 +6,9 @@
 refuses it with the rule, its source, the position and the cause. `DecodeDefinition` is the one strict decode;
 `Load` is the one load step, checking conditions, action guards and every action through the handler set
 `NewHandlers` builds. An action's JSON body is the action, and its firing-cap key is its `id` or a hash of that body.
+
 ## Requirements
+
 ### Requirement: A rule definition has one strict decode
 
 `DecodeDefinition(data, source)` SHALL decode one rule object, and every source of rules SHALL call it. It SHALL
@@ -261,4 +263,3 @@ rule type, enabled or not.
 - **WHEN** a rule's first while_true action has a `when` whose second guard reads `$state.last_transition`
 - **THEN** `Load` fails naming the rule, the source and `while_true[0].when[1]`
 - **AND** the test that verifies this is `TestLoadRefuses`
-

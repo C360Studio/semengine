@@ -315,6 +315,9 @@ func (cm *ComponentManager) initialize() error {
 	if len(failures) > 0 {
 		return errors.Join(failures...)
 	}
+	if err := checkUniqueRulePackIDs(records); err != nil {
+		return err
+	}
 
 	// The fixed start order: store providers by name, then the rest by name.
 	slices.SortFunc(records, func(a, b *componentRecord) int {
@@ -343,6 +346,28 @@ func (cm *ComponentManager) initialize() error {
 	}
 
 	cm.registry.SealComposition()
+	return nil
+}
+
+// checkUniqueRulePackIDs refuses two rule packs with one pack ID: they would
+// share rule-state records (cooldowns, firing counts, caps) and the
+// active-rules series, whether or not either declares projection contracts.
+// records are in instance-name order, so the refusal names the same pair on
+// every run.
+func checkUniqueRulePackIDs(records []*componentRecord) error {
+	instanceByPack := make(map[string]string)
+	for _, record := range records {
+		binder, ok := record.component.(ProjectionBinder)
+		if !ok {
+			continue
+		}
+		packID, _ := binder.ProjectionBindings()
+		if first, duplicate := instanceByPack[packID]; duplicate {
+			return fmt.Errorf("duplicate enabled rule pack_id %q: rule processor components %q and %q",
+				packID, first, record.name)
+		}
+		instanceByPack[packID] = record.name
+	}
 	return nil
 }
 

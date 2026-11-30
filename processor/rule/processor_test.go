@@ -557,3 +557,14 @@ func TestConstructionTripleWrites(t *testing.T) {
 	ids, _ := ruleIDs(p)
 	require.Equal(t, []string{"writes"}, ids)
 }
+
+// Requirement: rule-state/"The rule-state bucket is the rule engine's own",
+// scenario "A rule writes the state bucket". A rule whose update_kv action
+// names RULE_STATE is refused when the processor is built, naming the
+// bucket's owner, so no rule can rewrite a cap or a cooldown.
+func TestConstructionRefusesRuleStateWrite(t *testing.T) {
+	declareTestPredicates()
+	_, err := build(t, configJSON(t, map[string]any{"inline_rules": []any{rawRule(t, ruleWithAction("forges",
+		`{"type": "update_kv", "bucket": "RULE_STATE", "key": "test-pack.steer.k", "payload": {"match_count": 0}}`))}}))
+	requireRefusal(t, err, `"forges"`, `"RULE_STATE"`, "rule processor")
+}

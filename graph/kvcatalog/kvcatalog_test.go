@@ -103,7 +103,7 @@ func TestKVCatalog_EveryRowValidates(t *testing.T) {
 		assert.False(t, seen[spec.Name], "catalog row %q must be declared exactly once", spec.Name)
 		seen[spec.Name] = true
 	}
-	assert.Len(t, seen, 18, "the catalog carries the 18 framework-guaranteed buckets")
+	assert.Len(t, seen, 19, "the catalog carries the 19 framework-guaranteed buckets")
 }
 
 // TestKVCatalog_DeclaredPolicies pins the per-bucket policy decisions (history
@@ -129,6 +129,15 @@ func TestKVCatalog_DeclaredPolicies(t *testing.T) {
 
 	// GRAPH_STATUS keeps its readiness replay depth.
 	assert.Equal(t, uint8(3), spec(graph.BucketGraphStatus).History)
+
+	// The rule processor's state is operational state only it writes and the
+	// rule processor creates; one version per record, since a record is read
+	// and saved whole.
+	ruleState := spec(graph.BucketRuleState)
+	assert.Equal(t, "rule processor", ruleState.Owner)
+	assert.Equal(t, natsclient.ClassOperational, ruleState.Class)
+	assert.Equal(t, natsclient.PostureOwnerCreates, ruleState.Posture)
+	assert.Equal(t, uint8(1), ruleState.History)
 
 	// The shared runtime configuration bucket is catalogued for BOTH guarantees.
 	// Owner-only by owner ruling: once identity correctness state shares a bucket,
@@ -190,6 +199,8 @@ func TestCheckGenericWrite(t *testing.T) {
 		// every reader of the operational plane.
 		{"GRAPH_STATUS", "readiness producers", "its writes belong to graph-index/graph-embedding/graph-ingest/rule"},
 		{"STORAGE_REPORT", "storage inventory collector", "its writes belong to storage inventory collector"},
+		// A rule that rewrote this bucket could reset its own cap or cooldown.
+		{"RULE_STATE", "rule processor", "its writes belong to rule processor"},
 		// A member of the configuration family holds the create-once platform
 		// identity record: a generic write could forge the authority the next
 		// boot adopts. It is no graph state, so no graph remedy is offered.

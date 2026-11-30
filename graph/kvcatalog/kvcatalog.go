@@ -192,6 +192,13 @@ var catalog = func() []natsclient.BucketSpec {
 		graphStatus,
 		storageReport,
 		semengineConfig,
+
+		// The rule processor's state: one record per rule pack, rule and key. Owner-only, so no
+		// rule's update_kv can rewrite a cap or a cooldown; no lifecycle, so a restart keeps
+		// every record. A record is read and saved whole, so one version is kept.
+		owned(graph.BucketRuleState, "rule processor",
+			"Rule state: each rule's match and firing state per rule pack, rule and key",
+			natsclient.ClassOperational),
 	}
 }()
 

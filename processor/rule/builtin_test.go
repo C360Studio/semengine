@@ -153,6 +153,7 @@ func TestBuiltinCheck(t *testing.T) {
 		{"GRAPH_INGEST_APPLIED_SEQ", "graph-ingest"},
 		{"GRAPH_STATUS", "readiness producers"},
 		{"semengine_config_acme_dep", "config.Manager"},
+		{"RULE_STATE", "rule processor"},
 	}
 	for _, tc := range kvBuckets {
 		for _, key := range []string{"plan-1", "platform_identity", "rules.forged"} {

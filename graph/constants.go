@@ -84,4 +84,11 @@ const (
 	// catalog descriptor declares no-lifecycle retention like the rest of the
 	// graph. Its bounded History is the restart-surviving growth series.
 	BucketStorageReport = "STORAGE_REPORT"
+
+	// BucketRuleState holds the rule processor's stored state: one record per
+	// rule pack, rule and evaluated key, saying whether the rule matched and
+	// what its cooldown, counts and caps have seen. Only the rule processor
+	// writes it, so no rule's update_kv action can rewrite a cap or a
+	// cooldown, and nothing expires it, so a restart keeps every record.
+	BucketRuleState = "RULE_STATE"
 )

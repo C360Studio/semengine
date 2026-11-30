@@ -57,13 +57,14 @@ D9), the attempt's counts and stamp lost with the save (D6). An evaluation that 
 lookup, F8, or a match error) changes nothing and its result says no action ran, so that rule evaluated again on the
 same admitted snapshot recovers once. One snapshot drives several rules (pin `message_handler.go:263`, `:325-336`), so
 snapshot admission stays once per entity key and pass, and a retry evaluates only the failed rule: PR 10's watcher
-retries that rule alone on the admitted snapshot, within its original dispatch, only when the error is classified
-transient, paced and bounded (a retry before the effect only for a typed transient result, ADR-111 D3). A sibling rule
-that already attempted an effect stays consumed for the pass, including if its post-action save failed; the evaluator
-needs no pass ledger. Any other failure, such as a token that cannot resolve, is logged once and that rule sees the key
-as live, so its recovery waits for the next restart, as it does under a caller that never retries. Forwarded to #789
-with its proof: two opted-in rules A and B hold saved matches for one entity at revision 7; at bootstrap A publishes,
-B's first lookup fails transiently and its second succeeds, and A and B each publish exactly once. One match with
+retries that rule alone on the admitted snapshot (it can do so within its original dispatch), only when the error is
+classified transient, paced and bounded (a retry before the effect only for a typed transient result, ADR-111 D3). A
+sibling rule that already attempted an effect stays consumed for the pass, including if its post-action save failed; the
+evaluator needs no pass ledger. Any other failure, such as a token that cannot resolve, is logged once and that rule
+sees the key as live, so its recovery waits for the next restart, as it does under a caller that never retries.
+Forwarded to #789 with its proof: two opted-in rules A and B hold saved matches for one entity at revision 7; at
+bootstrap A publishes, B's first lookup fails transiently and its second succeeds, and A and B each publish exactly
+once. One match with
 `$prev.*` and `$entity.lifecycle.*` filled (pin `:276-283`; F1). A lifecycle lookup that fails other than
 `lifecycle.ErrEntityNotFound` or `ErrEntityNotLifecycleManaged` fails the evaluation, nothing run or saved (F8). Kind:
 entered is entry, exited is exit, matching with no change is while_true; at bootstrap a saved match that still matches,

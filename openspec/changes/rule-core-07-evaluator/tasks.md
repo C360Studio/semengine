@@ -87,10 +87,10 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
   declare it; no every-N gate of its own); #789 (the fence, with overlapping deliveries and revision-0 deletions, and
   ruling item 4; no every-N gate of its own; bootstrap set is the admission: the watcher admits at most one bootstrap
   snapshot per entity key and pass, hands later deliveries over as live, retries only a rule whose evaluation failed
-  with no action run, alone on that admitted snapshot within its original dispatch, only when the error is classified
-  transient, paced and bounded, while a sibling that already attempted an effect stays consumed for the pass, its
-  post-action save failed included; it states the SHALL in its spec delta and proves it with two rules A and B saved
-  matching at revision 7, B's first lookup failing transiently and its second succeeding, A and B each publishing
+  with no action run, alone on that admitted snapshot (it can do so within its original dispatch), only when the error
+  is classified transient, paced and bounded, while a sibling that already attempted an effect stays consumed for the
+  pass, its post-action save failed included; it states the SHALL in its spec delta and proves it with two rules A and B
+  saved matching at revision 7, B's first lookup failing transiently and its second succeeding, A and B each publishing
   exactly once; the lane if `UpdateWatchBuckets` lands first); #790, #791 (the lane, if first, and item 4 for it).
 
 ## 6. Land

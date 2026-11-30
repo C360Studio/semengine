@@ -24,3 +24,17 @@ entities: `Load` SHALL refuse the same for `$message.`. The refusal names the ru
 - **WHEN** a rule with an `entity.pattern` has an on_enter action whose `when` reads `$message.x`
 - **THEN** `Load` fails naming the rule, the source and `on_enter[0].when[0]`
 - **AND** the test that verifies this is `TestLoadRefuses`
+
+## ADDED Requirements
+
+### Requirement: Load refuses a guard on a state field no evaluation fills
+
+A guard is given only `$state.iteration` and `$state.max_iterations`. `Load` SHALL refuse an action `when` whose field
+starts with `$state.` and is neither, naming the rule, the source and the position `<list>[<j>].when[<i>]`, for every
+rule type, enabled or not.
+
+#### Scenario: A guard on the last transition
+
+- **WHEN** a rule has an on_enter action whose `when` reads `$state.last_transition`
+- **THEN** `Load` fails naming the rule, the source and `on_enter[0].when[0]`
+- **AND** the test that verifies this is `TestLoadRefuses`

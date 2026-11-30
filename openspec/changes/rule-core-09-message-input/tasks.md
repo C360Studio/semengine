@@ -154,13 +154,14 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   (`docs/admission-ledger.yaml:5314`). Check: `task docs:check`, `task ledger:diff -- processor/rule`.
   Done: the guides, README, `doc.go`, `docs/repository-map.md`'s row and the ledger rows; `task docs:check` 0
   issues, `task ledger:diff -- processor/rule` exit 0 (`notes/4.4.md`).
-- [ ] 4.5 Forwards, as comments: #789 (PR 4's four semteams action test files and PR 5's `update_kv` end-to-end test
+- [x] 4.5 Forwards, as comments: #789 (PR 4's four semteams action test files and PR 5's `update_kv` end-to-end test
   need entity input; the message key's unkeyed rule; the drain shape), #791 (semboids' runtime controls). Check:
   comment URLs in the PR body.
   Posted and read back: #789 comment 7289269760, #791 comment 7289272108 (`notes/4.5.md`). Left unticked until the
   PR body carries the URLs.
+  Done: #789 issuecomment-7289269760, #791 issuecomment-7289272108, both in the PR #816 body.
 
-- [ ] 4.6 #814 (`design.md` D11): a publish subject matched token-wise against each `jetstream` output port's subjects
+- [x] 4.6 #814 (`design.md` D11): a publish subject matched token-wise against each `jetstream` output port's subjects
   goes to the stream, acknowledged. Settlement of the input: A matching publish waits for the stream acknowledgement. A
   publish error is a classified transient action failure and counts as an attempted action. The publisher does not fall
   back to core NATS. The processor does not request redelivery of the input for that failure. D6 decides the input
@@ -171,9 +172,8 @@ C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and ar
   `agent.task.coordinator` fails classified transient, not sent as core NATS). Premises: `publisher.go:36-66`,
   `internal/flowgraph/flowgraph.go:412`, `docs/configuration.md:77-80` (rewritten to the new routing). Check: each test
   failed first, then passes; `task verify`; `Closes #814` in the PR body.
-  Done on the branch: `publisher.go` matches with `flowgraph.SubjectCovers` at b4d2cc2e; both tests failed first,
-  then pass; four mutation checks, all detections (`notes/4.6.md`). Left unticked until the PR body says
-  `Closes #814`.
+  Done: both tests failed first, then pass (`notes/4.6.md`); matching is token by token in `publisher.go` since
+  6302e6bc, where `task verify` passed; `Closes #814` in the PR #816 body.
 
 ## 5. Land
 

@@ -38,9 +38,9 @@ Approving accepts the recommended option of each decision unless you name anothe
   keys; semteams' entity-watch setting is refused until entity watching lands.
 - **Disabled rules are kept but never evaluated (recommended).** Evaluating one would run its exit actions.
 - **The rule-state bucket becomes the rule engine's own (recommended).** It never expires; no rule's key-value action
-  can write it. Your ruling on such buckets asks for the shared retry on a read-then-write. A retry would run the
-  rule's actions again, so the save writes only if the record is unchanged since it was read, else reports it without
-  retrying. The other ways let rules rewrite their own caps, or waive that ruling here.
+  can write it. Your ruling on such buckets asks for the shared retry on a read-then-write. A retry would save from a
+  newer record the actions never saw, so the record would no longer say what ran; the save writes only if the record is
+  unchanged since it was read, else reports it without retrying. The other ways let rules rewrite caps, or waive it.
 - **Each rule pack keeps its own records (recommended).** Two packs on one server with one rule ID no longer share
   cooldowns or caps. The other way keeps one shared store and documents the risk.
 - **The capped-action statement is declared by the framework (recommended)**, beside the lifecycle statements, not by

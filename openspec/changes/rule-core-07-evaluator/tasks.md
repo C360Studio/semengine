@@ -7,7 +7,6 @@ Gates per code task: `task verify` on a clean tree. Pin paths are SemStreams `8b
 
 - [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under hold-my-beer
   a judge writes `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 - [x] 1.2 A cross-provider judge answers, before any code, "Are one fire function that takes the list's kind and its
   `FireState`, gates held entries without recording them, never holds exits or recovery, a record saved after the
   actions with a bounded detached save, a never-resetting cap whose first skip writes a `rule.action.capped` triple,

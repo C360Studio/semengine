@@ -1,6 +1,7 @@
 # Proposal: rule-core-07-evaluator
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:d7812fb25954
 
 Track: `design`. Split plan PR 7. Changes `rule-state`, `rule-definitions`; adds `rule-firing`. Closes #25, #28, #702.
 

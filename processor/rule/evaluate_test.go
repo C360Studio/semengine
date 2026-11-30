@@ -19,19 +19,25 @@ import (
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/lifecycle"
 )
 
 // memoryBucket is an in-memory RULE_STATE bucket behind a real
-// natsclient.KVStore, for the state tracker's Get and Put. Any other method
-// panics through the nil embedded interface, which fails the test: the
-// evaluation must call nothing else. Safe for concurrent use.
+// natsclient.KVStore, for the state tracker's Get, Create, Update and Put. A
+// key's revision is the bucket's write count when it was last written, as a
+// stream sequence is. Create of a key that exists and Update at a revision
+// that is not the key's fail with jetstream.ErrKeyExists, as natsclient reads
+// a JetStream conflict. Any other method panics through the nil embedded
+// interface, which fails the test: the evaluation must call nothing else.
+// Safe for concurrent use.
 type memoryBucket struct {
 	jetstream.KeyValue
 
-	mu       sync.Mutex
-	values   map[string][]byte
-	revision uint64
+	mu        sync.Mutex
+	values    map[string][]byte
+	revisions map[string]uint64
+	revision  uint64
 }
 
 type memoryEntry struct {
@@ -50,24 +56,51 @@ func (b *memoryBucket) Get(_ context.Context, key string) (jetstream.KeyValueEnt
 	if !ok {
 		return nil, jetstream.ErrKeyNotFound
 	}
-	return memoryEntry{value: slices.Clone(value), revision: b.revision}, nil
+	return memoryEntry{value: slices.Clone(value), revision: b.revisions[key]}, nil
+}
+
+// write stores value at key; b.mu is held.
+func (b *memoryBucket) write(key string, value []byte) uint64 {
+	b.revision++
+	b.values[key] = slices.Clone(value)
+	b.revisions[key] = b.revision
+	return b.revision
 }
 
 func (b *memoryBucket) Put(_ context.Context, key string, value []byte) (uint64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.revision++
-	b.values[key] = slices.Clone(value)
-	return b.revision, nil
+	return b.write(key, value), nil
 }
 
-// newMemoryStates returns a StateTracker over a new memoryBucket.
-// natsclient.NewClient does not dial.
+func (b *memoryBucket) Create(_ context.Context, key string, value []byte, _ ...jetstream.KVCreateOpt) (uint64, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.values[key]; ok {
+		return 0, jetstream.ErrKeyExists
+	}
+	return b.write(key, value), nil
+}
+
+// Update writes value only when revision is the key's, 0 for a key never
+// written, as a JetStream update at an expected last subject sequence does.
+func (b *memoryBucket) Update(_ context.Context, key string, value []byte, revision uint64) (uint64, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.revisions[key] != revision {
+		return 0, jetstream.ErrKeyExists
+	}
+	return b.write(key, value), nil
+}
+
+// newMemoryStates returns a StateTracker of pack testPackID over a new
+// memoryBucket. natsclient.NewClient does not dial.
 func newMemoryStates(t *testing.T) *StateTracker {
 	t.Helper()
 	client, err := natsclient.NewClient("")
 	require.NoError(t, err)
-	return NewStateTracker(client.NewKVStore(&memoryBucket{values: map[string][]byte{}}))
+	return NewStateTracker(client.NewKVStore(&memoryBucket{values: map[string][]byte{}, revisions: map[string]uint64{}}),
+		testPackID)
 }
 
 // semboidsMessage is the message fields semboids' zone sensor sends for a
@@ -226,4 +259,101 @@ func TestEvaluatorConcurrentKeys(t *testing.T) {
 	}
 	capped := f.counter(t, cappedTotal, map[string]string{"rule_id": "concurrent", "action_type": probeType})
 	assert.InDelta(t, len(keys), capped, 0, "each key's second entry skipped once at the cap")
+}
+
+// interleaveHandler runs hook, when set, each time one of its actions runs.
+type interleaveHandler struct {
+	hook func(ctx context.Context)
+}
+
+func (h *interleaveHandler) Check(Action) error { return nil }
+
+func (h *interleaveHandler) Run(ctx context.Context, _ Action, _ *ExecutionContext, _ Outputs) error {
+	if h.hook != nil {
+		h.hook(ctx)
+	}
+	return nil
+}
+
+// interleavedRule matches while test.status.level is 2 or more, with one
+// interleave action on entry and one on exit.
+const interleavedRule = `{"id": "raced", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},
+  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}],
+  "on_enter": [{"type": "test_interleave", "id": "enter", "max_iterations": 0}],
+  "on_exit": [{"type": "test_interleave", "id": "exit", "max_iterations": 0}]}`
+
+// Requirement: rule-state/"A save does not overwrite a record changed since it
+// was read", scenario "Another writer saved first", over the in-memory bucket
+// (the same scenario on NATS is TestStateTrackerRefusesChangedRecord). Two
+// processes of one pack, each with its own executor and state tracker over
+// one bucket: the second evaluates the key while the first one's action runs,
+// between the first one's read and its save.
+func TestEvaluationRefusesChangedRecord(t *testing.T) {
+	declareTestPredicates()
+	process := func(bucket *memoryBucket) (*interleaveHandler, testExecutor, *StateTracker, *Rule) {
+		h := &interleaveHandler{}
+		handlers, err := NewHandlers(map[string]ActionHandler{"test_interleave": h}, HandlerConfig{})
+		require.NoError(t, err)
+		client, err := natsclient.NewClient("")
+		require.NoError(t, err)
+		def, err := DecodeDefinition([]byte(interleavedRule), decodeSource)
+		require.NoError(t, err)
+		r, err := Load(def, decodeSource, handlers)
+		require.NoError(t, err)
+		return h, newTestExecutor(t, handlers), NewStateTracker(client.NewKVStore(bucket), testPackID), r
+	}
+	key := semanticDrone(t, "r01")
+	stored := testPackID + ".raced." + key
+	level := func(l int, rev uint64) evaluation {
+		return evaluation{key: key, revision: rev, now: at(time.Duration(rev) * time.Second),
+			entity: entityWith(key, message.Triple{Predicate: conditionPredicate, Object: l})}
+	}
+	for _, tc := range []struct {
+		name   string
+		before []int // levels evaluated by the first process, one revision each, before the race
+		level  int   // the level both processes evaluate in the race
+	}{
+		{name: "nothing was read, so the save is a create", level: 3},
+		{name: "a record was read, so the save is at its revision", before: []int{3}, level: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bucket := &memoryBucket{values: map[string][]byte{}, revisions: map[string]uint64{}}
+			firstHook, first, firstStates, firstRule := process(bucket)
+			_, second, secondStates, secondRule := process(bucket)
+			for i, l := range tc.before {
+				_, err := first.evaluate(t.Context(), firstStates, firstRule, level(l, uint64(i+1)))
+				require.NoError(t, err)
+			}
+			rev := uint64(len(tc.before) + 1)
+
+			var secondSaved *MatchState
+			var afterSecond uint64
+			firstHook.hook = func(ctx context.Context) {
+				got, err := second.evaluate(ctx, secondStates, secondRule, level(tc.level, rev+1))
+				require.NoError(t, err)
+				secondSaved = got.save
+				bucket.mu.Lock()
+				afterSecond = bucket.revisions[stored]
+				bucket.mu.Unlock()
+			}
+			got, err := first.evaluate(t.Context(), firstStates, firstRule, level(tc.level, rev))
+
+			require.Error(t, err)
+			require.True(t, got.fired.attempted(), "the first process's action ran before its save")
+			assert.ErrorIs(t, err, errs.ErrRevisionMismatch)
+			assert.True(t, natsclient.IsKVConflictError(err), "IsKVConflictError(%v)", err)
+			assert.True(t, errs.IsInvalid(err), "classified invalid: %v", err)
+			assert.False(t, errs.IsTransient(err), "never transient, so no redelivery runs the actions again: %v", err)
+			assert.ErrorContains(t, err, `"raced"`)
+
+			require.NotNil(t, secondSaved, "the second process saved a record")
+			bucket.mu.Lock()
+			afterFirst := bucket.revisions[stored]
+			bucket.mu.Unlock()
+			assert.Equal(t, afterSecond, afterFirst, "the first save wrote nothing")
+			record, err := firstStates.Get(t.Context(), "raced", key)
+			require.NoError(t, err)
+			assert.Equal(t, *secondSaved, record, "the stored record is the second process's")
+		})
+	}
 }

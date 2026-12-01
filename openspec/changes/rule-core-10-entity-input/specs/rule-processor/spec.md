@@ -144,14 +144,53 @@ does not appear, `Start` SHALL fail, classified transient, and hold nothing.
 ### Requirement: An entity update reaches every matching entity rule
 
 For each entry, every enabled entity rule whose pattern matches the key SHALL be evaluated on that key's lane, under
-the run context, over the entity read at evaluation time and the revision read. A put whose read finds no entity
-SHALL evaluate nothing.
+the run context, over the entity read at evaluation time when its read revision equals its delivered revision. A put
+whose read finds no entity, or a newer revision, SHALL evaluate nothing.
 
 #### Scenario: A write fires a rule
 
 - **WHEN** an entity matching a rule's pattern and conditions is written
 - **THEN** the rule's `on_enter` runs once
 - **AND** the test that verifies this is `TestEntityRuleFiresOnEntityWrite`
+
+### Requirement: A put evaluates only its delivered revision
+
+The processor SHALL hold to this: A put may evaluate a value only when its read revision equals the delivered
+revision selected for that job (the greatest folded delivery for debounce). If the read is newer, the put is
+superseded. Its job must not apply the newer value ahead of an intervening tombstone.
+
+#### Scenario: A delete and recreate behind a held lane
+
+- **WHEN** a lane is held and put, delete and recreate deliveries of one key arrive in order, including a detached
+  debounce batch
+- **THEN** the old saved match exits once, the recreated match enters once, the recreated record survives, and
+  bootstrap completion waits for the admitted recovery to settle
+- **AND** the test that verifies this is `TestPutDeleteRecreateOrder`
+
+### Requirement: Bootstrap recovery follows its key
+
+The processor SHALL hold to this: A pending bootstrap recovery follows the key to the first evaluable value of the
+same incarnation, or ends at its tombstone. Keep that replay work outstanding until either outcome or a declared
+terminal failure.
+
+#### Scenario: A superseded replay put
+
+- **WHEN** a replayed put is superseded by a newer read before its recovery runs
+- **THEN** the recovery runs on the first evaluable value of the same incarnation, or ends at its tombstone, and
+  bootstrap completion waits for it
+- **AND** the test that verifies this is `TestPutDeleteRecreateOrder`
+
+### Requirement: A delete applies before a recreated entity
+
+The processor SHALL hold to this: Apply a delete before evaluating a recreated entity. A superseded debounce batch
+must not submit stale work after the same key's delete. Each delivered revision reaches a terminal outcome once. A
+key-scoped completion may cover several folded revisions after the work they represent is terminal.
+
+#### Scenario: Recreate after delete
+
+- **WHEN** a saved match's entity is deleted and recreated while its lane is busy
+- **THEN** the delete's cleanup runs before the recreated entity is evaluated, and the recreated record survives
+- **AND** the test that verifies this is `TestPutDeleteRecreateOrder`
 
 ### Requirement: Every entity entry is completed once
 
@@ -180,8 +219,8 @@ replay; that is not promised.
 
 ### Requirement: A transient failure is retried alone
 
-A rule whose evaluation failed transiently with no action attempted, or whose entity read failed transiently, SHALL
-be evaluated again alone on the same snapshot: at most three attempts, one then two seconds apart, then counted
+A rule whose evaluation failed transiently with no action attempted SHALL be evaluated again alone on the same
+snapshot: at most three attempts, one then two seconds apart, then counted
 `exhausted`. No retry SHALL start once input has stopped. A rule that attempted an action SHALL NOT be evaluated
 again for that snapshot. A failure not classified transient SHALL NOT be retried.
 
@@ -203,6 +242,18 @@ again for that snapshot. A failure not classified transient SHALL NOT be retried
 - **WHEN** a rule's lookup fails transiently and `Stop` begins before its second attempt
 - **THEN** no second attempt runs, the failure is counted `exhausted`, and the rule's record is unchanged
 - **AND** the test that verifies this is `TestNoRetryAfterStop`
+
+### Requirement: A transient read is retried before any rule acts
+
+The processor SHALL hold to this: Retry a transient Get before any rule acts. The first successful read supplies the
+snapshot. Once acquired, keep that snapshot fixed for per-rule evaluation retries. Apply D7's attempt limits and
+intake-stop rule.
+
+#### Scenario: A read that fails once
+
+- **WHEN** the job's first read of an entity fails transiently and its second succeeds
+- **THEN** no rule acts before the second read, and every per-rule retry evaluates that second read's snapshot
+- **AND** the test that verifies this is `TestBootstrapRetryPublishesOnce`
 
 ### Requirement: A deleted entity exits and loses its records
 
@@ -243,6 +294,18 @@ reason, while any holds.
 - **THEN** the other entity's rule fires, Health names the damaged entity, and after a valid write of it Health is
   healthy and its rule fires
 - **AND** the test that verifies this is `TestDamagedEntitySkippedAndCleared`
+
+### Requirement: A failed read keeps known damage
+
+The processor SHALL hold to this: Completing a terminal read failure advances the delivery watermark while preserving
+known damage. Clear damage only on evidence of a higher valid decoded value or a higher delivered tombstone.
+
+#### Scenario: Damage, then an exhausted read
+
+- **WHEN** an entity is damaged, a later delivery's Get is exhausted, and then a valid write or a deletion arrives
+- **THEN** Health names the damaged key through the failed read, and clears it only after the valid write or the
+  deletion
+- **AND** the test that verifies this is `TestFailedReadKeepsDamage`
 
 ### Requirement: Each pack publishes its own readiness
 

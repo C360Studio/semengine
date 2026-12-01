@@ -43,8 +43,8 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
 - (e) No follower change: rule reads the stream's last sequence once at `Start` (as `follower.go:546-557` does),
   and an entry at or below it is a replay entry.
   - Cost: one status read, and a second spelling of the replay boundary beside the follower's marker and
-    bootstrap target. It means something else for writes during the replay: they are live under (e) and replay
-    under (a).
+    bootstrap target. Replay is determined solely by observed marker position under (a); how either option
+    classifies a write made during the replay is not promised.
   - It forecloses nothing; (a) keeps one home for snapshot-then-live (ADR-108 D4).
 - Proof: `TestEntryMarksReplay` (follower, NATS), `TestEntityRuleFiresOnEntityWrite`.
 
@@ -79,18 +79,19 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
   `docs/boot.md:61-71`.
   - The job reads the entity through `kvcatalog.OpenCatalogReader` and `Get` and decodes it with
     `graph.UnmarshalEntityState(key, …)`, which is current truth (ADR-108 D4).
-  - It evaluates the revision it read and completes the revision delivered.
-  - A put whose read finds the key gone evaluates nothing; the delete entry that follows does the work.
+  - A put evaluates only when its read revision equals its delivered revision; a newer read supersedes it, and a
+    put whose read finds the key gone evaluates nothing. The ordering rule below (D4, D7, D8, D9) governs.
   - Debounce: graph-index's `revisionCoalescer` (`processor/graph-index/revision_coalescer.go:9-70`), which keeps
     each key's greatest delivered revision, moves to `internal/revcoalesce`, and graph-index and rule both use it.
-  - With `debounce_delay_ms` above 0, live puts are folded. A delete removes its key from the coalescer, then goes
-    to the lane. Replay entries bypass it.
+  - With `debounce_delay_ms` above 0, live puts are folded; the job's delivered revision is the greatest folded
+    one. A delete removes its key from the coalescer, then goes to the lane. Replay entries bypass it.
   - At stop, folded keys are left incomplete, and the next start's replay evaluates them.
 - (b) `CoalescingSet` plus a side map of revisions: a third copy of the same idea. graph-embedding is the sweep's
   next adopter.
 - (c) Watch with values: brings #750 back for semteams' near-whole-bucket watch.
 - (d) Drop debounce: 0 consumer uses, but it is admitted surface.
-- Proof: `TestEntityReadsCurrentState`, `TestDebounceFoldsUpdates`, and graph-index's coalescer tests, which move.
+- Proof: `TestEntityReadsCurrentState`, `TestDebounceFoldsUpdates`, `TestPutDeleteRecreateOrder`, and graph-index's
+  coalescer tests, which move.
 
 **D5. Start without `ENTITY_STATES`.**
 
@@ -119,7 +120,8 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
     first entry with `Replay` false.
 - Retry: within the key's job, a rule whose evaluation failed transiently with no action attempted
   (`attempted()` false, `fire.go:88`) is evaluated again alone, on the same snapshot and flag.
-  - The same applies to a transient failure of the job's `Get`, which fails every matching rule before any action.
+  - A transient failure of the job's `Get` is retried before any rule acts; the first successful read supplies the
+    snapshot, fixed for the per-rule retries (the ordering rule below).
   - Bound: at most three attempts, one then two seconds apart; then logged at Error and counted `exhausted`.
 - No retry once input has stopped (intake stop or drain): the failure is counted `exhausted`. Nothing ran and
   nothing was saved, so the next start's replay evaluates the key again.
@@ -149,7 +151,9 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
     refuses is completed there too; a put of one is first reported damaged (graph-index `settleUnreadable`,
     `index.go:185-197`).
   - Completed by its job, after its rules, actions, saves and notifications, on any outcome. That covers success,
-    a put read as absent, damage (D10), every counted failure (D14), and a panic outside a rule, counted `panic`.
+    a put read as absent or superseded, damage (D10), every counted failure (D14), and a panic outside a rule,
+    counted `panic`. Ordering and outstanding replay work follow the ruling below; a terminal read failure
+    completes as in D10's ruling.
   - Left incomplete only when input has stopped, a submit is refused because the follower's context ended, or
     the key is still folded at stop. The next start's replay redoes these.
 - `Failed` returns 0 and no reasons. Nothing redelivers an entity update, so a failure is final and is counted,
@@ -179,6 +183,25 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
 - Proof: `TestEntityDeleteExitsAndClearsRecords`, `TestDeleteClearsMessageRuleRecords`,
   `TestReplayedTombstoneListsNothing`.
 
+**D4, D7, D8, D9 — Put and delete ordering (judge ruling, task 1.2 round 1).** A busy lane can otherwise let put 10
+read and save recreated revision 12, then delete 11's `DeleteAllForEntity` erase it, and put 12 fire its entry again
+(`evaluation.go:82` does not guard `state_tracker.go:234`).
+
+A put may evaluate a value only when its read revision equals the delivered revision selected for that job (the
+greatest folded delivery for debounce). If the read is newer, the put is superseded. Its job must not apply the newer
+value ahead of an intervening tombstone. A pending bootstrap recovery follows the key to the first evaluable value of
+the same incarnation, or ends at its tombstone. Keep that replay work outstanding until either outcome or a declared
+terminal failure. Apply a delete before evaluating a recreated entity. A superseded debounce batch must not submit
+stale work after the same key's delete. Each delivered revision reaches a terminal outcome once. A key-scoped
+completion may cover several folded revisions after the work they represent is terminal.
+
+Retry a transient Get before any rule acts. The first successful read supplies the snapshot. Once acquired, keep that
+snapshot fixed for per-rule evaluation retries. Apply D7's attempt limits and intake-stop rule.
+
+Prove with a held lane and ordered put/delete/recreate deliveries, including a detached debounce batch: the old saved
+match exits once, the recreated match enters once, the recreated record survives, and bootstrap completion waits for
+the admitted recovery to settle. Test: `TestPutDeleteRecreateOrder`.
+
 **D10. Damage and Health.**
 
 - A value `UnmarshalEntityState` refuses is reported with `ReportDamaged`, its rules are not evaluated, and the
@@ -189,6 +212,20 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
   (`:5-11`) and ADR-074's port header (`:14-22`). It is named for the judge.
 - Proof: `TestDamagedEntitySkippedAndCleared`.
 
+**D8, D10 — Damage through failed reads (judge ruling, task 1.2 round 1).** `Follower.Complete` clears earlier damage
+before advancing the watermark (`follower.go:379-383`), so three failed Gets for put 11 after damage at revision 10
+would make the key look repaired without decoding a value.
+
+Completing a terminal read failure advances the delivery watermark while preserving known damage. Clear damage only on
+evidence of a higher valid decoded value or a higher delivered tombstone. Test damage, an exhausted Get on a later
+delivery, then a valid write or deletion. Health must name the damaged key through the failed read.
+
+- Mechanism (recommended): the follower gains `CompleteUnread(key, revision)`, which advances the watermark and
+  counts the completion without clearing damage; the rule job calls it for a terminal read failure and `Complete`
+  otherwise. Spec delta in `entity-state-follower`. Other option: the plug-in keeps its own damaged set and re-reports
+  before `Complete`, a second copy of the follower's record.
+- Proof: `TestFailedReadKeepsDamage`.
+
 **D11. Readiness key and gauges.**
 
 - (a, recommended) Key `rule.<pack_id>`, a valid KV key (`natsclient/kv_key_contract.go:94-108`), one per
@@ -197,7 +234,10 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
     `readiness.RuleKey(packID)`.
   - No metrics registry is given to the follower, so no readiness gauges. A gauge name cannot hold a pack ID (it may
     contain `=`), and the registry refuses one gauge with different labels (`metric/registry.go:29-46`).
-  - This changes ADR-066's gauge half for rule; it is named for the judge.
+  - This changes ADR-066's gauge half for rule (accepted by the judge). Operational cost, documented in
+    `entity-watching.md`: no readiness gauges for rule, and with a nil registry the follower's status-publish-failure
+    counter (`graph/readiness/gauges.go`) is not registered either; the envelope on `GRAPH_STATUS` and Health are the
+    only readiness signals.
 - (b) Per-pack gauges with a label: changes `graph/readiness` for every producer.
 - (c) One key and a service refusal of a second entity pack: new service surface.
 - Proof: `TestReadinessPerPack`.
@@ -252,12 +292,17 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
   - Trigger: a large replay feeding rules with slow actions. nats.go then recreates the ordered consumer and
     resumes after the last delivered entry, measured at v1.55.0 (#750), not promised. Nothing declares the drop. If
     an entry were lost, its revision would never be observed, so the floor would not wait for it.
-- Evaluating the revision read and completing the revision delivered skips intermediate states: current-truth
-  semantics.
+- A superseded put evaluates nothing and a later delivery does the work: current-truth semantics.
 - Library statements:
-  - Keys-only entries keep delete markers and the end-of-replay marker: `TestKeysOnlyEntriesCarryNoValue`.
-  - `Get` on a deleted key returns `jetstream.ErrKeyNotFound`: probed by `TestEntityReadsCurrentState`.
+  - Keys-only entries keep delete markers and the end-of-replay marker: the existing
+    `TestKeysOnlyEntriesCarryNoValue` probes replayed and live tombstones and the marker.
   - A key appearing once in the replay, and key order: not promised.
+- Boot and probe wording (judge ruling, task 1.2 round 1): Replay is determined solely by observed marker position.
+  Classification of a concurrent write by wall-clock time is not promised. The exact result of Get after delete or
+  purge is unverified here. Record the observed errors for both in TestEntityReadsCurrentState at the merge pin.
+  Blocked keys-only watch buffering, loss and recovery are not promised. For the boot guidance, exercise the
+  documented warm restart with an entity pack enabled alongside the existing readers and record the pack count,
+  versions and observed result under the documented max_pending setting.
 - Residual: no probe of a blocked watch, or of the cost of replayed tombstones when a message input forces the
   listing.
 
@@ -272,5 +317,5 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
 ## Open Questions
 
 - For the judge: D3 changes the approved plan. D6, D10 and D11 change pin or ADR behaviour (ADR-079, ADR-066).
-  D1 and D11 add or change exported surface (`Entry.Replay`, `readiness.RuleKey`). D4 moves graph-index's
-  coalescer. Recommended answers as marked.
+  D1, D10 and D11 add or change exported surface (`Entry.Replay`, `Follower.CompleteUnread`, `readiness.RuleKey`).
+  D4 moves graph-index's coalescer. Recommended answers as marked.

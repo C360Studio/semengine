@@ -11,15 +11,16 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 - [ ] 1.2 A cross-provider judge answers, before any code: "Is this the right shape for the entity input's connection
   ownership, readiness, boot and bootstrap: a `graph/follower` plug-in on the component manager's connection with one
   keys-only watch and `Entry.Replay` (D1); the watch set from the enabled rules' patterns inside ADR-094's boot-fixed
-  envelope, the entity keys refused without an entity input (D2); no entity message (D3); evaluating the revision read
-  while completing the revision delivered (D4); `Start` failing transient after the startup wait (D5); every entry
-  completed exactly once, after its work, `Failed` reporting 0, intake stop ending the follower and drain stopping it
-  before the keyed pool (D8); one bootstrap admission per replayed key, a transient failure with no action retried
-  alone at most three times, one and two seconds apart, not once input stopped, a sibling that acted consumed and a
-  permanent failure never retried (D7); delete cleanup only where records may exist (D9); damaged entities per key in
-  place of the kill switch (D10); one status key per pack, no rule gauges (D11); one copy per pack (D12); and no
-  own-write skip, fence, generation or `UpdateWatchBuckets` (D6, D13)?" (`design.md` D1-D13), recording
-  `Judged-by:` on PR #824 (owner ruling, #9 comment 7256403168), or the owner declines. Check: the comment URL.
+  envelope, the entity keys refused without an entity input (D2); no entity message (D3); a put evaluating only its
+  delivered revision, with put/delete/recreate ordering and a fixed read snapshot (D4, D7-D9 ruling); `Start` failing
+  transient after the startup wait (D5); every entry completed exactly once, after its work, `Failed` reporting 0,
+  intake stop ending the follower and drain stopping it before the keyed pool (D8); one bootstrap admission per
+  replayed key, a transient failure with no action retried alone at most three times, one and two seconds apart, not
+  once input stopped, a sibling that acted consumed and a permanent failure never retried (D7); delete cleanup only
+  where records may exist (D9); damaged entities per key in place of the kill switch, kept through failed reads by
+  `Follower.CompleteUnread` (D10); one status key per pack, no rule gauges (D11); one copy per pack (D12); and no
+  own-write skip, fence, generation or `UpdateWatchBuckets` (D6, D13)?" (`design.md` D1-D13), recording `Judged-by:`
+  on PR #824 (owner ruling, #9 comment 7256403168), or the owner declines. Check: the comment URL.
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
   `git log -1 origin/main`.
 
@@ -27,8 +28,10 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 - [ ] 2.1 Re-measure inventory § 1's ranges on the pin into `notes/2.1.md`, and record main's nats.go version.
   Premise: `inventory.md` § 1 (estimates). Check: the note lists carried, moved and dropped ranges.
-- [ ] 2.2 `TestEntryMarksReplay` first, seen to fail, then `Entry.Replay`. Premise: `graph/follower/follower.go:54-66`,
-  `:258-279`. Check: passes; matches the `entity-state-follower` delta.
+- [ ] 2.2 `TestEntryMarksReplay` (the marker observed consumed before the live write) and
+  `TestCompleteUnreadKeepsDamage` first, seen to fail, then `Entry.Replay` and `Follower.CompleteUnread`. Premise:
+  `graph/follower/follower.go:54-66`, `:258-279`, `:379-383`. Check: both pass; matches the `entity-state-follower`
+  delta.
 - [ ] 2.3 `readiness.KeyRule` becomes `readiness.RuleKey(packID)`. Premise: `graph/readiness/watcher.go:65-67` (no
   reader, `git grep KeyRule`). Check: `task verify`; ledger line in 5.1.
 - [ ] 2.4 Tests first, each seen to fail: `TestEntityInputAdmission` (D2 refusals, the three keys without an entity
@@ -50,7 +53,10 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   `TestEntityDeleteExitsAndClearsRecords`, `TestDeleteClearsMessageRuleRecords`, `TestReplayedTombstoneListsNothing`,
   `TestDuplicateDeliveryFiresOnce`,
   `TestDamagedEntitySkippedAndCleared`, `TestOwnWriteStopsAtCap`, `TestEntityMetrics`, `TestHaltStopsEntityInput`,
-  `TestStopFinishesHeldEntityEvaluation`. Premises: `evaluation.go:76-85`, `:185-208`, `fire.go:88`, `:117-129`,
+  `TestStopFinishesHeldEntityEvaluation`, `TestPutDeleteRecreateOrder` (held lane, ordered put/delete/recreate, a
+  detached debounce batch), `TestFailedReadKeepsDamage`. `TestEntityReadsCurrentState` records the observed errors of
+  Get after delete and after purge at the merge pin (design Risks, boot and probe wording). Premises:
+  `evaluation.go:76-85`, `:185-208`, `fire.go:88`, `:117-129`,
   `message_path.go:121-185`, `delivery.go:146-205`, `:254-294`, `state_tracker.go:224-242`,
   `graph/follower/damaged.go:18-41`, `processor/graph-index/index.go:160-235`, pin `message_handler.go:246-362`.
   Check: each failed against a stub (`notes/3.1.md`), then passes.
@@ -67,7 +73,10 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   `rule_integration_test.go:71-221` and `:772-964` (inventory § 15 items 10 and 13), rewritten to the harness rules
   (§ 10). Check: listed in `notes/4.3.md` with what each proves; `task verify`.
 - [ ] 4.4 Docs: `processor/rule/docs/entity-watching.md` (F7 fixed, D12 stated), the rule half of `entity-or-bucket`,
-  the README's "not yet available", `docs/boot.md:61-71`'s reader list. Check: `task docs:check`.
+  the README's "not yet available", `docs/boot.md:61-71`'s reader list, D11's operational cost (no rule readiness
+  gauges, no status-publish-failure counter). For the boot guidance, exercise the documented warm restart with an
+  entity pack enabled alongside the existing readers and record the pack count, versions and observed result under
+  the documented max_pending setting (`notes/4.4.md`). Check: `task docs:check`; the note exists.
 
 ## 5. Ledger, forwards, close-out
 

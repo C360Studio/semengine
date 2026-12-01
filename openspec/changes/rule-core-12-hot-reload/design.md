@@ -149,15 +149,15 @@ func (m *ConfigManager) GetRule(ctx context.Context, id string) (*Definition, er
 func (m *ConfigManager) ListRules(ctx context.Context) (map[string]Definition, error)
 ```
 
-`Start` calls `family.WaitInitial(ctx)`, then builds, counts and applies the initial candidate; an error from the wait
-or a refusal fails `Start`, naming the member and cause (Q3). Its worker then runs on a context only `Stop` ends. `//
-shortcut: one hot-reloading pack per deployment (the "rules" prefix); key by pack when a product runs two.` Proofs:
-`TestKeyFamilyWaitInitialBacklogWitness` (P13's witness: the invalid member reaches validation or `WaitInitial` fails; a
-nil result without it fails the test), `TestKeyFamilyWaitInitialStableFamily` and `TestKeyFamilyWaitInitialEmpty` (each
-compared with a record of acknowledged writes, deletes included), `TestKeyFamilyWaitInitialWatchLost`,
-`TestConfigManagerAppliesStoredRules`, `TestConfigManagerRefusedInitialSet`, `TestConfigManagerLiveChange`,
-`TestConfigManagerInvalidMemberRetried`, `TestSaveRuleChecksTheDefinition`,
-`TestConfigManagerRefusesAmbiguousSelection`, `TestConfigManagerLifecycleSuite`.
+`Start` calls `family.WaitInitial(ctx)`, then builds, counts and applies the initial candidate. A wait error fails Start
+before any initial apply. A refusal identifies its cause and the offending member when attributable to one (Q3). Its
+worker then runs on a context only `Stop` ends. `// shortcut: one hot-reloading pack per deployment (the "rules"
+prefix); key by pack when a product runs two.` Proofs: `TestKeyFamilyWaitInitialBacklogWitness` (P13's witness: the
+invalid member reaches validation or `WaitInitial` fails; a nil result without it fails the test),
+`TestKeyFamilyWaitInitialStableFamily` and `TestKeyFamilyWaitInitialEmpty` (each compared with a record of acknowledged
+writes, deletes included), `TestKeyFamilyWaitInitialWatchLost`, `TestConfigManagerAppliesStoredRules`,
+`TestConfigManagerRefusedInitialSet`, `TestConfigManagerLiveChange`, `TestConfigManagerInvalidMemberRetried`,
+`TestSaveRuleChecksTheDefinition`, `TestConfigManagerRefusesAmbiguousSelection`, `TestConfigManagerLifecycleSuite`.
 
 **D7. Activation facts (Q4).** Not built: D5's counter and the manager's outcome log, plus `ApplyRules`' return to a
 direct caller. A CRUD success acknowledges storage only; a log or an aggregate counter cannot establish the outcome of a

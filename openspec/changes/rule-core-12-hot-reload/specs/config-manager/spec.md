@@ -13,6 +13,22 @@ handles, and SHALL fail when it cannot do either.
 - **WHEN** `NewConfigManager` is given `WithKeyFamily` with a nil family, or with a prefix the Manager owns
 - **THEN** it refuses; `TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys` verifies the prefix the Manager owns
 
+### Requirement: A key family handler receives its snapshot and then its changes
+
+The handler SHALL receive the watch’s named puts and deletes in delivery order, with entries before its initial marker
+marked initial. A successful `WaitInitial(ctx)` SHALL establish that applying the initial entries yields the complete
+family state at the verified sequence. The same watch SHALL continue delivering live changes until it ends or the
+Manager stops.
+
+#### Scenario: Snapshot then changes
+
+- **WHEN** a bucket holds `rules.a`, the Manager starts with a `rules` family, then `rules.b` is put and `rules.a`
+  deleted
+- **THEN** the handler receives `a` marked initial, then `b` as a put and `a` as a delete, and nothing outside
+  `rules.*`
+- **AND** the tests that verify this are `TestKeyFamilyDeliversSnapshotThenChanges`,
+  `TestBoundKeyFamilyRefusesBeforeAnyStoreAccess` and `TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys`
+
 ## ADDED Requirements
 
 ### Requirement: A key family's owner can wait for a complete initial set
@@ -26,8 +42,7 @@ stops before the marker. The caller's context SHALL bound the wait. An empty fam
 
 - **WHEN** a family holds 768 members of 64 KiB, an invalid member `x` and `tail`, and `other` and six overwrites of `x`
   are written after the watch opens and before its entries are read
-- **THEN** either `WaitInitial` fails, or it returns nil and the handler has received `x`; a nil result without `x`
-  fails the test
+- **THEN** `WaitInitial` fails and reports the two different family sequences, whether or not the handler received `x`.
 - **AND** the test that verifies this is `TestKeyFamilyWaitInitialBacklogWitness`
 
 #### Scenario: A stable populated family

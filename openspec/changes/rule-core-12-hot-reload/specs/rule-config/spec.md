@@ -27,10 +27,10 @@ once. Its worker SHALL run on a context only `Stop` ends.
 
 ### Requirement: The initial set is applied before the processor starts
 
-`Start` SHALL call `family.WaitInitial` under its context, then build the candidate from the latest bytes delivered per
-member, decoding each with `DecodeDefinition` (source `rules.<id>`) and refusing an entry whose rule ID is not its
-member name, and apply it before the processor starts. A refused candidate, a decode failure included, or an error from
-the wait SHALL fail `Start`, naming the member and cause.
+`Start` SHALL call `family.WaitInitial` under its context, then build the candidate from the latest bytes per member,
+decoding each with `DecodeDefinition` and refusing an entry whose rule ID is not its member name, and apply it before
+the processor starts. A refused candidate SHALL fail `Start` with its cause and identify the offending member when the
+failure is attributable to one. A failed `WaitInitial` SHALL fail `Start` with the wait error before any initial apply.
 
 #### Scenario: An invalid stored member fails Start
 

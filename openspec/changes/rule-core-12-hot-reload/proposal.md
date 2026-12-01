@@ -9,17 +9,20 @@ Addresses #9.
 
 A running rule processor cannot change its rules: the set is fixed at construction. ADR-094 makes rule definitions the
 one thing a running process may change. semteams edits rules from agent tools through the configuration bucket; semboids
-switches rule pairs on and off from its UI. Both boot only once this lands.
+switches rule pairs on and off from its UI. Both consumers need binding changes and separate qualification before they
+can boot against this port.
 
 ## What changes
 
 `Processor.ApplyRules` checks a whole new rule set and switches to it in one step, or changes nothing; `Rules` returns a
 copy of the live set. A `ConfigManager` overlays the rules stored under `rules.<id>` on the processor's file rules,
-applies them before the processor starts, then applies each change the family watch delivers. A key family now lets its
-owner wait for a complete initial set, or fails startup. Cron entries follow the set. The pin's `map[string]any`
-controls, `HotReloadTarget`, seeding, debounce and re-listing are not carried.
+applies them before the processor starts, then validates the latest desired set from the family watch and applies it if
+valid. A key family now lets its owner wait for a complete initial set, or fails startup. Cron entries follow the set.
+The pin's `map[string]any` controls, `HotReloadTarget`, seeding, debounce and re-listing are not carried.
 
-## Behaviour rulings (design judge, round 1; PR #827 comment 7323918934)
+## Decisions you are making by approving
+
+Approving accepts the recommended option of each decision unless you name another.
 
 - **Q1.** Admitted work finishes with its starting rules; `RULE_STATE` records are kept by rule ID through edit, removal
   and re-add, cron's included; reload does no state I/O, fires no exits and replays no entities.
@@ -28,21 +31,14 @@ controls, `HotReloadTarget`, seeding, debounce and re-listing are not carried.
   last accepted one, and the next change retries.
 - **Q4.** No activation bucket: the apply result, the manager's log and a per-pack applied/refused counter, an explicit
   departure from #791, split.md's "activation facts" and ADR-094's per-revision contract.
-
-## Decisions you are making by approving
-
-Approving accepts each decision as written unless you name another.
-
-- A cross-provider judge rules on the design before code (owner ruling, 2026-11-29).
-- Q1-Q4 as ruled above.
 - `Rules()` and `ApplyRules(defs)` replace the three map methods; no `HotReloadTarget`; apply shares construction's
   load, feed and existing duplicate-ID checks, and is refused once shutdown has closed admission (D1-D2).
 - The first hot-added cron rule starts the timer; the overlap skip holds per rule ID across edits; obsolete callbacks
   admit nothing (D3-D4).
-- `config.KeyFamily.WaitInitial(ctx)` returns once the initial set has reached the handler complete, proved by the
-  family's last sequence being equal before the watch opens and after its marker, and fails startup otherwise (P13-P17);
-  the config manager waits for it, keeps the latest bytes per member from the watch, and binds exactly one pack before
-  `StartAll`, as a marked shortcut (D6).
+- A deployment using stored rules binds exactly one pack before `StartAll`. Its manager waits for the initial watch
+  entries and keeps the latest bytes per member. A rules put or delete between the sequence read before the watch opens
+  and the read after its initial marker fails that boot before any rule action, even if every rule is valid. Restart
+  takes a fresh snapshot (D6).
 - semboids and semteams migrate as D8 lists; the CRUD signatures stay as at the pin.
 - ADR-094's header separates the ported whole-set activation from the omitted receipts and outcomes (D9).
 

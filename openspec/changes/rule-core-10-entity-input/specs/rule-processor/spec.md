@@ -307,6 +307,14 @@ known damage. Clear damage only on evidence of a higher valid decoded value or a
   deletion
 - **AND** the test that verifies this is `TestFailedReadKeepsDamage`
 
+#### Scenario: A superseded read over newer damage
+
+- **WHEN** an entity is damaged, delivery of a newer corrupt revision is held, and an earlier live put reads that
+  revision and finishes as superseded
+- **THEN** after the earlier put completes Health still names the damaged key, and only a higher valid decoded
+  delivery or a higher delivered tombstone clears it
+- **AND** the test that verifies this is `TestFailedReadKeepsDamage`
+
 ### Requirement: Each pack publishes its own readiness
 
 The follower SHALL publish the pack's envelope under the `GRAPH_STATUS` key `readiness.RuleKey(pack_id)`

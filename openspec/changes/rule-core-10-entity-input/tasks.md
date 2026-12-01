@@ -54,8 +54,10 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   `TestDuplicateDeliveryFiresOnce`,
   `TestDamagedEntitySkippedAndCleared`, `TestOwnWriteStopsAtCap`, `TestEntityMetrics`, `TestHaltStopsEntityInput`,
   `TestStopFinishesHeldEntityEvaluation`, `TestPutDeleteRecreateOrder` (held lane, ordered put/delete/recreate, a
-  detached debounce batch), `TestFailedReadKeepsDamage`. `TestEntityReadsCurrentState` records the observed errors of
-  Get after delete and after purge at the merge pin (design Risks, boot and probe wording). Premises:
+  detached debounce batch), `TestFailedReadKeepsDamage` (an exhausted Get, then a newer corrupt revision held while an
+  earlier live put reads it and finishes as superseded; Health names the key until a higher valid decoded delivery
+  or a higher delivered tombstone). `TestEntityReadsCurrentState` records the observed errors of Get after delete and
+  after purge at the merge pin (design Risks, boot and probe wording). Premises:
   `evaluation.go:76-85`, `:185-208`, `fire.go:88`, `:117-129`,
   `message_path.go:121-185`, `delivery.go:146-205`, `:254-294`, `state_tracker.go:224-242`,
   `graph/follower/damaged.go:18-41`, `processor/graph-index/index.go:160-235`, pin `message_handler.go:246-362`.

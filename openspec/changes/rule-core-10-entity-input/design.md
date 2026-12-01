@@ -152,8 +152,8 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
     `index.go:185-197`).
   - Completed by its job, after its rules, actions, saves and notifications, on any outcome. That covers success,
     a put read as absent or superseded, damage (D10), every counted failure (D14), and a panic outside a rule,
-    counted `panic`. Ordering and outstanding replay work follow the ruling below; a terminal read failure
-    completes as in D10's ruling.
+    counted `panic`. Ordering and outstanding replay work follow the ruling below; whether a job calls `Complete`
+    or `CompleteUnread` follows D10's round-2 ruling.
   - Left incomplete only when input has stopped, a submit is refused because the follower's context ended, or
     the key is still folded at stop. The next start's replay redoes these.
 - `Failed` returns 0 and no reasons. Nothing redelivers an entity update, so a failure is final and is counted,
@@ -204,8 +204,8 @@ the admitted recovery to settle. Test: `TestPutDeleteRecreateOrder`.
 
 **D10. Damage and Health.**
 
-- A value `UnmarshalEntityState` refuses is reported with `ReportDamaged`, its rules are not evaluated, and the
-  revision completes. A completion or delete above it clears it (`damaged.go:18-41`).
+- A value `UnmarshalEntityState` refuses is reported with `ReportDamaged` and its rules are not evaluated. How the
+  revision completes, and what clears the damage, is the round-2 ruling below.
 - Health is `lifecycle.Health` given the intake-stop reason joined with `follower.Stuck()`: a lost feed, damaged
   entities, or a failed status read (`component/lifecycle_type.go:102`).
 - This changes pin ADR-079 (`:38-46`, `:68-72`, the rule kill switch) on the basis of the ADR-109 amendment
@@ -220,11 +220,22 @@ Completing a terminal read failure advances the delivery watermark while preserv
 evidence of a higher valid decoded value or a higher delivered tombstone. Test damage, an exhausted Get on a later
 delivery, then a valid write or deletion. Health must name the damaged key through the failed read.
 
-- Mechanism (recommended): the follower gains `CompleteUnread(key, revision)`, which advances the watermark and
-  counts the completion without clearing damage; the rule job calls it for a terminal read failure and `Complete`
-  otherwise. Spec delta in `entity-state-follower`. Other option: the plug-in keeps its own damaged set and re-reports
-  before `Complete`, a second copy of the follower's record.
-- Proof: `TestFailedReadKeepsDamage`.
+**D10 — Completion and damage (judge ruling, task 1.2 round 2).** With damage recorded at 10, a live job for put 11
+that reads a corrupt revision 12 and skips it as superseded must not clear the damage before 12's own job runs; nor
+may a read that finds the key absent before its tombstone is delivered.
+
+The follower gains `CompleteUnread(key, revision)`, which records watermark progress and counts the completion while
+preserving known damage. When a delivery reaches its terminal outcome, the rule processor uses `Complete` for a put
+it successfully decoded at the selected delivered revision or for a delivered tombstone. It uses `CompleteUnread` for
+every other terminal put, including an absent or superseded read, an exhausted Get, and a decode refusal after
+reporting damage. Outstanding bootstrap work stays outstanding under D4/D7/D8/D9.
+
+In `TestFailedReadKeepsDamage`, also hold delivery of a newer corrupt revision while an earlier live put reads it and
+finishes as superseded. After the earlier put completes, Health still names the damaged key. A higher valid decoded
+delivery or a higher delivered tombstone clears it.
+
+Spec deltas: `entity-state-follower` ("A completion can keep recorded damage") and `rule-processor` ("A failed read
+keeps known damage").
 
 **D11. Readiness key and gauges.**
 

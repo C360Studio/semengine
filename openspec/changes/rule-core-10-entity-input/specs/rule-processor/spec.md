@@ -39,12 +39,10 @@ rules files is construction's alone.
 
 ### Requirement: Only what an input can feed is accepted
 
-Construction SHALL accept input ports of kind `nats` and `jetstream`, and at most one `kv-watch` input of every
-`ENTITY_STATES` key with no history, the entity input. It SHALL refuse any other input, naming port and kind. It
-SHALL refuse, naming the rule, an enabled rule with an `entity.pattern` when there is no entity input, and an enabled
-rule without one when no message input exists. It SHALL refuse an entity input when no rule of the pack has an
-`entity.pattern`, and a message input without a payload registry. The rule checks SHALL run after every rule has
-loaded.
+Construction SHALL accept `nats` and `jetstream` inputs and at most one entity input: a `kv-watch` input of every
+`ENTITY_STATES` key with no history. It SHALL refuse any other input, naming port and kind; an enabled entity rule
+with no entity input, or an enabled message rule with no message input, naming the rule; an entity input when no
+rule has an `entity.pattern`; and a message input without a payload registry. Rule checks run after every rule loads.
 
 #### Scenario: An enabled message rule with a message input
 

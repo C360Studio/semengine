@@ -87,17 +87,36 @@ not: a tick has no entity, no message and no match state.
 - **THEN** `Load` fails naming the rule, the source and `actions[0].when[0]`
 - **AND** the test that verifies this is `TestCronWhenPathCheck`
 
-### Requirement: A cron schedule has one parser
+### Requirement: A cron schedule is checked against the server's grammar
 
-A cron rule's `schedule` SHALL be parsed as the five-field form (minute, hour, day of month, month, day of week) or
-one of the descriptors `@yearly`, `@monthly`, `@weekly`, `@daily`, `@hourly` and `@every <duration>`, either with an
-optional `TZ=` or `CRON_TZ=` prefix naming a time zone. A schedule with no prefix SHALL run in the host's time zone.
+`Load` SHALL accept a cron rule's `schedule` only in a form the NATS server's scheduler accepts once translated: five
+fields (minute, hour, day of month, month, day of week) of `*`, `?`, numbers, month and day names, ranges, steps and
+lists within each field's bounds; or one of `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`,
+`@hourly`, or `@every <duration>` of at least one second.
 
-#### Scenario: Accepted forms
+#### Scenario: Accepted and refused forms
 
-- **WHEN** cron rules are loaded with the schedules `0 9 * * *`, `@daily`, `@every 90m`, `0 9 * * MON-FRI` and
-  `CRON_TZ=Asia/Tokyo 0 9 * * *`
-- **THEN** each loads, and after 08:00 UTC the last is next due at 00:00 UTC the following day
+- **WHEN** cron rules are loaded with `0 9 * * *`, `@daily`, `@every 90m` and `0 9 * * mon`, and with `0 9 * * 7`,
+  `0 9 L * *`, `@every 500ms` and `@reboot`
+- **THEN** the first four load and the last four are refused naming `schedule`
+- **AND** the test that verifies this is `TestLoadCronRule`
+
+#### Scenario: Load and the server agree
+
+- **WHEN** a corpus of schedules is checked by `Load` and published, translated, to a NATS server
+- **THEN** each is accepted by both or refused by both
+- **AND** the test that verifies this is `TestScheduleCheckMatchesServer`
+
+### Requirement: A cron schedule runs in UTC unless it names a zone
+
+An optional `CRON_TZ=` or `TZ=` prefix SHALL name a zone `time.LoadLocation` knows, and SHALL be refused with
+`@every`. A schedule with no prefix SHALL run in UTC.
+
+#### Scenario: Zones
+
+- **WHEN** cron rules are loaded with `CRON_TZ=Asia/Tokyo 0 9 * * *`, `CRON_TZ=Mars/Base 0 9 * * *` and
+  `CRON_TZ=UTC @every 1h`
+- **THEN** the first loads and the other two are refused naming `schedule`
 - **AND** the test that verifies this is `TestLoadCronRule`
 
 ## REMOVED Requirements

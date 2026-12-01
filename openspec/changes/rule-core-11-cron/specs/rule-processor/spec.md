@@ -8,7 +8,7 @@ Construction SHALL accept `nats` and `jetstream` inputs and at most one entity i
 `ENTITY_STATES` key with no history. It SHALL refuse any other input, naming port and kind; an enabled entity rule
 with no entity input, or an enabled message rule with no message input, naming the rule; an entity input when no
 rule has an `entity.pattern`; and a message input without a payload registry. Rule checks run after every rule loads.
-A cron rule is fed by the processor's timer and needs no input port.
+A cron rule is fed by the processor's timer input and needs no input port.
 
 #### Scenario: An enabled message rule with a message input
 
@@ -46,11 +46,11 @@ A cron rule is fed by the processor's timer and needs no input port.
 
 ### Requirement: Stop finishes every accepted message before the run context ends
 
-`Stop` SHALL first stop the cron timer and join its callbacks, then stop every input taking messages and stop the
-entity input's watch, let each admitted cron tick, accepted message and entity update finish its evaluations, actions,
-saves and settlement under a live run context, join every consumer's handlers, every delivery's heartbeat, the entity
-follower and the keyed pool, then end the run context and return nil. When `Stop`'s context ends first it SHALL return
-that error, leave the run context live and keep what it holds for a later `Stop`.
+`Stop` SHALL stop every input taking messages, the timer input included, and stop the entity input's watch, let each
+admitted cron tick, accepted message and entity update finish its evaluations, actions, saves and settlement under a
+live run context, join every consumer's handlers, every delivery's heartbeat, the entity follower and the keyed pool,
+then end the run context and return nil. When `Stop`'s context ends first it SHALL return that error, leave the run
+context live and keep what it holds for a later `Stop`.
 
 #### Scenario: A message held in an action
 
@@ -70,39 +70,52 @@ that error, leave the run context live and keep what it holds for a later `Stop`
 
 #### Scenario: A cron tick held in an action
 
-- **WHEN** a cron rule's action is held and `Stop` is called
-- **THEN** `Stop` has not returned while the action is held; once released, the action saw its context live, the
-  record reads back as saved, and only then does `Stop` return nil
+- **WHEN** a cron rule's action is held and a first `Stop`, under a context the test then cancels, returns that error
+- **THEN** the action is still held with its context live; once released, the record reads back as saved, the timer
+  consumer has no acknowledgement pending, and a second `Stop` returns nil
 - **AND** the test that verifies this is `TestStopFinishesHeldCronFire`
 
 ## ADDED Requirements
 
-### Requirement: An enabled cron rule fires on its schedule
+### Requirement: Start ensures the timer stream
 
-From `Start` until `Stop`, each enabled cron rule SHALL be ticked at each time its schedule names. Each tick SHALL run
-on the keyed pool under the rule's own lane key and call `fire` with the cron kind, so the rule's cooldown, its
-`fire_every_n_events` count and each action's `when` apply, a deny stops the list, and no firing cap binds. A tick's
+When the pack has a cron rule, `Start` SHALL ensure the stream `RULE_TIMERS`, under `Start`'s context: subjects
+`rule.timer.schedule.>` and `rule.timer.tick.>`, message schedules allowed, limits retention, at most 100 messages per
+subject, no age limit. A stream of that name that does not allow schedules SHALL fail `Start`, naming it, with
+nothing left bound.
+
+#### Scenario: A foreign stream
+
+- **WHEN** `RULE_TIMERS` exists without message schedules and a pack with a cron rule starts
+- **THEN** `Start` fails naming the stream, and no consumer or subscription is left bound
+- **AND** the test that verifies this is `TestStartFailsOnForeignTimerStream`
+
+### Requirement: Start keeps one schedule per enabled cron rule
+
+Before any input binds, `Start` SHALL keep the schedule of each enabled cron rule at
+`rule.timer.schedule.<pack ID>.<rule ID>`, targeting `rule.timer.tick.<pack ID>.<rule ID>`: an unchanged schedule
+left as stored, a changed one purged and published again, and the schedule and ticks of a rule that is not enabled
+purged. `Stop` SHALL leave the schedules.
+
+#### Scenario: Reconcile at Start
+
+- **WHEN** a pack restarts with one cron rule unchanged, one with a new schedule, and one now disabled
+- **THEN** the first schedule keeps its stream sequence, the second holds only the new schedule, and the third subject
+  holds nothing
+- **AND** the test that verifies this is `TestTimerReconcile`
+
+### Requirement: A cron tick on time fires the rule once
+
+The timer input SHALL read `rule.timer.tick.<pack ID>.>` through the durable consumer `rule-<pack ID>-timer`. An
+on-time tick of an enabled rule SHALL run on the keyed pool under the rule's own lane key: one read of the rule's
+record, one call of `fire` with the cron kind, one save fenced at the revision read, then one acknowledgement. Its
 context SHALL have no entity and no message.
-
-#### Scenario: Ticks on the schedule
-
-- **WHEN** a timer holds a rule scheduled `0 * * * *` and three fake hours pass
-- **THEN** the rule is ticked three times, on the hour
-- **AND** the test that verifies this is `TestCronTimerTicksOnSchedule`
 
 #### Scenario: A rule fires on a running processor
 
 - **WHEN** a processor with an enabled cron rule scheduled `@every 1s` is started
-- **THEN** the rule's action is called
+- **THEN** the rule's action is called and the tick is acknowledged
 - **AND** the test that verifies this is `TestCronRuleFires`
-
-### Requirement: A cron tick reads and saves the rule's one record
-
-A tick SHALL read the rule's record in `RULE_STATE` at `<pack ID>.<rule ID>.schedule`, fire from its firing state,
-set its last-checked time to the tick's time, and save it once, at the revision read or as a create. A record SHALL
-be saved for a tick that a cooldown or every-N count held. A failed read SHALL run nothing; a failed save SHALL be
-logged at Error and counted, and the actions SHALL NOT run again for it. No other bucket SHALL hold a cron rule's
-fired time.
 
 #### Scenario: Cooldown and fired time survive a restart
 
@@ -116,41 +129,69 @@ fired time.
 - **WHEN** the tick step runs over a record inside its cooldown, over one at a count that every-N skips, and over one
   whose first action denies
 - **THEN** the first and second run no action and keep `FiredAt`, the third runs no later action, and each sets the
-  last-checked time
-- **AND** the test that verifies this is `TestCronStep`
+  last-checked time and the next tick
+- **AND** the test that verifies this is `TestTickStep`
 
-### Requirement: An overlapping tick is skipped
+### Requirement: No tick's actions run twice
 
-A tick that comes while the rule's previous tick is queued or running SHALL run nothing and SHALL be logged at Warn
-and counted `inflight_skipped`. A tick that comes after the processor stopped taking input SHALL run nothing and be
-counted `halted`.
+A failed read of a tick's record SHALL run nothing. A failed save SHALL be logged at Error and counted. Both SHALL be
+acknowledged. A tick delivered again after its actions ran SHALL be late, and SHALL NOT run them again.
 
-#### Scenario: A slow action
+#### Scenario: A failed save
 
-- **WHEN** a rule's first tick is held in its action while the next scheduled time passes
-- **THEN** the second tick is counted `inflight_skipped` and the action is called once
-- **AND** the test that verifies this is `TestCronTickSkipsOverlap`
+- **WHEN** a tick's actions run and its save fails
+- **THEN** the failure is counted under `save`, the tick is acknowledged, and its actions ran once
+- **AND** the test that verifies this is `TestCronTickSaveFails`
 
-### Requirement: Missed ticks are reported, not replayed
+### Requirement: A late tick is counted missed and never fires
 
-At `Start`, before the timer starts, each enabled cron rule's record SHALL be read and the schedule walked from its
-last-checked time to now, stopping at 100. Each rule with missed ticks SHALL be logged at Warn and counted by that
-number. Nothing SHALL be replayed. A failed read SHALL be logged and SHALL NOT fail `Start`; a rule with no record
-reports nothing.
+A tick SHALL be due at the earlier of its stored time and its rule's recorded next tick, and SHALL be late when it is
+delivered more than the smaller of 10 seconds and half its period after it was due; its period is its
+`Nats-Schedule-Next` time minus its due time. A late tick SHALL run no action, SHALL be logged at Warn with its stored
+and due times, counted `missed`, and acknowledged. A reconcile that adds or changes a rule's schedule SHALL clear that
+rule's recorded next tick.
 
-#### Scenario: A day down
+#### Scenario: Ticks stored while the processor was stopped
 
-- **WHEN** an hourly rule's record was last checked 24 hours and 30 minutes ago
-- **THEN** 24 ticks are reported missed and none is run
-- **AND** the test that verifies this is `TestMissedTicks`
+- **WHEN** a pack's processor is stopped, its schedule stores ticks, and a new processor for the pack starts
+- **THEN** the stored ticks are each counted missed and their actions are not called, and the next on-time tick fires
+- **AND** the test that verifies this is `TestCronRestartWithPendingTick`
+
+#### Scenario: A catch-up tick after a server outage
+
+- **WHEN** the NATS server is down past a rule's due time and its catch-up tick arrives after it returns
+- **THEN** the tick is counted missed and its action is not called
+- **AND** the test that verifies this is `TestCronServerOutageTickMissed`
+
+#### Scenario: Due time and grace
+
+- **WHEN** lateness is computed for an on-time tick, for one delivered late, and for one stored late after a recorded
+  next tick
+- **THEN** only the first is on time
+- **AND** the test that verifies this is `TestTickLateness`
+
+### Requirement: Cron ticks are admitted in order
+
+A delivery SHALL be checked in this order: late ticks (by stored time) are counted missed; a tick for a rule that is
+not an enabled cron rule of the pack is acknowledged and counted under `unknown_rule`; a tick that comes while the
+rule's previous tick is queued or running is acknowledged, logged at Warn and counted `inflight_skipped`; any other is
+admitted to its lane. A delivery that comes after the processor stopped taking input SHALL be left unsettled and
+reported as interrupted work.
+
+#### Scenario: Overlap, unknown rule, halt
+
+- **WHEN** a rule's tick is held in its action while the next arrives, a tick arrives for a disabled rule, and a tick
+  arrives after the processor stopped taking input
+- **THEN** the second is counted `inflight_skipped`, the third under `unknown_rule`, the last is left unsettled, and
+  the action is called once
+- **AND** the test that verifies this is `TestCronTickAdmission`
 
 ### Requirement: The cron path is counted
 
 The processor SHALL register through `metric.RegisterOrGet` `semengine_rule_cron_ticks_total{pack_id,rule_id,status}`
-(status `success`, `error`, `denied`, `cooldown_skipped`, `every_n_skipped`, `inflight_skipped` or `halted`),
-`semengine_rule_cron_failures_total{pack_id,reason}` (reason `read`, `save` or `panic`),
-`semengine_rule_cron_missed_ticks_total{pack_id,rule_id}` and
-`semengine_rule_cron_next_tick_timestamp_seconds{pack_id,rule_id}`, whose series `Stop` removes.
+(status `success`, `error`, `denied`, `cooldown_skipped`, `every_n_skipped`, `inflight_skipped` or `missed`),
+`semengine_rule_cron_failures_total{pack_id,reason}` (reason `read`, `save`, `panic` or `unknown_rule`) and
+`semengine_rule_cron_next_tick_timestamp_seconds{pack_id,rule_id}`, set from each handled tick and removed by `Stop`.
 
 #### Scenario: One tick
 
@@ -158,12 +199,12 @@ The processor SHALL register through `metric.RegisterOrGet` `semengine_rule_cron
 - **THEN** its `success` series reads 1 and its next-tick series is set; after `Stop` the next-tick series is gone
 - **AND** the test that verifies this is `TestCronMetrics`
 
-### Requirement: One copy of a pack with cron rules
+### Requirement: Copies of a pack share the timer consumer
 
-The documentation SHALL state that each running copy of a pack with an enabled cron rule ticks it and runs its
-actions, so such a pack runs as one copy.
+The documentation SHALL state that copies of a pack share the timer input's durable consumer, so each tick reaches
+one copy; that the overlap skip holds within one copy only; and that one copy is recommended.
 
-#### Scenario: The limit is written down
+#### Scenario: Copies are written down
 
 - **WHEN** a reader opens `processor/rule/docs/configuration.md`
-- **THEN** it states the one-copy limit for cron rules and why
+- **THEN** it states how copies share ticks and why one copy is recommended

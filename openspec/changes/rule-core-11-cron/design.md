@@ -1,146 +1,192 @@
 # Design: rule-core-11-cron
 
-Split plan PR 11 (#790). Pin paths are SemStreams `8b99efe9`, `processor/rule/`; main paths are at base `e7a31510`.
-Evidence: `inventory.md`; § n and F n are its sections and findings; P n are the probes in `notes/probe-robfig.md`.
+Split plan PR 11 (#790), round 2. Pin paths are SemStreams `8b99efe9`, `processor/rule/`; main paths are at base
+`e7a31510`. Evidence: `inventory.md` (§ n, F n); probes C1-C2 and P6-P8 in `notes/probe-nats-cron.md`, and P1-P5 in
+`notes/probe-robfig.md`.
 
 ## Context
 
-- Main refuses an enabled cron rule (`load.go:89-94`). A disabled one loads with the checks every rule gets, so a cron
-  rule may carry conditions, and an expression rule may carry `actions` that never run (F10).
-- PR 7 left one firing function for every kind: `fire(ctx, r, fireCron, st, ec, now)` applies cooldown and every-N
-  from the stored `FireState`, runs each action's `when`, stops on a deny, has no cap for cron, and sets `FiredAt`
-  (`fire.go:117-130`, `:168-199`). Its generated check already covers `fireCron` (`fire_prop_test.go:101`).
-- PR 8-10's run state owns the keyed pool, the inputs and the follower, and `drain` stops them in order before the
-  run context ends (`delivery.go:47-89`, `:291-330`).
-- The pin's scheduler keeps a second action loop, its own gates in memory, a second bucket, a second lifecycle owner
-  and one serial lane for every rule (F1-F5).
-- Owner rulings that bind (PR #752 comment 7162146299): item 3 (one fire path, cron keeps no copy), item 4 (justify
-  or replace the lane), item 8 (say why robfig and `RULE_SCHEDULES` are still needed, after the #703 probe), item 9
-  (usage counts, § 7). Forwards on #790: cron through `fire`; the owner lane answers item 4 here; cron needs its own
-  `when` path check.
+- Round 1 proposed robfig/cron in the processor. The design judge answered "cannot decide" (PR #826 comment
+  7302079607). The owner then ruled (#790 comment 7309254871): cron runs on NATS scheduled messages, as ruled on #703
+  (comment 7163514285) and in the target shape ("A timer is a message"), with no robfig/cron and no in-process
+  exception. A late tick does not fire; it is logged and counted as missed, which keeps ADR-031's log-only recovery.
+  The syntax and missed-tick comparison comes first.
+- **The comparison passes** (§ 4).
+  - C1: nats-server v2.15.3's own parser (`cron.go`, copied verbatim) gives the same instants as the pin's robfig
+    parser to 2028. That holds for 13 schedules in 5 zones (65 of 65 equal): semteams' `0 9 * * *`, every schedule in
+    the pin's docs and tests, all five descriptors, and daylight-saving gaps and repeats. The rule's five fields gain a
+    leading `0`, the descriptors pass through, and a zone becomes the `Nats-Schedule-Time-Zone` header.
+  - C2: both sides refuse the same malformed forms. They differ only in what the translation handles: `@every` under
+    1 s and a zone prefix. **One behaviour changes**: with no zone, NATS uses UTC (`cron.go:56-58`) and robfig used the
+    host's local zone (P2). The product's rule is identical on a UTC host.
+  - Missed ticks: the pin fired nothing for a missed tick and logged a count capped at 100. Under the ruling every
+    late delivery is logged and counted, and none fires. The server sends late deliveries in two cases:
+    - processor outage, server up: the schedule keeps firing, and each tick waits in the stream and arrives late with
+      its stored time (P6);
+    - server outage: the server sends one catch-up tick when it returns (#703 answer 5).
+- The rest of main does not change: PR 7's `fire` with `fireCron` (`fire.go:117-199`), PR 9's jetstream delivery
+  helper (heartbeat, settlement, live limit, halt, drain; `input.go:114-318`, `delivery.go:291-330`), and the stored
+  record (`state_tracker.go:23-85`).
 
 ## Goals / Non-Goals
 
-Goals: an enabled cron rule fires its actions on its schedule through `fire`, from boot until `Stop`, with its
-cooldown, every-N count and `$schedule.last_fired_at` surviving a restart, and missed ticks reported.
+Goals: an enabled cron rule's actions fire at the instants its schedule names, from NATS scheduled messages, through
+`fire`, with its firing state in its one `RULE_STATE` record. A late tick is reported and never run.
 
-Non-goals: adding, changing or removing a cron rule while running (PR 12, #791); NATS scheduled messages (PR 14, issue
-703); replicas of one pack (D10); `for_each` fan-out and the other ADR-031 deferred extensions.
+Non-goals: changing a cron rule while the processor runs (PR 12, #791); deadlines on the same stream (PR 14, #703);
+`for_each` and the other ADR-031 deferred extensions.
 
 ## Decisions
 
-**D1. The timer (item 8).**
+**D1. The timer stream and its schedules.** The processor ensures the stream `RULE_TIMERS` at `Start`, through
+`natsclient.EnsureStream`. Its subjects are `rule.timer.schedule.>` and `rule.timer.tick.>`. It allows message
+schedules, uses limits retention, and has `MaxMsgsPerSubject` 100 and no age limit (target shape, "Costs").
 
-- (a, recommended) robfig/cron v3.0.1 in the processor, as at the pin.
-  - Rules are written in the POSIX 5-field form (§ 7). NATS's cron needs 6 fields, seconds first, with its own
-    parser; the probe did not compare the two (§ 4). A translation layer would be new surface with no probe.
-  - After an outage NATS fires each schedule once. ADR-031 rules missed fires log-only, and the one cron rule in use
-    sets a 20 h cooldown so that a restart does not storm (§ 7). Changing that policy is the owner's, not a port's.
-  - The schedule stream and its consumer are PR 14's new surface (own design, Fable first, ADR-111 Decision 4).
-    Building them here first decides PR 14's shape inside a port. A later move needs no change to rules or records:
-    the tick would still call D5's step.
-  - Cost: one dependency (MIT, no transitive modules, last release 2020) with a ledger line and a clean `task vuln`.
-- (b) NATS scheduled messages now: one durable schedule per rule, ticks consumed like a jetstream input. Gains:
-  ticks survive a restart and replicas share one consumer. Costs: a syntax probe and translation, a stream owner,
-  the missed-fire policy change, and PR 14's design taken early.
+- Each enabled cron rule owns one repeating schedule on `rule.timer.schedule.<pack>.<rule>`, targeting
+  `rule.timer.tick.<pack>.<rule>`. Each tick subject keeps at most 100 ticks, which bounds how many missed ticks a
+  rule can report, as the pin's cap of 100 did.
+- At `Start`, before the inputs bind, the processor reconciles the pack's schedule subjects:
+  - an unchanged schedule is left alone, so its pending tick and timing survive (P8);
+  - a changed schedule is purged, then republished;
+  - a schedule for a rule that is not enabled is purged, with its tick subject.
 
-**D2. Where the last-fired facts live: `RULE_STATE`, no `RULE_SCHEDULES`.**
+  Purging is the only way to cancel. An ordinary message on the subject comes back after a crash (#703 answer 3). A
+  pack with no cron rule skips the reconcile when the stream is absent.
+- The schedules are the pack's persistent desired state, not run resources. `Stop` and a failed `Start` leave them,
+  so the server keeps ticking while the processor is down, and those ticks arrive late (D5).
+- (b) A one-shot per tick, republished after each fire: more writes, and a gap whenever the processor is down.
 
-- (a, recommended) A cron rule keeps one record in `RULE_STATE` at `<pack>.<rule>.schedule`. `FiredAt` is the last
-  tick that attempted an action (cooldown, `$schedule.last_fired_at`). `MatchCount` is the every-N count.
-  `LastChecked` is the last tick handled (missed ticks, D6). `ScheduleTracker`, `LastFireRecord` and the bucket are
-  not carried. This changes #790's "Carries" and the split plan, so it is put to the judge.
-  - Why: the pin needed the bucket because its gates lived in memory (F2). PR 7 moved them into the stored record, so
-    a second bucket would hold a copy of `FiredAt` that can disagree with it.
-- (b) Carry `RULE_SCHEDULES` beside `RULE_STATE`: two writes per tick, two sources for one timestamp.
+**D2. One firing record per rule; the deliveries come from the stream.** The record lives in `RULE_STATE` at
+`<pack>.<rule>.schedule`:
 
-**D3. Who owns the timer's lifecycle.**
+- `FiredAt` (cooldown, `$schedule.last_fired_at`) and `MatchCount` (every-N);
+- `LastChecked` (the last tick handled);
+- one new field, `NextTick`: the previous handled tick's `Nats-Schedule-Next` header, the instant the next tick is
+  due (P6).
 
-- (a, recommended) The processor. The run state holds the timer: `start` starts it last, after the inputs, and
-  `drain` stops it first: robfig's `Stop`, then its callbacks are joined (P3). Then come the follower, the consumers,
-  the helpers and the keyed pool, so an admitted tick finishes its actions and save before the run context ends. No
-  `CronScheduler` type, no second `Start`/`Stop`, no `internal/lifecycleguard` copy. This replaces split.md's PR 11
-  correction ("lifecycle state in `internal/lifecycleguard`; proved through the scheduler's own `Start` and `Stop`")
-  with the processor's `Start` and `Stop`, and drops #790's "its own lifecycle owner". #196 gets a comment.
-- (b) Carry `CronScheduler` as its own owner on `internal/lifecycleguard`, nested inside the processor's: two state
-  machines and two Stop contracts for one run.
-- Proof: `TestStopFinishesHeldCronFire` (D11).
+The stream is the only source of deliveries, and nothing in the stream is the record. There is no `ScheduleTracker`
+and no `RULE_SCHEDULES` (target shape § 4).
 
-**D4. The lane (item 4): the keyed pool replaces `ownerLane`.**
+**D3. The timer input and its lifecycle (ADR-113).** It is a jetstream input of its own kind on PR 9's delivery
+helper. The durable consumer is `rule-<pack>-timer` on `rule.timer.tick.<pack>.>`, with explicit acknowledgement and
+new ticks only on first creation. It is bound in `input.go`, the allowlisted file.
 
-- (a, recommended) Each tick is submitted to the keyed pool under the lane key `schedule:<rule ID>`. The pin's lane
-  ran every rule's actions on one goroutine, so one slow rule delayed every other rule's tick (F5). The keyed pool
-  already gives one-at-a-time per key and a joined shutdown. What a user would see without any lane: two ticks of
-  one rule running at once and racing on its record; the pool prevents that.
-- Overlap, kept from the pin: a tick that arrives while the rule's previous tick is still queued or running is
-  skipped, logged at Warn and counted `inflight_skipped` (robfig does not skip, P4).
-- Halt: a processor that stopped taking input (`haltReason`, `delivery.go:139`) runs no new tick, counted `halted`,
-  so a degraded processor starts no new work until it is restarted.
+- `Start`'s context bounds the stream ensure, the reconcile and the bind. A failure there fails `Start`, and the
+  existing cleanup stops and joins what was bound (`processor.go:350-352`, `lifecycle.Start` with `cleanup`).
+- `Stop` uses the existing drain. The timer consumer drains with the other inputs. The join waits for each admitted
+  tick through its actions, its save and its acknowledgement, and only then ends the run context. If `Stop`'s
+  context ends first, it returns that error and keeps everything; a later `Stop` resumes the same waits.
+- No separate scheduler type, lifecycle owner or `internal/lifecycleguard` copy.
 
-**D5. One tick.** On its lane a tick reads the rule's record, then builds a context with no entity and with
-`$schedule.*` (D8). It calls `fire(fireCron)` with the record's `FireState`, sets `LastChecked`, and saves once,
-fenced at the revision read (`evaluation.go:197-222`, ADR-110). A save failure is logged at Error and counted; the
-actions are not run again, and the next tick reads the old record, so a cooldown may not hold once. A read failure
-runs nothing and is counted. A panic outside the handlers is recovered and counted. Every-N skips and cooldown holds
-are saved too: one write per tick. The step is a pure function beside the read and save, as `recordStep` is.
+**D4. Admission (item 4).** A delivery is checked in this order. A late tick is acknowledged and counted `missed`
+(D5). A tick for a rule that is not enabled is acknowledged and counted. A tick that comes while the rule's previous
+tick is still queued or running is acknowledged, logged at Warn and counted `inflight_skipped`. Anything else is
+admitted to the keyed pool under `timer:<rule>`. A delivery that arrives after the processor stopped taking input
+follows the existing halt path: it is left unsettled and reported interrupted, and after the restart it is late. The
+keyed pool replaces the pin's single lane, so one slow rule no longer delays another (F5).
 
-**D6. Missed ticks: log-only (ADR-031).** At `Start`, before the timer starts, each enabled cron rule's record is
-read. The schedule is walked from `LastChecked` to now, capped at 100. Missed ticks are logged at Warn and counted.
-Nothing is replayed. A failed read is logged and does not fail `Start`, because only the report is lost. A rule with
-no record reports nothing.
+**D5. Late ticks, and what happens to an effect.**
 
-**D7. Load.**
+- A tick is late when it is delivered more than its grace after it was due. The grace is the smaller of 10 s and half
+  the rule's period, where the period is the tick's `Nats-Schedule-Next` minus its due time.
+- It was due at the earlier of its stored time and the record's `NextTick`:
+  - in a processor outage the stored time is on time and delivery is late (P6);
+  - in a server outage the stored time itself is late, and `NextTick` holds the instant that was missed.
+- The delivery check uses the stored time only. The lane check reads the record and also uses `NextTick`, so a
+  backlog is counted missed before the overlap check and never as overlap.
+- Observed lateness on time: 0-6 ms, at most about 250 ms on a schedule's first fire, and at most 470 ms after a
+  server restart (#703, P6). None of this is promised (ADR-112), so the grace is generous.
+- An admitted tick runs at most once. It is one read, `fire(fireCron)`, one save of the record fenced at the
+  revision read (ADR-110), then an acknowledgement.
+  - The fence cannot undo an effect. A failed save is logged at Error, counted, and the tick is acknowledged anyway,
+    so the record lacks that fire, and a cooldown may not hold once.
+  - A crash after the actions and before the acknowledgement brings the tick back after the ack wait (30 s), which is
+    more than the grace. So the redelivery is late, is counted missed, and is not run again.
+  - A failed read runs nothing, and the tick is acknowledged and counted.
+- A reconcile that changes or adds a schedule clears that rule's `NextTick`, so a stale value cannot make a tick
+  late.
 
-- Cron: `schedule` required and parsed with the pin's parser: 5 fields, the descriptors including `@every`, and a
-  `TZ=`/`CRON_TZ=` prefix (P1). At least one action. Refused: `conditions`, `on_enter`, `on_exit`, `while_true`,
-  `on_recovery`, `rerun_on_recovery`, `max_iterations`, `entity.pattern`, and a `logic` of `or`. A cron action's
-  `when` may not read `$entity.`, `$message.`, `$prev.` or `$state.`, which nothing fills on a tick.
-- Expression: `schedule` and `actions` refused (F10).
-- Time zone: the host's (P2), or the spec's prefix; documented. `definition.go`'s text is corrected (F9).
-- The enabled-cron shortcut goes (F11). Enabled cron rules need no input port, join the enabled count in status and
-  `active_rules`, and a pack of cron rules alone needs no input.
+**D6. Missed ticks are counted as they arrive.** Each late delivery is logged at Warn, with its stored time and due
+time, and counted. The server sends at most 100 per rule after a processor outage (D1), and one after a server
+outage, so a long server outage counts as one. That undercount is declared. There is no scan at `Start`.
 
-**D8. `$schedule.*`.** `$schedule.id`, `$schedule.spec` and `$schedule.last_fired_at` (RFC 3339 UTC, empty before
-the first fire) resolve in the one substitution scan from an unexported field of `ExecutionContext`. There is no new
-exported surface; families read them through `SubstituteVariables`. In an expression rule they stay unresolved and
-warned, as today (`rule-substitution` spec).
+**D7. Load (no I/O, no parser library).**
 
-**D9. Metrics (through `metric.RegisterOrGet`).** `semengine_rule_cron_ticks_total{pack_id,rule_id,status}`, where
-status is one of `success`, `error`, `denied`, `cooldown_skipped`, `every_n_skipped`, `inflight_skipped`, `halted`.
-`semengine_rule_cron_failures_total{pack_id,reason}`, where reason is `read`, `save` or `panic`.
-`semengine_rule_cron_missed_ticks_total{pack_id,rule_id}`. `semengine_rule_cron_next_tick_timestamp_seconds{pack_id,rule_id}`,
-removed at `Stop`. Not carried: the duration histogram, which the message and entity paths lack too; the registered
-and running gauges, which `active_rules` and Health cover; and the capped counter, which the Warn line carries.
+- A small check in `processor/rule` accepts the server's grammar for a rule's five fields: `*`, `?`, numbers, month
+  and day names, ranges, steps and lists, within each field's bounds.
+- It also accepts the descriptors `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight` and `@hourly`,
+  `@every <duration>` of at least 1 s, and an optional `CRON_TZ=`/`TZ=` prefix naming a zone `time.LoadLocation`
+  knows. A zone with `@every` is refused, as the server refuses it.
+- `TestScheduleCheckMatchesServer` publishes a corpus to a real server and checks that load and the server accept and
+  refuse the same specs. The server refuses an invalid pattern at publish (`stream.go:6930`, `:5881-5895` at
+  v2.15.3, read from the source; the test proves it).
+- With no zone a schedule runs in UTC.
+- Field refusals as in round 1: cron refuses `conditions`, `on_enter`, `on_exit`, `while_true`, `on_recovery`,
+  `rerun_on_recovery`, `max_iterations`, `entity.pattern` and a `logic` of `or`. An expression rule refuses
+  `schedule` and `actions` (F10). A cron `when` may not read `$entity.`, `$message.`, `$prev.` or `$state.`.
+- The enabled-cron shortcut goes (F11). A cron-only pack needs no input port.
 
-**D10. One copy per pack with cron rules.** Every copy ticks and runs the actions; the fenced save refuses the second
-copy's record but not its actions. Documented, as for entity packs.
+**D8. `$schedule.*`** as in round 1: `id`, `spec` and `last_fired_at` (RFC 3339 UTC, empty before the first fire),
+resolved from an unexported field. There is no new exported surface.
 
-**D11. Proofs.** Unit, inside `testing/synctest` (P5), with no NATS: `TestCronTimerTicksOnSchedule`,
-`TestCronTickSkipsOverlap`, `TestCronTimerStopJoinsCallbacks`. Pure: `TestCronStep` (cooldown, every-N, deny,
-`LastChecked`), `TestMissedTicks`, `TestLoadCronRule`, `TestExpressionRuleRefusesCronFields`, `TestCronWhenPathCheck`,
-`TestScheduleSubstitution`. Integration: `TestCronRuleFires` (`@every 1s`, ordered on the action's call),
-`TestCronStateSurvivesRestart` (cooldown holds and `$schedule.last_fired_at` reads the stored time),
-`TestStopFinishesHeldCronFire` (the action holds, `Stop` waits, the run context is live when the action returns, the
-record is saved, then `Stop` returns nil), `TestCronMetrics`, and the lifecycle suite with a cron rule. Generated
-check: none new. The gates' laws are `fire`'s, already generated; the tick adds a read and a save, and examples
-cover it.
+**D9. Metrics (`metric.RegisterOrGet`).**
 
-**D12. ADRs and docs.** Port ADR-031 with a header naming D1-D3, D9 and D10. Add a one-line note under ADR-111
-Question 6: the timer keeps its record in `RULE_STATE`. Docs gain a cron section in `configuration.md` and
-`operations.md`, and corrections to `README.md`, `doc.go` and `definition.go`.
+- `semengine_rule_cron_ticks_total{pack_id,rule_id,status}`: `success`, `error`, `denied`, `cooldown_skipped`,
+  `every_n_skipped`, `inflight_skipped` or `missed`.
+- `semengine_rule_cron_failures_total{pack_id,reason}`: `read`, `save`, `panic` or `unknown_rule`.
+- `semengine_rule_cron_next_tick_timestamp_seconds{pack_id,rule_id}`, from each tick's header. `Stop` removes it.
 
-**D13. Usage zeros (item 9).** Carry `fire_every_n_events` on cron, `when` on cron actions, `$schedule.id`,
-`$schedule.spec`, `@every` and the `TZ=` prefix, each at 0 uses. None costs code beyond the parser and `fire`, and
-refusing them would add checks.
+**D10. Copies of a pack.** Copies share the durable consumer, so each tick is delivered to one copy. The overlap
+skip holds within one copy only, and the fenced save refuses the second of two overlapping ticks on different
+copies after its actions ran. Running one copy is recommended, not required. This is documented.
+
+**D11. Proofs.**
+
+- Unit:
+  - `TestCheckSchedule` and `TestScheduleHeaders` (translation and zone header).
+  - `TestTickLateness`: due time, grace, and both outage shapes.
+  - `TestTickStep`: cooldown, every-N, deny, and the record's fields.
+  - `TestLoadCronRule`, `TestExpressionRuleRefusesCronFields`, `TestCronWhenPathCheck` and
+    `TestScheduleSubstitution`.
+- Integration:
+  - `TestScheduleCheckMatchesServer`.
+  - `TestCronRuleFires`.
+  - `TestTimerReconcile`: unchanged schedule kept at the same sequence, changed one replaced, disabled one purged.
+  - `TestCronRestartWithPendingTick`: the existing schedule kept; a tick stored while the processor was stopped is
+    delivered, counted missed, and its action is not called; the next on-time tick fires.
+  - `TestCronServerOutageTickMissed`: own server, restarted.
+  - `TestCronStateSurvivesRestart` and `TestCronTickSaveFails`.
+  - `TestStopFinishesHeldCronFire`: the action is held, a first `Stop` under a cancelled context returns its error,
+    and once the action is released its context was live, the record is saved, nothing is left pending, and a second
+    `Stop` returns nil.
+  - `TestStartFailsOnForeignTimerStream`: a `RULE_TIMERS` without schedules fails `Start` naming the stream, and
+    nothing stays bound.
+  - `TestCronTickAdmission`: overlap, unknown rule, and halt.
+  - `TestCronMetrics`, and the lifecycle suite with a cron rule.
+- No new generated check: the gates' laws are `fire`'s, already generated.
+
+**D12. ADRs and docs.** Port ADR-031 with a header naming the changes:
+
+- the timer is a NATS scheduled message;
+- the firing record lives in `RULE_STATE`, apart from the stream that delivers the ticks;
+- with no zone, a schedule runs in UTC;
+- a late tick is counted missed as it arrives.
+
+ADR-111 Question 6 gets a one-line note. The docs get a cron section in `configuration.md` and `operations.md`.
+
+**D13. Usage zeros.** Carry `fire_every_n_events` and `when` on cron, `$schedule.id`/`spec`, `@every` and the zone
+prefix, each used by no checked-in rule. Each is checked at load or passed to the server, with no added mechanism.
 
 ## Risks
 
-- A process that dies between a tick's actions and its save loses that save: the next start reports one missed tick
-  that ran, and a cooldown may not hold once. This is declared, as at the pin.
-- Host-local time: a change of the host's zone moves every unprefixed schedule. This is documented.
-- semteams: its integration test against `NewCronScheduler` and `RULE_SCHEDULES` changes at cutover; the old bucket
-  is left behind (no migration). Its rule needs no change; enabling it live waits for PR 12.
+- Not probed: a clustered stream, a leader change and power loss (#703). A schedule purged from the stream by
+  operator action stops silently until the next `Start` reconciles it.
+- UTC by default: a deployment on a non-UTC host whose rules mean local time must add a zone prefix. semteams'
+  containers run in UTC.
+- semteams: its integration test against `NewCronScheduler` and `RULE_SCHEDULES` changes at cutover, and the old
+  bucket is left behind. Enabling its rule live waits for PR 12.
 
 ## Merge order
 
-After PR 10 (merged). It is independent of PR 12. If #761 lands first, merge `origin/main` before the final review.
+After PR 10 (merged), independent of PR 12. PR 14 adds deadlines to `RULE_TIMERS`. If #761 lands first, merge
+`origin/main` before the final review.

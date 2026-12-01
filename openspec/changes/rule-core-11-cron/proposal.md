@@ -2,54 +2,61 @@
 
 Approved-by:
 
-Track: `design`. Split plan PR 11. Changes `rule-definitions`, `rule-processor` and `rule-substitution`. Closes #790.
-Addresses #9.
+Track: `design`. Split plan PR 11. Changes `rule-definitions`, `rule-processor`, `rule-state` and
+`rule-substitution`. Closes #790. Addresses #9.
 
 ## Why
 
 The rule processor refuses enabled cron rules because it has no timer. semteams has one cron rule, its scheduled
-Program Pulse. SemStreams fires cron rules through a second action loop that keeps its own gates in memory, a second
-bucket for last-fired times, and a second lifecycle owner inside the processor. It runs every rule's actions on one
-serial lane.
+Program Pulse. SemStreams fires cron rules from an in-process timer. That timer has a second action loop with its own
+gates in memory, a second bucket for last-fired times, a second lifecycle owner and one serial lane. The owner ruled
+that a timer is a message: cron runs on NATS scheduled messages (#703, #790).
 
 ## What changes
 
-An enabled cron rule fires its actions on its schedule from `Start` to `Stop`. Each tick runs on the rule's keyed
-lane and goes through the same `fire` function as every other rule. Its cooldown, every-N count and
-`$schedule.last_fired_at` come from the rule's one record in `RULE_STATE`, so they survive a restart. Missed ticks
-are reported at `Start`. Load refuses fields that cannot apply to the rule's type.
+Each enabled cron rule keeps one repeating NATS schedule in the `RULE_TIMERS` stream. Each time it comes due, the
+server stores a tick, which the processor reads like any other message and runs through the same `fire` function.
+The rule's cooldown, every-N count and `$schedule.last_fired_at` live in its one `RULE_STATE` record. A tick that
+arrives late, for example after an outage, is logged and counted as missed, and never fires. The comparison the
+owner asked for passed: the NATS server and robfig give the same firing instants for every schedule the products and
+the pin use, in five zones, to 2028.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
 - A cross-provider judge rules on the design before code, as allowed by the owner's 2026-11-29 ruling.
-- Keep robfig/cron in the processor rather than NATS scheduled messages for now (D1). Rules use the 5-field form;
-  NATS needs 6 fields with its own parser. NATS fires once after an outage, against ADR-031's log-only policy. Its
-  schedule stream is PR 14's to design. Add `github.com/robfig/cron/v3` v3.0.1 to `go.mod`.
-- Change #790 and the split plan: do not carry `ScheduleTracker` or the `RULE_SCHEDULES` bucket (D2). A cron rule
-  keeps one record in `RULE_STATE`, which already holds its fired time and every-N count.
-- Change the split plan's PR 11 correction: no separate scheduler lifecycle or `internal/lifecycleguard` copy (D3).
-  The processor's run state starts the timer last and stops it first. `Stop` joins every admitted tick before the
-  run context ends, proved through the processor's own `Start` and `Stop`.
-- Replace the pin's single dispatch lane with the keyed pool, one lane key per cron rule (D4). Keep the pin's skip
-  of a tick that overlaps the rule's previous one. A processor that stopped taking input runs no new tick.
-- Run each tick as one read, `fire(fireCron)`, and one fenced save. A save failure is logged and counted, and the
-  actions are not re-run (D5).
-- Report missed ticks at `Start` in a log line and a counter, from the record's last handled tick, capped at 100.
-  Nothing is replayed (D6, ADR-031).
-- At load, refuse expression-only fields on a cron rule, `schedule` and `actions` on an expression rule, and
-  `$entity.`, `$message.`, `$prev.` and `$state.` in a cron action's `when`. Keep the pin's parser, which accepts
-  `@every` and a time-zone prefix, and the host's time zone (D7).
-- Resolve `$schedule.id`, `$schedule.spec` and `$schedule.last_fired_at` without new exported surface (D8).
-- Register four cron collectors. Drop the duration histogram and the registered, running and capped collectors (D9).
-- Run one copy of each pack with cron rules. Deployment must ensure this because every copy runs the actions (D10).
-- Port ADR-031 with a header naming these changes. Add a one-line note to ADR-111 Question 6 (D12).
-- Carry the six cron features that no checked-in rule uses, because none costs extra code (D13).
+- Create the `RULE_TIMERS` stream with message schedules on and limits retention. It keeps at most 100 messages per
+  subject and has no age limit. Each enabled cron rule owns one repeating schedule there. `Start` keeps an unchanged
+  schedule, purges and republishes a changed one, and purges the schedule of a rule that is no longer enabled.
+  Schedules stay while the processor is stopped (D1).
+- Keep each cron rule's firing state in its one `RULE_STATE` record, with one new field, `NextTick`, apart from the
+  stream that delivers ticks. Do not carry `ScheduleTracker`, `RULE_SCHEDULES` or robfig/cron (D2).
+- Read ticks through a durable consumer per pack on PR 9's delivery helper. `Start` bounds the setup, and a failed
+  `Start` is cleaned up. `Stop` joins each admitted tick through its actions, save and acknowledgement, and can be
+  retried (D3).
+- Admit ticks in this order: late ticks are counted missed; ticks for rules that are not enabled are counted; ticks
+  that overlap the rule's previous one are skipped. The rest go to the rule's lane. A halted processor leaves ticks
+  unsettled (D4).
+- Call a tick late when it is delivered more than the smaller of 10 s and half its period after it was due. A tick is
+  due at the earlier of its stored time and the instant the previous tick said would come next. An admitted tick runs
+  at most once: a failed save, or a crash before the acknowledgement, does not run its actions again (D5).
+- Count missed ticks as they arrive: up to 100 per rule after a processor outage, and one after a server outage.
+  Nothing is replayed, and nothing scans at `Start` (D6, ADR-031).
+- Run a schedule with no zone in UTC, as the server does. SemStreams used the host's zone. A `CRON_TZ=` prefix names
+  a zone. Check schedules at load with a small check that matches the server's grammar, proved against a real server
+  (D7).
+- At load, refuse fields that do not apply to the rule's type, as in round 1, and resolve `$schedule.*` without new
+  exported surface (D7, D8).
+- Register three cron collectors (D9).
+- Let copies of a pack share the consumer, so each tick reaches one copy. Recommend one copy, but do not require it
+  (D10).
+- Port ADR-031 with a header naming these changes, and add a one-line note to ADR-111 Question 6 (D12).
+- Carry the cron features that no checked-in rule uses, because none adds a mechanism (D13).
 
 ## Impact
 
-`processor/rule` (load, the timer, the tick, substitution, metrics, processor and drain wiring), `go.mod`, the rule
-docs, two ADRs and the ledger. Estimate: about 550 production and 1,400 test lines. semteams changes one integration
-test at cutover and needs PR 12 to enable its rule live. semboids needs no change. Merge `origin/main` first if #761
-lands.
+`processor/rule`: load, the schedule check, the timer input, the tick, substitution, metrics, and processor and drain
+wiring. Also the rule docs, two ADRs and the ledger. There is no new module. Estimate: about 650 production and
+1,600 test lines. semteams changes one integration test at cutover and needs PR 12 to enable its rule live. semboids
+needs no change. PR 14 adds deadlines to the same stream. Merge `origin/main` first if #761 lands.

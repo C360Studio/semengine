@@ -122,4 +122,5 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   to a pack without an entity input); semteams' config change in the PR body. Check: comment URLs in the PR body.
   Done: #789 c7299992269, #477 c7299992755, #68 c7299993193, #790 c7299993607, #791 c7299994022; notes linked
   in PR #824 c7299996697; URLs and the semteams change in the PR body.
-- [ ] 5.3 `implemented-by:` and `reviewed-by:` in the PR body; `task merge:check -- 824`. Check: it passes.
+- [x] 5.3 `implemented-by:` and `reviewed-by:` in the PR body; `task merge:check -- 824`. Check: it passes.
+  Done: both lines in the PR body; Codex APPROVE at 0f9706db (c7301316012); `task merge:check -- 824` ok there.

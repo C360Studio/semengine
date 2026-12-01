@@ -155,8 +155,8 @@ SHALL evaluate nothing.
 
 ### Requirement: Every entity entry is completed once
 
-Each delivered entry SHALL be completed exactly once: at delivery when no enabled entity rule matches its key or the
-key is refused, else after its rules, actions, saves and notifications, whatever their outcome. It SHALL be left
+Each delivered entry SHALL be completed exactly once: at delivery when its key is refused, or no enabled entity rule
+matches it and it is a put or the pack has no message input; else after its work, whatever the outcome. It SHALL be left
 incomplete only when input has stopped or the key is still folded at `Stop`. The processor SHALL report no unresolved
 failures to the follower.
 
@@ -216,6 +216,13 @@ delete, SHALL run no action.
 - **WHEN** a matching entity is deleted, and the same revision and a second delete are then delivered again
 - **THEN** `on_exit` runs once and no record of the pack remains for the entity
 - **AND** the tests that verify this are `TestEntityDeleteExitsAndClearsRecords` and `TestDuplicateDeliveryFiresOnce`
+
+#### Scenario: A message rule's record outlives no entity
+
+- **WHEN** a pack with a message input holds a message rule's record keyed by an entity no entity rule matches, and
+  that entity is deleted
+- **THEN** the record is deleted
+- **AND** the test that verifies this is `TestDeleteClearsMessageRuleRecords`
 
 #### Scenario: A replayed tombstone with no state
 

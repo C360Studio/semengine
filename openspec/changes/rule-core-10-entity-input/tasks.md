@@ -38,7 +38,8 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   `processor.go:175-196`, `:296-388`, `follower.go:155-219`, `processor_integration_test.go:100-145`,
   `metric/registry.go:29-46`. Check: each failed against the base (`notes/2.4.md`), then passes.
 - [ ] 2.5 Admission, the three keys, follower open and run under a child of the run context, its stop first in drain,
-  Health with `Stuck()`, the per-pack key; Deliver completes every entry (no evaluation yet). Check: 2.4 passes;
+  Health with `Stuck()`, the per-pack key; Deliver completes every entry (no evaluation yet); `debounce_delay_ms`
+  is admitted here and unread until 4.2. Check: 2.4 passes;
   `task verify` on a clean tree.
 
 ## 3. Unit B: the entity path
@@ -46,7 +47,8 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 - [ ] 3.1 Tests first, each seen to fail: `TestEntityRuleFiresOnEntityWrite`, `TestUnmatchedEntryCompletes`,
   `TestEnvelopeCompletesAfterEvaluation`, `TestEntityReadsCurrentState`, `TestBootstrapAdmitsOnePerKey`,
   `TestBootstrapRetryPublishesOnce` (A and B at revision 7), `TestPermanentLookupNotRetried`, `TestNoRetryAfterStop`,
-  `TestEntityDeleteExitsAndClearsRecords`, `TestReplayedTombstoneListsNothing`, `TestDuplicateDeliveryFiresOnce`,
+  `TestEntityDeleteExitsAndClearsRecords`, `TestDeleteClearsMessageRuleRecords`, `TestReplayedTombstoneListsNothing`,
+  `TestDuplicateDeliveryFiresOnce`,
   `TestDamagedEntitySkippedAndCleared`, `TestOwnWriteStopsAtCap`, `TestEntityMetrics`, `TestHaltStopsEntityInput`,
   `TestStopFinishesHeldEntityEvaluation`. Premises: `evaluation.go:76-85`, `:185-208`, `fire.go:88`, `:117-129`,
   `message_path.go:121-185`, `delivery.go:146-205`, `:254-294`, `state_tracker.go:224-242`,
@@ -71,7 +73,7 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 - [ ] 5.1 Ledger: the `processor/rule` row (entity input; D3's `adapt` reason; D6, D11, D13 dropped surface), the
   `graph/follower` row (`Entry.Replay`), the `graph/readiness` row (`RuleKey`), the moved coalescer. Check:
-  `task ledger:diff -- processor/rule`.
+  `task ledger:diff -- processor/rule graph/follower graph/readiness processor/graph-index`.
 - [ ] 5.2 Comments: #789 (what landed); #477 (rule does not fit graphview); #68 (the gauge site not carried); #790,
   #791 (ruling item 4 for the owner lane passes on; no `UpdateWatchBuckets`; PR 12 refuses hot-adding an entity rule
   to a pack without an entity input); semteams' config change in the PR body. Check: comment URLs in the PR body.

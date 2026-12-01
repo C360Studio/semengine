@@ -144,7 +144,8 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
 - Contexts: Deliver submits under the follower's context (`follower.go:247-283`), so ending it frees a blocked
   submit. The job evaluates under the lane's context, the run context (as graph-index, `component.go:270-276`).
 - Every delivered entry ends exactly one way, and nothing else holds the floor:
-  - Completed in Deliver: no enabled entity rule matches the key (a put or a delete). A key the KV validator
+  - Completed in Deliver: a put whose key no enabled entity rule matches, and such a delete when the pack has no
+    message input; with a message input, that delete goes to its lane for D9's cleanup. A key the KV validator
     refuses is completed there too; a put of one is first reported damaged (graph-index `settleUnreadable`,
     `index.go:185-197`).
   - Completed by its job, after its rules, actions, saves and notifications, on any outcome. That covers success,
@@ -175,7 +176,8 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
 - #821 does not bite: the entity's lane serialises this pack's writers in one process (D12). It stays open.
 - (b) List on every delete: boot cost grows with the number of tombstones.
 - (c) Remove only entity rules' records: stale message-rule state outlives the entity.
-- Proof: `TestEntityDeleteExitsAndClearsRecords`, `TestReplayedTombstoneListsNothing`.
+- Proof: `TestEntityDeleteExitsAndClearsRecords`, `TestDeleteClearsMessageRuleRecords`,
+  `TestReplayedTombstoneListsNothing`.
 
 **D10. Damage and Health.**
 
@@ -247,7 +249,9 @@ Non-goals: cron (#790), hot reload (#791), the owner lane (D13), replicas of one
 - A blocked Deliver does not push back on the server. Entries collect in nats.go's subscription buffer, which has
   message and byte limits; keys-only shrinks bytes, not count. How far nats.go buffers a blocked keys-only watch,
   and what it drops, is not promised (#750, #765 measured drops on this follower).
-  - Trigger: a large replay feeding rules with slow actions. A drop is a lost feed, declared in Health.
+  - Trigger: a large replay feeding rules with slow actions. nats.go then recreates the ordered consumer and
+    resumes after the last delivered entry, measured at v1.55.0 (#750), not promised. Nothing declares the drop. If
+    an entry were lost, its revision would never be observed, so the floor would not wait for it.
 - Evaluating the revision read and completing the revision delivered skips intermediate states: current-truth
   semantics.
 - Library statements:

@@ -37,10 +37,12 @@ var entityRetryDelays = [entityAttempts - 1]time.Duration{time.Second, 2 * time.
 // key's lane, where its job completes it once its rules, actions and saves
 // have run, whatever the outcome: Complete for a write decoded at its own
 // revision and for a delete, CompleteUnread for every other write, which
-// leaves damage recorded for the key in place. An entry is left incomplete
-// only when the processor has stopped taking input, when its submit is
-// refused because the follower stopped, when a retry is cut short by a stop,
-// while it holds a recovery still owed, or while it is still folded when the
+// leaves damage recorded for the key in place. A folded write that a delete
+// of its key supersedes is completed by the delete. An entry is left
+// incomplete only when the processor has stopped taking input, when its
+// submit, or a delete's admission against the folded writes, is refused
+// because the follower stopped, when a retry is cut short by a stop, while
+// it holds a recovery still owed, or while it is still folded when the
 // processor stops; the next start's replay redoes it.
 type entityInput struct {
 	// follower and reader are set once, by openEntityInput, and run by
@@ -51,6 +53,23 @@ type entityInput struct {
 	// coalescer folds the live writes of each key matched by an entity
 	// rule, with debounce_delay_ms above 0; nil without.
 	coalescer *revcoalesce.Coalescer
+	// foldGate, a one-slot semaphore, orders a delete's admission against
+	// the coalescer's callback: Deliver holds it while it drops the key's
+	// folded write and records the delete in deletedAt, and the callback
+	// holds it while it checks an entry against deletedAt and submits it.
+	// So a folded write is either on its lane before the delete is
+	// submitted, or dropped. deletedAt holds the greatest admitted delete
+	// revision of each key matched by an entity rule, and the callback
+	// clears it as it returns: a delete admitted before a batch was taken
+	// had already dropped its key's folded write, so it concerns only a
+	// batch taken before it. Both are nil without a coalescer.
+	//
+	// shortcut: deletedAt keeps every key deleted since the last batch, so a
+	// long run of deletes with no live write holds one entry per deleted
+	// key until the next batch; bound it if a deployment deletes far more
+	// entities than it writes with debounce on.
+	foldGate  chan struct{}
+	deletedAt map[string]uint64
 
 	// live and admitted are Deliver's alone, on the follower's goroutine:
 	// live is set at the first entry after the replay, and admitted holds
@@ -111,6 +130,7 @@ func (p *Processor) openEntityInput(ctx context.Context) (*entityInput, error) {
 	in.follower, in.reader = f, reader
 	if p.debounceDelay > 0 {
 		in.coalescer = revcoalesce.New(p.debounceDelay, in.submitBatch)
+		in.foldGate, in.deletedAt = make(chan struct{}, 1), map[string]uint64{}
 	}
 	return in, nil
 }
@@ -119,10 +139,10 @@ func (p *Processor) openEntityInput(ctx context.Context) (*entityInput, error) {
 // context. It admits the first replay entry of each key an entity rule
 // matches as the key's recovery, and settles or submits the entry. With a
 // debounce window, a live write an entity rule matches is folded instead,
-// and a delete drops its key's folded write; replay entries are never
-// folded. A submit waits while the lane's queue is full; one refused because
-// the follower's context ended or the pool stopped leaves the entry
-// incomplete.
+// and a delete supersedes its key's folded write, in the coalescer or in a
+// batch already taken (supersedeFolded); replay entries are never folded. A
+// submit waits while the lane's queue is full; one refused because the
+// follower's context ended or the pool stopped leaves the entry incomplete.
 func (in *entityInput) deliver(ctx context.Context, e follower.Entry) {
 	if !e.Replay && !in.live {
 		in.live, in.admitted = true, nil
@@ -135,12 +155,10 @@ func (in *entityInput) deliver(ctx context.Context, e follower.Entry) {
 		in.settleUnreadable(e, err)
 		return
 	}
-	if e.Deleted && in.coalescer != nil {
-		// The delete supersedes the key's folded write, and completing
-		// the delete completes the folded revision.
-		in.coalescer.Remove(e.Key)
-	}
 	job := entityJob{key: e.Key, revision: e.Revision, deleted: e.Deleted, rules: r.p.entityRulesFor(e.Key)}
+	if e.Deleted && in.coalescer != nil && len(job.rules) > 0 && !in.supersedeFolded(ctx, e.Key, e.Revision) {
+		return
+	}
 	switch {
 	case len(job.rules) == 0 && !e.Deleted:
 		in.follower.CompleteUnread(e.Key, e.Revision)
@@ -177,23 +195,71 @@ func (in *entityInput) submit(ctx context.Context, job entityJob) {
 	}
 }
 
+// supersedeFolded admits a delete of key at revision against the folded
+// writes: it drops the key's folded write from the coalescer and records the
+// delete, so the coalescer's callback submits no earlier revision of the key
+// from a batch it took before. Completing the delete completes every revision
+// it supersedes. It reports false, admitting nothing, when ctx ends first;
+// the delete is then left incomplete.
+func (in *entityInput) supersedeFolded(ctx context.Context, key string, revision uint64) bool {
+	select {
+	case in.foldGate <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	defer func() { <-in.foldGate }()
+	in.coalescer.Remove(key)
+	in.deletedAt[key] = max(in.deletedAt[key], revision)
+	return true
+}
+
 // submitBatch is the coalescer's callback, on its Run goroutine: each folded
 // key goes to its lane as one live write at the greatest revision delivered
-// for it, whose completion completes every revision it folded. Once the
-// processor has stopped taking input, or ctx has ended, it submits nothing
-// more, leaving the rest incomplete.
-//
-// A batch taken before a delete of one of its keys and handed on after it
-// does no stale work: its job reads the key, which a delete has removed or a
-// recreation has written at a revision above the delete, so the read is not
-// at the job's revision and nothing is evaluated.
+// for it, whose completion completes every revision it folded. A key whose
+// delete was admitted after the batch was taken, at a revision above the
+// folded one, is not submitted: the delete is on the lane already and
+// completes that revision. Once the processor has stopped taking input, or
+// ctx has ended, it submits nothing more, leaving the rest incomplete.
 func (in *entityInput) submitBatch(ctx context.Context, batch []revcoalesce.Entry) {
+	defer in.forgetDeletes(ctx)
 	for _, e := range batch {
-		if in.run.haltReason() != "" || ctx.Err() != nil {
+		if in.run.haltReason() != "" || ctx.Err() != nil || !in.submitFolded(ctx, e) {
 			return
 		}
-		in.submit(ctx, entityJob{key: e.Key, revision: e.Revision, rules: in.run.p.entityRulesFor(e.Key)})
 	}
+}
+
+// submitFolded submits one folded entry, unless a delete of its key above
+// its revision was admitted, holding foldGate across the check and the
+// submit. It reports false, submitting nothing, when ctx ends first.
+func (in *entityInput) submitFolded(ctx context.Context, e revcoalesce.Entry) bool {
+	select {
+	case in.foldGate <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	defer func() { <-in.foldGate }()
+	if deleted := in.deletedAt[e.Key]; deleted > e.Revision {
+		slog.Default().Debug("rule processor: folded entity write superseded by its delete; the delete completes it",
+			slog.String("pack_id", in.run.p.packID), slog.String("key", e.Key), slog.Uint64("revision", e.Revision),
+			slog.Uint64("delete_revision", deleted))
+		return true
+	}
+	in.submit(ctx, entityJob{key: e.Key, revision: e.Revision, rules: in.run.p.entityRulesFor(e.Key)})
+	return ctx.Err() == nil
+}
+
+// forgetDeletes clears the deletes recorded for the batch the callback has
+// handed on. Once ctx has ended nothing more is handed on, and it clears
+// nothing.
+func (in *entityInput) forgetDeletes(ctx context.Context) {
+	select {
+	case in.foldGate <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	clear(in.deletedAt)
+	<-in.foldGate
 }
 
 // settleUnreadable settles an entry whose key the shared KV key validator

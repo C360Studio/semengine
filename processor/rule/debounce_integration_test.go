@@ -5,7 +5,6 @@ package rule
 import (
 	"context"
 	"fmt"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,8 +16,8 @@ import (
 )
 
 // noWindow is a debounce window far past go test's deadline: no window ends during a test, so
-// only the test takes what is folded, as the end of a window would, and hands it to the lanes
-// through the processor's own batch callback.
+// the test hands what is folded to the processor's own batch callback, as the end of a window
+// would, once an ordering event shows the writes were folded.
 const noWindow = 3_600_000
 
 // foldedRule is an enabled entity rule on drones matching while test.status.level is 2 or more,
@@ -43,38 +42,32 @@ func (r *entityRig) startDebounced(t *testing.T, window int, rules ...string) *e
 	return in
 }
 
-// takeUntil takes what in has folded, as the end of a window does, until key is among it at rev,
-// and returns all it took.
-func takeUntil(t *testing.T, in *entityInput, key string, rev uint64) []revcoalesce.Entry {
+// awaitFolded deletes sentinel, a drone no other step writes, and waits until n entity updates
+// are counted. A delete is never folded: it goes to its lane at once, and Deliver handles entries
+// one at a time in order, so once the sentinel's job has been counted every write before it has
+// been folded.
+func awaitFolded(t *testing.T, r *entityRig, sentinel string, n float64) {
 	t.Helper()
-	var batch []revcoalesce.Entry
-	_, err := probe.Await(t.Context(), func(context.Context) (bool, error) {
-		batch = append(batch, in.coalescer.Take()...)
-		return slices.Contains(batch, revcoalesce.Entry{Key: key, Revision: rev}), nil
-	}, func(found bool) bool { return found })
-	require.NoError(t, err, "%s at revision %d was never folded", key, rev)
-	return batch
+	r.del(t, sentinel)
+	awaitEntityUpdates(t, r.p, n)
 }
 
 // Requirement: rule-processor/"Entity updates can be folded", scenario "Three quick writes".
 func TestDebounceFoldsUpdates(t *testing.T) {
-	// Three writes of one entity in one window are evaluated once, over the third. A gate's
-	// delete, which is never folded, follows them: Deliver handles entries one at a time in
-	// order, so once the delete's job has run the three writes have been folded.
+	// Three writes of one entity in one window are folded: none is evaluated before the window's
+	// end, and the batch the window's end hands over, the greatest revision, is evaluated once,
+	// over the third. That the coalescer keeps the greatest revision is its own test's.
 	t.Run("three quick writes", func(t *testing.T) {
 		rig := newEntityRig(t)
-		in := rig.startDebounced(t, noWindow, foldedRule("folded"),
-			entityLevelRule("gate", gatePattern, map[string]string{"on_exit": "gate-exit"}))
+		in := rig.startDebounced(t, noWindow, foldedRule("folded"))
 		id := drone("001")
 		rig.put(t, id, 2)
 		rig.put(t, id, 3)
 		third := rig.put(t, id, 4)
-		rig.del(t, gate("g1"))
-		awaitEntityUpdates(t, rig.p, 1)
+		awaitFolded(t, rig, drone("900"), 1)
+		assert.Empty(t, rig.seen.seen(), "a folded write was evaluated before its window ended")
 
-		batch := in.coalescer.Take()
-		require.Equal(t, []revcoalesce.Entry{{Key: id, Revision: third}}, batch, "the three writes fold to the third")
-		in.submitBatch(t.Context(), batch)
+		in.submitBatch(t.Context(), []revcoalesce.Entry{{Key: id, Revision: third}})
 		rig.awaitIndexed(t, third)
 		assert.Equal(t, []string{"4"}, rig.seen.seen(), "one evaluation, over the third write")
 		awaitEntityUpdates(t, rig.p, 2)
@@ -97,30 +90,26 @@ func TestDebounceFoldsUpdates(t *testing.T) {
 		gated := gateOnLaneOf(t, id)
 		replayed := rig.put(t, id, 3)
 		rig.put(t, gated, 3)
-		in := rig.startDebounced(t, noWindow, foldedRule("folded"),
+		rig.startDebounced(t, noWindow, foldedRule("folded"),
 			entityLevelRule("gate", gatePattern, map[string]string{"on_exit": "gate-exit"}))
 		rig.del(t, gated)
 		_, err := probe.Await(t.Context(), func(context.Context) ([]actionRun, error) { return rig.script.recorded(), nil },
 			func(runs []actionRun) bool { return len(runs) > 0 })
 		require.NoError(t, err)
 
-		assert.Empty(t, in.coalescer.Take(), "the replayed write was folded")
+		// No window ends during the test, so a folded write would never have been evaluated.
 		assert.GreaterOrEqual(t, rig.follower(t).Indexed(), replayed)
 		assert.Equal(t, []string{"3"}, rig.seen.seen())
 	})
 
-	// A delete drops its key's folded write and goes to the lane at once; completing it
-	// completes the dropped write's revision too.
+	// A delete goes to the lane at once, and completing it completes the folded write's revision,
+	// which no window hands over during the test.
 	t.Run("a delete drops its key's folded write", func(t *testing.T) {
 		rig := newEntityRig(t)
-		in := rig.startDebounced(t, noWindow, foldedRule("folded"))
+		rig.startDebounced(t, noWindow, foldedRule("folded"))
 		id := drone("001")
 		rig.put(t, id, 3)
-		deleted := rig.del(t, id)
-		awaitEntityUpdates(t, rig.p, 1)
-
-		assert.Empty(t, in.coalescer.Take(), "the deleted entity's write is still folded")
-		rig.awaitIndexed(t, deleted)
+		rig.awaitIndexed(t, rig.del(t, id))
 		assert.Empty(t, rig.seen.seen())
 	})
 }

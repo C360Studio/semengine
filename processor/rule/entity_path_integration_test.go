@@ -21,6 +21,7 @@ import (
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/harness/probe"
+	"github.com/c360studio/semengine/internal/revcoalesce"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -565,8 +566,8 @@ func TestFailedReadKeepsDamage(t *testing.T) {
 // follows its key" and "A delete applies before a recreated entity". Each case holds the drone's
 // lane while later writes queue behind it in order.
 //
-// The last case folds the puts: a batch of them taken before the delete is handed to the lane only
-// after the delete and the recreation.
+// The last case folds the puts: a batch of them taken before the delete is handed to the batch
+// callback only after the delete and the recreation.
 func TestPutDeleteRecreateOrder(t *testing.T) {
 	lists := map[string]string{"on_enter": "enter", "on_exit": "exit", "on_recovery": "recover"}
 
@@ -651,28 +652,41 @@ func TestPutDeleteRecreateOrder(t *testing.T) {
 	})
 
 	t.Run("a detached debounce batch", func(t *testing.T) {
+		// A batch holding a write is taken before the entity's delete, as the end of a window does,
+		// and handed to the processor's batch callback only after the delete and the recreation
+		// were delivered: the callback submits nothing for the deleted write, so its revision is
+		// neither read nor counted again. A gate's delete, on the entity's lane after everything the
+		// callback submitted, holds its exit while the updates are read: every job before it on the
+		// lane has returned and been counted by then.
 		rig := newEntityRig(t)
-		in := rig.startDebounced(t, noWindow, entityLevelRule("order", testEntityPattern, lists))
 		id := drone("001")
+		gated := gateOnLaneOf(t, id)
+		rig.seedMatch(t, "gate", gated, 1)
+		exitHeld := newHold(t)
+		rig.script.on("gate-exit", exitHeld.do)
+		in := rig.startDebounced(t, noWindow, entityLevelRule("order", testEntityPattern, lists),
+			entityLevelRule("gate", gatePattern, map[string]string{"on_exit": "gate-exit"}))
+
 		first := rig.put(t, id, 3)
-		in.submitBatch(t.Context(), takeUntil(t, in, id, first))
-		rig.awaitIndexed(t, first)
+		awaitFolded(t, rig, drone("900"), 1)
+		in.submitBatch(t.Context(), []revcoalesce.Entry{{Key: id, Revision: first}})
+		awaitEntityUpdates(t, rig.p, 2)
 
-		// A batch holding the next write is taken, as the end of a window does, and held while
-		// the delete is applied and the entity is recreated.
-		detached := takeUntil(t, in, id, rig.put(t, id, 3))
-		rig.awaitIndexed(t, rig.del(t, id))
+		detached := []revcoalesce.Entry{{Key: id, Revision: rig.put(t, id, 3)}}
+		rig.del(t, id)
 		recreated := rig.put(t, id, 3)
+		// Counted: the first sentinel, the first write, the delete and this sentinel.
+		awaitFolded(t, rig, drone("901"), 4)
 		in.submitBatch(t.Context(), detached)
-		awaitEntityUpdates(t, rig.p, 3)
-		assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}}, rig.script.recorded(),
-			"the detached batch acted after the delete")
-		_, err := rig.states(t).Get(t.Context(), "order", id)
-		require.ErrorIs(t, err, ErrStateNotFound, "the detached batch saved a record after the delete")
+		in.submitBatch(t.Context(), []revcoalesce.Entry{{Key: id, Revision: recreated}})
+		gateDeleted := rig.del(t, gated)
+		<-exitHeld.entered
+		assert.Equal(t, 5.0, testutil.ToFloat64(rig.p.metrics.entityUpdates.WithLabelValues(testPackID)),
+			"the detached write was submitted after its entity's delete")
+		exitHeld.free()
 
-		in.submitBatch(t.Context(), takeUntil(t, in, id, recreated))
-		rig.awaitIndexed(t, recreated)
-		assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}, {"enter", id}}, rig.script.recorded(),
+		rig.awaitIndexed(t, gateDeleted)
+		assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}, {"enter", id}, {"gate-exit", gated}}, rig.script.recorded(),
 			"the old match exits once and the recreated one enters once")
 		record, err := rig.states(t).Get(t.Context(), "order", id)
 		require.NoError(t, err, "the recreated record was erased")

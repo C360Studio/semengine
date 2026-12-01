@@ -54,7 +54,8 @@ type cronEntry struct {
 // Each tick's admit runs on a goroutine of its own, and the timer does not
 // skip a tick while the last one's admit or work runs, so admitTick does
 // (TestCronTickAdmission). The context Stop returns ends once every admit
-// the timer started has returned (TestStopFinishesHeldCronFire).
+// the timer started has returned; drain waits on it before the lanes shut
+// down (TestCronDrainJoinsTimerCallback).
 func newCronTimer(rules []*Rule, admit func(*cronEntry)) *cronlib.Cron {
 	timer := cronlib.New()
 	for _, r := range rules {
@@ -237,10 +238,15 @@ func tickStatus(fired fireResult) string {
 // context, before the timer starts: one report time for the pack, then each
 // enabled cron rule's record read and reported (reportMissed). A missing
 // record is a first start. Any other failed read or decode is counted and
-// fails Start naming the rule; once ctx has ended, its error does.
+// fails Start naming the rule. Once ctx has ended, before a read, after one
+// or after the last rule's report, its error does, so a cancelled Start never
+// goes on to start the timer.
 func (p *Processor) reportMissedTicks(ctx context.Context, states *StateTracker) error {
 	reportTime := time.Now()
 	for _, r := range p.cronRules {
+		if err := ctx.Err(); err != nil {
+			return errs.WrapTransient(err, processorName, "Start", "context ended during startup")
+		}
 		stored, _, err := states.read(ctx, r.def.ID, scheduleRecordKey)
 		switch {
 		case err == nil:
@@ -253,6 +259,9 @@ func (p *Processor) reportMissedTicks(ctx context.Context, states *StateTracker)
 			return errs.Wrap(fmt.Errorf("cron rule %q: read its record: %w", r.def.ID, err),
 				processorName, "Start", "read a cron rule's record")
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return errs.WrapTransient(err, processorName, "Start", "context ended during startup")
 	}
 	return nil
 }

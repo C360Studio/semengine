@@ -356,3 +356,50 @@ func TestCronTickAdmission(t *testing.T) {
 		assert.Equal(t, int32(1), calls.Load(), "the work was called once")
 	})
 }
+
+// Requirement: rule-processor/"Stop finishes every accepted message before the
+// run context ends": drain stops the timer first and waits for every tick
+// callback the timer started before it goes on. A callback is held before it
+// returns (before it would submit); drain under a context that then ends
+// returns without having passed that wait, and a later drain completes once
+// the callback is released.
+func TestCronDrainJoinsTimerCallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFiring(t, HandlerConfig{})
+		rule := f.load(t, `{"id":"pulse","type":"cron","schedule":"@every 1s","actions":[{"type":"test_step","label":"a"}]}`)
+		metrics, err := newProcessorMetrics(nil)
+		require.NoError(t, err)
+		p := &Processor{packID: testPackID, metrics: metrics}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		run, err := newRunState(ctx, cancel, p, nil, nil, nil, nil)
+		require.NoError(t, err)
+		entered, release := make(chan struct{}), make(chan struct{})
+		var once atomic.Bool
+		run.timer = newCronTimer([]*Rule{rule}, func(*cronEntry) {
+			if once.CompareAndSwap(false, true) {
+				close(entered)
+				<-release
+			}
+		})
+		run.timer.Start()
+		<-entered
+
+		stopCtx, endStop := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- run.drain(stopCtx) }()
+		// Every goroutine in the bubble is blocked: drain is waiting on the
+		// held callback, or has returned.
+		synctest.Wait()
+		select {
+		case err := <-done:
+			close(release)
+			t.Fatalf("drain returned while a timer callback was still running: %v", err)
+		default:
+		}
+		endStop()
+		require.ErrorIs(t, <-done, context.Canceled, "a drain whose context ends first returns that error")
+		close(release)
+		require.NoError(t, run.drain(t.Context()), "a later drain completes once the callback has returned")
+	})
+}

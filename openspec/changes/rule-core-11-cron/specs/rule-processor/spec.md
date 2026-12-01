@@ -205,6 +205,13 @@ the startup context ends, `Start` SHALL return its error. The timer SHALL start 
   intact
 - **AND** the test that verifies this is `TestCronBootReadFails`
 
+#### Scenario: The startup context ends during the report
+
+- **WHEN** the startup context is cancelled while the report logs the missed ticks of a record it read
+- **THEN** `Start` returns the cancellation, its cleanup releases everything, the timer does not start, and no cron
+  action runs
+- **AND** the test that verifies this is `TestCronBootCancelledDuringReport`
+
 ### Requirement: The cron path is counted
 
 The processor SHALL register through `metric.RegisterOrGet` `semengine_rule_cron_ticks_total{pack_id,rule_id,status}`

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -386,6 +387,51 @@ func TestCronBootReadFails(t *testing.T) {
 	entry, err := rig.bucket(t).Get(t.Context(), testPackID+".pulse.schedule")
 	require.NoError(t, err)
 	assert.Equal(t, undecodable, entry.Value(), "the stored bytes remain")
+	require.NoError(t, p.Stop(t.Context()))
+}
+
+// cancelOnLog cancels the startup context when the missed-tick report logs
+// its Warn line: the moment the report has read every record and is still
+// running, so a Start that checks its context only on a failed read misses it.
+type cancelOnLog struct {
+	slog.Handler
+	cancel context.CancelFunc
+}
+
+func (h cancelOnLog) Handle(ctx context.Context, r slog.Record) error {
+	if strings.HasPrefix(r.Message, "rule processor: cron rule missed ticks") {
+		h.cancel()
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// Requirement: rule-processor/"A startup read error fails Start": if the
+// startup context ends, Start returns its error and starts no timer. The
+// context is cancelled while the report logs a successful read's missed
+// ticks; Start returns the cancellation, its cleanup releases everything, and
+// no action runs.
+func TestCronBootCancelledDuringReport(t *testing.T) {
+	rig := newCronRig(t)
+	bucket, err := kvcatalog.EnsureCatalogBucket(t.Context(), rig.client, graph.BucketRuleState)
+	require.NoError(t, err)
+	data, err := json.Marshal(MatchState{RuleID: "pulse", EntityKey: scheduleRecordKey,
+		LastChecked: time.Now().Add(-2 * time.Hour)})
+	require.NoError(t, err)
+	_, err = bucket.Put(t.Context(), testPackID+".pulse.schedule", data)
+	require.NoError(t, err)
+
+	p := rig.build(t, nil, cronRule("pulse", "@every 1s", "", "pulse"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	previous := slog.Default()
+	slog.SetDefault(slog.New(cancelOnLog{Handler: previous.Handler(), cancel: cancel}))
+	defer slog.SetDefault(previous)
+
+	err = p.Start(ctx)
+	require.ErrorIs(t, ctx.Err(), context.Canceled, "the report's Warn line cancelled the startup context")
+	require.ErrorIs(t, err, context.Canceled, "Start returns the startup context's error")
+	assert.Empty(t, held(p), "the failed Start's cleanup released everything, the timer included")
+	assert.Empty(t, rig.tick.ran(), "no cron action ran")
 	require.NoError(t, p.Stop(t.Context()))
 }
 

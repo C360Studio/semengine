@@ -146,9 +146,10 @@ is the rule's one record in `RULE_STATE`, at `<pack ID>.<rule ID>.schedule` (see
 the rule last ran its actions, its every-N count and the last tick the processor handled, which is stored even when a
 cooldown or the count held the actions back. [configuration.md](configuration.md#cron-rules) says how to write one.
 
-Each tick runs on a lane of its own for the rule, so a slow rule delays no other. A tick that comes while the rule's
-previous tick is still queued or running is skipped, logged and counted `inflight_skipped`; the timer does not skip
-it. A tick that comes after the processor stopped taking input runs nothing and counts `halted`.
+Each tick runs on the keyed pool's lane for the rule, so one rule's ticks run one at a time. The pool has eight lanes
+shared by every rule and message key, so rules whose keys share a lane can delay one another. A tick that comes while
+the rule's previous tick is still queued or running is skipped, logged and counted `inflight_skipped`; the timer does
+not skip it. A tick that comes after the processor stopped taking input runs nothing and counts `halted`.
 
 ### Missed ticks
 

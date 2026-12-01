@@ -5,10 +5,10 @@
 ### Requirement: Only what an input can feed is accepted
 
 Construction SHALL accept `nats` and `jetstream` inputs and at most one entity input: a `kv-watch` input of every
-`ENTITY_STATES` key with no history. It SHALL refuse any other input, naming port and kind; an enabled entity rule
-with no entity input, or an enabled message rule with no message input, naming the rule; an entity input when no
-rule has an `entity.pattern`; and a message input without a payload registry. Rule checks run after every rule loads.
-A cron rule is fed by the processor's timer and needs no input port.
+`ENTITY_STATES` key with no history. It SHALL refuse any other input, naming port and kind; an enabled entity or message
+rule with no input of its kind, naming the rule; an entity input when no rule has an `entity.pattern`; and a message
+input without a payload registry. Rule checks run after every rule loads. A cron rule needs no input: the processor's
+timer feeds it.
 
 #### Scenario: An enabled message rule with a message input
 
@@ -46,12 +46,11 @@ A cron rule is fed by the processor's timer and needs no input port.
 
 ### Requirement: Stop finishes every accepted message before the run context ends
 
-`Stop` SHALL first stop the cron timer so it admits no tick, keeping its callback-completion signal so a later `Stop`
-waits for the same completion, then stop every input taking messages and the entity
-input's watch, let each admitted cron tick, accepted message and entity update finish its evaluations, actions, saves
-and settlement under a live run context, join every consumer's handlers, every delivery's heartbeat, the entity
-follower and the keyed pool, then end the run context and return nil. When `Stop`'s context ends first it SHALL
-return that error, leave the run context live and keep what it holds for a later `Stop`.
+`Stop` SHALL stop every input taking messages and stop the entity input's watch, let each accepted message, entity
+update and admitted cron tick finish its evaluations, actions, saves and settlement under a live run context, join every
+consumer's handlers, every delivery's heartbeat, the entity follower and the keyed pool, then end the run context and
+return nil. When `Stop`'s context ends first it SHALL return that error, leave the run context live and keep what it
+holds for a later `Stop`.
 
 #### Scenario: A message held in an action
 
@@ -225,6 +224,19 @@ The processor SHALL register through `metric.RegisterOrGet` `semengine_rule_cron
 - **WHEN** a cron rule fires once and its action succeeds
 - **THEN** its `success` series reads 1 and its next-tick series is set; after `Stop` the next-tick series is gone
 - **AND** the test that verifies this is `TestCronMetrics`
+
+### Requirement: Stop stops the cron timer first
+
+`Stop` SHALL stop the cron timer before anything else, so it admits no tick, and keep the timer's completion signal so
+a later `Stop` waits for the same timer callbacks.
+
+#### Scenario: A timer callback still running at Stop
+
+- **WHEN** a timer callback is held before it submits its tick and `Stop`'s drain runs under a context the test then
+  cancels
+- **THEN** the drain does not return while the callback runs and returns the cancellation; once the callback is
+  released, a second drain returns nil
+- **AND** the test that verifies this is `TestCronDrainJoinsTimerCallback`
 
 ### Requirement: One copy of a pack with cron rules
 

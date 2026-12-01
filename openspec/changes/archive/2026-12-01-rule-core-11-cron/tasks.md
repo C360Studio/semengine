@@ -80,9 +80,13 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
   Notes linked from a PR comment. Check: comment URLs in the PR body.
   Done: #790 c7315186883, #196 c7315187555, #791 c7315188218, #703 c7315193003; notes linked in PR #826 c7315589701;
   URLs in the PR body.
-- [ ] 5.2 `implemented-by:` and `reviewed-by:` in the PR body after an approving review record at the head. Check:
+- [x] 5.2 `implemented-by:` and `reviewed-by:` in the PR body after an approving review record at the head. Check:
   both lines in the PR body.
-- [ ] 5.3 Archive the change and sync the specs in the final documents-only commit. Check: the archived change
+  Done: both lines in the PR body; Codex APPROVE at `9342a982` (PR #826 c7317118014).
+- [x] 5.3 Archive the change and sync the specs in the final documents-only commit. Check: the archived change
   is under `openspec/changes/archive/` and the four current specs contain the accepted deltas.
+  Done: archived with `openspec archive`, which applied the four deltas to `openspec/specs/`. Strict validation
+  then refused two `rule-processor` requirements over 500 characters; both were shortened and the timer half of
+  `Stop` became its own requirement, in the delta and the spec alike.
 
 After the archive commit, run `task merge:check -- 826` at that head and record the result in a PR comment.

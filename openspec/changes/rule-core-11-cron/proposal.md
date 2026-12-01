@@ -1,6 +1,7 @@
 # Proposal: rule-core-11-cron
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:675346e91a72
 
 Track: `design`. Split plan PR 11. Changes `rule-definitions`, `rule-processor`, `rule-state` and
 `rule-substitution`. Closes #790. Addresses #9.

@@ -5,9 +5,8 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 
 ## 1. Design
 
-- [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
+- [x] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
   `Judged-by:`. Check: `task spec:queue` shows no hold.
-  Hold: OPEN-Q proposal awaits owner approval
 - [x] 1.2 A cross-provider judge answers, before any code (round 2 of the simplicity question, after the judge's No at
   PR #826 comment 7310637247, under the owner's ruling on #790, comment 7310413370): "Is this the simplest design that
   meets the ruling, and does it avoid being too clever: robfig/cron in the processor (D1); the firing record in

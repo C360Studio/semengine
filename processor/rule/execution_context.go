@@ -56,10 +56,22 @@ type ExecutionContext struct {
 	// holds none.
 	conditionFields expression.StateFields
 
+	// schedule is what a cron tick's templates read as $schedule.*; nil for
+	// any other evaluation, whose $schedule. tokens stay as written.
+	schedule *scheduleTick
+
 	// attempted, when not nil, is set before an action's handler is called;
 	// it outlives a panic out of the handler, which a returned result does
 	// not.
 	attempted *bool
+}
+
+// scheduleTick is the cron rule a tick runs for and the time of its last tick
+// that attempted an action, zero before the first.
+type scheduleTick struct {
+	ruleID      string
+	spec        string
+	lastFiredAt time.Time
 }
 
 // RuleID returns the ID of the rule whose state the context holds, or "" when
@@ -92,6 +104,10 @@ func (ec *ExecutionContext) RuleID() string {
 //   - $message.<path>: the field at a dotted path in MessageData.
 //   - $entity.lifecycle.phase, .terminal, .workflow and .workflow_def, from
 //     Lifecycle; the entity is looked up once per context.
+//   - $schedule.id, $schedule.spec and $schedule.last_fired_at: the cron
+//     rule's ID, its schedule as written, and the time of its last tick that
+//     attempted an action, RFC 3339 in UTC, empty before the first. Only a
+//     context built for a cron tick has them.
 //
 // A fixed name ($now, $entity.id and the like) is a token only when the
 // character after it is not a letter, digit or underscore, so $entity.idx is
@@ -223,6 +239,30 @@ func (ec *ExecutionContext) resolve(ctx context.Context, s string) (string, int,
 		return ec.resolveState(s)
 	case strings.HasPrefix(s, "$message."):
 		return resolveMessage(s, ec.MessageData)
+	case strings.HasPrefix(s, "$schedule."):
+		return ec.resolveSchedule(s)
+	}
+	return "", 0, false
+}
+
+// resolveSchedule reads $schedule.id, $schedule.spec and
+// $schedule.last_fired_at, which only a cron tick's context fills. Before the
+// first fire the last fired time is empty rather than Go's zero time, so a
+// template can tell the first tick by an empty value.
+func (ec *ExecutionContext) resolveSchedule(s string) (string, int, bool) {
+	if ec.schedule == nil {
+		return "", 0, false
+	}
+	switch {
+	case fixedName(s, "$schedule.id"):
+		return ec.schedule.ruleID, len("$schedule.id"), true
+	case fixedName(s, "$schedule.spec"):
+		return ec.schedule.spec, len("$schedule.spec"), true
+	case fixedName(s, "$schedule.last_fired_at"):
+		if ec.schedule.lastFiredAt.IsZero() {
+			return "", len("$schedule.last_fired_at"), true
+		}
+		return ec.schedule.lastFiredAt.UTC().Format(time.RFC3339), len("$schedule.last_fired_at"), true
 	}
 	return "", 0, false
 }

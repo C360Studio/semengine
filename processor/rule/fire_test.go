@@ -174,9 +174,8 @@ const gatesRule = `{"id": "gates", "type": "expression", "cooldown": "1m", "fire
   "on_recovery": [{"type": "test_step", "label": "recover"}],
   "on_exit": [{"type": "test_step", "label": "exit"}]}`
 
-// gatesCronRule is gatesRule's cron counterpart. Enabled cron rules are
-// refused at load, and fire does not read Enabled, so it stays disabled.
-const gatesCronRule = `{"id": "gates-cron", "type": "cron", "enabled": false, "schedule": "@hourly",
+// gatesCronRule is gatesRule's cron counterpart.
+const gatesCronRule = `{"id": "gates-cron", "type": "cron", "schedule": "@hourly",
   "cooldown": "1m", "fire_every_n_events": 2,
   "actions": [{"type": "test_step", "label": "cron"}]}`
 
@@ -248,7 +247,14 @@ func TestFireGates(t *testing.T) {
 			})
 
 			t.Run("a when that does not hold", func(t *testing.T) {
-				guarded := f.load(t, guardedOnEveryList(row.cron, `"when": [{"field": "$state.iteration", "operator": "gte", "value": 5}]`))
+				// A cron guard may not read $state. fields, which a tick never
+				// fills, so it reads a predicate the tick has no entity for.
+				when := `"when": [{"field": "$state.iteration", "operator": "gte", "value": 5}]`
+				if row.cron {
+					declareTestPredicates()
+					when = `"when": [{"field": "` + structuralPredicate + `", "operator": "eq", "value": "open"}]`
+				}
+				guarded := f.load(t, guardedOnEveryList(row.cron, when))
 				guardEC := &ExecutionContext{EntityID: droneID(t), conditionFields: expression.StateFields{"$state.iteration": 1}}
 				var st FireState
 				got := f.fire(t.Context(), guarded, row.kind, &st, guardEC, fireAt)
@@ -285,7 +291,7 @@ func guardedOnEveryList(cron bool, extra string) string {
 		return fmt.Sprintf(`[{"type": "test_step", "label": %q, %s}]`, label, extra)
 	}
 	if cron {
-		return fmt.Sprintf(`{"id": "guarded-cron", "type": "cron", "enabled": false, "schedule": "@hourly",
+		return fmt.Sprintf(`{"id": "guarded-cron", "type": "cron", "schedule": "@hourly",
 		  "actions": %s}`, step("cron"))
 	}
 	return fmt.Sprintf(`{"id": "guarded", "type": "expression",

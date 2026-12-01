@@ -20,18 +20,21 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
   URL.
   Done: the simplicity judge answered Yes at `bbc7796d` (PR #826 comment 7310747393), under the owner's ruling on
   #790 (comment 7310413370).
-- [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
+- [x] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
   `git log -1 origin/main`.
+  Done: `origin/main` is still `e7a31510`, already the branch's base; nothing to merge.
 
 ## 2. Unit A: load, substitution, dependency
 
-- [ ] 2.1 Tests first, each seen to fail: `TestLoadCronRule` (schedule missing or unparsable, no action, each
+- [x] 2.1 Tests first, each seen to fail: `TestLoadCronRule` (schedule missing or unparsable, no action, each
   refused field, `logic` `or`, the accepted specs of probe P1 including `@every` and a zone prefix, an enabled cron
   rule loading), `TestExpressionRuleRefusesCronFields`, `TestCronWhenPathCheck`. Premises: `load.go:69-176`,
   `:178-206`, `:245-318`; pin `cron_rule.go:31-33`, `:135-199`. Check: each failed against the base
   (`notes/2.1.md`), then passes.
-- [ ] 2.2 `robfig/cron/v3` v3.0.1 in `go.mod`, the cron checks in `Load`, the shortcut removed, `definition.go`'s text
+  Done: each failed against the base (build) and a stub (assertions), then passed (`notes/2.1.md`).
+- [x] 2.2 `robfig/cron/v3` v3.0.1 in `go.mod`, the cron checks in `Load`, the shortcut removed, `definition.go`'s text
   corrected. Check: 2.1 passes; `task tidy:check`, `task vuln`.
+  Done: 2.1 passes; `task tidy:check` and `task vuln` pass (`notes/2.1.md`).
 - [ ] 2.3 `TestScheduleSubstitution` first, seen to fail, then `$schedule.*` in `resolve`. Premise:
   `execution_context.go:216-229`; pin `cron_substitution.go:74-89`. Check: it passes; matches the
   `rule-substitution` delta; `task verify` on a clean tree.

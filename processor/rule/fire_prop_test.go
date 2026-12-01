@@ -75,12 +75,22 @@ var modelGuards = map[string]string{
 	"broken": `[{"field": "$message.name", "operator": "length_eq", "value": "abc"}]`,
 }
 
+// cronModelGuards are the guards of the model's cron actions. A cron guard may
+// not read $state. or $message. fields, so these read a declared predicate,
+// which the model's calls carry in their message at level 1.
+var cronModelGuards = map[string]string{
+	"holds":         `[{"field": "test.status.level", "operator": "gte", "value": 0}]`,
+	"fails to hold": `[{"field": "test.status.level", "operator": "gte", "value": 5}]`,
+	"broken":        `[{"field": "test.status.level", "operator": "length_eq", "value": "abc"}]`,
+}
+
 var modelListKeys = map[fireKind]string{
 	fireEntry: "on_enter", fireWhileTrue: "while_true", fireRecovery: "on_recovery", fireExit: "on_exit",
 	fireCron: "actions",
 }
 
-// ruleJSON writes m as the rule pack would.
+// ruleJSON writes m's expression rule, with every list but the cron one, as
+// the rule pack would.
 func (m modelRule) ruleJSON() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `{"id": "model", "type": "expression", "fire_every_n_events": %d,`, m.everyN)
@@ -98,26 +108,46 @@ func (m modelRule) ruleJSON() string {
 	} else {
 		b.WriteString(` "conditions": [{"field": "$message.x", "operator": "eq", "value": "y"}]`)
 	}
-	for _, kind := range []fireKind{fireEntry, fireWhileTrue, fireRecovery, fireExit, fireCron} {
-		actions := m.lists[kind]
-		if len(actions) == 0 {
-			continue
+	for _, kind := range []fireKind{fireEntry, fireWhileTrue, fireRecovery, fireExit} {
+		if actions := m.lists[kind]; len(actions) > 0 {
+			fmt.Fprintf(&b, `, %q: %s`, modelListKeys[kind], modelActionsJSON(actions, guards))
 		}
-		bodies := make([]string, 0, len(actions))
-		for _, a := range actions {
-			body := fmt.Sprintf(`{"type": "test_step", "label": %q, "result": %q, "id": %q`, a.label, a.result, a.capKey)
-			if a.limit != nil {
-				body += fmt.Sprintf(`, "max_iterations": %d`, *a.limit)
-			}
-			if a.guard != "" {
-				body += `, "when": ` + guards[a.guard]
-			}
-			bodies = append(bodies, body+"}")
-		}
-		fmt.Fprintf(&b, `, %q: [%s]`, modelListKeys[kind], strings.Join(bodies, ", "))
 	}
 	b.WriteString("}")
 	return b.String()
+}
+
+// cronRuleJSON writes m's cron rule, with the cron list and the same
+// cooldown and every-N, or "" when m has no cron list: a cron rule with no
+// action is refused at load.
+func (m modelRule) cronRuleJSON() string {
+	actions := m.lists[fireCron]
+	if len(actions) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `{"id": "model", "type": "cron", "schedule": "@hourly", "fire_every_n_events": %d,`, m.everyN)
+	if m.cooldown > 0 {
+		fmt.Fprintf(&b, ` "cooldown": %q,`, m.cooldown.String())
+	}
+	fmt.Fprintf(&b, ` "actions": %s}`, modelActionsJSON(actions, cronModelGuards))
+	return b.String()
+}
+
+// modelActionsJSON writes one action list, each guard from guards.
+func modelActionsJSON(actions []modelAction, guards map[string]string) string {
+	bodies := make([]string, 0, len(actions))
+	for _, a := range actions {
+		body := fmt.Sprintf(`{"type": "test_step", "label": %q, "result": %q, "id": %q`, a.label, a.result, a.capKey)
+		if a.limit != nil {
+			body += fmt.Sprintf(`, "max_iterations": %d`, *a.limit)
+		}
+		if a.guard != "" {
+			body += `, "when": ` + guards[a.guard]
+		}
+		bodies = append(bodies, body+"}")
+	}
+	return "[" + strings.Join(bodies, ", ") + "]"
 }
 
 // modelKey is the model's firing state for one key.
@@ -226,9 +256,12 @@ type modelSeen struct {
 }
 
 // checkFireHistory runs ops against fire and against the model and fails at
-// the first step where they differ.
+// the first step where they differ. A cron call fires m's cron rule, and
+// every other call its expression rule; both read and write the same firing
+// state, as the model's one state per key does.
 func checkFireHistory(t failer, m modelRule, ops []modelOp) modelSeen {
 	t.Helper()
+	declareTestPredicates()
 	steps := &stepHandler{}
 	h, err := NewHandlers(map[string]ActionHandler{stepType: steps}, HandlerConfig{TripleWrites: true})
 	if err != nil {
@@ -241,14 +274,7 @@ func checkFireHistory(t failer, m modelRule, ops []modelOp) modelSeen {
 	if err != nil {
 		t.Fatalf("executor: %v", err)
 	}
-	def, err := DecodeDefinition([]byte(m.ruleJSON()), decodeSource)
-	if err != nil {
-		t.Fatalf("decode %s: %v", m.ruleJSON(), err)
-	}
-	r, err := Load(def, decodeSource, h)
-	if err != nil {
-		t.Fatalf("load %s: %v", m.ruleJSON(), err)
-	}
+	r, cronRule := loadModelRules(t, m, h)
 	f := firing{testExecutor: testExecutor{actionExecutor: executor, triples: triples}, handlers: h, steps: steps,
 		registry: registry}
 
@@ -275,11 +301,16 @@ func checkFireHistory(t failer, m modelRule, ops []modelOp) modelSeen {
 		key := &models[op.entity]
 		stampedBefore := key.firedAt
 		want := m.step(key, op.kind, now, func(guard string) bool { return guard == "holds" })
-		ec := &ExecutionContext{EntityID: entities[op.entity], MessageData: map[string]any{"name": "text"},
+		ec := &ExecutionContext{EntityID: entities[op.entity],
+			MessageData:     map[string]any{"name": "text", "test": map[string]any{"status": map[string]any{"level": 1}}},
 			conditionFields: expression.StateFields{"$state.iteration": 1}}
-		got := f.fire(context.Background(), r, op.kind, &states[op.entity], ec, now)
+		fired := r
+		if op.kind == fireCron {
+			fired = cronRule
+		}
+		got := f.fire(context.Background(), fired, op.kind, &states[op.entity], ec, now)
 
-		where := fmt.Sprintf("step %d (%+v) of %v on rule %s", i, op, ops, m.ruleJSON())
+		where := fmt.Sprintf("step %d (%+v) of %v on rules %s and %s", i, op, ops, m.ruleJSON(), m.cronRuleJSON())
 		if got.heldBy != want.heldBy {
 			t.Fatalf("%s: held by %d, model %d", where, got.heldBy, want.heldBy)
 		}
@@ -329,6 +360,29 @@ func checkFireHistory(t failer, m modelRule, ops []modelOp) modelSeen {
 		}
 	}
 	return seen
+}
+
+// loadModelRules loads m's expression rule and its cron rule. With no cron
+// list the cron rule is the expression rule, whose cron list is empty.
+func loadModelRules(t failer, m modelRule, h Handlers) (expressionRule, cronRule *Rule) {
+	t.Helper()
+	load := func(rule string) *Rule {
+		def, err := DecodeDefinition([]byte(rule), decodeSource)
+		if err != nil {
+			t.Fatalf("decode %s: %v", rule, err)
+		}
+		r, err := Load(def, decodeSource, h)
+		if err != nil {
+			t.Fatalf("load %s: %v", rule, err)
+		}
+		return r
+	}
+	expressionRule = load(m.ruleJSON())
+	cronRule = expressionRule
+	if cron := m.cronRuleJSON(); cron != "" {
+		cronRule = load(cron)
+	}
+	return expressionRule, cronRule
 }
 
 func modelEntity(instance string) string {
@@ -438,6 +492,18 @@ func TestFireModel(t *testing.T) {
 				}},
 				ops:   []modelOp{call(fireRecovery, 0), call(fireCron, 0), call(fireCron, 0), call(fireRecovery, 0)},
 				reach: func(s modelSeen) bool { return s.statuses[actionSkippedCap] && s.statuses[actionRan] },
+			},
+			{
+				name: "cron guards: one that holds, one that does not, one that is broken",
+				rule: modelRule{lists: map[fireKind][]modelAction{fireCron: {
+					{label: "a", capKey: "k1", result: "ok", guard: "holds"},
+					{label: "b", capKey: "k2", result: "ok", guard: "fails to hold"},
+					{label: "c", capKey: "k3", result: "ok", guard: "broken"},
+				}}},
+				ops: []modelOp{call(fireCron, 0)},
+				reach: func(s modelSeen) bool {
+					return s.statuses[actionRan] && s.statuses[actionSkippedWhen] && s.statuses[actionGuardFailed]
+				},
 			},
 			{
 				name: "two keys keep their own state",

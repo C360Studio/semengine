@@ -46,7 +46,8 @@ A cron rule is fed by the processor's timer and needs no input port.
 
 ### Requirement: Stop finishes every accepted message before the run context ends
 
-`Stop` SHALL first stop the cron timer so it admits no tick, then stop every input taking messages and the entity
+`Stop` SHALL first stop the cron timer so it admits no tick, keeping its callback-completion signal so a later `Stop`
+waits for the same completion, then stop every input taking messages and the entity
 input's watch, let each admitted cron tick, accepted message and entity update finish its evaluations, actions, saves
 and settlement under a live run context, join every consumer's handlers, every delivery's heartbeat, the entity
 follower and the keyed pool, then end the run context and return nil. When `Stop`'s context ends first it SHALL
@@ -98,10 +99,10 @@ list, and no firing cap binds. A tick's context SHALL have no entity and no mess
 
 ### Requirement: A cron tick reads and saves the rule's one record
 
-A tick SHALL read the rule's record, fire from its firing state, set its last-checked time to the tick's time, and
-save it once, at the revision read or as a create; a tick that a cooldown or every-N count held SHALL be saved too. A
-failed read SHALL run nothing. A failed save SHALL be logged at Error and counted, and the actions SHALL NOT run again
-for that tick.
+A tick SHALL read the record, treating absence as first use, call `fire` with the cron kind, stamp `LastChecked` with
+the handled tick's time, and save once at the revision read or by create, saving cooldown and every-N outcomes too. On
+any other read error it SHALL count the failure and run nothing. A failed save SHALL be logged at Error and counted, and
+the actions SHALL NOT run again for that tick.
 
 #### Scenario: Cooldown and fired time survive a restart
 
@@ -139,34 +140,51 @@ loaded at `Start`.
 - **THEN** no timer runs, no missed tick is counted, and the rule's old record is left as it was
 - **AND** the test that verifies this is `TestRestartWithoutCronRules`
 
-### Requirement: Missed ticks are counted from the firing record
+### Requirement: Missed ticks are reported once at startup
 
-A missed tick SHALL be a scheduled instant after the record's last-checked time that no tick handled. At `Start`,
-before the timer starts, each enabled cron rule SHALL count its instants up to now; each tick SHALL count those before
-its own instant; each count stops at 100. A non-zero count SHALL be logged at Warn and counted. Nothing SHALL be
-replayed. A rule with no record reports nothing.
+At startup, before starting the timer, the processor SHALL take one report time for the pack. For each enabled cron
+rule with a saved `LastChecked`, it SHALL evaluate the rule's current schedule from `LastChecked` converted to the
+processor's local zone, respecting any explicit schedule zone, and count successive nonzero scheduled instants strictly
+after `LastChecked` and through the report time, stopping at 100.
 
 #### Scenario: A day down
 
 - **WHEN** an hourly rule's record was last checked 24 hours and 30 minutes ago
-- **THEN** 24 ticks are counted missed at boot and none is run
+- **THEN** 24 ticks are reported missed at startup and none is run
 - **AND** the test that verifies this is `TestMissedTicks`
 
 #### Scenario: Cooldown and every-N skips are not missed
 
-- **WHEN** missed ticks are counted for a rule whose last ticks were held by its cooldown or skipped by every-N
-- **THEN** those ticks are not counted, because the last-checked time covers them
+- **WHEN** missed ticks are reported for a rule whose `LastChecked` is newer than its `FiredAt`, because its last
+  ticks were held by its cooldown or skipped by every-N
+- **THEN** the report counts only instants after `LastChecked`
 - **AND** the test that verifies this is `TestMissedTicks`
 
-### Requirement: A failed read at boot does not fail Start
+### Requirement: The startup report is logged, counted and runs nothing
 
-A failed read of a cron rule's record while counting missed ticks at `Start` SHALL be logged and counted under `read`,
-and SHALL NOT fail `Start`. When `Start`'s context ends during those reads, `Start` SHALL fail and start no timer.
+For a nonzero count the processor SHALL warn with the rule, count and counted interval, and add the count to
+`semengine_rule_cron_missed_ticks_total`; at the cap it SHALL report "at least 100". A rule without a saved check
+time SHALL contribute nothing. Reporting SHALL run no actions and write no state. A running timer SHALL do no gap
+scan, and missed work SHALL never be replayed.
+
+#### Scenario: The first live tick after a restart
+
+- **WHEN** an hourly rule last checked at 08:00 is restarted at 10:30, and its 11:00 tick then runs
+- **THEN** 09:00 and 10:00 are reported at startup, and after the 11:00 tick the missed counter stays at its startup
+  value
+- **AND** the test that verifies this is `TestCronStateSurvivesRestart`
+
+### Requirement: A startup read error fails Start
+
+A missing record SHALL be a normal first start. On any other startup read or decode error, the processor SHALL count
+the read failure and return an error identifying the rule and cause through the existing failed-Start cleanup. If
+the startup context ends, `Start` SHALL return its error. The timer SHALL start only after these checks succeed.
 
 #### Scenario: A record that does not decode
 
-- **WHEN** a cron rule's stored record holds bytes that do not decode and the processor starts
-- **THEN** `Start` succeeds, the failure is counted under `read`, and the rule ticks on its schedule
+- **WHEN** a cron rule's stored record holds undecodable bytes and the processor starts
+- **THEN** `Start` fails naming the rule, the read failure is counted, no cron action ran, and the stored bytes remain
+  intact
 - **AND** the test that verifies this is `TestCronBootReadFails`
 
 ### Requirement: The cron path is counted

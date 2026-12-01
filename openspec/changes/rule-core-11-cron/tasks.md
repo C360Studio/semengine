@@ -8,16 +8,17 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 - [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
   `Judged-by:`. Check: `task spec:queue` shows no hold.
   Hold: OPEN-Q proposal awaits owner approval
-- [ ] 1.2 A cross-provider judge answers, before any code (round 5, after the owner's ruling on #790, comment
-  7310413370, which replaces the three earlier rulings of 2026-12-01): "Is this the simplest design that meets the
-  ruling, and does it avoid being too clever: robfig/cron in the processor (D1); the firing record in `RULE_STATE`
-  with no new field and no `RULE_SCHEDULES` (D2); the timer started last and stopped first by the processor, with
-  `Stop` joining each admitted tick through its actions and save, retryable (D3); admission by halt, then overlap,
-  then the keyed pool, with no entry for a deleted or disabled rule (D4); one read, `fire(fireCron)` and one fenced
-  save per tick, the fence undoing nothing (D5); missed ticks counted from `LastChecked` at boot and on each tick,
-  never replayed (D6); the pin's parser, `@every` and the local zone (D7); and the substitution, metrics and one-copy
-  rules (D8-D10)?" (`design.md` D1-D13), recording `Judged-by:` on PR #826 (owner ruling, #9 comment 7256403168), or
-  the owner declines. Check: the comment URL.
+- [ ] 1.2 A cross-provider judge answers, before any code (round 2 of the simplicity question, after the judge's No at
+  PR #826 comment 7310637247, under the owner's ruling on #790, comment 7310413370): "Is this the simplest design that
+  meets the ruling, and does it avoid being too clever: robfig/cron in the processor (D1); the firing record in
+  `RULE_STATE` with no new field and no `RULE_SCHEDULES` (D2); the timer started last and stopped first by the
+  processor, with `Stop` joining each admitted tick through its actions and save, retryable on the first completion
+  signal, and a startup read or decode error failing `Start` (D3); admission by halt, then overlap, then the keyed pool,
+  with no entry for a deleted or disabled rule (D4); one read, `fire(fireCron)` and one fenced save per tick, the fence
+  undoing nothing (D5); missed ticks reported once at startup from `LastChecked`, never replayed (D6); the pin's parser,
+  `@every` and the local zone (D7); and the substitution, metrics and one-copy rules (D8-D10)?" (`design.md` D1-D13),
+  recording `Judged-by:` on PR #826 (owner ruling, #9 comment 7256403168), or the owner declines. Check: the comment
+  URL.
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
   `git log -1 origin/main`.
 
@@ -37,12 +38,13 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 ## 3. Unit B: the timer and the tick
 
 - [ ] 3.1 Tests first, each seen to fail: `TestCronStep`, `TestMissedTicks`, then inside `testing/synctest`
-  `TestCronTimerTicksOnSchedule`, `TestCronTickAdmission`, `TestCronTimerStopJoinsCallbacks`. Premises:
+  `TestCronTimerTicksOnSchedule`, `TestCronTickAdmission`. Premises:
   `fire.go:117-199`, `evaluation.go:82-222`, `state_tracker.go:23-85`; pin `cron_scheduler.go:336-363`, `:477-551`;
   probes P3-P5. Check: each failed against a stub (`notes/3.1.md`), then passes.
 - [ ] 3.2 The timer in the run state (started last in `start`, stopped first in `drain`), admission (halt, overlap,
-  keyed pool), the read-step-save, missed ticks at boot and on a tick, the four collectors, enabled cron rules in
-  status and `active_rules`, a cron-only pack with no input. Check: 3.1 passes; `task verify` on a clean tree.
+  keyed pool), the read-fire-save, the startup missed-tick report, the boot-error policy, the four collectors, enabled
+  cron rules in status and `active_rules`, a cron-only pack with no input. Check: 3.1 passes; `task verify` on a clean
+  tree.
 - [ ] 3.3 Integration tests, each seen to fail against the base or a mutant (`notes/3.3.md`): `TestCronRuleFires`,
   `TestCronStateSurvivesRestart`, `TestStopFinishesHeldCronFire`, `TestRestartWithoutCronRules`,
   `TestCronBootReadFails`, `TestCronMetrics`,

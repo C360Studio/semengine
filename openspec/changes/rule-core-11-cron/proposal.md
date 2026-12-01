@@ -16,7 +16,7 @@ missed ticks logged and counted from the rule's firing record and never replayed
 
 An enabled cron rule fires on its schedule from `Start` to `Stop`. Each tick runs on the rule's keyed lane through
 the same `fire` function as every other rule. Its cooldown, every-N count and `$schedule.last_fired_at` come from its
-one `RULE_STATE` record, so they survive a restart. Missed ticks are counted at boot and on each tick. Load refuses
+one `RULE_STATE` record, so they survive a restart. Missed ticks are reported once, at startup. Load refuses
 fields that do not apply to the rule's type.
 
 ## Decisions you are making by approving
@@ -28,13 +28,15 @@ Approving accepts each decision as written unless you name another.
 - Keep a cron rule's firing state in its one `RULE_STATE` record, with no new field. Do not carry `ScheduleTracker`
   or `RULE_SCHEDULES` (D2).
 - Let the processor own the timer: `Start` starts it last, `Stop` stops it first and joins each admitted tick through
-  its actions and save, and a failed `Stop` can be retried (D3, ADR-113).
+  its actions and save, and a failed `Stop` can be retried on the first `Stop`'s completion signal (D3, ADR-113).
+- Treat a missing record as a first start; any other startup read or decode error fails `Start`, naming the rule (D3).
 - Admit ticks in order: a halted processor runs none; a tick that overlaps the rule's previous one is skipped; the
   rest go to the keyed pool, one lane per rule. A deleted or disabled rule has no timer entry (D4).
-- Run each tick as one read, `fire(fireCron)` and one fenced save. A failed save is logged and counted; the fence
-  cannot undo actions that ran, and they are not run again (D5).
-- Count missed ticks from the record's last handled tick, at boot and on each tick, up to 100, in a Warn line and a
-  counter. Nothing is replayed (D6, ADR-031).
+- Run each tick as one read, `fire(fireCron)` and one fenced save, saving cooldown and every-N outcomes too. An
+  action that already ran cannot be undone by a save failure (D5).
+- Report missed ticks once, at startup: the scheduled instants after the record's `LastChecked` through the report
+  time, up to 100, in a Warn line and a counter. A running timer does no gap scan; nothing is replayed (D6,
+  ADR-031).
 - Keep the pin's parser, `@every` and the time-zone prefix; a schedule with no zone runs in the processor's local
   zone. Refuse fields that do not apply to the rule's type (D7).
 - Resolve `$schedule.id`, `$schedule.spec` and `$schedule.last_fired_at` without new exported surface (D8).

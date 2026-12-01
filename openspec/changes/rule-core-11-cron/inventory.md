@@ -62,8 +62,8 @@ raw output in `notes/probe-robfig.md`.
 - P5: robfig's ticker runs on `testing/synctest`'s fake clock (three hourly ticks in three fake hours, 0 s real).
 
 The NATS probes of rounds 2-4 (C1, C2, P6-P10 in `notes/probe-nats-cron.md`) are kept as history. The design relies
-on none of them, and no other library timing is relied on. One robfig statement is read from source, not probed:
-`Stop` on a stopped timer only waits for its callbacks again (`cron.go:323-336`, v3.0.1).
+on none of them, and no other library timing is relied on. A repeated `Stop` waits on the completion signal the first
+`Stop` returned (P3), so no second robfig `Stop` is relied on.
 
 ## 5. Open issues and PRs
 

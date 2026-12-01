@@ -40,8 +40,8 @@ var entityRetryDelays = [entityAttempts - 1]time.Duration{time.Second, 2 * time.
 // leaves damage recorded for the key in place. An entry is left incomplete
 // only when the processor has stopped taking input, when its submit is
 // refused because the follower stopped, when a retry is cut short by a stop,
-// or while it holds a recovery still owed; the next start's replay redoes
-// it.
+// while it holds a recovery still owed, or while it is still folded when the
+// processor stops; the next start's replay redoes it.
 type entityInput struct {
 	// follower and reader are set once, by openEntityInput, and run by
 	// newRunState, all before the follower runs.

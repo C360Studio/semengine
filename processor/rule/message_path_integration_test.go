@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -315,7 +316,7 @@ func TestPanicBeforeAnyActionIsNoFiring(t *testing.T) {
 	p.mu.Unlock()
 
 	outcomes := p.evaluateMessage(t.Context(), executor, nil, in)
-	run.announceFirings(t.Context(), in, outcomes)
+	run.announceFirings(t.Context(), in.key, slog.String("message_id", in.msg.ID()), outcomes, p.metrics.failures)
 
 	require.Equal(t, []string{"first", "second"}, outcomeIDs(outcomes))
 	for _, o := range outcomes {

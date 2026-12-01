@@ -170,6 +170,32 @@ func inputs(ports ...map[string]any) map[string]any {
 	return map[string]any{"inputs": list}
 }
 
+// entityPort is the entity input port named name: a kv-watch of every
+// ENTITY_STATES key with no history, with each key of extra added to its
+// configuration.
+func entityPort(name string, extra map[string]any) map[string]any {
+	config := map[string]any{"kind": "kv-watch", "bucket": "ENTITY_STATES"}
+	for key, value := range extra {
+		config[key] = value
+	}
+	return map[string]any{"name": name, "config": config}
+}
+
+// entityPack is a configuration of pack testPackID with the entity input
+// entities and an enabled entity rule, with each key of extra added.
+func entityPack(t *testing.T, extra map[string]any) string {
+	t.Helper()
+	declareTestPredicates()
+	fields := map[string]any{
+		"ports":        inputs(entityPort("entities", nil)),
+		"inline_rules": []any{rawRule(t, entityRule("on-entities", true))},
+	}
+	for key, value := range extra {
+		fields[key] = value
+	}
+	return configJSON(t, fields)
+}
+
 // build is buildWith through Register.
 func build(t *testing.T, raw string) (*Processor, error) {
 	t.Helper()
@@ -270,32 +296,37 @@ func requireRefusal(t *testing.T, err error, want ...string) {
 }
 
 // Requirement: rule-processor/"The configuration is strict", scenario "A dead
-// key". Four keys that nothing would read, the keys of an entity input the
-// processor does not have, and a misspelling are each refused by construction
-// and by the port declarer, naming the key; the same configuration without
-// the key builds, so each refusal is the key's.
+// key". Keys that nothing would read, the entity-watch pattern list included,
+// and a misspelling are each refused by construction and by the port
+// declarer, naming the key, both in a pack with no input and in a pack with
+// an entity input and an entity rule; the same configuration without the key
+// builds, so each refusal is the key's.
 func TestConfigRefusesUnknownKeys(t *testing.T) {
-	mustBuild(t, configJSON(t, nil))
-	_, err := DeclarePorts(json.RawMessage(configJSON(t, nil)), processorName)
-	require.NoError(t, err)
-
-	for key, value := range map[string]any{
-		"message_cache":         map[string]any{"enabled": true},
-		"buffer_window_size":    "10m",
-		"alert_cooldown_period": "2m",
-		"consumer":              map[string]any{"enabled": true},
-		"entity_watch_buckets":  map[string]any{"ENTITY_STATES": []string{testEntityPattern}},
-		"debounce_delay_ms":     100,
-		"startup_attempts":      30,
-		"startup_interval_ms":   500,
-		"rule_files":            []string{"rules.json"},
+	for name, base := range map[string]func(extra map[string]any) string{
+		"no input":     func(extra map[string]any) string { return configJSON(t, extra) },
+		"entity input": func(extra map[string]any) string { return entityPack(t, extra) },
 	} {
-		t.Run(key, func(t *testing.T) {
-			raw := configJSON(t, map[string]any{key: value})
-			_, err := build(t, raw)
-			requireRefusal(t, err, key)
-			_, err = DeclarePorts(json.RawMessage(raw), processorName)
-			requireRefusal(t, err, key)
+		t.Run(name, func(t *testing.T) {
+			mustBuild(t, base(nil))
+			_, err := DeclarePorts(json.RawMessage(base(nil)), processorName)
+			require.NoError(t, err)
+
+			for key, value := range map[string]any{
+				"message_cache":         map[string]any{"enabled": true},
+				"buffer_window_size":    "10m",
+				"alert_cooldown_period": "2m",
+				"consumer":              map[string]any{"enabled": true},
+				"entity_watch_buckets":  map[string]any{"ENTITY_STATES": []string{testEntityPattern}},
+				"rule_files":            []string{"rules.json"},
+			} {
+				t.Run(key, func(t *testing.T) {
+					raw := base(map[string]any{key: value})
+					_, err := build(t, raw)
+					requireRefusal(t, err, key)
+					_, err = DeclarePorts(json.RawMessage(raw), processorName)
+					requireRefusal(t, err, key)
+				})
+			}
 		})
 	}
 }
@@ -315,7 +346,7 @@ func jsonText(t *testing.T, v any) string {
 // to find, as the declarer reads no file; and an accepted configuration's
 // declared ports, inputs included, are the constructed processor's.
 func TestDeclarePortsMatchesConstruction(t *testing.T) {
-	kvInput := inputs(map[string]any{"name": "entities", "config": map[string]any{"kind": "kv-watch", "bucket": "ENTITY_STATES"}})
+	filtered := inputs(entityPort("entities", map[string]any{"keys": []string{testEntityPattern}}))
 	refused := []struct {
 		name string
 		raw  string
@@ -327,7 +358,11 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		{"a repeated key", `{"pack_id": "p", "enable_graph_integration": true, "pack_id": "q"}`, []string{`duplicate key "pack_id"`}},
 		{"a repeated key in a port", `{"pack_id": "p", "ports": {"outputs": [{"name": "a", "name": "b",
 		  "config": {"kind": "nats", "subject": "s"}}]}}`, []string{`duplicate key "name"`}},
-		{"a kv-watch input port", configJSON(t, map[string]any{"ports": kvInput}), []string{"entities", "kv-watch"}},
+		{"a kv-watch input holding a key filter", configJSON(t, map[string]any{"ports": filtered}), []string{"entities", "kv-watch"}},
+		{"a second kv-watch input", configJSON(t, map[string]any{"ports": inputs(entityPort("entities", nil),
+			entityPort("more_entities", nil))}), []string{"more_entities", "second"}},
+		{"an entity key with no entity input", configJSON(t, map[string]any{"debounce_delay_ms": 100}),
+			[]string{"debounce_delay_ms", "entity input"}},
 		{"a jetstream input acknowledging none", configJSON(t, map[string]any{"ports": inputs(
 			jetStreamInput("zone_stream", map[string]any{"ack_policy": "none"}))}), []string{"zone_stream", `"none"`}},
 		{"a jetstream input whose name cannot be in a consumer name", configJSON(t, map[string]any{"ports": inputs(
@@ -380,6 +415,11 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 			"inputs":  []any{natsInput("zone_events", "boids.zone.events"), jetStreamInput("zone_stream", nil)},
 			"outputs": []any{natsInput("steering", "boids.steering")},
 		}}): {"zone_events", "zone_stream"},
+		entityPack(t, map[string]any{"debounce_delay_ms": 100, "startup_attempts": 3, "startup_interval_ms": 50}): {"entities"},
+		entityPack(t, map[string]any{
+			"ports":        inputs(natsInput("zone_events", "boids.zone.events"), entityPort("entities", nil)),
+			"inline_rules": []any{rawRule(t, messageRule("on-messages", true)), rawRule(t, entityRule("on-entities", true))},
+		}): {"zone_events", "entities"},
 	} {
 		declared, err := DeclarePorts(json.RawMessage(raw), processorName)
 		require.NoError(t, err)
@@ -419,8 +459,9 @@ func TestDefaultPortsResolve(t *testing.T) {
 // nats and a jetstream input are admitted, each alone or together, and an
 // enabled message rule loads beside them; an input of another kind is refused
 // naming port and kind. An enabled message rule with no input, and an enabled
-// entity rule with or without one, are refused naming the rule and its
-// source. A message input needs a payload registry. A rule Load refuses is
+// entity rule with no entity input, with or without a message input, are
+// refused naming the rule and its source. A message input needs a payload
+// registry. A rule Load refuses is
 // refused for that, even when enabled, and a pack of disabled rules needs no
 // input.
 func TestConstructionAdmitsMessageInputs(t *testing.T) {
@@ -464,7 +505,6 @@ func TestConstructionAdmitsMessageInputs(t *testing.T) {
 	}
 
 	for kind, config := range map[string]map[string]any{
-		"kv-watch":     {"kind": "kv-watch", "bucket": "ENTITY_STATES"},
 		"nats-request": {"kind": "nats-request", "subject": "boids.zone.ask"},
 		"timer":        {"kind": "timer", "interval": "1s"},
 	} {
@@ -524,6 +564,113 @@ func TestConstructionAdmitsMessageInputs(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, `{"rules_loaded": 2, "rules_enabled": 0}`, string(status))
 	})
+}
+
+// Requirement: rule-processor/"Only what an input can feed is accepted",
+// scenarios "An enabled entity rule" and "An entity input with no entity
+// rule", and "The configuration is strict", scenario "An entity key with no
+// entity input". The entity input, a kv-watch of every ENTITY_STATES key with
+// no history, feeds enabled entity rules, alone, beside a message input, and
+// for a pack whose entity rules are all disabled. Construction refuses, naming
+// the rule, an enabled entity rule with no entity input; naming the port, an
+// entity input when no rule has an entity pattern. The declarer refuses as
+// construction does, naming the port, a kv-watch of another bucket, with a
+// key filter or with history, and a second kv-watch input; naming the key,
+// debounce_delay_ms, startup_attempts or startup_interval_ms with no entity
+// input, or below 0.
+func TestEntityInputAdmission(t *testing.T) {
+	declareTestPredicates()
+	nats := natsInput("zone_events", "boids.zone.events")
+	pack := func(ports map[string]any, extra map[string]any, rules ...string) string {
+		inline := make([]any, 0, len(rules))
+		for _, rule := range rules {
+			inline = append(inline, rawRule(t, rule))
+		}
+		fields := map[string]any{"inline_rules": inline}
+		if ports != nil {
+			fields["ports"] = ports
+		}
+		for key, value := range extra {
+			fields[key] = value
+		}
+		return configJSON(t, fields)
+	}
+	refusedByBoth := func(t *testing.T, config string, want ...string) {
+		t.Helper()
+		_, err := DeclarePorts(json.RawMessage(config), processorName)
+		requireRefusal(t, err, want...)
+		_, err = build(t, config)
+		requireRefusal(t, err, want...)
+	}
+	admittedByBoth := func(t *testing.T, config string) *Processor {
+		t.Helper()
+		declared, err := DeclarePorts(json.RawMessage(config), processorName)
+		require.NoError(t, err)
+		p := mustBuild(t, config)
+		require.Equal(t, declared, component.PortConfigFrom(p.InputPorts(), p.OutputPorts()))
+		return p
+	}
+	entities := entityPort("entities", nil)
+
+	t.Run("an entity input feeds an enabled entity rule", func(t *testing.T) {
+		p := admittedByBoth(t, pack(inputs(entities), nil, entityRule("on-entities", true)))
+		require.Len(t, p.InputPorts(), 1)
+		require.Equal(t, component.PortKindKVWatch, p.InputPorts()[0].Config.Kind())
+		status, err := json.Marshal(p.DebugStatus())
+		require.NoError(t, err)
+		require.JSONEq(t, `{"rules_loaded": 1, "rules_enabled": 1}`, string(status))
+	})
+	t.Run("an entity input beside a message input", func(t *testing.T) {
+		admittedByBoth(t, pack(inputs(nats, entities), nil, messageRule("on-messages", true), entityRule("on-entities", true)))
+	})
+	t.Run("an entity input whose entity rules are all disabled", func(t *testing.T) {
+		admittedByBoth(t, pack(inputs(entities), nil, entityRule("off-entities", false)))
+	})
+	t.Run("the entity keys with an entity input", func(t *testing.T) {
+		admittedByBoth(t, pack(inputs(entities), map[string]any{
+			"debounce_delay_ms": 0, "startup_attempts": 3, "startup_interval_ms": 50,
+		}, entityRule("on-entities", true)))
+	})
+
+	for name, ports := range map[string]map[string]any{"with a message input": inputs(nats), "with no input": nil} {
+		t.Run("an enabled entity rule is refused "+name, func(t *testing.T) {
+			_, err := build(t, pack(ports, nil, messageRule("off", false), entityRule("on-entities", true)))
+			requireRefusal(t, err, "on-entities", "inline_rules[1]", "no entity input")
+		})
+	}
+	for name, rules := range map[string][]string{
+		"only message rules": {messageRule("on-messages", true)},
+		"no rule":            nil,
+	} {
+		t.Run("an entity input with "+name+" is refused", func(t *testing.T) {
+			_, err := build(t, pack(inputs(nats, entities), nil, rules...))
+			requireRefusal(t, err, "entities", "entity pattern")
+		})
+	}
+
+	for name, port := range map[string]map[string]any{
+		"another bucket": entityPort("entities", map[string]any{"bucket": "RULE_STATE"}),
+		"a key filter":   entityPort("entities", map[string]any{"keys": []string{testEntityPattern}}),
+		"history":        entityPort("entities", map[string]any{"history": true}),
+	} {
+		t.Run("a kv-watch of "+name+" is refused", func(t *testing.T) {
+			refusedByBoth(t, pack(inputs(port), nil, entityRule("on-entities", true)), "entities", "kv-watch")
+		})
+	}
+	t.Run("a second kv-watch input is refused", func(t *testing.T) {
+		refusedByBoth(t, pack(inputs(entities, entityPort("more_entities", nil)), nil, entityRule("on-entities", true)),
+			"more_entities", "second")
+	})
+
+	for _, key := range []string{"debounce_delay_ms", "startup_attempts", "startup_interval_ms"} {
+		t.Run(key+" with no entity input is refused", func(t *testing.T) {
+			refusedByBoth(t, pack(inputs(nats), map[string]any{key: 1}, messageRule("on-messages", true)), key, "entity input")
+			refusedByBoth(t, pack(nil, map[string]any{key: 0}), key, "entity input")
+		})
+		t.Run(key+" below 0 is refused", func(t *testing.T) {
+			refusedByBoth(t, pack(inputs(entities), map[string]any{key: -1}, entityRule("on-entities", true)), key, "below 0")
+		})
+	}
 }
 
 // Requirement: rule-processor/"A JetStream input acknowledges each message

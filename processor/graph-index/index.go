@@ -14,6 +14,7 @@ import (
 	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/internal/dispatch"
+	"github.com/c360studio/semengine/internal/revcoalesce"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/vocabulary"
@@ -146,7 +147,7 @@ func (c *Component) startIndexPool(poolCtx context.Context, f *follower.Follower
 	}
 	c.pool = pool
 	if c.config.CoalesceMs > 0 {
-		c.coalescer = newRevisionCoalescer(time.Duration(c.config.CoalesceMs)*time.Millisecond, c.submitBatch)
+		c.coalescer = revcoalesce.New(time.Duration(c.config.CoalesceMs)*time.Millisecond, c.submitBatch)
 	}
 	return nil
 }
@@ -198,12 +199,12 @@ func (c *Component) settleUnreadable(e follower.Entry) {
 
 // submitBatch is the coalescer's callback: each key goes to its lane as reconciliation
 // work carrying the greatest revision delivered for it.
-func (c *Component) submitBatch(ctx context.Context, entities []coalescedEntity) {
+func (c *Component) submitBatch(ctx context.Context, entities []revcoalesce.Entry) {
 	for _, entity := range entities {
 		if ctx.Err() != nil {
 			return
 		}
-		c.submit(ctx, indexWork{entityID: entity.entityID, revision: entity.revision})
+		c.submit(ctx, indexWork{entityID: entity.Key, revision: entity.Revision})
 	}
 }
 

@@ -31,6 +31,9 @@ type evaluation struct {
 	// bootstrap marks the one snapshot of this key the caller admits in a
 	// bootstrap pass. Admitting at most one per key and pass is the caller's.
 	bootstrap bool
+	// deleted says the entity was deleted at revision: entity is nil and the
+	// rule is evaluated as not matching, with no lookup and no match.
+	deleted bool
 	// now is the evaluation's time.
 	now time.Time
 	// attempted, when not nil, is set once an action's handler is called, so
@@ -55,6 +58,9 @@ type recorded struct {
 // save. It reads and writes no store, and changes neither saved nor anything
 // it holds.
 //
+// A delete changes nothing for a key with no record, and is otherwise
+// evaluated as not matching, so a saved match exits.
+//
 // A revision above 0 at or below a saved revision above 0 changes nothing,
 // with one exception: a bootstrap snapshot at the saved revision, for a
 // record that says matching and a rule with a recovery list, is evaluated,
@@ -74,6 +80,9 @@ type recorded struct {
 // takes the check's time, the revision and the firing state. Any other
 // evaluation saves the new record with the firing state fire left.
 func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchState, ev evaluation) (recorded, error) {
+	if ev.deleted && saved == nil {
+		return recorded{}, nil
+	}
 	var prev MatchState
 	if saved != nil {
 		prev = cloneRecord(*saved)
@@ -91,15 +100,18 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 	for field, value := range prev.FieldValues {
 		fields["$prev."+field] = value
 	}
-	if ev.entity != nil {
-		if err := ec.populateLifecycleStateFields(ctx, fields); err != nil && !notParticipant(err) {
-			return recorded{}, fmt.Errorf("rule %q: entity %s: lifecycle lookup: %w", r.def.ID, ev.key, err)
-		}
-	}
 	ec.conditionFields = fields
-	matching, err := r.match(ctx, ec)
-	if err != nil {
-		return recorded{}, err
+	matching := false
+	if !ev.deleted {
+		if ev.entity != nil {
+			if err := ec.populateLifecycleStateFields(ctx, fields); err != nil && !notParticipant(err) {
+				return recorded{}, fmt.Errorf("rule %q: entity %s: lifecycle lookup: %w", r.def.ID, ev.key, err)
+			}
+		}
+		var err error
+		if matching, err = r.match(ctx, ec); err != nil {
+			return recorded{}, err
+		}
 	}
 	if replayed && !matching {
 		return recorded{}, nil

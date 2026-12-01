@@ -3,8 +3,10 @@
 // keeps the owner's readiness: the watermark of applied revisions, the bootstrap latch, the record
 // of damaged entities, the lost-feed state, and the envelope it publishes to GRAPH_STATUS on every
 // heartbeat (ADR-108 Decision 4). The owner, a plug-in, takes each entry through Config.Deliver and
-// reports each outcome back: Complete when a revision is applied, ReportDamaged for a stored value
-// graph.UnmarshalEntityState refuses, Config.Failed for its unresolved writes. The follower decodes
+// reports each outcome back: Complete when a revision is applied, CompleteUnread when it reached
+// its outcome without a valid value read, ReportDamaged for a stored value
+// graph.UnmarshalEntityState refuses, Config.Failed for its unresolved writes. Each entry says
+// whether it came from the replay of the stored state (Entry.Replay). The follower decodes
 // no value: the plug-in does, and reports what it cannot read. graph-index is the first owner.
 //
 // A damaged entity never stops the follower: it is recorded per key, named in Stuck and counted in
@@ -63,6 +65,11 @@ type Entry struct {
 	// it ignores a delivery at or below the revision it last applied for the key, since the watch's
 	// order across keys is not promised and the follower only declares a revision out of order.
 	Value []byte
+	// Replay is true for an entry the watch delivered before its end-of-replay marker, the stored
+	// state at the time the watch started, and false for every entry after it. Which side of the
+	// marker a write made while the replay runs lands on is not promised; Replay records the side
+	// it was delivered on.
+	Replay bool
 }
 
 // Config is what Open needs. Client, Key, Deliver and Failed are required.
@@ -80,7 +87,8 @@ type Config struct {
 	StartupAttempts int
 	StartupInterval time.Duration
 	// Deliver takes one entry, in delivery order, on Run's goroutine. It is called after the
-	// revision is in the watermark; the plug-in calls Complete once it is applied.
+	// revision is in the watermark; the plug-in calls Complete once it is applied, or
+	// CompleteUnread once it reached its outcome without a valid value read.
 	Deliver func(ctx context.Context, e Entry)
 	// Failed returns the plug-in's count of unresolved required writes and, when it tracks them,
 	// the count per bounded reason; nil reasons when it does not. The follower calls it once per
@@ -280,7 +288,7 @@ func (f *Follower) follow(ctx context.Context) error {
 				}
 				continue
 			}
-			f.observe(ctx, entry)
+			f.observe(ctx, entry, replaying)
 		}
 	}
 }
@@ -301,9 +309,10 @@ func stopWatch(ctx context.Context, watcher jetstream.KeyWatcher) error {
 	return nil
 }
 
-// observe records one delivered revision in the watermark and hands the entry to the plug-in. A
-// revision the watermark refuses declares the feed lost; the entry is still delivered.
-func (f *Follower) observe(ctx context.Context, entry jetstream.KeyValueEntry) {
+// observe records one delivered revision in the watermark and hands the entry to the plug-in,
+// marked Replay when replay is true. A revision the watermark refuses declares the feed lost; the
+// entry is still delivered.
+func (f *Follower) observe(ctx context.Context, entry jetstream.KeyValueEntry, replay bool) {
 	// entry.Created() is the KV commit time. staleness_ms is now minus the commit time of the oldest
 	// delivered write not yet applied, or of the newest delivered one when none is in flight (ADR-083
 	// decision 3, as amended).
@@ -313,7 +322,8 @@ func (f *Follower) observe(ctx context.Context, entry jetstream.KeyValueEntry) {
 		// is what refuses queries.
 		f.loseFeed(fmt.Sprintf("the watch delivered a revision out of order: %v", err))
 	}
-	e := Entry{Key: entry.Key(), Revision: entry.Revision(), Deleted: natsclient.IsKVTombstone(entry.Operation())}
+	e := Entry{Key: entry.Key(), Revision: entry.Revision(), Deleted: natsclient.IsKVTombstone(entry.Operation()),
+		Replay: replay}
 	if e.Deleted {
 		// The damaged value is gone, so nothing of it can be missing from a reply.
 		f.clearDamaged(e.Key, e.Revision)
@@ -378,6 +388,15 @@ func (f *Follower) publish(ctx context.Context) {
 // still named damaged.
 func (f *Follower) Complete(key string, revision uint64) {
 	f.clearDamaged(key, revision)
+	f.watermark.Complete(key, revision)
+	f.completions.Add(1)
+}
+
+// CompleteUnread records that revision of key reached its outcome without the plug-in reading a
+// valid value of it: the read failed, found the key gone or newer, or the value did not decode.
+// It raises the floor and counts as progress as Complete does, and leaves the key's recorded
+// damage in place, since nothing showed the stored value repaired.
+func (f *Follower) CompleteUnread(key string, revision uint64) {
 	f.watermark.Complete(key, revision)
 	f.completions.Add(1)
 }

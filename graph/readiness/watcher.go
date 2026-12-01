@@ -62,10 +62,13 @@ const (
 	// fields are absent because graph-ingest consumes multiple streams whose
 	// sequence spaces are independent.
 	KeyGraphIngest = "graph-ingest"
-	// KeyRule is the rule processor's status key, reporting bootstrap-replay
-	// completion for its entity watchers.
-	KeyRule = "rule"
 )
+
+// RuleKey is the status key of the rule pack packID: rule.<packID>. Each pack
+// with an entity input publishes its own envelope, so two packs in one
+// process never overwrite each other's bootstrap. A pack ID rulepack.ValidateID
+// accepts is one KV token, so the key is a valid two-token KV key.
+func RuleKey(packID string) string { return "rule." + packID }
 
 // Declaring a key here does NOT make it mandatory. There is deliberately no
 // framework-level "all producers" list: which producers run depends on the

@@ -70,13 +70,17 @@ func liveDeliveryLimit(setting *int, maxAckPending int) int {
 	return 2 * maxAckPending
 }
 
-// bindInputs starts reading every input under the run state: a nats input
-// through a core subscription, a jetstream input through the pack's durable
-// consumer on it, its handlers' parent runCtx. ctx bounds the setup only.
-// Each handle is recorded in run as it is acquired, so a failed Start's
-// cleanup stops and joins what was bound.
+// bindInputs starts reading every message input under the run state: a
+// nats input through a core subscription, a jetstream input through the
+// pack's durable consumer on it, its handlers' parent runCtx. The entity
+// input is the follower's (follow). ctx bounds the setup only. Each handle
+// is recorded in run as it is acquired, so a failed Start's cleanup stops
+// and joins what was bound.
 func (p *Processor) bindInputs(ctx, runCtx context.Context, run *runState) error {
 	for _, port := range p.inputs {
+		if port.Name == p.entityPort {
+			continue
+		}
 		facts, err := port.Facts()
 		if err != nil {
 			return errs.WrapInvalid(err, processorName, "Start", "input port "+port.Name)

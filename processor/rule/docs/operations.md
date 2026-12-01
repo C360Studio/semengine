@@ -4,7 +4,8 @@ How to run the rule processor, see what it is doing and find out why it refused 
 [configuration.md](configuration.md).
 
 The processor reads messages from its `nats` and `jetstream` input ports and evaluates every message rule for each
-one. It does not watch entities yet.
+one. With an entity input it also follows `ENTITY_STATES` and evaluates its entity rules for each entity written or
+deleted; [entity-watching.md](entity-watching.md) describes that path, its readiness and its health in full.
 
 ## What a start does
 
@@ -21,15 +22,22 @@ port the processor cannot read stops the boot there. See "What stops the boot" i
    example, the NATS connection is gone) fails `Start`, and the processor holds nothing.
 3. Builds what the actions send through: the publisher, the KV writer, the triple writer when
    `enable_graph_integration` is true, and the action executor.
-4. Binds every input: a core NATS subscription for each `nats` input, and for each `jetstream` input the pack's
-   durable consumer, once its stream exists. A failure here fails `Start`, and what was already bound is stopped.
-5. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules.
+4. With an entity input, opens the follower of `ENTITY_STATES`, waiting for the bucket up to `startup_attempts` ×
+   `startup_interval_ms` (30 × 500 ms by default). A bucket that never appears fails `Start`, classified transient,
+   and the processor holds nothing.
+5. Binds every message input: a core NATS subscription for each `nats` input, and for each `jetstream` input the
+   pack's durable consumer, once its stream exists. A failure here fails `Start`, and what was already bound is
+   stopped.
+6. With an entity input, starts the watch, which replays every stored entity and then follows new writes, and, with
+   `debounce_delay_ms` above 0, the folding of quick writes. Nothing is evaluated for an entity before this step.
+7. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules.
 
 The inputs' work runs under a context of the processor's own, which only `Stop` ends, so ending the context passed to
 `Start` stops nothing. The processor starts once: a second `Start` is refused.
 
-`Stop` stops every input taking messages, lets each message already accepted finish its rules, actions, save and
-settlement, waits for all of that work, then removes the pack's active-rules series. If the context given to `Stop`
+`Stop` stops the entity watch, then every input taking messages, lets each message and entity update already accepted
+finish its rules, actions, save and settlement, waits for all of that work, then removes the pack's active-rules
+series. If the context given to `Stop`
 ends first, `Stop` returns that context's error and keeps everything; a later `Stop` waits again. An action that never
 returns therefore keeps `Stop` waiting until its context ends. A second `Stop` after one that returned nil does
 nothing.
@@ -83,6 +91,8 @@ processor leaves the message **unsettled**, for the server to deliver again, log
   unsettled too;
 - core NATS messages arriving afterwards are dropped and counted as `interrupted` (the first one per input is logged;
   core NATS does not deliver them again);
+- the entity watch stops, so no entity rule is evaluated for a later write; entity updates waiting for their turn start
+  nothing and are evaluated by the next start's replay;
 - Health reports the processor degraded, naming the input, until it is restarted. Nothing restarts it on its own.
 
 Nothing is retried or terminated because of the stop, so no message is ended `exhausted` by it. Restart the
@@ -105,6 +115,8 @@ global registry. With no registry it registers nothing, and the collectors still
 | `semengine_rule_firings_total` | counter | `pack_id`, `rule_id` | Rule evaluations that attempted an action, one that then panicked included |
 | `semengine_rule_message_failures_total` | counter | `pack_id`, `reason` | Messages not taken to an acknowledgement, by the reasons in "Settling a message", plus `interrupted`, `settle`, and `notification` (a rule-event notification not sent, which changes no message's settlement) |
 | `semengine_rule_unreadable_payloads_total` | counter | `pack_id`, `rule_id`, `payload_type` | For each message rule, messages whose payload declares no fields a rule can read |
+| `semengine_rule_entity_updates_total` | counter | `pack_id` | Entity updates whose evaluation ran, counted once its work has finished |
+| `semengine_rule_entity_failures_total` | counter | `pack_id`, `reason` | Entity updates not fully handled: `exhausted`, `invalid`, `conflict`, `save`, `panic`, `damaged`, `notification` |
 | `semengine_rule_events_published_total` | counter | `event_type` | Messages the processor sent: `action_publish`, a publish action's message, and `rule_event`, a rule-event notification. A failed send counts nothing |
 | `semengine_rule_action_capped_total` | counter | `rule_id`, `action_type` | Actions skipped because their firing count reached the cap |
 | `semengine_rule_action_failures_total` | counter | `action_type`, `class` | Actions that failed, `when` guards that could not be evaluated, and failed `rule.action.capped` writes (`action_type` is `cap_fact`) |
@@ -114,7 +126,9 @@ counters belong to the action executor, which `Start` builds on the same registr
 
 The two `events_published_total` series exist from the start, so a scrape reads 0 rather than no answer.
 
-Not present: counters for evaluations, state transitions and evaluation latency.
+Not present: counters for evaluations, state transitions and evaluation latency, and, for a pack with an entity input,
+readiness gauges and a counter of failed status publishes. Such a pack's readiness is its envelope in `GRAPH_STATUS`,
+under `rule.<pack_id>`, and its Health (see [entity-watching.md](entity-watching.md#readiness)).
 
 ## Status
 
@@ -128,9 +142,11 @@ under the manager's prefix, with `?debug=true`:
 `rules_loaded` counts every rule the pack holds, disabled ones included; `rules_enabled` counts the enabled ones. Both
 are fixed when the processor is built, so the status answers the same before `Start`, after it and after `Stop`.
 
-Health and data flow are the component shell's. Data flow counts every message the processor reads, and its bytes;
-each message not fully handled counts one error. Health is degraded, naming the input, once the processor has
-stopped taking input (see above), until it is restarted.
+Health and data flow are the component shell's. Data flow counts every message the processor reads, and its bytes,
+and every entity it reads; each message or entity update not fully handled counts one error. Health is degraded,
+naming the input, once the processor has stopped taking input (see above), until it is restarted, and, with an entity
+input, while the watch is lost, an entity is damaged or the state of `ENTITY_STATES` cannot be read (see
+[entity-watching.md](entity-watching.md#health)).
 
 ## Reading a record
 
@@ -142,8 +158,8 @@ nats kv ls RULE_STATE
 nats kv get RULE_STATE "drone-operations.battery-low.acme.logistics.robotics.fleet.drone.drone-007"
 ```
 
-[state-tracking.md](state-tracking.md) lists the record's fields. Only keyed messages store records; an unkeyed
-message stores none.
+[state-tracking.md](state-tracking.md) lists the record's fields. Entity rules and keyed messages store records; an
+unkeyed message stores none. Deleting an entity deletes the pack's records for it.
 
 ## Logs
 
@@ -164,6 +180,9 @@ The processor logs through `slog`, on the default logger:
 | `rule processor: rule-event notification not sent ...` | Error | The first notification that failed since the processor started; later ones are counted (`notification`), not logged. The message is settled by its rules |
 | `rule cannot read this payload type ...` | Warn | Once per rule and payload type: the payload declares no rule-readable fields |
 | `rule evaluated a message with no entity_id ...` | Warn | Once per rule: it evaluated an unkeyed message, which keeps no record (the line names the JSON type when `entity_id` is there but not a string) |
+| `rule processor: entity update not fully handled ...` | Error | An entity update's rule, read or record deletion failed, with its reason |
+| `rule processor: stored entity is damaged ...` | Error | The first report of an entity whose stored value does not decode |
+| `rule processor: the ENTITY_STATES watch did not stop cleanly` | Warn | `Stop` stopped the watch and nats.go reported an error |
 
 The action lines name the rule, and the key where there is one. The `rule processor:` lines name the pack, the port
 where there is one, and the reason.
@@ -172,7 +191,11 @@ where there is one, and the reason.
 
 | Symptom | Cause and fix |
 | --- | --- |
-| The boot stops with `no input feeds it` | An enabled rule has an `entity.pattern`, or the processor has no input port. Disable the rule, or add a `nats` or `jetstream` input |
+| The boot stops with `no input feeds it` | An enabled entity rule has no entity input, or an enabled message rule has no message input. Add a `kv-watch` input of `ENTITY_STATES` or a `nats` or `jetstream` input, or disable the rule |
+| The boot stops naming `entity_watch_buckets` | The key is gone: the rules' patterns decide what the entity input watches. Delete it |
+| `Start` fails waiting for `ENTITY_STATES` | graph-ingest has not created the bucket. Start graph-ingest first, or raise `startup_attempts` |
+| Health names a damaged entity | Its stored value does not decode, so its rules are skipped. Write a valid value or delete the entity |
+| The `rule.<pack_id>` envelope never reports `bootstrap_complete` | An entity update still holds its turn (an action that does not return), or the processor stopped taking input. Check Health and the Error lines |
 | The boot stops naming an input port | The port's kind, subject count, name, `ack_policy` or `max_ack_pending` cannot be read from; the message says which. See [configuration.md](configuration.md#inputs) |
 | The boot stops naming the payload registry | The processor has an input and the component was given no payload registry to decode messages |
 | `Start` fails naming a stream | A `jetstream` input's stream did not appear. Create it, or start what creates it first |
@@ -188,5 +211,6 @@ where there is one, and the reason.
 
 ## Not available yet
 
-- The entity watch and cron rules, and with them any metric, health state or log line about them.
+- Cron rules, and with them any metric, health state or log line about them.
+- Changing which entities a pack watches while it runs: the watch is fixed at `Start`.
 - Reloading rules and changing configuration while the processor runs: a change takes effect at the next boot.

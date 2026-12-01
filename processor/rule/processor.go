@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
@@ -18,6 +19,7 @@ import (
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
+	semtypes "github.com/c360studio/semengine/pkg/types"
 )
 
 var (
@@ -30,11 +32,19 @@ var (
 // reads and checks every rule of the pack, disabled ones included, so a pack
 // holding a rule that cannot run never boots.
 type Processor struct {
-	// inputs are the nats and jetstream ports the processor reads messages
-	// from, and outputs the ports its actions send on, fixed at
-	// construction.
+	// inputs are the input ports, the nats and jetstream ports the processor
+	// reads messages from and the entity input, in the order given, and
+	// outputs the ports its actions send on, fixed at construction.
 	inputs  []component.Port
 	outputs []component.Port
+	// entityPort names the entity input, empty when the processor has none.
+	// startupAttempts and startupInterval bound Start's wait for
+	// ENTITY_STATES when it has one; debounceDelay, above 0, is the window
+	// an entity's live writes are folded in.
+	entityPort      string
+	startupAttempts int
+	startupInterval time.Duration
+	debounceDelay   time.Duration
 	// decoder decodes a message input's messages through the product's
 	// payload registry; nil when the processor has no message input.
 	decoder *message.Decoder
@@ -54,6 +64,9 @@ type Processor struct {
 	// messageRules are the enabled rules with no entity pattern, in load
 	// order: the rules every message of every input is evaluated for.
 	messageRules []*Rule
+	// entityRules are the enabled rules with an entity pattern, in load
+	// order: the rules the entity input feeds.
+	entityRules []*Rule
 
 	// client is the NATS connection Start acquires RULE_STATE and sends the
 	// actions' outputs over; the component manager owns it.
@@ -115,13 +128,14 @@ type sourcedDefinition struct {
 // set and loads every rule, disabled ones included; the first refusal fails
 // construction. Only once every rule has loaded does it refuse an enabled
 // rule no input feeds, so a broken rule is named for what is wrong with it:
-// an enabled rule on entities, as the processor reads no entity input, and
-// an enabled rule on messages when there is no message input. Its collectors
+// an enabled rule on entities when there is no entity input, and an enabled
+// rule on messages when there is no message input; and an entity input when
+// no rule, enabled or not, has an entity pattern. Its collectors
 // are registered on deps' metrics registry, or nowhere when it is nil; a
 // registration the registry refuses fails construction.
 func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, ext Extensions) (*Processor, error) {
 	var decoder *message.Decoder
-	if len(ports.inputs) > 0 {
+	if ports.hasMessageInput() {
 		if deps.PayloadRegistry == nil {
 			return nil, errs.WrapInvalid(errors.New(
 				"the processor has a message input and no payload registry to decode its messages; give the component one"),
@@ -152,46 +166,70 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 		}
 		rules = append(rules, r)
 	}
-	messageRules, err := fedRules(defs, rules, len(ports.inputs) > 0)
+	messageRules, entityRules, err := fedRules(defs, rules, ports)
 	if err != nil {
 		return nil, err
 	}
-	status := debugStatus{RulesLoaded: len(rules), RulesEnabled: len(messageRules)}
+	status := debugStatus{RulesLoaded: len(rules), RulesEnabled: len(messageRules) + len(entityRules)}
 	metrics, err := newProcessorMetrics(deps.MetricsRegistry)
 	if err != nil {
 		return nil, errs.Wrap(err, processorName, "create", "metrics")
 	}
+	startupAttempts, startupIntervalMs := cfg.StartupAttempts, cfg.StartupIntervalMs
+	if startupAttempts == 0 {
+		startupAttempts = defaultStartupAttempts
+	}
+	if startupIntervalMs == 0 {
+		startupIntervalMs = defaultStartupIntervalMs
+	}
 	return &Processor{inputs: ports.inputs, outputs: ports.outputs, decoder: decoder,
+		entityPort: ports.entity, startupAttempts: startupAttempts,
+		startupInterval:   time.Duration(startupIntervalMs) * time.Millisecond,
+		debounceDelay:     time.Duration(cfg.DebounceDelayMs) * time.Millisecond,
 		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts,
-		handlers: handlers, rules: rules, messageRules: messageRules,
+		handlers: handlers, rules: rules, messageRules: messageRules, entityRules: entityRules,
 		client: deps.NATSClient, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager,
 		status: status, metrics: metrics, registry: deps.MetricsRegistry}, nil
 }
 
-// fedRules returns the enabled rules, in load order, which are the message
-// rules, or refuses, naming the rule and its source, an enabled rule no input
-// feeds: one on entities, as the processor reads no entity input, and one on
-// messages when hasMessageInput is false. rules[i] is defs[i] loaded.
-func fedRules(defs []sourcedDefinition, rules []*Rule, hasMessageInput bool) ([]*Rule, error) {
-	var fed []*Rule
+// fedRules returns the enabled rules, in load order, split into the message
+// rules and the entity rules, or refuses, naming the rule and its source, an
+// enabled rule no input feeds: one on entities when ports has no entity
+// input, and one on messages when it has no message input. It also refuses,
+// naming the port, an entity input when no rule has an entity pattern: a
+// pack whose entity rules are all disabled keeps its input, as the watch is
+// fixed at boot. rules[i] is defs[i] loaded.
+func fedRules(defs []sourcedDefinition, rules []*Rule, ports resolvedPorts) (messageRules, entityRules []*Rule, err error) {
+	patterned := false
 	for i, r := range rules {
+		onEntities := r.def.Entity.Pattern != ""
+		patterned = patterned || onEntities
 		if !r.def.Enabled {
 			continue
 		}
 		var cause string
 		switch {
-		case r.def.Entity.Pattern != "":
-			cause = "the rule is enabled and runs on entities, and no entity input feeds it: the rule processor reads messages only; disable the rule"
-		case !hasMessageInput:
+		case onEntities && ports.entity == "":
+			cause = "the rule is enabled and runs on entities, and no entity input feeds it: give the processor a kv-watch input of every " +
+				graph.BucketEntityStates + " key, or disable the rule"
+		case onEntities:
+			entityRules = append(entityRules, r)
+			continue
+		case !ports.hasMessageInput():
 			cause = "the rule is enabled and runs on messages, and no input feeds it: give the processor a nats or jetstream input port, or disable the rule"
 		default:
-			fed = append(fed, r)
+			messageRules = append(messageRules, r)
 			continue
 		}
-		return nil, errs.WrapInvalid(fmt.Errorf("rule %q (source %s): %s", r.def.ID, defs[i].source, cause),
+		return nil, nil, errs.WrapInvalid(fmt.Errorf("rule %q (source %s): %s", r.def.ID, defs[i].source, cause),
 			processorName, "create", "enabled rule")
 	}
-	return fed, nil
+	if ports.entity != "" && !patterned {
+		return nil, nil, errs.WrapInvalid(fmt.Errorf(
+			"input port %q is the entity input and no rule has an entity pattern: give a rule an entity.pattern, or remove the port",
+			ports.entity), processorName, "create", "entity input")
+	}
+	return messageRules, entityRules, nil
 }
 
 // readDefinitions decodes the pack's rules: each rules file's, read once and
@@ -241,7 +279,24 @@ func readDefinitions(cfg config) ([]sourcedDefinition, error) {
 	return defs, nil
 }
 
-// InputPorts returns the message input ports, fixed at construction.
+// hasMessageInput says whether the processor has an input other than the
+// entity input: it has a decoder exactly then.
+func (p *Processor) hasMessageInput() bool { return p.decoder != nil }
+
+// entityRulesFor returns the enabled entity rules whose pattern matches key,
+// in load order. A key that is not an entity ID matches no pattern.
+func (p *Processor) entityRulesFor(key string) []*Rule {
+	var matched []*Rule
+	for _, r := range p.entityRules {
+		if inside, err := semtypes.MatchEntityIDPattern(r.def.Entity.Pattern, key); err == nil && inside {
+			matched = append(matched, r)
+		}
+	}
+	return matched
+}
+
+// InputPorts returns the input ports, the entity input included, fixed at
+// construction.
 func (p *Processor) InputPorts() []component.Port { return slices.Clone(p.inputs) }
 
 // OutputPorts returns the output ports, fixed at construction.
@@ -249,12 +304,14 @@ func (p *Processor) OutputPorts() []component.Port { return slices.Clone(p.outpu
 
 // Health reports the shell's verdict (component.Lifecycle.Health): degraded,
 // naming the input, once a delivery was interrupted and the processor stopped
-// taking input, until it is restarted.
+// taking input, until it is restarted; and degraded while the entity input's
+// follower names a stuck state (follower.Follower.Stuck): a lost feed,
+// damaged entities, or a failed status read.
 func (p *Processor) Health() component.HealthStatus {
 	p.mu.Lock()
 	run := p.run
 	p.mu.Unlock()
-	return p.lifecycle.Health(run.haltReason())
+	return p.lifecycle.Health(run.stuck()...)
 }
 
 // DataFlow reports the shell's counts (component.Lifecycle.DataFlow).
@@ -277,12 +334,16 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // graph integration is on, and the executor, once, its firing counters on the
 // processor's metrics registry, and the rule-event sender when an output port
 // is named rule_events. An error acquiring the bucket fails Start,
-// which then holds nothing. It then creates the run context, the keyed pool
-// on it, and binds every input: a core subscription for each nats input, the
-// pack's durable consumer for each jetstream input, whose stream must exist.
-// A failure there fails Start, and the cleanup stops and joins what was
-// bound. Once all is built, the pack's active-rules series is set to its
-// enabled rules; Stop removes it.
+// which then holds nothing. With an entity input it then opens the
+// ENTITY_STATES follower, waiting startup_attempts times startup_interval_ms
+// for the bucket; a bucket still absent fails Start, classified transient,
+// holding nothing. It then creates the run context, the keyed pool on it,
+// and binds every message input: a core subscription for each nats input,
+// the pack's durable consumer for each jetstream input, whose stream must
+// exist. A failure there fails Start, and the cleanup stops and joins what
+// was bound. Last it runs the follower under a child of the run context. Once
+// all is built, the pack's active-rules series is set to its enabled rules;
+// Stop removes it.
 //
 // ctx bounds Start only: the inputs' work runs under the run context, which
 // only Stop ends, so ending ctx after Start returned stops nothing (ADR-113).
@@ -337,11 +398,17 @@ func (p *Processor) start(ctx context.Context) error {
 		return errs.Wrap(err, processorName, "Start", "action executor")
 	}
 	states := NewStateTracker(p.client.NewKVStore(bucket), p.packID)
+	var entity *entityInput
+	if p.entityPort != "" {
+		if entity, err = p.openEntityInput(ctx); err != nil {
+			return err
+		}
+	}
 	// The run context: Start's values without its cancellation, ended only
 	// by the cleanup, once everything running under it has been joined.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	events := newRuleEvents(p.outputs, publisher, p.packID, p.metrics.ruleEvents)
-	run, err := newRunState(runCtx, cancel, p, executor, states, events)
+	run, err := newRunState(runCtx, cancel, p, executor, states, events, entity)
 	if err != nil {
 		cancel()
 		return errs.Wrap(err, processorName, "Start", "keyed pool")
@@ -355,13 +422,15 @@ func (p *Processor) start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return errs.WrapTransient(err, processorName, "Start", "context ended during startup")
 	}
+	run.follow(runCtx)
 	p.metrics.activeRules.WithLabelValues(p.packID).Set(float64(p.status.RulesEnabled))
 	return nil
 }
 
-// Stop is component.Lifecycle's Stop. It stops every input taking messages,
-// lets each accepted message finish its rules, actions, save and settlement,
-// joins the consumers' handlers, the delivery helpers and the lanes, then
+// Stop is component.Lifecycle's Stop. It stops the entity input's watch and
+// joins its follower, stops every input taking messages, lets each accepted
+// message finish its rules, actions, save and settlement, joins the
+// consumers' handlers, the delivery helpers and the lanes, then
 // ends the run context and returns nil; a repeated Stop is a no-op. If ctx
 // ends first it returns that error, leaves the run context live and keeps
 // what it holds, and a later Stop takes up the same waits.

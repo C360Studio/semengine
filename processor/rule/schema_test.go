@@ -33,8 +33,10 @@ func stringAccepted(t *testing.T, property component.PropertySchema, value strin
 
 // TestRuleProcessorSchema: the schema Register registers describes the keys
 // the processor takes, and no other: each of its properties, set to a value of
-// its kind, is accepted by the port declarer, and the keys the processor
-// refuses are absent. pack_id is the one required key, and the schema accepts
+// its kind, is accepted by the port declarer (an entity input's key beside an
+// entity input), and the keys the processor refuses are absent. The entity
+// keys' lower bound is the processor's. pack_id is the one required key, and
+// the schema accepts
 // a pack_id exactly when the processor does. An inline rule's entity pattern
 // is a six-position entity ID pattern and the entity takes no other key.
 func TestRuleProcessorSchema(t *testing.T) {
@@ -45,11 +47,14 @@ func TestRuleProcessorSchema(t *testing.T) {
 	s := registration.Schema
 
 	// The keys of the configuration the rule-processor spec describes.
-	want := []string{"enable_graph_integration", "inline_rules", "max_live_deliveries", "pack_id", "ports",
-		"projection_contracts", "rules_files"}
+	want := []string{"debounce_delay_ms", "enable_graph_integration", "inline_rules", "max_live_deliveries", "pack_id",
+		"ports", "projection_contracts", "rules_files", "startup_attempts", "startup_interval_ms"}
 	require.Equal(t, want, slices.Sorted(maps.Keys(s.Properties)))
 	require.Equal(t, []string{"pack_id"}, s.Required)
 	values := map[string]any{
+		"debounce_delay_ms":        0,
+		"startup_attempts":         30,
+		"startup_interval_ms":      500,
 		"enable_graph_integration": true,
 		"inline_rules":             []any{},
 		"max_live_deliveries":      1,
@@ -59,7 +64,11 @@ func TestRuleProcessorSchema(t *testing.T) {
 		"rules_files":              []any{},
 	}
 	for _, key := range want {
-		raw, err := json.Marshal(map[string]any{"pack_id": "schema-pack", key: values[key]})
+		config := map[string]any{"pack_id": "schema-pack", key: values[key]}
+		if slices.Contains(entityInputKeys, key) {
+			config["ports"] = inputs(entityPort("entities", nil))
+		}
+		raw, err := json.Marshal(config)
 		require.NoError(t, err)
 		_, err = DeclarePorts(raw, processorName)
 		require.NoError(t, err, "the schema offers %s and the processor refuses it", key)
@@ -69,6 +78,12 @@ func TestRuleProcessorSchema(t *testing.T) {
 	require.Equal(t, "int", maxLive.Type)
 	require.NotNil(t, maxLive.Minimum)
 	require.Equal(t, 1, *maxLive.Minimum, "the schema's bound is the processor's: below 1 is refused")
+	for _, key := range entityInputKeys {
+		property := s.Properties[key]
+		require.Equal(t, "int", property.Type, key)
+		require.NotNil(t, property.Minimum, key)
+		require.Equal(t, 0, *property.Minimum, "%s: the schema's bound is the processor's: below 0 is refused", key)
+	}
 
 	packID := s.Properties["pack_id"]
 	require.Equal(t, "string", packID.Type)

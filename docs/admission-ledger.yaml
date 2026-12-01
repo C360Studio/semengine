@@ -2266,7 +2266,8 @@
     the envelope (ready, lag, state building, ready or degraded, staleness), as the pin's
     graph.ComputeIndexStatus does, without the legacy fields; (12) NewRevisionGauges(subsystem) is
     NewGauges plus the indexed_revision and target_revision gauges (a constructor in place of the pin's
-    WithRevisionGauges option)
+    WithRevisionGauges option); and, in rule-core-10-entity-input: (13) the KeyRule constant, which had no reader,
+    becomes RuleKey(packID), the GRAPH_STATUS key rule.<pack_id>, so each rule pack publishes its own envelope
   dependencies_and_side_effects: >-
     graph, internal/kvwatch (in-set; no exported signature names it), metric, natsclient (in-set); nats.go/jetstream,
     prometheus/client_golang; KV reads/writes on GRAPH_STATUS; Watcher.Run runs on caller goroutine and
@@ -2282,7 +2283,8 @@
     backlog_status_test.go; the envelope's JSON in graph/index_status_test.go;
     graph/readiness/index_status_test.go (TestComputeIndexStatus_Staleness,
     TestComputeIndexStatus_PreExistingFieldsUnchanged, TestComputeIndexStatus_FailedCountDegrades),
-    gauges_test.go (TestRevisionGaugesExportTheRevisions, TestRevisionGaugesWriteTheRegisteredCollector)
+    gauges_test.go (TestRevisionGaugesExportTheRevisions, TestRevisionGaugesWriteTheRegisteredCollector),
+    rule_key_test.go (TestRuleKeyIsOnePerPack)
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -3651,12 +3653,16 @@
     files, and the load-test and benchmark files. README.md and doc.go are new and written for this tree. A
     refused index plan marks the entity failed and withholds readiness, as a failed write does (#428; design D6 of
     setup-04a-04-graph-roots-graph-query-search); no state the contract accepts is known to reach it, so the mark is
-    shown by reading and has no test, and TestContractValidStateAlwaysPlans proves the premise
+    shown by reading and has no test, and TestContractValidStateAlwaysPlans proves the premise. In
+    rule-core-10-entity-input the revision coalescer moved, unchanged in behaviour, to internal/revcoalesce (its own
+    row), shared with the rule processor's debounce; TestUnreadableKeyRemovalOutlastsCoalescedWrite takes its batch
+    with the coalescer's Take and hands it on with the component's submitBatch, as the coalescer's fields are out of
+    reach from this package
   proving_tests: >-
     processor/graph-index/config_test.go (TestUnknownConfigKeyIsRefused, TestConfigWorkersZeroMeansOneLane,
     TestConfigWithoutPortsTakesDefaultPorts, TestConfigPresentPortsUsedAsWritten,
     TestConfigRefusesInputsTheFollowerDoesNotRead), factory_test.go, metrics_test.go, lifecycle_test.go,
-    query_test.go, revision_coalescer_test.go, index_integration_test.go (TestIndexReplacementThroughEveryIndex,
+    query_test.go, index_integration_test.go (TestIndexReplacementThroughEveryIndex,
     TestFailedWriteWithholdsReadinessAndRepairClearsIt, TestDamagedEntityLeftOutAndNamed (damaged_integration_test.go),
     TestRepairedEntityReturns (damaged_integration_test.go), TestKVUnsafeAliasIsIndexed), lifecycle_integration_test.go (TestGraphIndexLifecycleSuite,
     TestStopDropsQueuedWork, TestStopDropsQueuedWorkFromItsStart, TestSecondStartIsRefused,
@@ -3707,7 +3713,12 @@
     Stuck naming up to 10 of them, and no first_failure_at; the stuck detector counts the plug-in's Complete
     calls and reads degraded in the envelope only, once the follower has been behind for 30 s with no completion,
     for every plug-in (owner ruling (a1), PR #550 comment 6721867279); an empty graph counts as caught up once the
-    snapshot is delivered
+    snapshot is delivered. In rule-core-10-entity-input: Entry.Replay, true for an entry delivered before the
+    end-of-replay marker and false after, with or without values (a plug-in could not tell replay from live), read by
+    the rule processor's recovery admission and ignored by the other plug-ins; Follower.CompleteUnread(key, revision),
+    which advances the watermark and counts the completion without clearing damage recorded for the key, for a
+    terminal outcome that decoded no valid value at that revision (Complete keeps clearing damage below the revision
+    it completes)
   dependencies_and_side_effects: >-
     graph, graph/kvcatalog, graph/readiness, internal/damage, internal/resource, internal/revlag, metric, natsclient,
     pkg/errs (in-set); nats.go/jetstream; one KV watch on ENTITY_STATES, status reads on its stream, writes to GRAPH_STATUS,
@@ -3729,8 +3740,35 @@
     TestDamagedCountAndRefusal, TestStuckNamesDamagedEntities, TestEnvelopeCountsDamagedEntities,
     TestDamagedEntityNeverWithholdsQuery, TestPropDamagedSetFollowsLatestEvent), follower_test.go
     (TestHeldLowRevisionWithProgress, TestGraphIndexHeldRevisionNotDegraded, TestNoCompletionsReadsDegraded,
-    TestEnvelopeCarriesFailedReasons, TestGraphIndexEnvelopeUnchanged)
+    TestEnvelopeCarriesFailedReasons, TestGraphIndexEnvelopeUnchanged); rule-core-10-entity-input:
+    follower_integration_test.go (TestEntryMarksReplay), damaged_test.go (TestCompleteUnreadKeepsDamage)
   owner: setup-04a-04-graph-roots-graph-index developer
+  disposition: adapt
+
+- source_path: processor/graph-index/revision_coalescer.go
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the coalescer that folds a key's delivered revisions into one piece of work per window, keeping the greatest
+    revision so the owner completes exactly what a batch stands for; graph-index's and the rule processor's
+    (debounce_delay_ms). Enters as its own row because its destination is not the graph-index row's
+    (docs/provenance.md rule 4); moved in rule-core-10-entity-input (design D4)
+  destination: internal/revcoalesce
+  contract: >-
+    as graph-index held it, unexported: Add keeps the greater of a key's pending revision and the one given, Remove
+    drops a key, Run(ctx) hands the pending set to the callback once per window on the caller's goroutine and returns
+    when ctx ends, leaving what is still pending unhanded; exported now as Coalescer, New, Entry, Add, Remove and Run,
+    plus Take, the take half of the window's end, which Run calls and which an owner's test uses to take a batch
+    outside a window (graph-index's and the rule processor's detached-batch tests); no production caller outside the
+    package calls Take
+  dependencies_and_side_effects: >-
+    stdlib only (context, sync, time); one ticker while Run runs; no I/O
+  known_risks: >-
+    Take's callers outside the package are tests (notes/4.1.md of rule-core-10-entity-input); a mutant of Take fails
+    the coalescer's test at an earlier assertion, so mutate:check reports it inconclusive
+  proving_tests: >-
+    internal/revcoalesce/revcoalesce_test.go (TestCoalescerHandsOverTheGreatestRevisionPerKey, moved from
+    graph-index with a Take case)
+  owner: rule-core-10-entity-input developer
   disposition: adapt
 
 - source_path: docs/adr/074-canonical-predicate-contract.md
@@ -5335,7 +5373,9 @@
     config.go, config_validation.go, rule_loader.go, processor.go, publisher.go, metrics.go and status.go;
     schema.go from PR 8, with the inline-rule shape added; message_path.go, delivery.go, settle.go and input.go from
     PR 9, rewritten from message_handler.go, processor.go's subscriptions and stream consumers and publisher.go's
-    rule-event send, with message_match.go folded into message_path.go). PRs 5-12 add state and lifecycle
+    rule-event send, with message_match.go folded into message_path.go; entity_input.go and
+    docs/entity-watching.md from PR 10, rewritten from entity_watcher.go, readiness.go and message_handler.go's
+    evaluateRulesForEntityState onto graph/follower). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5494,7 +5534,22 @@
     settlement alone. Metrics added: semengine_rule_messages_total{pack_id,port,keyed},
     semengine_rule_firings_total{pack_id,rule_id}, semengine_rule_message_failures_total{pack_id,reason},
     semengine_rule_unreadable_payloads_total{pack_id,rule_id,payload_type} and event_type rule_event; each message
-    read counts as the component's input and each message not fully handled as one error
+    read counts as the component's input and each message not fully handled as one error. From PR 10 (the
+    rule-processor spec's entity requirements): the entity input is one kv-watch input of every ENTITY_STATES key with
+    no history; the enabled rules' entity patterns are the one list of what it reacts to; entity_watch_buckets is
+    refused, and debounce_delay_ms, startup_attempts and startup_interval_ms are refused without an entity input. Start
+    opens one keys-only graph/follower on the component's connection after a startup wait (30 x 500 ms by default) and
+    fails classified transient when ENTITY_STATES never appears. Each write a matching rule watches is evaluated on its
+    entity's lane, shared with messages keyed by that entity, over the entity read when the job runs, and only when the
+    read is at the delivered revision; the first replay entry of a key is its one bootstrap admission, and a recovery
+    owed follows the key to its first evaluable value or its delete; a transient read, and a rule that failed
+    transiently before any action, are tried again alone, at most three attempts one then two seconds apart, never once
+    input has stopped; a delete runs matching saved matches' on_exit and then deletes the pack's records for the entity
+    when a rule had one or the pack has a message input; a value that does not decode is reported damaged per key
+    (Complete for a decoded put or a delete, CompleteUnread otherwise); every entry completes once, Failed reports
+    nothing; debounce_delay_ms folds live writes through internal/revcoalesce; each pack publishes its envelope at
+    readiness.RuleKey(pack_id); Health joins the intake-stop reason and the follower's stuck states. Metrics added:
+    semengine_rule_entity_updates_total{pack_id} and semengine_rule_entity_failures_total{pack_id,reason}
   dependencies_and_side_effects: >-
     natsclient (key validators; KVStore for StateTracker; the KV writer), metric (the firing counters), graph/kvcatalog (CheckGenericWrite),
     pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
@@ -5515,7 +5570,10 @@
     lookups for its stream; the callbacks start one goroutine per live delivery and the pool's lanes run under a
     run context Start creates and the cleanup ends after joining them; deliveries are acknowledged, retried after
     5 s or terminated, and the in-progress heartbeat is sent while they wait; four more collectors on the
-    component's registry
+    component's registry. From PR 10: graph/follower, graph/readiness (RuleKey), graph/kvcatalog's catalog reader and
+    internal/revcoalesce; one keys-only KV watch on ENTITY_STATES with its heartbeat goroutine, a Get of the entity per
+    job, envelope writes to GRAPH_STATUS, and, with debounce_delay_ms above 0, one coalescer goroutine, all ended and
+    joined by Stop (follower first, then the coalescer, then the lanes); two more collectors
   known_risks: >-
     not carried, by ruling: Factory, Dependencies, Schema and the registry functions, interfaces.go,
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
@@ -5629,7 +5687,22 @@
     does not fence another replica; after an interruption the processor takes no input until restarted; the wait
     for a stopped consumer's Closed() is not promised to end for a subscription already invalid, and Stop then
     returns its context's error. Uncovered: a rule_events port naming other than one subject fails at every send,
-    not at construction (notes/4.2.md). The cover floor (80%) is unchanged
+    not at construction (notes/4.2.md). The cover floor (80%) is unchanged. PR 10 (rule-core-10-entity-input): adapt
+    item for the entity message (D3): entityStateToMinimalMessage, a GenericJSON built from known fields, is not
+    built or registered as a payload, which changes the approved split plan: removing graph events removed its only
+    reader (ExecuteEvents, dropped with the graph-event path by owner decision 1). Not carried: the pin's own watcher,
+    startup wait, heartbeat, publisher and readiness latch (graph/follower owns them); the process-wide kill switch on
+    one damaged value (ADR-079's rule clause; damage is per key, cleared with no restart); the own-write skip with its
+    revision tracker, TTL map and sweeper (D6; a rule sees its own write and its firing cap bounds a loop); the
+    readiness gauges and the status-publish-failure counter for rule packs (D11, a change to ADR-066's gauge half:
+    the follower is given no metrics registry, and a pack label would change the readiness collectors of every other
+    reader; the envelope and Health are the readiness signals); the evaluation fence, the owner lane, the watcher
+    generation and UpdateWatchBuckets (D13; one watch, fixed at boot, one evaluation of a rule and key at a time);
+    entity_watch_buckets; the duration, trigger, state-transition and debounce collectors. Declared, not prevented:
+    every running copy of a pack with an entity input runs every action, so such a pack runs as one copy (D12); a
+    retry holds its lane up to about three seconds; how far nats.go buffers a blocked keys-only watch and what it
+    drops is not promised, and a lost delivery of a key owing a recovery stalls bootstrap visibly. Port issue #789 is
+    retired here
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -5696,11 +5769,25 @@
     payload_projection_integration_test.go (TestTypedPayloadFieldsReachActions), and
     internal/harness/contract/consumerpolicy_test.go's allowlist; notes/2.1.md to 4.6.md, review-1.md and
     review-2.md of change rule-core-09-message-input record failing-first output, mutation checks and the choices
-    the design left open
+    the design left open; PR 10: processor_test.go (TestEntityInputAdmission, TestDeclarePortsMatchesConstruction,
+    TestConfigRefusesUnknownKeys), entity_input_integration_test.go (TestStartFailsWithoutEntityStates,
+    TestReadinessPerPack, TestRuleProcessorLifecycleSuiteWithEntityInput), entity_path_integration_test.go
+    (TestEntityRuleFiresOnEntityWrite, TestUnmatchedEntryCompletes, TestEnvelopeCompletesAfterEvaluation,
+    TestEntityReadsCurrentState, TestBootstrapAdmitsOnePerKey, TestBootstrapRetryPublishesOnce,
+    TestPermanentLookupNotRetried, TestNoRetryAfterStop, TestStoppedDeleteKeepsRecords,
+    TestEntityDeleteExitsAndClearsRecords, TestDeleteClearsMessageRuleRecords, TestReplayedTombstoneListsNothing,
+    TestDuplicateDeliveryFiresOnce, TestDamagedEntitySkippedAndCleared, TestFailedReadKeepsDamage,
+    TestPutDeleteRecreateOrder, TestOwnWriteStopsAtCap, TestEntityMetrics, TestEntityFailuresCounted,
+    TestHaltStopsEntityInput, TestStopFinishesHeldEntityEvaluation), evaluation_test.go (TestEvaluatorDelete),
+    debounce_integration_test.go (TestDebounceFoldsUpdates), forwarded_integration_test.go
+    (TestEntityRuleRunsProductAction, TestEntityWriteNotifies, TestEntityTransitionUpdatesKV,
+    TestEntityFiringCapPerEntity, TestEntityMatchHistorySurvivesRestart, TestEntityRuleTripleActions,
+    TestEntityRuleLifecycleTransition); notes/2.1.md to 4.4.md of change rule-core-10-entity-input record
+    failing-first output, mutation checks and the choices the design left open
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;
-    rule-core-08-processor developer; rule-core-09-message-input developer
+    rule-core-08-processor developer; rule-core-09-message-input developer; rule-core-10-entity-input developer
   disposition: adapt
 
 # Change rule-core-08-processor (PR #812, epic #9): the rule processor's three guides, PR 8 of the rule-core split plan.

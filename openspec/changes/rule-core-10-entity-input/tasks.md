@@ -108,10 +108,14 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 ## 5. Ledger, forwards, close-out
 
-- [ ] 5.1 Ledger: the `processor/rule` row (entity input; D3's `adapt` reason; D6, D11, D13 dropped surface), the
+- [x] 5.1 Ledger: the `processor/rule` row (entity input; D3's `adapt` reason; D6, D11, D13 dropped surface), the
   `graph/follower` row (`Entry.Replay`), the `graph/readiness` row (`RuleKey`), the moved coalescer. Check:
   `task ledger:diff -- processor/rule graph/readiness processor/graph-index`; the `Entry.Replay` line is read in the row
   whose `destination` is `graph/follower`.
+  Done: `docs/admission-ledger.yaml`: the `processor/rule` row (entity input, D3's `adapt` reason, D6, D11 and D13's
+  dropped surface, tests), the `graph/follower` row (`Entry.Replay`, `CompleteUnread`), the `graph/readiness` row
+  (`RuleKey`), the `processor/graph-index` row and a new `processor/graph-index/revision_coalescer.go` row for
+  `internal/revcoalesce`; the check exits 0 for all three rows.
 - [ ] 5.2 Comments: #789 (what landed); #477 (rule does not fit graphview); #68 (the gauge site not carried); #790,
   #791 (ruling item 4 for the owner lane passes on; no `UpdateWatchBuckets`; PR 12 refuses hot-adding an entity rule
   to a pack without an entity input); semteams' config change in the PR body. Check: comment URLs in the PR body.

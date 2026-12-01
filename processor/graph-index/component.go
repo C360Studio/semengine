@@ -17,6 +17,7 @@ import (
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/dispatch"
+	"github.com/c360studio/semengine/internal/revcoalesce"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -55,7 +56,7 @@ type Component struct {
 	entities        kvcatalog.CatalogReader
 	follower        atomic.Pointer[follower.Follower] // read by Health at any time
 	pool            *dispatch.KeyedPool[indexWork]
-	coalescer       *revisionCoalescer
+	coalescer       *revcoalesce.Coalescer
 
 	// generations holds the generation (bucketGeneration) of ENTITY_STATES and of each of the
 	// five index buckets, by bucket name, as this start read them. A record written under other
@@ -286,7 +287,7 @@ func (c *Component) start(ctx context.Context) error {
 		}
 	})
 	if coalescer := c.coalescer; coalescer != nil {
-		wg.Go(func() { coalescer.run(runCtx) })
+		wg.Go(func() { coalescer.Run(runCtx) })
 	}
 	wg.Go(func() { c.repairLoop(runCtx) })
 	go func() {

@@ -82,8 +82,10 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 ## 4. Unit C: debounce, docs, forwarded tests
 
-- [ ] 4.1 Move graph-index's `revisionCoalescer` to `internal/revcoalesce` with its tests, unchanged in behaviour.
+- [x] 4.1 Move graph-index's `revisionCoalescer` to `internal/revcoalesce` with its tests, unchanged in behaviour.
   Premise: `processor/graph-index/revision_coalescer.go:9-70`. Check: graph-index's tests pass; `task verify`.
+  Done: `internal/revcoalesce`; `Take` exported for the batch a window hands over, which graph-index's detached-batch
+  test now takes through; choices in `notes/4.1.md`.
 - [ ] 4.2 `TestDebounceFoldsUpdates` first, then debounce on it (D4). Check: passes; `task verify`.
 - [ ] 4.3 Forwarded tests as NATS processor tests: semteams' four action test shapes and two evaluator tests, pin
   `rule_integration_test.go:71-221` and `:772-964` (inventory § 15 items 10 and 13), rewritten to the harness rules

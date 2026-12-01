@@ -54,16 +54,23 @@ func TestUnmatchedEntryCompletes(t *testing.T) {
 	rig.put(t, tower("003"), 3)
 	rig.del(t, tower("003"))
 	matched := drone("001")
-	rig.put(t, matched, 3)
+	matchedRev := rig.put(t, matched, 3)
 	rig.start(t, entityLevelRule("only-drones", testEntityPattern, map[string]string{"on_enter": "enter"}))
 
+	// Deliver completes each unmatched entry before it submits the next, so once the matched
+	// entity's job has been counted every revision up to it is complete.
+	awaitEntityUpdates(t, rig.p, 1)
+	require.GreaterOrEqual(t, rig.follower(t).Indexed(), matchedRev, "an unmatched entry was left incomplete")
 	status := awaitBootstrap(t, rig.client, readiness.RuleKey(testPackID))
 	assert.True(t, status.Ready, "%+v", status)
 	assert.Equal(t, []actionRun{{"enter", matched}}, rig.script.recorded())
 	assert.Equal(t, []string{testPackID + ".only-drones." + matched}, rig.records(t))
 
-	rig.awaitIndexed(t, rig.put(t, tower("004"), 3))
-	assert.Len(t, rig.script.recorded(), 1)
+	rig.put(t, tower("004"), 3)
+	later := rig.put(t, drone("002"), 3)
+	awaitEntityUpdates(t, rig.p, 2)
+	assert.GreaterOrEqual(t, rig.follower(t).Indexed(), later, "the later unmatched write was left incomplete")
+	assert.Equal(t, []actionRun{{"enter", matched}, {"enter", drone("002")}}, rig.script.recorded())
 }
 
 // Requirement: rule-processor/"Every entity entry is completed once", scenario "Unmatched entries
@@ -563,20 +570,26 @@ func TestPutDeleteRecreateOrder(t *testing.T) {
 	lists := map[string]string{"on_enter": "enter", "on_exit": "exit", "on_recovery": "recover"}
 
 	t.Run("live put, delete and recreate", func(t *testing.T) {
+		// The puts queue behind the gate while the delete and the recreation are written, so each
+		// reads the recreation: superseded, they evaluate nothing, the delete finds no record and
+		// the recreation enters once.
 		rig := newEntityRig(t)
-		held := newHold(t)
-		rig.script.on("enter", held.do)
-		rig.start(t, entityLevelRule("order", testEntityPattern, lists))
 		id := drone("001")
-		rig.awaitHeld(t, held, rig.put(t, id, 3))
+		gated := gateOnLaneOf(t, id)
+		gateHeld := newHold(t)
+		rig.script.on("gate", gateHeld.do)
+		rig.start(t, entityLevelRule("order", testEntityPattern, lists),
+			entityLevelRule("gate", gatePattern, map[string]string{"on_enter": "gate"}))
+		rig.awaitHeld(t, gateHeld, rig.put(t, gated, 3))
+		rig.put(t, id, 3)
 		rig.put(t, id, 3)
 		rig.del(t, id)
 		recreated := rig.put(t, id, 3)
-		held.free()
+		gateHeld.free()
 		rig.awaitIndexed(t, recreated)
 
-		assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}, {"enter", id}}, rig.script.recorded(),
-			"the old match exits once and the recreated one enters once")
+		assert.Equal(t, []actionRun{{"gate", gated}, {"enter", id}}, rig.script.recorded(),
+			"the superseded puts evaluate nothing and the recreation enters once")
 		record, err := rig.states(t).Get(t.Context(), "order", id)
 		require.NoError(t, err, "the recreated record was erased")
 		assert.Equal(t, recreated, record.SourceRevision)

@@ -8,7 +8,7 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
 - [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes `Judged-by:`.
   Check: `task spec:queue` shows no hold.
   Hold: OPEN-Q proposal awaits approval
-- [ ] 1.2 A cross-provider judge answers, before any code (round 3, after the judge's No at PR #827 comments 7323918934
+- [x] 1.2 A cross-provider judge answers, before any code (round 3, after the judge's No at PR #827 comments 7323918934
   and 7324670927; round 1's rulings settle Q1-Q4): "Is this the simplest correct design for live rule changes, and does
   it avoid being too clever: `Rules` (a copy) and `ApplyRules` sharing construction's load, feed and existing
   duplicate-ID checks, one published set captured once per admitted delivery, no owner lane, apply refused once
@@ -20,6 +20,7 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
   timer, debounce or re-list (D6); no activation bucket (D7); and the consumer migrations as D8 states them?"
   (`design.md` D1-D9), recording `Judged-by:` on PR #827 (owner ruling, #9 comment 7256403168), or the owner declines.
   Check: the comment URL.
+  Done: the design judge answered Yes in round 3 at `5a86d616` (PR #827 comment 7324914056).
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
 
 ## 2. Unit A: the processor's live set

@@ -364,12 +364,12 @@ func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, stri
 	if err != nil {
 		return notDecoded(err.Error())
 	}
-	same, err := sameCore(a, decoded)
+	differs, err := differingCore(a, decoded)
 	if err != nil {
 		return loadedAction{}, "", err
 	}
-	if !same {
-		return notDecoded("the action's type, when, id or max_iterations differs from its body")
+	if differs != "" {
+		return notDecoded(fmt.Sprintf("the action's %q differs from its body", differs))
 	}
 
 	if decoded.MaxIterations != nil && *decoded.MaxIterations < 0 {
@@ -451,20 +451,32 @@ func checkLifecycleField(field string, lifecycleActions bool) error {
 		field, lifecyclePhaseField, lifecycleTerminalField, lifecycleWorkflowField)
 }
 
-// sameCore reports whether a's four core fields say what decoded's do,
-// compared in marshalled form so that a regex compiled on a condition, which
-// marshalling leaves out, does not count.
-func sameCore(a, decoded Action) (bool, error) {
-	marshal := func(x Action) ([]byte, error) {
-		return json.Marshal(actionCore{Type: x.Type, When: x.When, ID: x.ID, MaxIterations: x.MaxIterations})
+// differingCore returns the key of the first of a's four core fields that
+// does not say what decoded's does, or "" when all four agree. Each is
+// compared in marshalled form, so a regex compiled on a condition, which
+// marshalling leaves out, does not count, and an absent guard (null) differs
+// from an empty one ([]).
+func differingCore(a, decoded Action) (string, error) {
+	for _, field := range []struct {
+		key       string
+		got, want any
+	}{
+		{"type", a.Type, decoded.Type},
+		{"when", a.When, decoded.When},
+		{"id", a.ID, decoded.ID},
+		{"max_iterations", a.MaxIterations, decoded.MaxIterations},
+	} {
+		got, err := json.Marshal(field.got)
+		if err != nil {
+			return "", fmt.Errorf("action field %q: %w", field.key, err)
+		}
+		want, err := json.Marshal(field.want)
+		if err != nil {
+			return "", fmt.Errorf("action body key %q: %w", field.key, err)
+		}
+		if string(got) != string(want) {
+			return field.key, nil
+		}
 	}
-	got, err := marshal(a)
-	if err != nil {
-		return false, fmt.Errorf("action fields: %w", err)
-	}
-	want, err := marshal(decoded)
-	if err != nil {
-		return false, fmt.Errorf("action body: %w", err)
-	}
-	return string(got) == string(want), nil
+	return "", nil
 }

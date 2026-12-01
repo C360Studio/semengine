@@ -243,7 +243,7 @@ func awaitRefusals(t *testing.T, log *lockedLog, n int) []string {
 // Requirement: rule-config/"Writes validate the submitted rule", scenario "A
 // rule the processor would refuse". SaveRule refuses before Start, refuses a
 // rule with an unknown action type, an action whose type, guard, cap key or
-// cap was changed without its body, and an id other than its rule's ID,
+// cap was changed without its body (an absent guard made empty included), and an id other than its rule's ID,
 // naming the rule and writing nothing; a saved rule reads back equal through
 // GetRule and ListRules once the watch has delivered it, beside the file rule.
 func TestSaveRuleChecksTheDefinition(t *testing.T) {
@@ -267,7 +267,7 @@ func TestSaveRuleChecksTheDefinition(t *testing.T) {
 	require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "a refused rule is not written")
 	applied, refused := reloads(p, reloadApplied), reloads(p, reloadRefused)
 	for _, c := range actionEdits {
-		edited := decoded(t, guardedActionRule("g"))[0]
+		edited := decoded(t, c.rule("g"))[0]
 		c.edit(&edited.OnEnter[0])
 		requireRefusal(t, m.SaveRule(t.Context(), "g", edited), `rule "g"`, c.key)
 		_, err = m.KeyFamily().Get(t.Context(), "g")

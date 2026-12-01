@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"reflect"
-	"slices"
 	"time"
 
 	"github.com/c360studio/semengine/pkg/errs"
@@ -196,7 +194,20 @@ func copyDefinition(def Definition, source string) (Definition, error) {
 	}
 	for list, actions := range [][]Action{def.OnEnter, def.OnExit, def.WhileTrue, def.OnRecovery, def.Actions} {
 		for position, a := range actions {
-			if key := actionDisagrees(a); key != "" {
+			// An action with no body, or a body that does not decode, is left
+			// to json.Marshal and DecodeDefinition to refuse.
+			if len(a.Body) == 0 {
+				continue
+			}
+			body, err := decodeAction(a.Body)
+			if err != nil {
+				continue
+			}
+			key, err := differingCore(a, body)
+			if err != nil {
+				return refuse(fmt.Errorf("%s[%d]: %w", actionListOrder[list], position, err))
+			}
+			if key != "" {
 				return refuse(fmt.Errorf("%s[%d]: its %q differs from its body: change an action by changing its JSON "+
 					"and decoding it", actionListOrder[list], position, key))
 			}
@@ -207,41 +218,6 @@ func copyDefinition(def Definition, source string) (Definition, error) {
 		return refuse(err)
 	}
 	return DecodeDefinition(data, source)
-}
-
-// actionDisagrees returns the key of the first core field of a that differs
-// from what its body says, or "" when they agree. An action with no body, or
-// a body that does not decode, is left to json.Marshal and DecodeDefinition
-// to refuse.
-func actionDisagrees(a Action) string {
-	if len(a.Body) == 0 {
-		return ""
-	}
-	body, err := decodeAction(a.Body)
-	if err != nil {
-		return ""
-	}
-	switch {
-	case a.Type != body.Type:
-		return "type"
-	case !sameConditions(a.When, body.When):
-		return "when"
-	case a.ID != body.ID:
-		return "id"
-	case (a.MaxIterations == nil) != (body.MaxIterations == nil) ||
-		a.MaxIterations != nil && *a.MaxIterations != *body.MaxIterations:
-		return "max_iterations"
-	}
-	return ""
-}
-
-// sameConditions says whether a and b say the same conditions, field by
-// field, the compiled form aside.
-func sameConditions(a, b []expression.ConditionExpression) bool {
-	return slices.EqualFunc(a, b, func(x, y expression.ConditionExpression) bool {
-		return x.Field == y.Field && x.Operator == y.Operator && x.Required == y.Required &&
-			reflect.DeepEqual(x.Value, y.Value) && reflect.DeepEqual(x.From, y.From)
-	})
 }
 
 // cloneDefinition is a deep copy of def, a decoded definition, whose

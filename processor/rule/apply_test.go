@@ -21,6 +21,7 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/processor/rule/expression"
 )
 
 // applyMessageRule is a message rule matching while $message.level is above
@@ -499,25 +500,33 @@ func guardedActionRule(id string) string {
 }
 
 // actionEdits are edits to an action's core fields that leave its body as it
-// was, by the field's key.
+// was, by the field's key, each made on the one action of rule(id).
 var actionEdits = []struct {
+	name string
 	key  string
+	rule func(id string) string
 	edit func(*Action)
 }{
-	{"type", func(a *Action) { a.Type = "no_such_action" }},
-	{"when", func(a *Action) { a.When[0].Value = 9 }},
-	{"id", func(a *Action) { a.ID = "other" }},
-	{"max_iterations", func(a *Action) { limit := 7; a.MaxIterations = &limit }},
+	{"type", "type", guardedActionRule, func(a *Action) { a.Type = "no_such_action" }},
+	{"when", "when", guardedActionRule, func(a *Action) { a.When[0].Value = 9 }},
+	// An absent guard and an empty one are written null and [].
+	{"empty when", "when", unguardedActionRule, func(a *Action) { a.When = make([]expression.ConditionExpression, 0) }},
+	{"id", "id", guardedActionRule, func(a *Action) { a.ID = "other" }},
+	{"max_iterations", "max_iterations", guardedActionRule, func(a *Action) { limit := 7; a.MaxIterations = &limit }},
 }
 
+// unguardedActionRule is a message rule whose one action has no guard.
+func unguardedActionRule(id string) string { return applyMessageRule(id, true, 3) }
+
 // Requirement: rule-processor/"A rule set is applied whole or not at all": a
-// rule Load refuses is refused. An action whose type, guard, cap key or cap
-// was changed without its body says two things; ApplyRules refuses it, naming
+// rule Load refuses is refused. An action whose type, guard (an absent one
+// made empty included), cap key or cap was changed without its body says two
+// things; ApplyRules refuses it, naming
 // the rule and the key, counts one refused activation and changes nothing.
 func TestApplyRulesRefusesAnEditedAction(t *testing.T) {
 	for _, c := range actionEdits {
-		t.Run(c.key, func(t *testing.T) {
-			p := applyPack(t, guardedActionRule("a"))
+		t.Run(c.name, func(t *testing.T) {
+			p := applyPack(t, c.rule("a"))
 			before := encoded(t, p.Rules())
 			defs := p.Rules()
 			c.edit(&defs[0].OnEnter[0])

@@ -5,16 +5,12 @@ are recorded for the consumer's own cutover, and nothing is filed in their repos
 
 ## semteams (`c8571b34`)
 
-- `cmd/semteams/research_loop_budget_integration_test.go` builds or overrides cron rules with `@every 1s` at lines
-  203, 270 and 382, to exercise overlap, cooldown and the kill switch. `Load` refuses `@every` (design D7). The
-  equivalent is the six-field `* * * * * *`, which fires each second.
-- The same test builds `NewCronScheduler` and reads `RULE_SCHEDULES` (lines 180-302). Neither exists after this change.
-  The rule's firing record is in `RULE_STATE` at `<pack>.<rule>.schedule` (design D2).
-- The shipped rule `configs/rules/research/10-scheduled-program-pulse.json` (`0 9 * * *`) still loads. It names no
-  zone, so it fires at 09:00 UTC. If 09:00 in the host's zone was meant, it names the zone, for example
-  `CRON_TZ=America/New_York 0 9 * * *`.
-- A catch-up after a NATS server outage runs when it lands inside a later instant's grace window, and is counted
-  missed otherwise (design D5, D6). Nothing promises that every catch-up is suppressed.
+- `cmd/semteams/research_loop_budget_integration_test.go` builds `NewCronScheduler` and reads `RULE_SCHEDULES`
+  (lines 180-302). Neither exists after this change. The cron timer is in the rule processor, and the rule's firing
+  record is in `RULE_STATE` at `<pack>.<rule>.schedule` (design D2). The old bucket is left behind.
+- The same file's `@every 1s` fixtures (lines 203, 270 and 382) need no change: `@every` stays supported (design D7).
+- The shipped rule `configs/rules/research/10-scheduled-program-pulse.json` (`0 9 * * *`) needs no change. It names
+  no zone, so it runs in the processor's local zone, as before. Enabling it live waits for PR 12.
 
 ## semboids (`37dbdb08`), semsource (`58839c5`), semconnect (`dff12657`)
 

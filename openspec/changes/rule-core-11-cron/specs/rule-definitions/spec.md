@@ -64,9 +64,9 @@ or an `actions` list.
 - **THEN** `Load` fails naming the rule, the source and `conditions`
 - **AND** the test that verifies this is `TestLoadCronRule`
 
-#### Scenario: An every schedule
+#### Scenario: A six-field schedule
 
-- **WHEN** a cron rule's schedule is `@every 1h`
+- **WHEN** a cron rule's schedule is `0 0 9 * * *`
 - **THEN** `Load` fails naming the rule, the source and `schedule`
 
 #### Scenario: Actions on an expression rule
@@ -87,54 +87,19 @@ not: a tick has no entity, no message and no match state.
 - **THEN** `Load` fails naming the rule, the source and `actions[0].when[0]`
 - **AND** the test that verifies this is `TestCronWhenPathCheck`
 
-### Requirement: A cron schedule is checked against the server's grammar
+### Requirement: A cron schedule has one parser
 
-`Load` SHALL accept a cron rule's `schedule` only in a form the NATS server's scheduler accepts once translated: five
-fields (minute, hour, day of month, month, day of week), or six with seconds first, each of `*`, `?`, numbers, month
-and day names, ranges, steps and lists within its bounds; or one of `@yearly`, `@annually`, `@monthly`, `@weekly`,
-`@daily`, `@midnight`, `@hourly`. It SHALL refuse `@every` in any form.
+A cron rule's `schedule` SHALL be parsed as the five-field form (minute, hour, day of month, month, day of week) or
+one of the descriptors `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly` and
+`@every <duration>`, either with an optional `TZ=` or `CRON_TZ=` prefix naming a time zone. A schedule with no prefix
+SHALL run in the processor's local time zone, and the rule documentation SHALL say so.
 
-#### Scenario: Accepted and refused forms
+#### Scenario: Accepted forms
 
-- **WHEN** cron rules are loaded with `0 9 * * *`, `@daily`, `*/10 * * * * *` and `0 9 * * mon`, and with
-  `0 9 * * 7`, `0 9 L * *`, `@every 90m` and `@reboot`
-- **THEN** the first four load and the last four are refused naming `schedule`
+- **WHEN** cron rules are loaded with the schedules `0 9 * * *`, `@daily`, `@every 90m`, `0 9 * * MON-FRI` and
+  `CRON_TZ=Asia/Tokyo 0 9 * * *`
+- **THEN** each loads, and after 08:00 UTC the last is next due at 00:00 UTC the following day
 - **AND** the test that verifies this is `TestLoadCronRule`
-
-#### Scenario: Load and the server agree
-
-- **WHEN** a corpus of schedules is checked by `Load` and published, translated, to a NATS server, and a schedule
-  fires
-- **THEN** each is accepted by both or refused by both, except `@every 1h`, which the server accepts and `Load`
-  refuses; and each fired tick's `Nats-Schedule-Next` time is the instant `Load`'s schedule computes after the one the
-  tick stood for
-- **AND** the test that verifies this is `TestScheduleCheckMatchesServer`
-
-#### Scenario: Instants across daylight-saving changes
-
-- **WHEN** the next instants are computed for `0 9 * * *` in UTC and in `America/New_York`, and for
-  `CRON_TZ=America/New_York 30 2 * * *` across 2027-03-14 and `30 1 * * *` across 2027-11-07
-- **THEN** they equal the instants worked out by hand: 2:30 is skipped on the day it does not exist, and 1:30 fires
-  twice on the day it repeats
-- **AND** the tests that verify this are `TestScheduleParse` and `TestScheduleNext`
-
-### Requirement: A cron schedule runs in UTC unless it names a zone
-
-An optional `CRON_TZ=` or `TZ=` prefix SHALL name a zone `time.LoadLocation` knows. A schedule with no prefix SHALL
-run in UTC, whatever the host's zone. The rule documentation SHALL say so, with the example
-`CRON_TZ=America/New_York 0 9 * * *` for a rule that wants local time.
-
-#### Scenario: Zones
-
-- **WHEN** cron rules are loaded with `CRON_TZ=Asia/Tokyo 0 9 * * *` and `CRON_TZ=Mars/Base 0 9 * * *`
-- **THEN** the first loads and the second is refused naming `schedule`
-- **AND** the test that verifies this is `TestLoadCronRule`
-
-#### Scenario: No zone on a non-UTC host
-
-- **WHEN** a schedule `0 9 * * *` with no prefix is published by a processor whose host zone is `America/New_York`
-- **THEN** the schedule is published with no zone header, and its next instant computed for 2027-01-15 is 09:00 UTC
-- **AND** the test that verifies this is `TestScheduleHeaders`
 
 ## REMOVED Requirements
 

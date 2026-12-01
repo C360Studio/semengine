@@ -6,7 +6,7 @@
 
 A cron rule SHALL keep one `MatchState` at `<pack ID>.<rule ID>.schedule`, holding its firing state and the time its
 last tick was handled (`LastChecked`), with no field the other rule types lack. No other bucket SHALL hold a cron
-rule's fired time.
+rule's fired time, and the timer SHALL persist nothing else.
 
 #### Scenario: The record round-trips
 

@@ -323,6 +323,10 @@ func FuzzDecodeDefinition(f *testing.F) {
 		  "on_enter": [{"type": "publish", "subject": "a.b",
 		    "when": [{"field": "$message.name", "operator": "regex", "value": "b$"}]}]}`,
 		`{"id": "r", "type": "cron", "enabled": false, "actions": [{"type": "lifecycle_fail", "workflow": "w"}]}`,
+		`{"id": "r", "type": "cron", "schedule": "CRON_TZ=Asia/Tokyo 0 9 * * MON-FRI", "actions": [{"type": "publish", "subject": "a.b"}]}`,
+		`{"id": "r", "type": "cron", "schedule": "@every 90m", "actions": [{"type": "publish", "subject": "a.b"}]}`,
+		`{"id": "r", "type": "cron", "schedule": "TZ=UTC", "actions": [{"type": "publish", "subject": "a.b"}]}`,
+		`{"id": "r", "type": "cron", "schedule": "0 0 9 * * *", "actions": [{"type": "publish", "subject": "a.b"}]}`,
 	} {
 		f.Add([]byte(seed))
 	}

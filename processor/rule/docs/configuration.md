@@ -204,6 +204,67 @@ A pack with contracts needs a predicate reconciler before `Start`: the compositi
 `service.ConfigureRulePackMutations` after the components exist. `Start` refuses a pack with contracts and no
 reconciler, naming the pack.
 
+## Cron rules
+
+A rule with `"type": "cron"` runs its `actions` on a schedule instead of when an entity or message matches. It needs
+no input port: a pack of cron rules alone is a valid configuration. The processor starts one in-memory timer at
+`Start`, with one entry for each enabled cron rule, and stops it first in `Stop`.
+
+```json
+{
+  "id": "weekly-planning",
+  "type": "cron",
+  "schedule": "CRON_TZ=America/New_York 0 9 * * MON",
+  "cooldown": "1h",
+  "actions": [
+    {"type": "publish", "subject": "planning.prompt", "properties": {"rule": "$schedule.id"}}
+  ]
+}
+```
+
+### The schedule
+
+`schedule` is required. It is one of:
+
+- five fields, `minute hour day-of-month month day-of-week`, such as `0 9 * * MON`;
+- a descriptor: `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight` or `@hourly`;
+- `@every <duration>`, a Go duration such as `@every 15m`, which ticks at that interval from when the timer starts, not
+  at fixed times of the day.
+
+Any of these may start with a zone: the word `TZ=` or `CRON_TZ=` followed directly by an IANA zone name, then a space
+and the schedule. With no zone a schedule runs in the processor's **local time zone**, the host's, so changing the
+host's zone moves every schedule that has no prefix. To pin a schedule to one place, give it a zone:
+`CRON_TZ=America/New_York 0 9 * * *` fires at 9:00 New York time whatever the host's zone. A schedule that is only a
+zone, or that the parser does not accept (six fields, for example), is refused when the rule loads.
+
+### What a cron rule holds
+
+- `actions` is required and needs at least one action. Every tick runs the whole list, in order, as an entity rule's
+  actions run, and a guard (`when`) on an action decides whether that action runs.
+- `cooldown` and `fire_every_n_events` work as they do for other rules, counted over the rule's ticks. A tick they
+  hold back runs nothing but still counts as handled.
+- Refused, as a tick has no entity, no message and no match: `conditions`, `on_enter`, `on_exit`, `while_true`,
+  `on_recovery`, `rerun_on_recovery`, a `max_iterations` other than 0, `entity.pattern`, and a `logic` of `or`.
+- An action's `when` may read declared predicates but not a field starting `$entity.`, `$message.`, `$prev.` or
+  `$state.`, which nothing fills on a tick.
+- An expression rule may not carry a `schedule` or `actions`.
+
+### Reading the tick in an action
+
+An action's templates may use these, in any string the action reads:
+
+| Token | Value |
+| --- | --- |
+| `$schedule.id` | The rule's ID |
+| `$schedule.spec` | The `schedule` as written, zone prefix included |
+| `$schedule.last_fired_at` | When the rule last ran its actions, as RFC 3339 in UTC; empty before the first time |
+
+### One copy of a pack
+
+Run one copy of a pack that holds cron rules. Each running copy has its own timer and runs the actions on every tick.
+The rule's record is saved only if it is unchanged since it was read, so a second copy's save is refused, but its
+actions have already run and cannot be undone. A cooldown and a count are therefore only as good as the one copy.
+
 ## What stops the boot
 
 | Mistake | What the message names |
@@ -225,7 +286,8 @@ reconciler, naming the pack.
 | A rule that does not decode or that `Load` refuses | The rule's ID, source, the position in the rule and the cause |
 | An enabled rule with an `entity.pattern`, and no entity input | The rule ID and its source: no entity input feeds it |
 | An enabled message rule, and no message input | The rule ID and its source: no input feeds it |
-| An enabled `cron` rule | The rule: the processor has no timer to fire it |
+| A `cron` rule with no `schedule`, a schedule the parser refuses, no `actions`, or a field a tick never reads | The rule and the field: see [Cron rules](#cron-rules) |
+| An expression rule with a `schedule` or `actions` | The rule and the field |
 | A rule holding a `lifecycle_*` action, with no lifecycle manager registered | The rule and the action |
 | A rule holding a triple action, with `enable_graph_integration` false | The rule and the action |
 | The metrics registry refusing a collector | The collector |
@@ -273,5 +335,4 @@ nothing would fill it, so the condition would never hold.
 
 These are not accepted, and a configuration naming one is refused:
 
-- Enabled `cron` rules.
 - Reloading rules while the processor runs, and any runtime configuration.

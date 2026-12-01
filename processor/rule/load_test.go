@@ -45,9 +45,6 @@ func TestLoadRefuses(t *testing.T) {
 		rule     string
 		position string
 		cause    string
-		// disabledOnly marks a case run only with the rule disabled: an
-		// enabled cron rule is refused before its actions are checked.
-		disabledOnly bool
 	}{
 		{
 			name: "an unknown action type",
@@ -208,13 +205,13 @@ func TestLoadRefuses(t *testing.T) {
 			cause:    `"-5m" is negative`,
 		},
 		{
-			// A cron call is held by the cooldown too, so a disabled cron rule's
-			// is checked like any other.
-			name:         "a cron rule's cooldown that is not a duration",
-			rule:         `{"id": "r1", "type": "cron", "schedule": "@daily", "cooldown": "soon"}`,
-			disabledOnly: true,
-			position:     "cooldown",
-			cause:        `"soon"`,
+			// A cron call is held by the cooldown too, so a cron rule's is
+			// checked like any other.
+			name: "a cron rule's cooldown that is not a duration",
+			rule: `{"id": "r1", "type": "cron", "schedule": "@daily", "cooldown": "soon",
+			  "actions": [{"type": "publish", "subject": "a.b"}]}`,
+			position: "cooldown",
+			cause:    `"soon"`,
 		},
 		{
 			name: "an entity pattern that is not six positions",
@@ -292,19 +289,17 @@ func TestLoadRefuses(t *testing.T) {
 		},
 		{
 			name: "a state field a cron guard is never given",
-			rule: `{"id": "r1", "type": "cron", "enabled": false, "schedule": "@daily",
+			rule: `{"id": "r1", "type": "cron", "schedule": "@daily",
 			  "actions": [{"type": "publish", "subject": "a.b", "when": [
 			    {"field": "$state.iterations", "operator": "lt", "value": 3}]}]}`,
-			position:     "actions[0].when[0]",
-			cause:        `"$state.iterations"`,
-			disabledOnly: true,
+			position: "actions[0].when[0]",
+			cause:    `"$state.iterations"`,
 		},
 		{
-			name:         "a cron rule action of an unknown type",
-			rule:         `{"id": "r1", "type": "cron", "enabled": false, "schedule": "@daily", "actions": [{"type": "page_oncall"}]}`,
-			position:     "actions[0]",
-			cause:        `"page_oncall"`,
-			disabledOnly: true,
+			name:     "a cron rule action of an unknown type",
+			rule:     `{"id": "r1", "type": "cron", "schedule": "@daily", "actions": [{"type": "page_oncall"}]}`,
+			position: "actions[0]",
+			cause:    `"page_oncall"`,
 		},
 		{
 			// A rule's conditions are given no $state. field, only an
@@ -336,11 +331,7 @@ func TestLoadRefuses(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		states := []bool{true, false}
-		if tc.disabledOnly {
-			states = []bool{false}
-		}
-		for _, enabled := range states {
+		for _, enabled := range []bool{true, false} {
 			name := tc.name
 			if !enabled {
 				name += ", disabled"
@@ -355,14 +346,6 @@ func TestLoadRefuses(t *testing.T) {
 			})
 		}
 	}
-
-	t.Run("an enabled cron rule", func(t *testing.T) {
-		def := decodeTestRule(t, `{"id": "r1", "type": "cron", "schedule": "@daily",
-		  "actions": [{"type": "publish", "subject": "reports.daily"}]}`)
-		_, err := Load(def, loadSource, h)
-		require.Error(t, err)
-		assertLoadRefusal(t, err, "r1", "type", "cron rules are not yet supported")
-	})
 
 	t.Run("a handler set NewHandlers did not build", func(t *testing.T) {
 		def := decodeTestRule(t, `{"id": "r1", "type": "expression",
@@ -490,10 +473,8 @@ func TestLoadRefusesReservedSubject(t *testing.T) {
 
 	const expressionRule = `{"id": "reserved-subject-rule", "type": "expression",
 	  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}], %q: [%s]}`
-	// A cron rule's list is "actions"; the rule is disabled, as an enabled
-	// cron rule is refused before its actions are checked.
-	const cronRule = `{"id": "reserved-subject-rule", "type": "cron", "enabled": false, "schedule": "@daily",
-	  %q: [%s]}`
+	// A cron rule's list is "actions".
+	const cronRule = `{"id": "reserved-subject-rule", "type": "cron", "schedule": "@daily", %q: [%s]}`
 	lists := map[string]string{
 		"on_enter":    expressionRule,
 		"on_exit":     expressionRule,
@@ -567,42 +548,45 @@ func TestSemboidsPackLoads(t *testing.T) {
 // action list, enabled and disabled. The first condition is permitted; the
 // second is the one under test, so a refusal must name `when[1]`. A `when`
 // field gets the same check as a rule condition: a rule-opaque or undeclared
-// predicate is refused, a declared structural predicate and a `$message.` or
-// `$state.` field are not.
+// predicate is refused, a declared structural predicate is not, and neither is
+// a `$message.` or `$state.` field on an expression rule. A cron rule's guard
+// reads neither (TestCronWhenPathCheck), so its first condition and its
+// accepted fields are predicates.
 func TestLoadChecksWhenFields(t *testing.T) {
 	declareTestPredicates()
 	h := builtinHandlers(t)
 
 	const expressionRule = `{"id": "when-rule", "type": "expression",
 	  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}], %q: [%s]}`
-	// A cron rule's list is "actions"; an enabled cron rule is refused before
-	// its actions are checked, so the cron rule runs disabled only.
-	const cronRule = `{"id": "when-rule", "type": "cron", "enabled": false, "schedule": "@daily", %q: [%s]}`
+	// A cron rule's list is "actions".
+	const cronRule = `{"id": "when-rule", "type": "cron", "schedule": "@daily", %q: [%s]}`
+	const stateFirst = `{"field": "$state.iteration", "operator": "lt", "value": 3}`
+	predicateFirst := `{"field": "` + structuralPredicate + `", "operator": "eq", "value": "open"}`
+	expressionAccepted := []string{structuralPredicate, "$message.name", "$state.iteration"}
 	lists := []struct {
-		name   string
-		rule   string
-		states []bool
+		name     string
+		rule     string
+		first    string
+		accepted []string
 	}{
-		{"on_enter", expressionRule, []bool{true, false}},
-		{"on_exit", expressionRule, []bool{true, false}},
-		{"while_true", expressionRule, []bool{true, false}},
-		{"on_recovery", expressionRule, []bool{true, false}},
-		{"actions", cronRule, []bool{false}},
-	}
-	action := func(field string) string {
-		return `{"type": "publish", "subject": "alerts.x", "when": [
-		  {"field": "$state.iteration", "operator": "lt", "value": 3},
-		  {"field": "` + field + `", "operator": "eq", "value": "secret"}]}`
+		{"on_enter", expressionRule, stateFirst, expressionAccepted},
+		{"on_exit", expressionRule, stateFirst, expressionAccepted},
+		{"while_true", expressionRule, stateFirst, expressionAccepted},
+		{"on_recovery", expressionRule, stateFirst, expressionAccepted},
+		{"actions", cronRule, predicateFirst, []string{structuralPredicate}},
 	}
 	refused := []struct{ field, cause string }{
 		{ruleOpaquePredicate, "rule-opaque"},
 		{undeclaredPredicate, "not declared"},
 		{"status", "$message."},
 	}
-	accepted := []string{structuralPredicate, "$message.name", "$state.iteration"}
 
 	for _, list := range lists {
-		for _, enabled := range list.states {
+		action := func(field string) string {
+			return `{"type": "publish", "subject": "alerts.x", "when": [` + list.first + `,
+			  {"field": "` + field + `", "operator": "eq", "value": "secret"}]}`
+		}
+		for _, enabled := range []bool{true, false} {
 			suffix := ""
 			if !enabled {
 				suffix = ", disabled"
@@ -620,7 +604,7 @@ func TestLoadChecksWhenFields(t *testing.T) {
 					assertLoadRefusal(t, err, "when-rule", list.name+"[0].when[1]", tc.cause)
 				})
 			}
-			for _, field := range accepted {
+			for _, field := range list.accepted {
 				t.Run(list.name+"/accepts "+field+suffix, func(t *testing.T) {
 					rule, err := load(t, field)
 					require.NoError(t, err)

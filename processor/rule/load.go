@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	cronlib "github.com/robfig/cron/v3"
+
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	semtypes "github.com/c360studio/semengine/pkg/types"
@@ -32,6 +34,10 @@ type Rule struct {
 
 	// cooldown is def.Cooldown parsed, 0 for none.
 	cooldown time.Duration
+
+	// schedule is a cron rule's def.Schedule parsed, so the timer is built
+	// from it without parsing again; nil for an expression rule.
+	schedule cronlib.Schedule
 
 	onEnter    []loadedAction
 	onExit     []loadedAction
@@ -59,6 +65,8 @@ type loadedAction struct {
 // `rules.<id>@<revision>`). handlers must be a set NewHandlers built; each
 // action is checked by its type's handler in it.
 //
+// A cron rule's schedule is parsed here, once, and kept on the rule.
+//
 // A disabled rule is checked the same way, so a broken rule cannot wait,
 // disabled, until someone enables it. Load reads def and never changes it:
 // the rule it returns holds its own compiled copies, so one definition can be
@@ -81,17 +89,21 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 			"a rule ID must be one KV literal token (ASCII letters, digits, '-', '/', '_', '='; no '.'): %w", err))
 	}
 
+	var schedule cronlib.Schedule
 	switch def.Type {
 	case ruleTypeExpression:
 		if position, err := checkExpressionRule(def); err != nil {
 			return refuse(position, err)
 		}
 	case ruleTypeCron:
-		// shortcut: enabled cron rules are refused, until the rule processor has a timer
-		if def.Enabled {
-			return refuse("type", errors.New(
-				"cron rules are not yet supported: the rule processor has no timer to fire them; disable the rule"))
+		if position, err := checkCronRule(def); err != nil {
+			return refuse(position, err)
 		}
+		parsed, err := parseSchedule(def.Schedule)
+		if err != nil {
+			return refuse("schedule", err)
+		}
+		schedule = parsed
 	default:
 		return refuse("type", fmt.Errorf("rule type %q is not %q or %q", def.Type, ruleTypeExpression, ruleTypeCron))
 	}
@@ -145,7 +157,7 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		}
 	}
 
-	rule := &Rule{def: def, cooldown: cooldown}
+	rule := &Rule{def: def, cooldown: cooldown, schedule: schedule}
 	rule.def.Conditions = conditions
 	rule.def.OnEnter, rule.def.OnExit, rule.def.WhileTrue, rule.def.OnRecovery, rule.def.Actions = nil, nil, nil, nil, nil
 	for _, list := range []struct {
@@ -197,7 +209,103 @@ func checkExpressionRule(def Definition) (string, error) {
 	if def.Logic != "" && def.Logic != "and" && def.Logic != "or" {
 		return "logic", fmt.Errorf("logic %q is not \"and\" or \"or\"", def.Logic)
 	}
+	// Only a cron rule is fired by a schedule and runs `actions`; on an
+	// expression rule neither would ever be read.
+	if def.Schedule != "" {
+		return "schedule", errors.New("an expression rule is never fired on a schedule; only a cron rule has one")
+	}
+	if len(def.Actions) > 0 {
+		return "actions", errors.New(
+			"an expression rule's actions would never run; use on_enter, on_exit, while_true or on_recovery")
+	}
 	return "", nil
+}
+
+// cronParser is the one parser of a cron rule's schedule: five fields
+// (minute, hour, day of month, month, day of week) or a descriptor, @every
+// included, with an optional TZ= or CRON_TZ= zone prefix. A schedule with no
+// prefix runs in the processor's local time zone.
+var cronParser = cronlib.NewParser(
+	cronlib.Minute | cronlib.Hour | cronlib.Dom | cronlib.Month | cronlib.Dow | cronlib.Descriptor,
+)
+
+// parseSchedule parses a cron rule's schedule once, at load, so that the timer
+// is built from a schedule known to be good.
+func parseSchedule(spec string) (cronlib.Schedule, error) {
+	// robfig/cron v3.0.1's parser slices the zone name up to the first space
+	// and panics when there is none, so a prefix with nothing after it is
+	// refused here. TestLoadCronRule's "a zone prefix with no schedule after
+	// it" panics in the parser without this check.
+	if (strings.HasPrefix(spec, "TZ=") || strings.HasPrefix(spec, "CRON_TZ=")) && !strings.Contains(spec, " ") {
+		return nil, fmt.Errorf("schedule %q names a zone and no schedule after it", spec)
+	}
+	schedule, err := cronParser.Parse(spec)
+	if err != nil {
+		return nil, fmt.Errorf("schedule %q is refused (give five fields or a descriptor, with an optional zone prefix): %w",
+			spec, err)
+	}
+	return schedule, nil
+}
+
+// checkCronRule checks what a cron rule needs and refuses what a tick would
+// never read: a tick has no entity, no message and no match, so it has no use
+// for conditions, transition lists or the fields that steer them. It returns
+// the position of a refusal with its cause.
+func checkCronRule(def Definition) (string, error) {
+	if strings.TrimSpace(def.Schedule) == "" {
+		return "schedule", errors.New("a cron rule needs a schedule")
+	}
+	if len(def.Actions) == 0 {
+		return "actions", errors.New("a cron rule needs at least one action")
+	}
+	unused := func(field string) (string, error) {
+		return field, fmt.Errorf("a cron rule has no use for %s: a tick has no entity, no message and no match", field)
+	}
+	switch {
+	case len(def.Conditions) > 0:
+		return unused("conditions")
+	case len(def.OnEnter) > 0:
+		return unused("on_enter")
+	case len(def.OnExit) > 0:
+		return unused("on_exit")
+	case len(def.WhileTrue) > 0:
+		return unused("while_true")
+	case len(def.OnRecovery) > 0:
+		return unused("on_recovery")
+	case def.RerunOnRecovery:
+		return unused("rerun_on_recovery")
+	case def.MaxIterations != 0:
+		return unused("max_iterations")
+	case def.Entity.Pattern != "":
+		return unused("entity.pattern")
+	}
+	// An absent logic decodes as "and"; anything else would combine
+	// conditions a cron rule does not have.
+	if def.Logic != "" && def.Logic != "and" {
+		return "logic", fmt.Errorf("a cron rule has no conditions to combine, so logic %q has no use", def.Logic)
+	}
+	return "", nil
+}
+
+// cronGuardAbsent are the prefixes a cron action's `when` may not read: a tick
+// fills no entity, no message, no previous value and no match state.
+var cronGuardAbsent = []string{"$entity.", "$message.", "$prev.", "$state."}
+
+// checkCronGuard refuses a cron action's `when` condition whose field starts
+// with, or whose string value holds, a prefix a tick never fills: the guard
+// would quietly read nothing.
+func checkCronGuard(cond expression.ConditionExpression) error {
+	for _, absent := range cronGuardAbsent {
+		if strings.HasPrefix(cond.Field, absent) {
+			return fmt.Errorf("a cron tick has no entity, message or match state, so the field %q can never be filled",
+				cond.Field)
+		}
+		if value, ok := cond.Value.(string); ok && strings.Contains(value, absent) {
+			return fmt.Errorf("a cron tick has no entity, message or match state, so the value %q can never be filled",
+				value)
+		}
+	}
+	return nil
 }
 
 // checkConditionPath refuses a condition that reads what the rule's path
@@ -239,7 +347,8 @@ func checkConditionField(field string) error {
 
 // loadAction checks one action of def and returns it with its `when`
 // compiled and its firing-cap key. An expression rule's `when` is checked
-// against the rule's path as its conditions are. On a refusal it returns the
+// against the rule's path as its conditions are, and a cron rule's against
+// what a tick fills (checkCronGuard). On a refusal it returns the
 // position inside the action (such as `.when[0]`), empty for the action
 // itself, and the cause.
 func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, string, error) {
@@ -284,8 +393,13 @@ func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, stri
 		if err := checkLifecycleField(decoded.When[i].Field, handlers.lifecycleActions); err != nil {
 			return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 		}
-		if def.Type == ruleTypeExpression {
+		switch def.Type {
+		case ruleTypeExpression:
 			if err := checkConditionPath(def.Entity.Pattern != "", decoded.When[i]); err != nil {
+				return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
+			}
+		case ruleTypeCron:
+			if err := checkCronGuard(decoded.When[i]); err != nil {
 				return loadedAction{}, fmt.Sprintf(".when[%d]", i), err
 			}
 		}

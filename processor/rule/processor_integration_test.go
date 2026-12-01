@@ -94,6 +94,9 @@ func held(p *Processor) []string {
 		if p.run.foldingDone != nil {
 			names = append(names, "entity coalescer")
 		}
+		if p.run.timer != nil {
+			names = append(names, "cron timer")
+		}
 		p.run.mu.Unlock()
 	}
 	return names

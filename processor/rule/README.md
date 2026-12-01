@@ -19,12 +19,14 @@ The processor reads messages and follows the stored graph, and fires the rules t
   and firing caps apply; any other message is evaluated without a record;
 - settles each `jetstream` message once, by what its rules did: acknowledged, retried after a delay when every
   failure was transient and no action was attempted, or terminated;
+- runs each enabled `cron` rule's actions on its schedule, from a timer inside the processor (see
+  [docs/configuration.md](docs/configuration.md#cron-rules)), and at start reports the scheduled ticks it missed while
+  stopped, without running them;
 - sends a notification for each firing when it has a `rule_events` output port;
 - opens its state bucket (`RULE_STATE`), reports its health, metrics and status, and on `Stop` lets each accepted
   message and entity update finish before it returns.
 
-Not yet available: cron rules and reloading rules while the processor runs. Until then a configuration naming one is
-refused with a message saying so.
+Not yet available: reloading rules while the processor runs.
 
 ## Register it
 
@@ -92,7 +94,8 @@ pattern and no declared predicate:
 
 `Start` opens one NATS KV bucket, `RULE_STATE`, as its owner. The evaluation stores one record per rule and entity,
 watched or named by a keyed message, there, under `<pack ID>.<rule ID>.<entity key>`, so two packs on one server never
-share a record.
+share a record. A cron rule has one record, `<pack ID>.<rule ID>.schedule`; its timer is in memory and is rebuilt at
+each start.
 [docs/state-tracking.md](docs/state-tracking.md) describes the record; [docs/operations.md](docs/operations.md)
 shows how to read it.
 

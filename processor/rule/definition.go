@@ -62,9 +62,11 @@ type Definition struct {
 	// replaces the other.
 	FireEveryNEvents int `json:"fire_every_n_events,omitempty"`
 
-	// Schedule is the cron expression for `type: "cron"` rules: POSIX
-	// 5-field (`min hour dom mon dow`) or the descriptors @hourly, @daily,
-	// @weekly, @monthly and @yearly.
+	// Schedule is the cron expression for `type: "cron"` rules: five fields
+	// (`min hour dom mon dow`) or one of the descriptors @yearly, @annually,
+	// @monthly, @weekly, @daily, @midnight, @hourly and @every <duration>,
+	// either with an optional `TZ=<zone> ` or `CRON_TZ=<zone> ` prefix. A
+	// schedule with no prefix runs in the processor's local time zone.
 	Schedule string `json:"schedule,omitempty"`
 
 	// Actions is the action list for `type: "cron"` rules. Cron rules use

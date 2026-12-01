@@ -6,8 +6,9 @@ per rule and key. It also holds what the rule's cooldown, `fire_every_n_events` 
 restart.
 
 This page describes the evaluation as the code in this package runs it. The rule processor opens the bucket the
-records live in, `RULE_STATE`, and writes a record for each entity its entity rules watch and each keyed message;
-cron rules are not run yet. See [syntax.md](syntax.md) for the rule JSON and
+records live in, `RULE_STATE`. It writes a record for each entity its entity rules watch and each keyed message, and
+one for each cron rule, keyed `<pack ID>.<rule ID>.schedule`; a cron rule's record uses `fired_at`, `match_count` and
+`last_checked`, the last tick it handled. See [syntax.md](syntax.md) for the rule JSON and
 [actions.md](actions.md) for what each action does.
 
 ## Why track state

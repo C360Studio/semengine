@@ -140,8 +140,8 @@ sleep or clock changes. Missed work is never replayed.
 - **The enabled-cron shortcut goes (F11).** Enabled cron rules need no input port and count as enabled in status and
   `active_rules`, so a pack of cron rules alone needs no input.
 - **Message delivery skips cron rules.** A message is evaluated only by the enabled expression rules with no
-  `entity.pattern`. A cron rule is never a message rule, and only the message-input checks at construction look at
-  expression rules.
+  `entity.pattern`. At construction, an enabled expression rule needs an entity input when it has an
+  `entity.pattern` and a message input otherwise. A cron rule needs no input port.
 
 **D8. `$schedule.*`.** `$schedule.id`, `$schedule.spec` and `$schedule.last_fired_at` (RFC 3339 UTC, empty before
 the first fire) resolve in the one substitution scan, from an unexported field of `ExecutionContext`. There is no new

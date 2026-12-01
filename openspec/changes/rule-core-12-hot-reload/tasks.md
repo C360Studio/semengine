@@ -37,7 +37,7 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
 
 ## 3. Unit B: the family's initial set and the config manager
 
-- [ ] 3.1 Integration tests first, each seen to fail: `TestKeyFamilyWaitInitialBacklogWitness` (P13),
+- [x] 3.1 Integration tests first, each seen to fail: `TestKeyFamilyWaitInitialBacklogWitness` (P13),
   `TestKeyFamilyWaitInitialStableFamily`, `TestKeyFamilyWaitInitialEmpty`, `TestKeyFamilyWaitInitialWatchLost`,
   `TestConfigManagerAppliesStoredRules`, `TestConfigManagerRefusedInitialSet`,
   `TestConfigManagerRefusesAmbiguousSelection`, `TestConfigManagerLiveChange`, `TestConfigManagerInvalidMemberRetried`,
@@ -45,7 +45,7 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
   `TestConfigManagerLifecycleSuite`. Premises: `config/key_family.go:42-52`, `:83-85`, `:243-283`;
   `config/manager.go:410-450`, `:503-527`; pin `kv_config_integration.go:117-381`; probes P13-P17. Check: each failed
   against the base or a stub (`notes/3.1.md`), then passes.
-- [ ] 3.2 `WaitInitial` and its two last-sequence reads in `config`; `ConfigManager` on `internal/lifecycleguard`
+- [x] 3.2 `WaitInitial` and its two last-sequence reads in `config`; `ConfigManager` on `internal/lifecycleguard`
   (`Start` waiting on `WaitInitial` and applying before the processor starts, the worker, `Stop`, the CRUD methods with
   the pin's signatures), the one-pack shortcut marked. Check: 3.1 passes; `task verify` on a clean tree.
 

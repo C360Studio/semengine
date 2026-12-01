@@ -78,7 +78,7 @@ func watchLoops(family *KeyFamily) []watchLoop {
 			cm.processWatcher(ctx, watcher)
 		}},
 		{name: family.prefix, run: func(cm *Manager, ctx context.Context, watcher jetstream.KeyWatcher) {
-			cm.processFamily(ctx, family, watcher)
+			cm.processFamily(ctx, family, watcher, 0, noSequence)
 		}},
 	}
 }
@@ -126,7 +126,7 @@ func TestHealthNamesEveryLostWatchOnce(t *testing.T) {
 	// The Manager runs one loop per pattern it watches, all reported as "config".
 	cm.processWatcher(t.Context(), newEndedWatcher())
 	cm.processWatcher(t.Context(), newEndedWatcher())
-	cm.processFamily(t.Context(), family, newEndedWatcher())
+	cm.processFamily(t.Context(), family, newEndedWatcher(), 0, noSequence)
 
 	require.Equal(t, "config watch lost (config, rules); restart the process", cm.Health().Message)
 }

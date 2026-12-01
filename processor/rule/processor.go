@@ -60,6 +60,10 @@ type Processor struct {
 	// handlers is the action handler set every rule is loaded with, built
 	// at construction.
 	handlers Handlers
+	// boot are the pack's file and inline rules as construction decoded
+	// them, in order: the baseline the config manager overlays stored rules
+	// on.
+	boot []sourcedDefinition
 	// set is the live rule set: the one construction loaded, then the last
 	// one ApplyRules accepted. A delivery reads it once, when admitted.
 	set atomic.Pointer[ruleSet]
@@ -182,7 +186,7 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 		entityPort: ports.entity, startupAttempts: startupAttempts,
 		startupInterval:   time.Duration(startupIntervalMs) * time.Millisecond,
 		debounceDelay:     time.Duration(cfg.DebounceDelayMs) * time.Millisecond,
-		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts, handlers: handlers,
+		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts, handlers: handlers, boot: defs,
 		client: deps.NATSClient, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager,
 		metrics: metrics, registry: deps.MetricsRegistry}
 	p.set.Store(set)

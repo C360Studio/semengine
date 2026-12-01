@@ -1,0 +1,317 @@
+//go:build integration
+
+package rule
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	semconfig "github.com/c360studio/semengine/config"
+	"github.com/c360studio/semengine/internal/harness/lifecycletest"
+	"github.com/c360studio/semengine/internal/harness/probe"
+	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/types"
+)
+
+// deploymentConfig is the configuration of deployment acme/dep these tests
+// start configuration managers of.
+func deploymentConfig() *semconfig.Config {
+	return &semconfig.Config{
+		Version:    "1.0.0",
+		Platform:   semconfig.PlatformConfig{Org: "acme", ID: "dep", Type: "test"},
+		Services:   make(types.ServiceConfigs),
+		Components: make(semconfig.ComponentConfigs),
+	}
+}
+
+// startConfig starts a configuration manager of the deployment on client
+// with family registered, stopped, under a bound, when the test ends.
+func startConfig(t *testing.T, client *natsclient.Client, family *semconfig.KeyFamily) {
+	t.Helper()
+	manager, err := semconfig.NewConfigManager(deploymentConfig(), client, nil, semconfig.WithKeyFamily(family))
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(t.Context()))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := manager.Stop(ctx); err != nil {
+			t.Errorf("stop the configuration manager: %v", err)
+		}
+	})
+}
+
+// storeRules stores each rule under `rules.<id>` through a configuration
+// manager of the deployment that it stops before returning, so the rules are
+// what a later start finds already stored.
+func storeRules(t *testing.T, client *natsclient.Client, rules map[string]string) {
+	t.Helper()
+	family, err := semconfig.NewKeyFamily(rulesFamily, func(semconfig.KeyFamilyEntry) {})
+	require.NoError(t, err)
+	manager, err := semconfig.NewConfigManager(deploymentConfig(), client, nil, semconfig.WithKeyFamily(family))
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(t.Context()))
+	for id, rule := range rules {
+		require.NoError(t, family.Put(t.Context(), id, []byte(rule)))
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	require.NoError(t, manager.Stop(ctx))
+}
+
+// startRuleConfig builds a rule config manager, starts a configuration
+// manager with its family, and starts it on p; both stop when the test ends,
+// the rule config manager first.
+func startRuleConfig(t *testing.T, client *natsclient.Client, p *Processor) *ConfigManager {
+	t.Helper()
+	m := newRuleConfig(t, client)
+	require.NoError(t, m.Start(t.Context(), []*Processor{p}))
+	return m
+}
+
+// newRuleConfig builds a rule config manager and starts a configuration
+// manager with its family; both stop when the test ends, the rule config
+// manager first.
+func newRuleConfig(t *testing.T, client *natsclient.Client) *ConfigManager {
+	t.Helper()
+	m, err := NewConfigManager(nil)
+	require.NoError(t, err)
+	startConfig(t, client, m.KeyFamily())
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := m.Stop(ctx); err != nil {
+			t.Errorf("stop the rule config manager: %v", err)
+		}
+	})
+	return m
+}
+
+// actionLabels is the label of each definition's first on_enter action.
+func actionLabels(t *testing.T, defs []Definition) []string {
+	t.Helper()
+	labels := make([]string, 0, len(defs))
+	for _, def := range defs {
+		var body struct {
+			Label string `json:"label"`
+		}
+		require.NotEmpty(t, def.OnEnter, "rule %q", def.ID)
+		require.NoError(t, json.Unmarshal(def.OnEnter[0].Body, &body))
+		labels = append(labels, body.Label)
+	}
+	return labels
+}
+
+// awaitLabels waits until p's live set's labels are want.
+func awaitLabels(t *testing.T, p *Processor, want ...string) {
+	t.Helper()
+	_, err := probe.Await(t.Context(), func(context.Context) ([]string, error) { return actionLabels(t, p.Rules()), nil },
+		func(got []string) bool { return slices.Equal(got, want) })
+	require.NoError(t, err, "the live set never held %v: %v", want, actionLabels(t, p.Rules()))
+}
+
+// Requirement: rule-config/"Stored rules overlay file rules", scenario
+// "Override, add and revert". The bucket holds rules.a, the file rule a
+// edited, and rules.b, a new ID; the processor starts running the stored a
+// and b, and runs both on a message; once rules.a is deleted it runs the
+// file's a and the stored b. Starting writes nothing to the family.
+func TestConfigManagerAppliesStoredRules(t *testing.T) {
+	rig := newRig(t)
+	storeRules(t, rig.client, map[string]string{"a": scriptRule("a", "a-stored", ""), "b": scriptRule("b", "b-stored", "")})
+	ports := []map[string]any{streamPort("in", "rule.input.a", nil)}
+	p := rig.build(t, testPackID, ports, nil, scriptRule("a", "a-file", ""))
+	m := startRuleConfig(t, rig.client, p)
+	require.Equal(t, []string{"a-stored", "b-stored"}, actionLabels(t, p.Rules()))
+	names, err := m.KeyFamily().Names(t.Context())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"a", "b"}, names, "starting writes nothing to the family")
+
+	require.NoError(t, p.Start(t.Context()))
+	seq := rig.publish(t, "rule.input.a", wireMessage(t, levelFor(drone("e1"), 5)))
+	rig.awaitAcked(t, "in", seq)
+	assert.Equal(t, []string{"a-stored", "b-stored"}, labels(rig.script.recorded(), ""))
+
+	require.NoError(t, m.DeleteRule(t.Context(), "a"))
+	awaitLabels(t, p, "a-file", "b-stored")
+}
+
+// Requirement: rule-config/"The initial set is applied before the processor
+// starts", scenario "An invalid stored member fails Start". The bucket holds
+// a rule with an unknown action type; Start fails naming the member and the
+// cause, counts one refused reload, and the processor's set is its file rules.
+func TestConfigManagerRefusedInitialSet(t *testing.T) {
+	rig := newRig(t)
+	storeRules(t, rig.client, map[string]string{"bad": unknownActionRule("bad", true)})
+	p := rig.build(t, testPackID, []map[string]any{streamPort("in", "rule.input.a", nil)}, nil, scriptRule("a", "a", ""))
+	m := newRuleConfig(t, rig.client)
+
+	err := m.Start(t.Context(), []*Processor{p})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "rules.bad")
+	assert.Contains(t, err.Error(), "no_such_action")
+	assert.Equal(t, []string{"a"}, liveIDs(p))
+	assert.Equal(t, 1.0, reloads(p, reloadRefused))
+	assert.Zero(t, reloads(p, reloadApplied))
+}
+
+// Requirement: rule-config/"Live changes come from the family watch",
+// scenario "A live change". A rule saved while the processor runs comes to be
+// in its live set, and the next matching message runs its action.
+func TestConfigManagerLiveChange(t *testing.T) {
+	rig := newRig(t)
+	p := rig.build(t, testPackID, []map[string]any{streamPort("in", "rule.input.a", nil)}, nil, scriptRule("a", "a", ""))
+	m := startRuleConfig(t, rig.client, p)
+	require.NoError(t, p.Start(t.Context()))
+
+	require.NoError(t, m.SaveRule(t.Context(), "x", decoded(t, scriptRule("x", "x", ""))[0]))
+	awaitLabels(t, p, "a", "x")
+	seq := rig.publish(t, "rule.input.a", wireMessage(t, levelFor(drone("e1"), 5)))
+	rig.awaitAcked(t, "in", seq)
+	assert.Equal(t, []string{"a", "x"}, labels(rig.script.recorded(), ""))
+}
+
+// awaitReloads waits until p has counted n reloads with outcome.
+func awaitReloads(t *testing.T, p *Processor, outcome string, n float64) {
+	t.Helper()
+	_, err := probe.Await(t.Context(), func(context.Context) (float64, error) { return reloads(p, outcome), nil },
+		func(got float64) bool { return got >= n })
+	require.NoError(t, err)
+	require.Equal(t, n, reloads(p, outcome), "%s reloads", outcome)
+}
+
+// Requirement: rule-config/"Live changes come from the family watch",
+// scenario "Correcting one of two invalid members". Two stored members are
+// written invalid while the processor runs, each change refused; correcting
+// the first is refused for the second, which the log names; correcting the
+// second applies both. The live set stays the last accepted one throughout.
+func TestConfigManagerInvalidMemberRetried(t *testing.T) {
+	rig := newRig(t)
+	p := rig.build(t, testPackID, []map[string]any{streamPort("in", "rule.input.a", nil)}, nil, scriptRule("a", "a", ""))
+	m := startRuleConfig(t, rig.client, p)
+	require.NoError(t, p.Start(t.Context()))
+	family := m.KeyFamily()
+	before := reloads(p, reloadApplied)
+
+	require.NoError(t, family.Put(t.Context(), "p", []byte(unknownActionRule("p", true))))
+	awaitReloads(t, p, reloadRefused, 1)
+	require.NoError(t, family.Put(t.Context(), "q", []byte(unknownActionRule("q", true))))
+	awaitReloads(t, p, reloadRefused, 2)
+	require.NoError(t, family.Put(t.Context(), "p", []byte(scriptRule("p", "p", ""))))
+	awaitReloads(t, p, reloadRefused, 3)
+	assert.Equal(t, []string{"a"}, liveIDs(p), "the last accepted set stays active")
+	assert.Equal(t, before, reloads(p, reloadApplied))
+	refusal := lastError(t, rig.log)
+	assert.Contains(t, refusal, "rules.q", "the refusal names the member still invalid")
+	assert.NotContains(t, refusal, "rules.p")
+
+	require.NoError(t, family.Put(t.Context(), "q", []byte(scriptRule("q", "q", ""))))
+	awaitLabels(t, p, "a", "p", "q")
+}
+
+// lastError is the last Error line the process logger wrote.
+func lastError(t *testing.T, log *lockedLog) string {
+	t.Helper()
+	log.mu.Lock()
+	text := log.buf.String()
+	log.mu.Unlock()
+	var last string
+	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
+		if strings.Contains(line, `"level":"ERROR"`) {
+			last = line
+		}
+	}
+	require.NotEmpty(t, last, "an Error line was logged")
+	return last
+}
+
+// Requirement: rule-config/"Writes validate the submitted rule", scenario "A
+// rule the processor would refuse". SaveRule refuses before Start, refuses a
+// rule with an unknown action type and an id other than its rule's ID,
+// naming the rule and writing nothing; a saved rule reads back equal through
+// GetRule and ListRules once the watch has delivered it, beside the file rule.
+func TestSaveRuleChecksTheDefinition(t *testing.T) {
+	rig := newRig(t)
+	p := rig.build(t, testPackID, []map[string]any{streamPort("in", "rule.input.a", nil)}, nil, scriptRule("a", "a", ""))
+	m := newRuleConfig(t, rig.client)
+	saved := decoded(t, `{"id": "x", "type": "expression", "name": "x rule", "cooldown": "5m",
+	  "metadata": {"owner": "ops", "tags": ["a", "b"]},
+	  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
+	  "on_enter": `+script("x")+`}`)[0]
+	require.Error(t, m.SaveRule(t.Context(), "x", saved), "refused before Start")
+	require.NoError(t, m.Start(t.Context(), []*Processor{p}))
+
+	err := m.SaveRule(t.Context(), "bad", decoded(t, unknownActionRule("bad", true))[0])
+	requireRefusal(t, err, `rule "bad"`, "no_such_action")
+	err = m.SaveRule(t.Context(), "other", saved)
+	requireRefusal(t, err, `"x"`, `"other"`)
+	_, err = m.KeyFamily().Get(t.Context(), "bad")
+	require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "a refused rule is not written")
+	_, err = m.KeyFamily().Get(t.Context(), "other")
+	require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "a refused rule is not written")
+
+	require.NoError(t, m.SaveRule(t.Context(), "x", saved))
+	got, err := probe.Await(t.Context(), func(ctx context.Context) (*Definition, error) {
+		def, err := m.GetRule(ctx, "x")
+		if errs.IsInvalid(err) {
+			return nil, nil // not delivered yet
+		}
+		return def, err
+	}, func(def *Definition) bool { return def != nil })
+	require.NoError(t, err)
+	assert.Equal(t, encoded(t, []Definition{saved}), encoded(t, []Definition{*got}))
+	all, err := m.ListRules(t.Context())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"a", "x"}, slices.Collect(maps.Keys(all)))
+	_, err = m.GetRule(t.Context(), "missing")
+	require.ErrorIs(t, err, errs.ErrKeyNotFound)
+}
+
+// configOwner is a rule config manager bound to p, nil for a selection Start
+// refuses, for the lifecycle suite.
+type configOwner struct {
+	m *ConfigManager
+	p *Processor
+}
+
+func (o configOwner) Start(ctx context.Context) error { return o.m.Start(ctx, []*Processor{o.p}) }
+func (o configOwner) Stop(ctx context.Context) error  { return o.m.Stop(ctx) }
+func (o configOwner) Observe() lifecycletest.Observation {
+	o.m.mu.Lock()
+	done := o.m.done
+	o.m.mu.Unlock()
+	var held []string
+	if done != nil {
+		select {
+		case <-done:
+		default:
+			held = append(held, "worker")
+		}
+	}
+	return lifecycletest.Observation{Unresolved: held}
+}
+
+// Requirement: rule-config/"Stop ends the worker", scenario "The lifecycle
+// suite". Each owner is a fresh rule config manager with its configuration
+// manager started, bound to a fresh processor; the must-fail owner is given
+// no processor, a selection Start refuses.
+func TestConfigManagerLifecycleSuite(t *testing.T) {
+	rig := newRig(t)
+	ports := []map[string]any{streamPort("in", "rule.input.a", nil)}
+	factory := func() lifecycletest.Owner {
+		return configOwner{m: newRuleConfig(t, rig.client), p: rig.build(t, testPackID, ports, nil, scriptRule("a", "a", ""))}
+	}
+	mustFail := func() lifecycletest.Owner {
+		m, err := NewConfigManager(nil)
+		require.NoError(t, err)
+		return configOwner{m: m}
+	}
+	lifecycletest.Run(t, factory, mustFail, lifecycletest.Promise{})
+}

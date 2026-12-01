@@ -27,12 +27,15 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 ## 2. Unit A: input and readiness
 
-- [ ] 2.1 Re-measure inventory § 1's ranges on the pin into `notes/2.1.md`, and record main's nats.go version.
+- [x] 2.1 Re-measure inventory § 1's ranges on the pin into `notes/2.1.md`, and record main's nats.go version.
   Premise: `inventory.md` § 1 (estimates). Check: the note lists carried, moved and dropped ranges.
+  Done: `notes/2.1.md`; file sizes match, `processor.go`'s ranges sum to 304 (not ~350) and `rule_integration_test.go`'s
+  to 500 (not 496); nats.go v1.55.0.
 - [ ] 2.2 `TestEntryMarksReplay` (the marker observed consumed before the live write) and
   `TestCompleteUnreadKeepsDamage` first, seen to fail, then `Entry.Replay` and `Follower.CompleteUnread`. Premise:
   `graph/follower/follower.go:54-66`, `:258-279`, `:379-383`. Check: both pass; matches the `entity-state-follower`
   delta.
+  Done: `graph/follower/follower.go`; both failed against a stub and pass, mutation checks in `notes/2.2.md`.
 - [ ] 2.3 `readiness.KeyRule` becomes `readiness.RuleKey(packID)`. Premise: `graph/readiness/watcher.go:65-67` (no
   reader, `git grep KeyRule`). Check: `task verify`; ledger line in 5.1.
 - [ ] 2.4 Tests first, each seen to fail: `TestEntityInputAdmission` (D2 refusals, the three keys without an entity

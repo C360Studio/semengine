@@ -449,6 +449,56 @@ func snapshotEndCase(t *testing.T, keysOnly bool) {
 	}
 }
 
+// TestEntryMarksReplay: the entries delivered before the end-of-replay marker say Replay, and an
+// entry written after the follower consumed the marker does not, with and without values
+// (entity-state-follower spec, "Replay then live"). The live write waits for the marker to be
+// consumed, so which side of it the write lands on is decided by the test, not by timing.
+func TestEntryMarksReplay(t *testing.T) {
+	t.Run("values", func(t *testing.T) { entryMarksReplayCase(t, false) })
+	t.Run("keys only", func(t *testing.T) { entryMarksReplayCase(t, true) })
+}
+
+func entryMarksReplayCase(t *testing.T, keysOnly bool) {
+	client := fixtureClient(t)
+	kv := entityStates(t, client)
+	put(t, kv, entityID(1), storedEntity(entityID(1)))
+	put(t, kv, entityID(2), storedEntity(entityID(2)))
+
+	delivered := make(chan Entry, 8)
+	var f *Follower
+	f = openWith(t, client, Config{
+		Deliver: func(_ context.Context, e Entry) {
+			f.Complete(e.Key, e.Revision)
+			delivered <- e
+		},
+		Failed:   noFailures,
+		KeysOnly: keysOnly,
+	})
+	start(t, f)
+
+	replayed := []Entry{<-delivered, <-delivered}
+	// Run's goroutine raises snapshotDone when it takes the marker off the watch, after the two
+	// stored entries; the write below is made only once it has.
+	if _, err := probe.Await(t.Context(), func(context.Context) (bool, error) { return f.snapshotDone.Load(), nil },
+		func(done bool) bool { return done }); err != nil {
+		t.Fatalf("the end-of-replay marker was never consumed: %v", err)
+	}
+	put(t, kv, entityID(3), storedEntity(entityID(3)))
+	live := <-delivered
+
+	for _, e := range replayed {
+		if e.Key != entityID(1) && e.Key != entityID(2) {
+			t.Errorf("replayed entry for %s; want only the two stored keys", e.Key)
+		}
+		if !e.Replay {
+			t.Errorf("stored entry %s at %d has Replay false; want true", e.Key, e.Revision)
+		}
+	}
+	if live.Key != entityID(3) || live.Replay {
+		t.Errorf("live entry = %s with Replay %v; want %s with Replay false", live.Key, live.Replay, entityID(3))
+	}
+}
+
 // TestEntryCarriesDeliveredValue: a key written twice delivers each revision with the bytes written
 // at it, and its delete delivers a marker with no value (entity-state-follower spec, "An entry
 // carries the delivered value"). Each write waits for the previous delivery, so the watch delivers

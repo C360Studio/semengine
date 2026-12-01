@@ -71,7 +71,7 @@ func (e deleteEntry) Operation() jetstream.KeyValueOp { return jetstream.KeyValu
 
 // deliverDelete hands the follower a delete of key at revision, as the watch delivers one.
 func deliverDelete(ctx context.Context, f *Follower, key string, revision uint64) {
-	f.observe(ctx, deleteEntry{key: key, revision: revision})
+	f.observe(ctx, deleteEntry{key: key, revision: revision}, false)
 }
 
 func requireRecorded(t *testing.T, f *Follower, key string, want bool, after string) {
@@ -130,6 +130,42 @@ func TestDamagedEntityClearsOnDelete(t *testing.T) {
 	requireRecorded(t, f, b, true, "a delete of another key")
 	deliverDelete(t.Context(), f, b, 7)
 	requireRecorded(t, f, b, false, "a delete at 7")
+}
+
+// TestCompleteUnreadKeepsDamage: an unread completion advances the floor over its revision and
+// counts as progress, and leaves recorded damage in place, so a plug-in whose read of a later
+// revision failed never reports the key repaired; a later Complete above the report clears it
+// (entity-state-follower spec, "An unread completion").
+func TestCompleteUnreadKeepsDamage(t *testing.T) {
+	b := damagedID(2)
+	f := damagedFollower()
+	for _, revision := range []uint64{10, 11, 12} {
+		f.observe(t.Context(), putEntry{key: b, revision: revision}, false)
+	}
+	f.ReportDamaged(b, 10, refusalOf(t, b, unreadable))
+	f.CompleteUnread(b, 10)
+	before := f.completions.Load()
+
+	f.CompleteUnread(b, 11)
+	if got := f.Indexed(); got != 11 {
+		t.Fatalf("Indexed = %d after CompleteUnread(%s, 11); want 11", got, b)
+	}
+	if got := f.completions.Load(); got != before+1 {
+		t.Fatalf("completions = %d after CompleteUnread; want %d, one more", got, before+1)
+	}
+	requireRecorded(t, f, b, true, "an unread completion at 11 above the report at 10")
+	if !slices.ContainsFunc(f.Stuck(), func(s string) bool { return strings.Contains(s, b) }) {
+		t.Fatalf("Stuck = %q after an unread completion; want it to name %s", f.Stuck(), b)
+	}
+
+	f.Complete(b, 12)
+	requireRecorded(t, f, b, false, "a completion at 12")
+	if got := f.Indexed(); got != 12 {
+		t.Fatalf("Indexed = %d after Complete(%s, 12); want 12", got, b)
+	}
+	if stuck := f.Stuck(); len(stuck) != 0 {
+		t.Fatalf("Stuck = %q after the repair; want none", stuck)
+	}
 }
 
 // TestDamagedEntityCountsOneError: a report returns true only when it newly records the key, so

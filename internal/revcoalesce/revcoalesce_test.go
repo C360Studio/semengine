@@ -42,18 +42,6 @@ func TestCoalescerHandsOverTheGreatestRevisionPerKey(t *testing.T) {
 			t.Fatalf("an empty window handed over %v", batches[1:])
 		}
 
-		// A batch taken between windows is the taker's: the next window hands over nothing.
-		c.Add("c", 4)
-		c.Add("c", 6)
-		if taken := c.Take(); !slices.Equal(taken, []Entry{{"c", 6}}) {
-			t.Fatalf("Take = %v, want [{c 6}]", taken)
-		}
-		<-time.After(time.Second)
-		synctest.Wait()
-		if len(batches) != 1 {
-			t.Fatalf("a window after Take handed over %v", batches[1:])
-		}
-
 		cancel()
 		<-done
 	})

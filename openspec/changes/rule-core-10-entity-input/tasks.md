@@ -85,8 +85,9 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 - [x] 4.1 Move graph-index's `revisionCoalescer` to `internal/revcoalesce` with its tests, unchanged in behaviour.
   Premise: `processor/graph-index/revision_coalescer.go:9-70`. Check: graph-index's tests pass; `task verify`.
-  Done: `internal/revcoalesce`; `Take` exported for the batch a window hands over, which graph-index's detached-batch
-  test now takes through; choices in `notes/4.1.md`.
+  Done: `internal/revcoalesce`, the take half of a window's end unexported; graph-index's
+  `TestUnreadableKeyRemovalOutlastsCoalescedWrite` runs the coalescer's own window; choices in `notes/4.1.md` and
+  `notes/review-1.md`.
 - [x] 4.2 `TestDebounceFoldsUpdates` first, then debounce on it (D4). Check: passes; `task verify`.
   Done: `processor/rule/entity_input.go`, `debounce_integration_test.go`; `TestPutDeleteRecreateOrder` gained the
   detached debounce batch; the lifecycle suite with an entity input folds; seen to fail and choices in

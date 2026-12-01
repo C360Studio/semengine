@@ -21,7 +21,7 @@ type Entry struct {
 //
 // It is background work in the Run(ctx) shape: Run holds the ticker on the caller's goroutine and
 // returns when ctx ends. Keys still pending then are not handed over; their revisions stay
-// incomplete in the owner's watermark. Add, Remove and Take are safe for concurrent use.
+// incomplete in the owner's watermark. Add and Remove are safe for concurrent use with Run.
 type Coalescer struct {
 	window   time.Duration
 	callback func(context.Context, []Entry)
@@ -51,9 +51,9 @@ func (c *Coalescer) Remove(key string) {
 	c.mu.Unlock()
 }
 
-// Take takes every pending key with its revision, in no set order, leaving none pending. It is
-// what the end of each window hands the callback; a batch taken here is the caller's to hand on.
-func (c *Coalescer) Take() []Entry {
+// take takes every pending key with its revision, in no set order, leaving none pending: what the
+// end of each window hands the callback.
+func (c *Coalescer) take() []Entry {
 	c.mu.Lock()
 	pending := c.pending
 	c.pending = make(map[string]uint64)
@@ -76,7 +76,7 @@ func (c *Coalescer) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if batch := c.Take(); len(batch) > 0 {
+			if batch := c.take(); len(batch) > 0 {
 				c.callback(ctx, batch)
 			}
 		}

@@ -14,7 +14,6 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
-	"github.com/c360studio/semengine/internal/revcoalesce"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/vocabulary"
@@ -311,10 +310,10 @@ func TestRemovedNoncanonicalKeyIsNoLongerDamaged(t *testing.T) {
 
 // TestUnreadableKeyRemovalOutlastsCoalescedWrite: a key longer than the shared KV key validator
 // allows cannot be read back, so its delivered events decide whether it is damaged. With
-// coalescing on, a write of it taken into a batch must not record it damaged after its delete or
-// purge has been applied: no later event for the key would clear that record. The batch is handed
-// to the lanes only after the removal's revision has completed, and a reply past a later write
-// through the same lane must count no damaged entity.
+// coalescing on, its write must not leave it recorded damaged once its delete or purge has been
+// applied: no later event for the key would clear that record. Its removal completes with no
+// damaged entity, and a reply past a later write through the same lane counts none. Deliver
+// settles such a key before the coalescer, so no write of it is ever in a batch.
 func TestUnreadableKeyRemovalOutlastsCoalescedWrite(t *testing.T) {
 	removals := []struct {
 		name string
@@ -325,38 +324,14 @@ func TestUnreadableKeyRemovalOutlastsCoalescedWrite(t *testing.T) {
 	}
 	for _, remove := range removals {
 		t.Run(remove.name, func(t *testing.T) {
-			// The window is far past go test's deadline, so only the test takes from the coalescer. One
-			// lane takes every key, in submit order.
-			h := startIndex(t, fixtureClient(t), `{"coalesce_ms":3600000,"workers":1}`)
+			// A short window, so the coalescer's own window ends hand each coalesced write to the
+			// lanes; one lane takes every key, in submit order.
+			h := startIndex(t, fixtureClient(t), `{"coalesce_ms":10,"workers":1}`)
 			bad := strings.Repeat("k", natsclient.MaxKVLiteralKeyBytes+1)
 			a := entityID(1)
 
-			// takeUntil takes the coalescer's pending writes, as the end of a window does, until key
-			// is among them at rev; each key is written once before it, so nothing is folded twice.
-			takeUntil := func(key string, rev uint64) []revcoalesce.Entry {
-				var batch []revcoalesce.Entry
-				await(t, "write of "+key+" handed to the coalescer", func(context.Context) (bool, error) {
-					batch = append(batch, h.c.coalescer.Take()...)
-					return slices.Contains(batch, revcoalesce.Entry{Key: key, Revision: rev}), nil
-				}, func(v bool) bool { return v })
-				return batch
-			}
-
 			h.put(t, bad, damagedValue)
-			// Entries are delivered one at a time in order, so a's pending revision means bad's write
-			// was delivered before it.
-			batch := takeUntil(a, h.put(t, a, entityValue(t, a, stmt{vocabulary.DCTermsTitle, "Alpha"})))
-			// The batch goes to the lanes in two parts: every key but bad now, and bad's write only
-			// after the removal, as a batch taken just before the removal and scheduled after it would.
-			var held, rest []revcoalesce.Entry
-			for _, e := range batch {
-				if e.Key == bad {
-					held = append(held, e)
-				} else {
-					rest = append(rest, e)
-				}
-			}
-			h.c.submitBatch(t.Context(), rest)
+			h.awaitIndexed(t, h.put(t, a, entityValue(t, a, stmt{vocabulary.DCTermsTitle, "Alpha"})))
 
 			if err := remove.run(t.Context(), h.states, bad); err != nil {
 				t.Fatalf("%s: %v", remove.name, err)
@@ -370,10 +345,7 @@ func TestUnreadableKeyRemovalOutlastsCoalescedWrite(t *testing.T) {
 				t.Fatalf("damaged entities once the %s completed = %d; want 0", remove.name, got)
 			}
 
-			h.c.submitBatch(t.Context(), held)
-			// The one lane applies this write after whatever the batch handed it for bad.
 			rev := h.put(t, a, entityValue(t, a, stmt{vocabulary.DCTermsTitle, "Alpha"}))
-			h.c.submitBatch(t.Context(), takeUntil(a, rev))
 			names := countedAnswer[graph.NameData](t, h, "byName", map[string]any{"name": "Alpha"}, rev)
 			requireRelationship(t, "byName Alpha", nameIDs(names.Data.Matches), []string{a})
 			requireDamaged(t, "byName Alpha after the "+remove.name, names, 0)

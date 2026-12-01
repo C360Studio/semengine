@@ -3655,9 +3655,9 @@
     setup-04a-04-graph-roots-graph-query-search); no state the contract accepts is known to reach it, so the mark is
     shown by reading and has no test, and TestContractValidStateAlwaysPlans proves the premise. In
     rule-core-10-entity-input the revision coalescer moved, unchanged in behaviour, to internal/revcoalesce (its own
-    row), shared with the rule processor's debounce; TestUnreadableKeyRemovalOutlastsCoalescedWrite takes its batch
-    with the coalescer's Take and hands it on with the component's submitBatch, as the coalescer's fields are out of
-    reach from this package
+    row), shared with the rule processor's debounce; TestUnreadableKeyRemovalOutlastsCoalescedWrite runs the
+    coalescer with a short window, since the coalescer's fields are out of reach from this package; Deliver settles
+    the unreadable key before the coalescer, so no write of it is in a batch
   proving_tests: >-
     processor/graph-index/config_test.go (TestUnknownConfigKeyIsRefused, TestConfigWorkersZeroMeansOneLane,
     TestConfigWithoutPortsTakesDefaultPorts, TestConfigPresentPortsUsedAsWritten,
@@ -3756,18 +3756,14 @@
   contract: >-
     as graph-index held it, unexported: Add keeps the greater of a key's pending revision and the one given, Remove
     drops a key, Run(ctx) hands the pending set to the callback once per window on the caller's goroutine and returns
-    when ctx ends, leaving what is still pending unhanded; exported now as Coalescer, New, Entry, Add, Remove and Run,
-    plus Take, the take half of the window's end, which Run calls and which an owner's test uses to take a batch
-    outside a window (graph-index's and the rule processor's detached-batch tests); no production caller outside the
-    package calls Take
+    when ctx ends, leaving what is still pending unhanded; exported now as Coalescer, New, Entry, Add, Remove and Run;
+    the take half of the window's end stays unexported
   dependencies_and_side_effects: >-
     stdlib only (context, sync, time); one ticker while Run runs; no I/O
-  known_risks: >-
-    Take's callers outside the package are tests (notes/4.1.md of rule-core-10-entity-input); a mutant of Take fails
-    the coalescer's test at an earlier assertion, so mutate:check reports it inconclusive
+  known_risks: none known
   proving_tests: >-
     internal/revcoalesce/revcoalesce_test.go (TestCoalescerHandsOverTheGreatestRevisionPerKey, moved from
-    graph-index with a Take case)
+    graph-index)
   owner: rule-core-10-entity-input developer
   disposition: adapt
 

@@ -51,12 +51,12 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
 
 ## 4. Docs, ADR, ledger
 
-- [ ] 4.1 `processor/rule/docs/examples.md`; the hot-reload sections of `configuration.md` and `operations.md`;
+- [x] 4.1 `processor/rule/docs/examples.md`; the hot-reload sections of `configuration.md` and `operations.md`;
   `docs/boot.md` (the config manager between steps 8 and 10, `Stop` before the processor's, cleanup on a later boot
   failure); `config/README.md` and `config/doc.go` (`WaitInitial`, and the startup failure a concurrent rules write
   causes); `README.md` and `doc.go` corrected; the consumer migrations described as pending until qualified. Check:
   `task docs:check`.
-- [ ] 4.2 ADR-094's header: whole-set hot activation ported; the receipt, per-revision outcomes, activation bucket and
+- [x] 4.2 ADR-094's header: whole-set hot activation ported; the receipt, per-revision outcomes, activation bucket and
   dependent status reads omitted (Q4); ADR-113's override kept. Ledger: the `processor/rule` and `config` rows
   (adaptations; F1-F13). Check: `task ledger:diff -- processor/rule config
   docs/adr/094-boot-only-composition-and-observable-rule-activation.md`.

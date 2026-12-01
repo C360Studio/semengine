@@ -30,9 +30,9 @@ Terms used here:
 | 6 | Register components, vocabulary and payload types | none |
 | 7 | `service.RegisterAll(services)` | none |
 | 8 | `manager.ConfigureFromServices(effective.Services, deps)` | effective, with `deps.Platform` from it |
-| 9 | Optional and conditional calls | none |
+| 9 | Optional and conditional calls, including the rule config manager's `Start` | none |
 | 10 | `manager.StartAll(ctx)` | none |
-| 11 | Teardown: `StopAll`, then the configuration manager's `Stop`, then the client's `Close` | none |
+| 11 | Teardown: the rule config manager's `Stop` if used, `StopAll`, then the configuration manager's `Stop`, then the client's `Close` | none |
 
 Use the effective configuration for every step from 4 on. The file configuration is still the stem and the file's
 services after `Start`, so a step that reads it runs on something the deployment did not adopt.
@@ -83,6 +83,12 @@ named from the declared `platform.org` and stem, and decides which copy wins:
   level (`config/manager.go:492-496`): if you edit the file and never raise `version`, the edits are ignored without
   a warning. The full table is in
   [config/README.md](../config/README.md#the-configuration-manager).
+
+A program that stores rules in the configuration bucket and applies them to a running rule processor (see step 9)
+builds a `rule.ConfigManager` first, with `rule.NewConfigManager(logger)`, and passes its key family here:
+`config.NewConfigManager(cfg, client, logger, config.WithKeyFamily(rules.KeyFamily()))`. The family has to be
+registered before `Start`, because `Start` opens the watch of each registered family. Without it, step 9's call
+waits for a set that never arrives.
 
 Start comes before step 4 because the effective platform ID exists only after it. Install the `Stop` call before you
 call `Start`, so a failed start can still clean up.
@@ -178,6 +184,17 @@ Between step 8 and step 10:
 - `manager.UseHTTPMiddleware(...)`: before `StartAll` (`service/service_manager_http.go:44`).
 - `service.ConfigureRulePackMutations(manager)`: after `ConfigureFromServices` and before `StartAll`; without it, no
   rule-pack component receives its mutation client (`service/rule_pack_bind.go:76-79`).
+- `rules.Start(ctx, []*rule.Processor{p})`, only for a program that registered the rule config manager's key family at
+  step 3: after the configuration manager's `Start` (step 3) and `ConfigureFromServices` (step 8, which builds the rule
+  processor `p`), and before `StartAll`, so the processor has the stored rules before its own `Start`. It waits under
+  `ctx` for the stored rules to be read completely, applies them and returns. It takes exactly one processor. If a
+  write to the `rules` keys ran while this process was starting, it fails and names two sequence numbers: restart the
+  process to take a fresh snapshot (see [config/README.md](../config/README.md#key-families)). A stored rule the
+  processor refuses fails it too, naming the rule. A failed `Start` rolls back what it began. After a successful one,
+  call `Stop` if a later boot step fails: `Stop` is what ends its worker. How `main` gets the `*rule.Processor` out of
+  the composition is the program's own concern; SemEngine does not hand one out.
+
+  Reading the rules directly (`Processor.Rules`, `ApplyRules`) needs no config manager and no step of its own.
 
 ### 10. Start
 
@@ -188,9 +205,13 @@ failed, `StopAll` runs it again (`service/service_manager.go:330-338`). A second
 
 ### 11. Tear down in reverse
 
-Stop the services (`manager.StopAll`), then the configuration manager (`mgr.Stop`), then close the client
-(`client.Close`). Deferring each cleanup as soon as its object exists gives this order; for the configuration
-manager that is right after `NewConfigManager`, before `Start`. Give each a context that has not
+Stop the rule config manager (`rules.Stop`) if you started one, then the services (`manager.StopAll`), then the
+configuration manager (`mgr.Stop`), then close the client (`client.Close`). The rule config manager stops first so no
+stored change reaches a processor that is shutting down; a change that arrives after the processor's `Stop` has begun
+is refused in any case. Deferring each cleanup as soon as its object exists gives this order; for the configuration
+manager that is right after `NewConfigManager`, before `Start`. The rule config manager is the exception: `StopAll` is
+deferred only after `StartAll` succeeds, so a plain `defer rules.Stop` would run after it. Stop the rule config manager
+in the same deferred function, first, as the sketch below does. Give each a context that has not
 ended; `Stop` needs one even when the run context is done.
 
 ## A short sketch, in the same order
@@ -247,6 +268,32 @@ if err := manager.StartAll(ctx); err != nil { // 10
 defer stopServices(manager) // 11, first
 ```
 
+A program that stores rules adds three lines to the sketch: `rules, err := rule.NewConfigManager(logger)` and
+`config.WithKeyFamily(rules.KeyFamily())` in step 3, and a call in step 9. The call, and teardown that stops it before
+the services, look like this:
+
+```go
+// 9, after ConfigureFromServices has built p, the *rule.Processor, and before StartAll
+if err := rules.Start(ctx, []*rule.Processor{p}); err != nil {
+    return err // a failed Start rolled back what it began
+}
+if err := manager.StartAll(ctx); err != nil { // 10
+    stopRules(rules) // 11: before the services
+    stopServices(manager)
+    return err
+}
+defer func() { // 11: the rule config manager first, then the services
+    stopRules(rules)
+    stopServices(manager)
+}()
+```
+
+`stopRules` stands for `rules.Stop` with a context that has not ended, like the others. If `StartAll` fails, or any
+later boot step you add after `rules.Start` fails, call it before returning: `rules.Start` has already started its
+worker. The pending consumer changes (semteams' target discovery and boot ordering)
+are described in
+[processor/rule/docs/examples.md](../processor/rule/docs/examples.md#not-yet-qualified-by-the-products-that-use-it).
+
 `closeClient`, `stopManager` and `stopServices` stand for a call with a context that has not ended; the smoke test
 calls them `stop`.
 
@@ -262,4 +309,7 @@ calls them `stop`.
 | Step 8, `deps.Platform` from the file | `ConfigureFromServices` fails, naming both pairs | boot error |
 | Step 8, `cfg.Services` instead of effective | the file's services run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
+| Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |
+| Step 9, a write to the `rules` keys while the process starts | `rules.Start` fails, naming two sequences | boot error |
+| Step 11, rule config manager stopped after the services | a stored change can reach a stopping processor and is refused | nowhere |
 | Step 8, default ports in use twice | the second process fails to bind | boot error |

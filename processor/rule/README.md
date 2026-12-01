@@ -26,7 +26,11 @@ The processor reads messages and follows the stored graph, and fires the rules t
 - opens its state bucket (`RULE_STATE`), reports its health, metrics and status, and on `Stop` lets each accepted
   message and entity update finish before it returns.
 
-Not yet available: reloading rules while the processor runs.
+Rules can change while the processor runs. `Processor.Rules` returns a copy of the live set and
+`Processor.ApplyRules` replaces it, whole or not at all; a `ConfigManager` applies rules stored in the configuration
+bucket under `rules.<id>`. Work already accepted finishes with the rules it started with. See
+[docs/examples.md](docs/examples.md) and [docs/configuration.md](docs/configuration.md#changing-rules-while-the-processor-runs).
+The products that use this have not yet moved to it.
 
 ## Register it
 

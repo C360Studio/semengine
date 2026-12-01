@@ -46,7 +46,9 @@ in step with them. A pattern has six positions, each a literal segment or `*` (s
 an entity no enabled entity rule matches is passed over at once.
 
 The watch is fixed when the processor starts. A pack whose entity rules are all disabled still watches the bucket, so
-enabling one later needs no change to the watch.
+enabling one later needs no change to the watch. The same holds for a rule applied while the processor runs (see
+[examples.md](examples.md)): it is evaluated for entities written from then on, and entities already stored are not
+replayed for it.
 
 Three keys apply to the entity input only, and are refused without one:
 
@@ -195,4 +197,3 @@ deployment must.
 ## Not available
 
 - Changing which entities a pack watches while it runs: the watch is fixed at `Start`.
-- Cron rules, and reloading rules while the processor runs.

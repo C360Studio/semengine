@@ -87,7 +87,8 @@ type Config struct {
 	StartupAttempts int
 	StartupInterval time.Duration
 	// Deliver takes one entry, in delivery order, on Run's goroutine. It is called after the
-	// revision is in the watermark; the plug-in calls Complete once it is applied.
+	// revision is in the watermark; the plug-in calls Complete once it is applied, or
+	// CompleteUnread once it reached its outcome without a valid value read.
 	Deliver func(ctx context.Context, e Entry)
 	// Failed returns the plug-in's count of unresolved required writes and, when it tracks them,
 	// the count per bounded reason; nil reasons when it does not. The follower calls it once per

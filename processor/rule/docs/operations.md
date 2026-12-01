@@ -115,7 +115,8 @@ global registry. With no registry it registers nothing, and the collectors still
 
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
-| `semengine_rule_active_rules` | gauge | `pack_id` | Enabled rules of a running pack; set by `Start`, removed by `Stop` |
+| `semengine_rule_active_rules` | gauge | `pack_id` | Enabled rules of a running pack; set by `Start`, changed by each accepted rule change, removed by `Stop` |
+| `semengine_rule_reloads_total` | counter | `pack_id`, `outcome` | Attempted activations of a rule set, `outcome` `applied` or `refused`; see [Changing rules while the processor runs](#changing-rules-while-the-processor-runs) |
 | `semengine_rule_messages_total` | counter | `pack_id`, `port`, `keyed` | Messages read and decoded, by input port and whether an `entity_id` keyed them |
 | `semengine_rule_firings_total` | counter | `pack_id`, `rule_id` | Rule evaluations that attempted an action, one that then panicked included |
 | `semengine_rule_message_failures_total` | counter | `pack_id`, `reason` | Messages not taken to an acknowledgement, by the reasons in "Settling a message", plus `interrupted`, `settle`, and `notification` (a rule-event notification not sent, which changes no message's settlement) |
@@ -198,8 +199,9 @@ under the manager's prefix, with `?debug=true`:
 {"rules_loaded": 2, "rules_enabled": 0}
 ```
 
-`rules_loaded` counts every rule the pack holds, disabled ones included; `rules_enabled` counts the enabled ones. Both
-are fixed when the processor is built, so the status answers the same before `Start`, after it and after `Stop`.
+`rules_loaded` counts every rule the live set holds, disabled ones included; `rules_enabled` counts the enabled ones.
+Both change only when a new rule set is accepted, so the status answers the same before `Start`, after it and after
+`Stop`, until a change is applied. A refused change leaves them as they were.
 
 Health and data flow are the component shell's. Data flow counts every message the processor reads, and its bytes,
 and every entity it reads; each message or entity update not fully handled counts one error. Health is degraded,
@@ -240,6 +242,7 @@ The processor logs through `slog`, on the default logger:
 | `rule processor: core NATS message dropped ...` | Error | The first core message an input dropped after the stop; later ones are counted only |
 | `rule processor: rule-event notification not sent ...` | Error | The first notification that failed since the processor started; later ones are counted (`notification`), not logged. The message is settled by its rules |
 | `rule processor: cron rule missed ticks while the processor was not running; they are not run` | Warn | At start, a rule's schedule named ticks after its last handled tick; the line gives `missed_ticks`, `counted_after` and `counted_through` |
+| `Stored rules not applied; the last accepted rule set stays active` | Error | The `ConfigManager` built a rule set the processor, or a stored rule's decode, refused; the line gives `pack_id`, the `error` and a `remedy`. Logged by the config manager's own logger, not the processor's |
 | `rule processor: cron tick skipped: the rule's previous tick is still queued or running` | Warn | A tick came while the rule's last tick had not finished |
 | `rule processor: cron tick not fully handled` | Error | A tick's record could not be read or saved, or the tick panicked; the line gives the `reason` |
 | `rule processor: cron tick not run: it did not reach its lane` | Error | A tick was admitted and could not be queued |
@@ -279,7 +282,46 @@ where there is one, and the reason.
 | A cron rule ran twice at each tick | Two copies of the pack are running. Stop one |
 | A cron rule fires at the wrong hour | Its schedule has no zone, so it follows the host's local zone. Add a `CRON_TZ=` prefix |
 
+## Changing rules while the processor runs
+
+Rules change without a restart, either directly (`Processor.ApplyRules`) or through stored rules (`ConfigManager`);
+[examples.md](examples.md) has code and [configuration.md](configuration.md#changing-rules-while-the-processor-runs)
+the full rules of a change. What to know when running it:
+
+- A change is the whole rule set or nothing. A refused one leaves the rules, the cron timer, the status and the
+  active-rules gauge as they were.
+- Work already accepted finishes with the rules it started with: a message being evaluated, an entity update and a
+  cron tick take the live set once. A change does not wait for them.
+- A change touches no `RULE_STATE` record and replays no entity. A rule's cooldown, counts and cron schedule record
+  carry over under its ID through an edit, a removal and a re-add; a removed rule's records stay (see "Reading a
+  record").
+- Nothing runs for the change itself: no exit actions for a removed rule, no recovery, no missed-tick report for a
+  cron rule added while running.
+- The first enabled cron rule applied to a running pack starts the timer. A cron rule whose schedule did not change
+  keeps its place; one whose schedule changed gets a new next tick. A tick that finds the rule's previous tick still
+  queued or running is skipped and counted `inflight_skipped`, across an edit or a removal and re-add too.
+- Once `Stop` has begun, a new rule set is refused.
+
+**Telling whether a change took effect.** `semengine_rule_reloads_total{pack_id,outcome}` goes up by one for each
+attempt: every `ApplyRules` call, and every set the `ConfigManager` builds, including one refused before the processor
+sees it because a stored rule's JSON does not decode. A `SaveRule` or `DeleteRule` that returns nil only says the
+change is stored; it does not say the set was accepted. `semengine_rule_active_rules`, the status and
+`Processor.Rules` show what is live.
+
+**A refused stored change.** The `ConfigManager` logs `Stored rules not applied; the last accepted rule set stays
+active` at Error, with the cause and, when one stored rule is at fault, its name, and the last accepted set keeps
+running. The next change to any stored rule tries the current whole set again, so a still-invalid rule keeps the set
+refused until it is corrected or deleted. A stored rule that is refused at boot fails `Start` instead.
+
+**One pack.** The `ConfigManager` serves exactly one processor, because stored rules live under the one `rules` key
+prefix; a deployment that runs two rule packs cannot reload both from stored rules.
+
+**The first read of stored rules.** `ConfigManager.Start` fails, before applying anything, if a write to the `rules`
+keys ran while the process was starting. The error names two sequence numbers; start the process again to read a fresh
+snapshot. See [config/README.md](../../../config/README.md#key-families).
+
 ## Not available yet
 
 - Changing which entities a pack watches while it runs: the watch is fixed at `Start`.
-- Reloading rules and changing configuration while the processor runs: a change takes effect at the next boot.
+- Changing configuration while the processor runs: ports, the entity watch and the pack's other keys take effect at the
+  next boot. Rules are the exception; see below.

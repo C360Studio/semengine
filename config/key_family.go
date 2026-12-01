@@ -71,6 +71,12 @@ type KeyFamily struct {
 	mu     sync.RWMutex
 	store  *natsclient.KVStore
 	logger *slog.Logger // the binding Manager's, for Names' skipped keys
+
+	// initialDone closes once the family's initial set is settled (endInitial),
+	// initialErr nil when it is complete; settled once, by the first call.
+	initialDone chan struct{}
+	initialOnce sync.Once
+	initialErr  error
 }
 
 // NewKeyFamily builds a family for the keys "<prefix>.<name>".
@@ -92,7 +98,66 @@ func NewKeyFamily(prefix string, handle func(KeyFamilyEntry)) (*KeyFamily, error
 		return nil, errs.WrapInvalid(errs.ErrInvalidConfig, "KeyFamily", "NewKeyFamily",
 			"key family handler cannot be nil")
 	}
-	return &KeyFamily{prefix: prefix, handle: handle}, nil
+	return &KeyFamily{prefix: prefix, handle: handle, initialDone: make(chan struct{})}, nil
+}
+
+// WaitInitial waits until the family's initial set has reached its handler
+// complete and returns nil, or returns why it cannot. Complete means the
+// handler has received every entry up to the watch's end-of-snapshot marker,
+// and the family's last stream sequence, read again then, equals the one
+// read before the watch opened: no family write landed in between, so
+// applying the initial entries in order yields the family's state at that
+// sequence. When the two differ, a write to the family ran while the process
+// started, and WaitInitial returns an error naming both sequences; a restart
+// takes a fresh snapshot. It returns an error too when the watch ends, the
+// second read fails, or the Manager stops before the marker. An empty family
+// completes. The answer is settled once, the first time, for every caller.
+// ctx bounds the wait; a nil ctx is refused.
+//
+// Not covered: messages removed from the bucket's stream outside the KV API
+// (`nats stream purge`, `nats stream rmm`), which change the family without
+// a new sequence.
+func (f *KeyFamily) WaitInitial(ctx context.Context) error {
+	if err := requireContext(ctx, "WaitInitial"); err != nil {
+		return err
+	}
+	select {
+	case <-f.initialDone:
+		// Written before initialDone closed, so the close orders this read.
+		return f.initialErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// endInitial settles the family's initial set with err, nil for complete.
+// Only the first call counts.
+func (f *KeyFamily) endInitial(err error) {
+	f.initialOnce.Do(func() {
+		f.initialErr = err
+		close(f.initialDone)
+	})
+}
+
+// familySequence reads a family's last stream sequence in the configuration
+// bucket's stream, 0 when the family has no message.
+type familySequence func(ctx context.Context, family *KeyFamily) (uint64, error)
+
+// checkInitial settles a family's initial set at its watch's marker: complete
+// when the family's last sequence, read now, is before, the one read before
+// the watch opened.
+func checkInitial(ctx context.Context, family *KeyFamily, before uint64, last familySequence) error {
+	after, err := last(ctx, family)
+	if err != nil {
+		return errs.WrapTransient(err, "KeyFamily", "WaitInitial",
+			fmt.Sprintf("read key family %q's last sequence after its initial entries", family.prefix))
+	}
+	if after != before {
+		return errs.WrapTransient(fmt.Errorf(
+			"key family %q changed while its initial entries were read (its last sequence was %d before the watch opened and %d after its initial entries): a write to it ran while the process started; restart the process to read it again",
+			family.prefix, before, after), "KeyFamily", "WaitInitial", "initial entries")
+	}
+	return nil
 }
 
 // pattern is the watch pattern for the family's single-token members.
@@ -242,22 +307,34 @@ func (f *KeyFamily) Names(ctx context.Context) ([]string, error) {
 
 // processFamily delivers one family's watch to its handler until Stop ends the
 // run context or stops the watch; a watch that ends otherwise is lost
-// (watchEnded). Entries before the watch's nil marker are the
-// snapshot present when it opened.
-func (cm *Manager) processFamily(ctx context.Context, family *KeyFamily, watcher jetstream.KeyWatcher) {
+// (watchEnded). Entries before the watch's nil marker are the snapshot
+// present when it opened. At the marker it settles the family's initial set
+// (checkInitial, before being the family's last sequence read before the
+// watch opened); a watch or run context that ends before the marker settles
+// it with an error.
+func (cm *Manager) processFamily(ctx context.Context, family *KeyFamily, watcher jetstream.KeyWatcher, before uint64,
+	last familySequence,
+) {
 	prefix := family.prefix + "."
 	initial := true
 	for {
 		select {
 		case <-ctx.Done():
+			family.endInitial(errInitialStopped(family))
 			return
 		case entry, ok := <-watcher.Updates():
 			if !ok {
 				cm.watchEnded(ctx, family.prefix)
+				family.endInitial(errs.WrapTransient(fmt.Errorf(
+					"the watch of key family %q ended before its initial entries were complete", family.prefix),
+					"KeyFamily", "WaitInitial", "initial entries"))
 				return
 			}
 			if entry == nil {
-				initial = false
+				if initial {
+					initial = false
+					family.endInitial(checkInitial(ctx, family, before, last))
+				}
 				continue
 			}
 			if ctx.Err() != nil {
@@ -277,4 +354,12 @@ func (cm *Manager) processFamily(ctx context.Context, family *KeyFamily, watcher
 			family.handle(delivered)
 		}
 	}
+}
+
+// errInitialStopped is the initial-set error of a family whose Manager
+// stopped, or whose Start failed, before the family's marker.
+func errInitialStopped(family *KeyFamily) error {
+	return errs.WrapTransient(fmt.Errorf(
+		"the config manager stopped before key family %q's initial entries were complete", family.prefix),
+		"KeyFamily", "WaitInitial", "initial entries")
 }

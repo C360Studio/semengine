@@ -298,6 +298,41 @@ delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits fo
 `Manager` never decodes a family's values. A prefix the `Manager` uses itself (`services`, `components`, `platform`,
 `nats`, `model_registry`, `platform_identity`) is refused by `NewConfigManager`.
 
+#### Waiting for the complete initial set
+
+The `Initial` entries are not proof that the handler has the whole family: a write to the family made while they are
+being delivered can be missing from them. `family.WaitInitial(ctx)` is the complete check. It returns nil once every
+initial entry, deletes included, has reached the handler and no write to the family ran in between, so the handler's
+state is the family's state at one point in time, and later entries continue from it in order. It returns an error
+when:
+
+- a write to the family ran while the process started. The message names two numbers, the family's last stream
+  sequence before the watch opened and the one after its initial entries; they differ. Nothing is wrong with the
+  stored data: restart the process, which takes a fresh snapshot. A program that writes to the family while starting
+  can see this on a share of its boots;
+- the watch ended before the initial entries were complete, the second sequence read failed, or the `Manager` was
+  stopped first;
+- `ctx` ended first (the wait is bounded by the caller's context, and a nil `ctx` is refused).
+
+An empty family completes with nil. The answer is settled once and is the same for every caller. `Start` itself fails
+if the first sequence cannot be read. Call `WaitInitial` after `Start` has been called (a family that was never
+registered, or a `Manager` never started, leaves it waiting until `ctx` ends).
+
+```go
+if err := rules.WaitInitial(ctx); err != nil {
+    return err // do not act on the entries received so far
+}
+```
+
+How far to trust it: the two sequence reads show that no write landed between them, and on this bucket nothing else
+removes a message (it has no age or time-to-live limit; old revisions are pruned only when a write adds a newer one).
+Messages removed from the bucket's stream outside the key-value API, with `nats stream purge` or `nats stream rmm`,
+can change the family without a new sequence, so `WaitInitial` cannot see them. That is an operator act and is not
+covered. The check was measured against nats.go v1.55.0 and the NATS server image the test fixture pins, in 50 of 50
+snapshots of a stable family of 769 members, on an empty family, and under a continuous writer, where every snapshot
+it declared complete equalled the acknowledged writes; about half the snapshots under that writer failed instead. How
+nats.go or nats-server behave at other versions is not promised; a bump of either reruns the measurement.
+
 ## Streams
 
 `NewStreamsManager(client, logger).EnsureStreams(ctx, cfg)` creates the JetStream streams the configuration needs. For

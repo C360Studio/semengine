@@ -331,8 +331,80 @@ action types and a lifecycle manager:
 With no manager, `Load` also refuses a rule whose condition or action `when` reads an `$entity.lifecycle.` field:
 nothing would fill it, so the condition would never hold.
 
+## Changing rules while the processor runs
+
+A running processor takes a new rule set, expression and cron rules alike, without a restart. Only the rules change.
+Ports, the entity watch, `enable_graph_integration`, `pack_id` and the projection contracts are fixed at construction.
+[examples.md](examples.md) has worked code.
+
+- **Directly:** `Processor.Rules` returns a copy of the live definitions in order, disabled ones included, and
+  `Processor.ApplyRules(defs)` makes the list the live set.
+- **Stored:** a `ConfigManager` applies rules stored in the configuration bucket under `rules.<id>`. A stored rule with
+  the ID of a file or inline rule replaces it; a stored rule with a new ID is added after the file and inline rules, in
+  ID order. Nothing is written at boot, so deleting a stored rule brings the file or inline rule back, or removes a
+  stored-only one. `SaveRule`, `DeleteRule`, `GetRule` and `ListRules` read and change that stored set.
+
+### What a change does
+
+- **The whole set or nothing.** A set is checked as construction checks the pack: every rule goes through `Load`
+  (disabled ones too), and the list is refused if it has an ID twice. A refusal names the rule and its source, such as
+  `apply[2]` for a direct call or `rules.<id>` for a stored rule. The live set, the cron timer and the status stay as
+  they were.
+- **What is refused beyond that.** An enabled entity rule when the processor has no entity input; an enabled message
+  rule when it has no message input; and a `reconcile_predicates` action the pack's projection contracts, fixed at
+  construction, do not cover. Contracts are not derived again, and removing the last rule that used one does not
+  remove it., and an action built as a Go literal instead of by decoding JSON.
+- **Work in flight keeps its rules.** A message's evaluation, an entity update and a cron tick each take the live set
+  once, when the processor accepts them, and finish with it. A change never makes one delivery run actions from two
+  sets, and it does not wait for work in progress.
+- **From the next delivery on.** A rule added or enabled is evaluated from then on. Entities already stored are not
+  replayed for it, so an entity rule first sees an entity when it changes.
+- **Records are kept by rule ID.** A change reads, writes and deletes no record in `RULE_STATE`. A rule's cooldown,
+  count and cron schedule record are used again under its ID after an edit, a removal or a re-add. An action's firing
+  cap is kept under the action's `id` or, without one, a hash of the rule ID, type and body, so an edited action with
+  no `id` starts a new count and an unedited one keeps its count.
+- **Nothing runs because of the change.** It fires no exit actions for a removed rule, runs no recovery and sends no
+  missed-tick report.
+- **Cron.** The first enabled cron rule applied to a running processor starts the timer, even if it started with none.
+  A rule whose schedule is unchanged keeps its timer entry and next tick; one added or with a new schedule gets a new
+  entry; a removed one's next-tick series (`semengine_rule_cron_next_tick_timestamp_seconds`) is removed. While a tick
+  of a rule ID is queued or running, another tick of that ID is skipped, including across an edit or a removal and
+  re-add of the rule.
+- **Before `Start` and after `Stop`.** `ApplyRules` before `Start` sets the rules the processor starts with. Once `Stop`
+  has begun it refuses a new set.
+
+### Seeing the result
+
+- `semengine_rule_reloads_total{pack_id,outcome}` counts each attempted activation once, `outcome` `applied` or
+  `refused`: every `ApplyRules` call, and every candidate the `ConfigManager` builds, including one it refuses before
+  the processor sees it because a stored value does not decode. Saving, deleting and the arrival of a change are not
+  activations.
+- `semengine_rule_active_rules` and the debug status (`rules_loaded`, `rules_enabled`) follow the live set. They change
+  only when a set is accepted.
+- A set the `ConfigManager` refuses is logged at Error, naming the cause and the stored rule at fault, and the last
+  accepted set stays active. The next stored change tries the whole current set again.
+- `SaveRule` returning nil says the rule is stored, not that the processor now runs it. The metric, the log or
+  `Rules` tell the outcome. There is no per-change receipt.
+
+### Starting with stored rules
+
+`ConfigManager.Start(ctx, processors)` takes exactly one processor and refuses any other number, naming the packs: one
+pack per deployment reloads from stored rules, because every stored rule lives under the one `rules` key prefix. It
+waits for the stored rules to be read completely, builds the starting set and applies it before the processor starts. A
+stored rule that does not decode, whose `id` is not its member name, or that makes the set refused fails `Start` naming
+the cause, so a bad stored rule stops a boot as a bad file rule does. The key family it uses and the order of the boot
+calls are in [docs/boot.md](../../../docs/boot.md#the-steps); the wait that guarantees a complete first set, and the
+startup error a rules write made at the same moment causes, are in
+[config/README.md](../../../config/README.md#key-families).
+
+### The product side is pending
+
+semboids is to move its rule-control binding and pair toggle to `Rules` and `ApplyRules`, and semteams is to change how
+it finds its target processor and orders its boot. Neither move has been qualified, so a product's behaviour today
+does not yet follow this section.
+
 ## Not available yet
 
 These are not accepted, and a configuration naming one is refused:
 
-- Reloading rules while the processor runs, and any runtime configuration.
+- Any runtime configuration: changing a port, the entity watch or the pack's other keys while the processor runs.

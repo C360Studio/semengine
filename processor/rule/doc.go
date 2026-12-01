@@ -67,7 +67,7 @@
 // # Firing and state
 //
 // A loaded rule fires through the package's unexported evaluation, which an
-// input of the rule processor calls; none exists yet. It reads the rule's stored record for the key (an
+// input of the rule processor calls. It reads the rule's stored record for the key (an
 // entity ID, or a message's key), decides from the match and the record
 // whether the rule entered, exited or kept matching, runs the list that
 // selects, and saves the record once, after the actions. The cooldown,
@@ -134,4 +134,20 @@
 // Start the processor reports, and never runs, the ticks that fell while it
 // was stopped. Run one copy of a pack that holds cron rules.
 // docs/configuration.md and docs/operations.md describe both.
+//
+// # Changing rules while it runs
+//
+// Processor.Rules returns a copy of the live rule set, and
+// Processor.ApplyRules replaces it, before Start or while the processor runs,
+// checking the whole list as construction does and either making it the live
+// set or changing nothing. Work already accepted finishes with the rules it
+// started with, and a change reads and writes no record. The first enabled
+// cron rule applied to a running processor starts the timer.
+// semengine_rule_reloads_total counts each attempt as applied or refused.
+//
+// A ConfigManager applies the rules stored in the configuration bucket under
+// "rules.<id>" to one processor: register its KeyFamily with the
+// configuration manager, call its Start after the configuration manager's and
+// before the processor's, and stop it before the processor.
+// docs/examples.md shows both.
 package rule

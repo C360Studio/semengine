@@ -87,7 +87,8 @@ type entityInput struct {
 
 // entityJob is one entry's work on its key's lane: the key, the delivered
 // revision, whether it is a delete, whether it is the key's admitted
-// recovery, and the enabled entity rules its key matches, in load order.
+// recovery, and the live set's enabled entity rules its key matches, in order,
+// read when the job is made.
 type entityJob struct {
 	key       string
 	revision  uint64
@@ -379,7 +380,7 @@ func (in *entityInput) applyDelete(ctx context.Context, job entityJob) {
 	}
 }
 
-// evaluate evaluates each of the job's rules for ev, in load order. A rule
+// evaluate evaluates each of the job's rules for ev, in order. A rule
 // whose evaluation failed transiently before any action is evaluated again
 // alone, on the same ev, up to entityAttempts times; no retry waits once the
 // processor has stopped taking input, and stopped then says so. A rule that

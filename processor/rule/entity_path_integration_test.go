@@ -686,6 +686,83 @@ func TestEntityMetrics(t *testing.T) {
 	assert.Equal(t, map[string]float64{testPackID: 2}, gathered(t, rig.metrics, "semengine_rule_entity_updates_total", "pack_id"))
 }
 
+// Requirement: rule-processor/"The entity path is counted". Each failure on the entity path is
+// counted under its reason in the entity failures counter, with one Error line naming the rule
+// and the entity: a record another writer saved during the action (conflict), a record the
+// store cannot take after the action ran (save), a deleted entity whose records cannot be
+// deleted (save, naming no rule), and a notification the rule_events port cannot send.
+func TestEntityFailuresCounted(t *testing.T) {
+	id := drone("001")
+
+	t.Run("conflict", func(t *testing.T) {
+		rig := newEntityRig(t)
+		other := rig.states(t)
+		rig.script.on("conflict", func(ctx context.Context) error {
+			// Another writer saves the record while the action runs.
+			return other.save(ctx, MatchState{RuleID: "acted", EntityKey: id}, 0)
+		})
+		rig.start(t, entityLevelRule("acted", testEntityPattern, map[string]string{"on_enter": "conflict"}))
+		rig.awaitIndexed(t, rig.put(t, id, 3))
+
+		assert.Equal(t, map[string]float64{reasonConflict: 1}, entityFailuresCounted(rig.p))
+		requireOneError(t, rig.log, reasonConflict, "acted", id)
+		assert.Equal(t, []actionRun{{"conflict", id}}, rig.script.recorded())
+	})
+
+	t.Run("save", func(t *testing.T) {
+		rig := newEntityRig(t)
+		rig.script.on("drop", func(ctx context.Context) error {
+			// The record's bucket goes away while the action runs.
+			return rig.js.DeleteKeyValue(ctx, graph.BucketRuleState)
+		})
+		rig.start(t, entityLevelRule("acted", testEntityPattern, map[string]string{"on_enter": "drop"}))
+		rig.awaitIndexed(t, rig.put(t, id, 3))
+
+		assert.Equal(t, map[string]float64{reasonSave: 1}, entityFailuresCounted(rig.p))
+		requireOneError(t, rig.log, reasonSave, "acted", id)
+		assert.Equal(t, []actionRun{{"drop", id}}, rig.script.recorded())
+	})
+
+	t.Run("a deleted entity's records cannot be deleted", func(t *testing.T) {
+		rig := newEntityRig(t)
+		rig.script.on("drop", func(ctx context.Context) error {
+			return rig.js.DeleteKeyValue(ctx, graph.BucketRuleState)
+		})
+		rig.start(t, entityLevelRule("acted", testEntityPattern, map[string]string{"on_enter": "enter", "on_exit": "drop"}))
+		rig.awaitIndexed(t, rig.put(t, id, 3))
+		rig.awaitIndexed(t, rig.del(t, id))
+
+		// The exit's save fails, and so does the deletion of the entity's records that follows.
+		assert.Equal(t, map[string]float64{reasonSave: 2}, entityFailuresCounted(rig.p))
+		lines := rig.log.declared(t)
+		require.Len(t, lines, 2, "%+v", lines)
+		assert.Equal(t, []string{"", "acted"}, []string{lines[0].RuleID, lines[1].RuleID},
+			"the deletion's line names no rule, the exit's names its rule")
+		for _, line := range lines {
+			assert.Equal(t, reasonSave, line.Reason)
+			assert.Equal(t, id, line.Key)
+		}
+		assert.Equal(t, []actionRun{{"enter", id}, {"drop", id}}, rig.script.recorded())
+	})
+
+	t.Run("notification", func(t *testing.T) {
+		rig := newEntityRig(t)
+		// The rule_events port is a stream port whose stream does not exist, so its send fails.
+		rig.build(t, nil, map[string]any{"ports": map[string]any{
+			"inputs": []any{entityPort("entities", nil)},
+			"outputs": []any{map[string]any{"name": "rule_events", "config": map[string]any{
+				"kind": "jetstream", "stream_name": "RULE_EVENTS", "subjects": []string{"rule.events.entity"}}}},
+		}}, entityLevelRule("acted", testEntityPattern, map[string]string{"on_enter": "acted"}))
+		require.NoError(t, rig.p.Start(t.Context()))
+		rig.awaitIndexed(t, rig.put(t, id, 3))
+
+		assert.Equal(t, map[string]float64{reasonNotification: 1}, entityFailuresCounted(rig.p))
+		assert.Zero(t, failures(rig.p, reasonNotification), "an entity firing's notification is not a message failure")
+		requireOneError(t, rig.log, reasonNotification, "acted", id)
+		assert.Equal(t, []actionRun{{"acted", id}}, rig.script.recorded())
+	})
+}
+
 // Requirement: rule-processor/"Interrupted work stops the processor's input", scenario "The
 // entity input stops too". Once an interrupted jetstream delivery has stopped the processor's
 // input, the entity watch leaves the stream, and an entity written after it runs no rule.

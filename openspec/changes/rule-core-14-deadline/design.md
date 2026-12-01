@@ -37,8 +37,9 @@ and the `nats:2.15.0-alpine` image. Both are still the versions `go.mod` and the
 
 Goal: an entity rule runs `on_deadline` once when its condition has held for an entity for `deadline` of wall-clock
 time since the recorded entry. Leaving the condition early cancels the firing, and entering again starts a fresh one.
-A restart neither loses a pending deadline nor fires a stale one. Non-goals: deadlines on message or cron rules;
-repeating deadlines; cancelling by deleting timers; semboids' tick-counted linger, which stays in semboids.
+Restart preserves a pending deadline while its schedule or fired message remains available (Risks). Non-goals:
+deadlines on message or cron rules; repeating deadlines; cancelling by deleting timers; semboids' tick-counted
+linger, which stays in semboids.
 
 ## Decisions
 
@@ -50,54 +51,73 @@ the action lists (`apply.go:195`, `:230`, `definition.go:125`, `evaluation.go:26
 `projection_contracts.go:136`) gain the list. *Rejected:* allowing cooldown and every-N. A held entry saves no new
 record, so the deadline would count from some later write, a rule nobody could state simply.
 
-**D2. One field: the pending due time.** `MatchState` gains `DeadlineDue time.Time` (`deadline_due`, omitted when
-zero). A recorded entry of a deadline rule sets it to `now + deadline`. A while-true match and a recovery keep it, an
-exit clears it, and running `on_deadline` clears it. A firing is current only when it names this exact due time and
-the record matches. *Rejected:* the target shape's "deadline fired" flag beside `Iteration` or `TransitionAt`. Those
-two fields move on recovery (Context), and the flag answers only one of the two questions the due time answers.
+**D2 and D3. The pending deadline and arming** (judge ruling, PR #828 comment 7329936262):
 
-**D3. Arming.** When an evaluation records an entry of a deadline rule, the processor publishes one schedule before
-`on_enter` runs. It goes to `rule-deadline.<pack>.arm.<rule>.<entity>`, targets `rule-deadline.<pack>.due.<rule>.<entity>`,
-and falls due at `DeadlineDue` rounded up to the next whole second (never early, probe §2). The body is
-`{"rule_id","entity_id","due"}`. That is a fixed private format, not a polymorphic payload, so it needs no
-`BaseMessage`. The subject is checked with the KV key validator before the publish. A failed publish is a transient
-failure before any action. Nothing runs and nothing is saved, the entity path retries it as it does any such failure
-(`entity_input.go:388-406`), and the next write enters again. A retry reuses the evaluation's time, so it publishes
-the same due time, which replaces the earlier schedule (§3). An exit sends nothing. *Rejected:* arming after the save,
-where a failed publish would lose the deadline with the entry already recorded; and purging on exit, which the ruling
-excludes.
+> Store one optional pending deadline in the match record, containing the entering entity revision and the unrounded
+> due time. Include both in the scheduled body. On entry, publish the schedule before running any entry action. Round
+> up only the time sent to the server. While-true and recovery preserve the pending pair. Exit and a completed deadline
+> clear it. A firing must match both stored values. A missing pending value, including in an older record, means there
+> is nothing to fire. Add a named history in which re-entry has the same due time as the prior entry. Deliver the prior
+> firing first and verify that it leaves the new entry pending.
 
-**D4. Stream and consumer.** At `Start`, a pack with an entity input ensures `RULE_DEADLINES` and binds its consumer.
-The stream is shared by every pack on the server: subjects `rule-deadline.>`, file storage, limits retention,
-`AllowMsgSchedules`, `MaxMsgsPerSubject: 1`, `MaxAge` 744 h (the longest deadline plus a day), `MaxBytes` 1 GiB,
-and discard-old (discard-new is refused, §4). The first token is not `rule`, so a stream that an operator derives
-from a `rule.*` output (`config/streams.go:64`) cannot overlap it. Each `arm` and `due` subject holds one message,
-so the stream holds at most two messages per rule and entity. The consumer is durable, named `rule-<pack>-deadline`,
-filtered on `rule-deadline.<pack>.due.>`. It delivers all, so firings stored while the pack was down are read. It acks
-explicitly with the default ack wait and heartbeat, has no delivery limit, and is bound in `input.go` through the same
-heartbeat delivery and live-delivery cap. *Rejected:* binding only while the live set holds a deadline rule. `ApplyRules`
-has no context for the I/O, and a hot-added deadline rule would have no reader.
+`MatchState` gains `PendingDeadline` (`pending_deadline`, omitted when absent): the entering entity revision and the
+due time, `now + deadline`. The schedule goes to `rule-deadline.<pack>.arm.<rule>.<entity>`, targets
+`rule-deadline.<pack>.due.<rule>.<entity>`, and is sent to the server rounded up to the next whole second (never
+early, probe §2). The body is `{"rule_id","entity_id","entity_revision","due"}`, a fixed private format, not a
+polymorphic payload, so it needs no `BaseMessage`. The subject is checked with the KV key validator before the
+publish. A failed publish is a transient failure before any action: nothing runs and nothing is saved, the entity path
+retries it as it does any such failure (`entity_input.go:388-406`), and the next write enters again. A retry reuses the
+evaluation's time and revision, so it publishes the same pair, which replaces the earlier schedule (§3). An exit sends
+nothing. *Rejected:* the due time alone (two entries can share one: enter at 12:00 with 10 minutes, exit, shorten the
+deadline to 5 minutes and re-enter at 12:05); `Iteration` or `TransitionAt`, which recovery moves (Context); arming
+after the save, where a failed publish would lose the deadline with the entry already recorded; and purging on exit,
+which the ruling excludes.
 
-**D5. A firing.** It is decoded (a body that does not decode is terminated and declared) and runs on its entity's lane:
+**D4. Stream and consumer** (judge ruling, PR #828 comment 7329936262):
 
-1. It is stale (acked, counted) when its rule is absent, disabled, has no deadline, or no longer matches the entity
-   ID; when the entity or the record is gone; or when the record is not matching or its `DeadlineDue` differs.
-2. When the entity's current revision is above the record's `SourceRevision`, the record may predate an exit that the
-   entity path has not yet evaluated, as after a restart. The firing then waits: a transient failure before any
-   action, delivered again after 5 s (`input.go:31`).
-3. Otherwise it fires (D6).
+> Start the deadline input for each pack with an entity input. Verify that the live stream supports the declared
+> subjects, scheduling and retention settings before accepting work. Fail Start with the conflicting setting if an
+> existing stream cannot meet that contract. Starting without deadline rules, then applying the first one and
+> observing its firing on a later entry, proves the reason for the binding.
 
-With cooldown and every-N refused (D1), every evaluation of a deadline rule that is not a replay saves its revision
-(`evaluation.go:146-171`), so a firing waits only until the entity path has evaluated the entity's current revision.
-*Rejected:* evaluating the rule from the firing. That would be a second entry point into entity evaluation, and a
-firing that ran before the restart replay would run `while_true` where the replay runs recovery.
+`EnsureStream` returns a stream that already exists without applying the requested configuration
+(`natsclient/stream.go:174-182`), so `Start` reads the live stream's configuration and checks it. The declared
+stream is shared by every pack on the server: subjects `rule-deadline.>`, file storage, limits retention,
+`AllowMsgSchedules`, `MaxMsgsPerSubject: 1`, `MaxAge` 744 h, `MaxBytes` 1 GiB, and discard-old (discard-new is
+refused, §4). The first token is not `rule`, so a stream that an operator derives from a `rule.*` output
+(`config/streams.go:64`) cannot overlap it. Each `arm` and `due` subject holds one message, so the stream holds at
+most two messages per rule and entity. The consumer is durable, named `rule-<pack>-deadline`, filtered on
+`rule-deadline.<pack>.due.>`. It delivers all, so firings stored while the pack was down are read. It acks explicitly
+with the default ack wait and heartbeat, has no delivery limit, and is bound in `input.go` through the same heartbeat
+delivery and live-delivery cap. *Rejected:* binding only while the live set holds a deadline rule. That would add
+broker I/O and rollback to every rule-set switch, and `ApplyRules` has no context for it.
+
+**D5. A firing** (judge ruling, PR #828 comment 7329936262). A body that does not decode is terminated and declared.
+The decoded firing runs on its entity's lane:
+
+> Decide from one selected rule per delivery. A confirmed absent entity or record, an ineligible rule, a nonmatching
+> record or a different pending pair settles stale. A failed read follows normal error settlement. For an otherwise
+> current firing whose entity revision is ahead of the record, run no action, count waiting, and return delayed
+> redelivery using the existing five-second delay. Release the lane immediately. Each delivery checks again. An
+> evaluation that keeps failing can leave the firing waiting until retention removes it. Prove both orders with a
+> newer entity revision: a still-matching write lets redelivery fire once after catch-up, and an observed exit makes
+> it stale. Assert a wait before catch-up. Inject the old firing when testing stale settlement after re-entry, since
+> replacing a schedule can prevent the old firing from being delivered at all.
+
+An ineligible rule is one that is absent, disabled, has no deadline, or no longer matches the entity ID. "Ahead of
+the record" means the entity's current revision is above the record's `SourceRevision`. The delay is
+`transientRetryDelay` (`input.go:31`). With cooldown and every-N refused (D1), every evaluation of a deadline rule that
+is not a replay saves its revision (`evaluation.go:146-171`), so the wait ends once the entity path has evaluated the
+entity's current revision. A current firing that is not ahead fires (D6). *Rejected:* evaluating the rule from the
+firing. That would be a second entry point into entity evaluation, and a firing that ran before the restart replay
+would run `while_true` where the replay runs recovery.
 
 **D6. Running `on_deadline`.** A new kind, `fireDeadline`, gets the exit's gates: no cooldown, no every-N, no
 `FiredAt` stamp, with caps and `when` applied (`fire.go:117-130`). The handlers get the entity as read and the record
-as state. The record is saved with `DeadlineDue` cleared, behind the revision check, after the actions (ADR-111
+as state. The record is saved with the pending deadline cleared, behind the revision check, after the actions (ADR-111
 Decision 4). The firing is settled by `decide` and announced like any firing (`message_path.go:160`). A second copy of
-a firing finds the due time cleared and is stale. A crash after the actions and before the save runs them again
-(at least once, as for every list).
+a firing finds no pending deadline and is stale. A crash after the actions and before the save runs them again (at
+least once, as for every list).
 
 **D7. Hot reload.** A firing reads the live set when it runs. A removed, disabled or deadline-free rule makes it stale.
 An edited deadline length leaves pending timers due at their old time. Adding a deadline to a rule arms only later
@@ -113,28 +133,42 @@ but not logged, because it is the normal way a deadline is cancelled.
 
 ## Risks / Trade-offs
 
-- A stream eviction (age or size) drops a pending timer silently (§4). The bounds are set far above need, and this is
-  documented.
-- The processor and the server compare wall clocks. A clock skew shifts the firing, and this is not promised.
-- A server down for more than a day across a due time may expire the timer before it fires. This was not probed and is
-  documented.
-- A firing for a damaged entity, or one whose evaluation keeps failing, waits until a later write is evaluated. It is
-  counted as `waiting`.
+Retention and clocks (judge ruling, PR #828 comment 7329936262):
+
+> Restart preserves a pending deadline while its schedule or fired message remains available. The 744-hour age limit
+> exceeds the longest configured wait by 24 hours. That difference is headroom for a 720-hour timer, not an outage
+> threshold. Age and size bounds limit what can be recovered. The 1 GiB limit is shared across packs. The integration
+> test checks the live settings and observes a short schedule firing within retention. We promise no recovery after
+> expiry, no precise expiry-versus-fire ordering on a long restart, and no cross-clock timing bound. Whole-second
+> rounding avoids truncating the requested instant on aligned clocks.
+
+- A firing for a damaged entity, or one whose evaluation keeps failing, waits until a later write is evaluated or
+  retention removes it (D5). It is counted as `waiting`.
 - `AllowMsgSchedules` cannot be turned off once set (§4, *source*). The stream is new, so nothing existing changes.
 
 ## Testing
 
 Generated check: rapid histories of matching and non-matching writes, recoveries, firings and duplicate firings,
 driven through the record step and the firing decision against a reference model of the ruling. A firing runs
-`on_deadline` exactly when the latest recorded entry's due time matches, no exit has been recorded since, and that
-entry has not fired. Named witnesses run first. Integration tests run against a real server: arm then fire; exit then
-a stale drop; re-entry fires once at the new due time; an injected duplicate is dropped; a restart with an exit made
-while the pack was down fires nothing; a restart with no change fires once; a failed arm runs no `on_enter`; the
-stream's configuration. `Load` tests cover every D1 refusal.
+`on_deadline` exactly when it matches both values of the pending pair and the record matches. Named witnesses run
+first, among them the same-due-time re-entry: the prior entry's firing, delivered first, leaves the new entry pending.
+Integration tests run against a real server:
+
+- arm then fire; an injected duplicate is dropped; a failed arm runs no `on_enter`;
+- re-entry: the old firing is injected and settles stale, and the new entry fires once at its due time;
+- catch-up with a newer entity revision: a wait is asserted before catch-up, then a still-matching write lets the
+  redelivery fire once, and an observed exit makes it stale;
+- a restart with an exit made while the pack was down fires nothing, and a restart with no change fires once;
+- the live stream's settings are checked, a short schedule fires within retention, and `Start` fails naming the
+  setting when an existing stream conflicts;
+- a pack started with no deadline rules applies its first one, and a later entry fires.
+
+`Load` tests cover every D1 refusal.
 
 ## Migration Plan
 
-New fields and a new stream, with nothing to migrate. semteams adds its rule when it adopts this release.
+New fields and a new stream, with nothing to migrate: a record with no pending deadline has nothing to fire.
+semteams adds its rule when it adopts this release.
 
 ## Open Questions
 

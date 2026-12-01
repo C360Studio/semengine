@@ -4,9 +4,10 @@
 
 ### Requirement: An entry arms its deadline before its actions
 
-When a rule with a deadline records an entity's entry, the processor SHALL arm one timer that falls due at the
-record's `DeadlineDue`, never earlier, before any `on_enter` action runs. A failed arm SHALL run no action and save
-nothing, as a transient failure. No timer SHALL be deleted to cancel a deadline.
+When a rule with a deadline records an entity's entry, the processor SHALL publish one schedule whose body carries the
+entering entity revision and the unrounded due time, before any entry action runs. Only the time sent to the server
+SHALL be rounded up to a whole second. A failed publish SHALL run no action and save nothing, as a transient failure.
+No timer SHALL be deleted to cancel a deadline.
 
 #### Scenario: A failed arm
 
@@ -16,22 +17,29 @@ nothing, as a transient failure. No timer SHALL be deleted to cancel a deadline.
 
 ### Requirement: A deadline runs once while the entry still holds
 
-When a timer fires, the processor SHALL run the rule's `on_deadline` list only if the stored record matches and holds
-that firing's due time, and SHALL then save the record with `DeadlineDue` cleared. Every other firing SHALL run
-nothing and be counted as stale.
+When a timer fires, the processor SHALL run the rule's `on_deadline` list only if the stored record matches and its
+pending deadline matches both the firing's entity revision and its due time. It SHALL then save the record with the
+pending deadline cleared. Every other firing SHALL run nothing and be counted as stale.
 
 #### Scenario: The condition holds
 
 - **WHEN** an entity enters a rule with `deadline` `1s` and still matches when the timer fires
-- **THEN** `on_deadline` runs once and the record's `DeadlineDue` is zero
+- **THEN** `on_deadline` runs once and the record has no pending deadline
 - **AND** the test that verifies this is `TestDeadlineFires`
 
 #### Scenario: Leaving cancels and entering again starts fresh
 
-- **WHEN** the entity exits before the due time and enters again
-- **THEN** the first firing runs nothing and is counted stale, and `on_deadline` runs once, at the second entry's due
-  time
+- **WHEN** the entity exits before the due time and enters again, and the first entry's firing is injected
+- **THEN** the injected firing runs nothing and is counted stale, and `on_deadline` runs once, at the second entry's
+  due time
 - **AND** the test that verifies this is `TestDeadlineReentry`
+
+#### Scenario: Re-entry with the same due time
+
+- **WHEN** an entity re-enters with a due time equal to its prior entry's, and the prior entry's firing is delivered
+  first
+- **THEN** that firing runs nothing and the new entry stays pending
+- **AND** the test that verifies this is `TestDeadlineHistories`
 
 #### Scenario: A second copy of a firing
 
@@ -42,8 +50,8 @@ nothing and be counted as stale.
 #### Scenario: Histories against a reference model
 
 - **WHEN** generated histories of writes, recoveries, firings and duplicate firings run
-- **THEN** `on_deadline` runs exactly when the reference model says the latest entry's deadline is due, unexited and
-  unfired
+- **THEN** `on_deadline` runs exactly when the reference model says the firing matches both values of the pending pair
+  and the record matches
 - **AND** the test that verifies this is `TestDeadlineHistories`
 
 ### Requirement: The deadline list has the exit's gates

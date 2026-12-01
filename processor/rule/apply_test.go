@@ -488,3 +488,43 @@ func TestApplyCronReplaceWhileHeld(t *testing.T) {
 		require.NoError(t, p.cleanup(t.Context()))
 	})
 }
+
+// guardedActionRule is a message rule whose one action has every core field
+// set: a type, a guard, a cap key and a cap.
+func guardedActionRule(id string) string {
+	return fmt.Sprintf(`{"id": %q, "type": "expression",
+	  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
+	  "on_enter": [{"type": "publish", "subject": "alerts.raised", "id": "k", "max_iterations": 2,
+	    "when": [{"field": "$message.level", "operator": "gt", "value": 4}]}]}`, id)
+}
+
+// actionEdits are edits to an action's core fields that leave its body as it
+// was, by the field's key.
+var actionEdits = []struct {
+	key  string
+	edit func(*Action)
+}{
+	{"type", func(a *Action) { a.Type = "no_such_action" }},
+	{"when", func(a *Action) { a.When[0].Value = 9 }},
+	{"id", func(a *Action) { a.ID = "other" }},
+	{"max_iterations", func(a *Action) { limit := 7; a.MaxIterations = &limit }},
+}
+
+// Requirement: rule-processor/"A rule set is applied whole or not at all": a
+// rule Load refuses is refused. An action whose type, guard, cap key or cap
+// was changed without its body says two things; ApplyRules refuses it, naming
+// the rule and the key, counts one refused activation and changes nothing.
+func TestApplyRulesRefusesAnEditedAction(t *testing.T) {
+	for _, c := range actionEdits {
+		t.Run(c.key, func(t *testing.T) {
+			p := applyPack(t, guardedActionRule("a"))
+			before := encoded(t, p.Rules())
+			defs := p.Rules()
+			c.edit(&defs[0].OnEnter[0])
+			requireRefusedNaming(t, p.ApplyRules(defs), `rule "a"`, c.key)
+			assert.Equal(t, before, encoded(t, p.Rules()))
+			assert.Equal(t, 1.0, reloads(p, reloadRefused))
+			assert.Zero(t, reloads(p, reloadApplied))
+		})
+	}
+}

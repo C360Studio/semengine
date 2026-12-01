@@ -208,33 +208,42 @@ func TestConfigManagerInvalidMemberRetried(t *testing.T) {
 	awaitReloads(t, p, reloadRefused, 3)
 	assert.Equal(t, []string{"a"}, liveIDs(p), "the last accepted set stays active")
 	assert.Equal(t, before, reloads(p, reloadApplied))
-	refusal := lastError(t, rig.log)
-	assert.Contains(t, refusal, "rules.q", "the refusal names the member still invalid")
-	assert.NotContains(t, refusal, "rules.p")
+	// The worker logs a refusal after counting it, so the third refusal's
+	// line is awaited itself: the first two name rules.p, the third rules.q.
+	refusals := awaitRefusals(t, rig.log, 3)
+	assert.Contains(t, refusals[2], "rules.q", "the refusal names the member still invalid")
+	assert.NotContains(t, refusals[2], "rules.p")
 
 	require.NoError(t, family.Put(t.Context(), "q", []byte(scriptRule("q", "q", ""))))
 	awaitLabels(t, p, "a", "p", "q")
 }
 
-// lastError is the last Error line the process logger wrote.
-func lastError(t *testing.T, log *lockedLog) string {
+// awaitRefusals waits until the process logger has written n of the config
+// manager's refusal lines, and returns them in order.
+func awaitRefusals(t *testing.T, log *lockedLog, n int) []string {
 	t.Helper()
-	log.mu.Lock()
-	text := log.buf.String()
-	log.mu.Unlock()
-	var last string
-	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
-		if strings.Contains(line, `"level":"ERROR"`) {
-			last = line
+	read := func(context.Context) ([]string, error) {
+		log.mu.Lock()
+		text := log.buf.String()
+		log.mu.Unlock()
+		var lines []string
+		for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
+			if strings.Contains(line, "Stored rules not applied") {
+				lines = append(lines, line)
+			}
 		}
+		return lines, nil
 	}
-	require.NotEmpty(t, last, "an Error line was logged")
-	return last
+	lines, err := probe.Await(t.Context(), read, func(lines []string) bool { return len(lines) >= n })
+	require.NoError(t, err)
+	require.Len(t, lines, n)
+	return lines
 }
 
 // Requirement: rule-config/"Writes validate the submitted rule", scenario "A
 // rule the processor would refuse". SaveRule refuses before Start, refuses a
-// rule with an unknown action type and an id other than its rule's ID,
+// rule with an unknown action type, an action whose type, guard, cap key or
+// cap was changed without its body, and an id other than its rule's ID,
 // naming the rule and writing nothing; a saved rule reads back equal through
 // GetRule and ListRules once the watch has delivered it, beside the file rule.
 func TestSaveRuleChecksTheDefinition(t *testing.T) {
@@ -256,6 +265,16 @@ func TestSaveRuleChecksTheDefinition(t *testing.T) {
 	require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "a refused rule is not written")
 	_, err = m.KeyFamily().Get(t.Context(), "other")
 	require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "a refused rule is not written")
+	applied, refused := reloads(p, reloadApplied), reloads(p, reloadRefused)
+	for _, c := range actionEdits {
+		edited := decoded(t, guardedActionRule("g"))[0]
+		c.edit(&edited.OnEnter[0])
+		requireRefusal(t, m.SaveRule(t.Context(), "g", edited), `rule "g"`, c.key)
+		_, err = m.KeyFamily().Get(t.Context(), "g")
+		require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "an edited action's rule is not written (%s)", c.key)
+	}
+	assert.Equal(t, applied, reloads(p, reloadApplied), "a refused save counts no activation")
+	assert.Equal(t, refused, reloads(p, reloadRefused), "a refused save counts no activation")
 
 	require.NoError(t, m.SaveRule(t.Context(), "x", saved))
 	got, err := probe.Await(t.Context(), func(ctx context.Context) (*Definition, error) {

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
+	"slices"
 	"time"
 
 	"github.com/c360studio/semengine/pkg/errs"
@@ -184,13 +186,62 @@ func (p *Processor) closeRules() {
 	p.applyMu.Unlock()
 }
 
-// copyDefinition is def copied through its JSON form, as source.
+// copyDefinition is def copied through its JSON form, as source. An action's
+// JSON form is its body alone, so an action whose type, guard, cap key or cap
+// says other than its body is refused first, naming the rule, the action and
+// the key, rather than having the change dropped.
 func copyDefinition(def Definition, source string) (Definition, error) {
-	data, err := json.Marshal(def)
-	if err != nil {
+	refuse := func(err error) (Definition, error) {
 		return Definition{}, errs.Classified(errs.ErrorInvalid, fmt.Errorf("rule %q (source %s): %w", def.ID, source, err))
 	}
+	for list, actions := range [][]Action{def.OnEnter, def.OnExit, def.WhileTrue, def.OnRecovery, def.Actions} {
+		for position, a := range actions {
+			if key := actionDisagrees(a); key != "" {
+				return refuse(fmt.Errorf("%s[%d]: its %q differs from its body: change an action by changing its JSON "+
+					"and decoding it", actionListOrder[list], position, key))
+			}
+		}
+	}
+	data, err := json.Marshal(def)
+	if err != nil {
+		return refuse(err)
+	}
 	return DecodeDefinition(data, source)
+}
+
+// actionDisagrees returns the key of the first core field of a that differs
+// from what its body says, or "" when they agree. An action with no body, or
+// a body that does not decode, is left to json.Marshal and DecodeDefinition
+// to refuse.
+func actionDisagrees(a Action) string {
+	if len(a.Body) == 0 {
+		return ""
+	}
+	body, err := decodeAction(a.Body)
+	if err != nil {
+		return ""
+	}
+	switch {
+	case a.Type != body.Type:
+		return "type"
+	case !sameConditions(a.When, body.When):
+		return "when"
+	case a.ID != body.ID:
+		return "id"
+	case (a.MaxIterations == nil) != (body.MaxIterations == nil) ||
+		a.MaxIterations != nil && *a.MaxIterations != *body.MaxIterations:
+		return "max_iterations"
+	}
+	return ""
+}
+
+// sameConditions says whether a and b say the same conditions, field by
+// field, the compiled form aside.
+func sameConditions(a, b []expression.ConditionExpression) bool {
+	return slices.EqualFunc(a, b, func(x, y expression.ConditionExpression) bool {
+		return x.Field == y.Field && x.Operator == y.Operator && x.Required == y.Required &&
+			reflect.DeepEqual(x.Value, y.Value) && reflect.DeepEqual(x.From, y.From)
+	})
 }
 
 // cloneDefinition is a deep copy of def, a decoded definition, whose

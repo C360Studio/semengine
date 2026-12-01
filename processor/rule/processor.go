@@ -435,8 +435,9 @@ func (p *Processor) start(ctx context.Context) error {
 	return nil
 }
 
-// Stop is component.Lifecycle's Stop. It first stops the cron timer, so it
-// admits no tick, then stops the entity input's watch and joins its
+// Stop is component.Lifecycle's Stop. Any Stop with a non-nil ctx, one
+// before Start included, first refuses every later ApplyRules. It then stops
+// the cron timer, so it admits no tick, then stops the entity input's watch and joins its
 // follower, stops every input taking messages, lets each admitted cron tick
 // and accepted message finish its rules, actions, save and settlement, joins
 // the consumers' handlers, the delivery helpers, the timer's tick callbacks
@@ -444,7 +445,14 @@ func (p *Processor) start(ctx context.Context) error {
 // is a no-op. If ctx
 // ends first it returns that error, leaves the run context live and keeps
 // what it holds, and a later Stop takes up the same waits.
-func (p *Processor) Stop(ctx context.Context) error { return p.lifecycle.Stop(ctx) }
+func (p *Processor) Stop(ctx context.Context) error {
+	// Every Stop the shell accepts closes activation, one before Start
+	// included, which the shell takes without running the cleanup.
+	if ctx != nil {
+		p.closeRules()
+	}
+	return p.lifecycle.Stop(ctx)
+}
 
 // cleanup refuses every later apply, drains the message path, then removes
 // the pack's active-rules and next-tick series and drops what start built. A drain that ctx cuts short keeps

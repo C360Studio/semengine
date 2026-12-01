@@ -45,16 +45,27 @@ func TestApplyBeforeStart(t *testing.T) {
 
 // Requirement: rule-processor/"Rules is a copy, and apply follows the
 // lifecycle", scenario "An apply after Stop". Once Stop has returned, an apply
-// is refused and the live set is unchanged.
+// is refused and the live set is unchanged, whether the processor ran or was
+// stopped before Start.
 func TestApplyAfterStopRefused(t *testing.T) {
 	ports := []map[string]any{streamPort("in", "rule.input.a", nil)}
-	rig := newStreamRig(t, ports, nil, scriptRule("a", "a", ""))
-	require.NoError(t, rig.p.Stop(t.Context()))
-
-	err := rig.p.ApplyRules(decoded(t, scriptRule("b", "b", "")))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "stopped")
-	assert.Equal(t, []string{"a"}, liveIDs(rig.p))
+	t.Run("after it ran", func(t *testing.T) {
+		rig := newStreamRig(t, ports, nil, scriptRule("a", "a", ""))
+		require.NoError(t, rig.p.Stop(t.Context()))
+		err := rig.p.ApplyRules(decoded(t, scriptRule("b", "b", "")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped")
+		assert.Equal(t, []string{"a"}, liveIDs(rig.p))
+	})
+	t.Run("before Start", func(t *testing.T) {
+		rig := newRig(t)
+		p := rig.build(t, testPackID, ports, nil, scriptRule("a", "a", ""))
+		require.NoError(t, p.Stop(t.Context()))
+		err := p.ApplyRules(decoded(t, scriptRule("b", "b", "")))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "stopped")
+		assert.Equal(t, []string{"a"}, liveIDs(p))
+	})
 }
 
 // Requirement: rule-processor/"Work in flight keeps its rule set", scenario

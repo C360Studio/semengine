@@ -1,4 +1,4 @@
-# Probe: NATS cron against robfig, and a processor outage (C1, C2, P6-P8)
+# Probe: NATS cron, outages, a crash before the ack (C1, C2, P6-P10)
 
 Run 2026-12-01, Go 1.26.4, darwin/arm64, in a scratch module outside the repository. The module requires
 `github.com/nats-io/nats-server/v2 v2.15.3` and `github.com/nats-io/nats.go v1.55.0`, the versions in this
@@ -448,4 +448,173 @@ ok      probe   4.461s
 --- PASS: TestRepublish (13.04s)
 PASS
 ok      probe   25.526s
+```
+
+## P9, P10: a crash before the ack, a server outage before the first tick
+
+Same module and server as P6-P8. P9 reads a tick, does not acknowledge it, closes the connection, and reads again
+on a new connection with a 4 s acknowledgement wait. P10 starts a `*/20 * * * * *` schedule, stops the server
+before the first instant with no tick handled, and restarts it 15 s after that instant. Run:
+`go test -count=1 -v -run TestCrashBeforeAck` and `-run TestServerOutageBeforeFirstTick`.
+
+### `crash_test.go`
+
+```go
+package probe
+
+import (
+    "context"
+    "testing"
+    "time"
+
+    "github.com/nats-io/nats.go"
+    "github.com/nats-io/nats.go/jetstream"
+)
+
+// P9: a crash after an action and before the acknowledgement. One connection
+// takes a tick and never acknowledges it, then closes (the crash). A second
+// connection (the restarted process, or another copy) reads the same durable.
+// The tick comes back only after the ack wait, counted from its delivery.
+func TestCrashBeforeAck(t *testing.T) {
+    s := startServer(t, t.TempDir())
+    defer s.Shutdown()
+    ctx := context.Background()
+    nc1, _ := nats.Connect(s.ClientURL())
+    js1, _ := jetstream.New(nc1)
+    _, err := js1.CreateStream(ctx, jetstream.StreamConfig{Name: "RULE_TIMERS", Subjects: []string{"rule.schedule.>", "rule.tick.>"},
+        AllowMsgSchedules: true, MaxMsgsPerSubject: 100})
+    if err != nil {
+        t.Fatal(err)
+    }
+    const ackWait = 4 * time.Second
+    cons1, err := js1.CreateOrUpdateConsumer(ctx, "RULE_TIMERS", jetstream.ConsumerConfig{Durable: "rule-p-timer",
+        FilterSubject: "rule.tick.p.>", AckPolicy: jetstream.AckExplicitPolicy, AckWait: ackWait, DeliverPolicy: jetstream.DeliverNewPolicy})
+    if err != nil {
+        t.Fatal(err)
+    }
+    if _, err := js1.Publish(ctx, "rule.schedule.p.r", nil, jetstream.WithScheduleCron("*/30 * * * * *"), jetstream.WithScheduleTarget("rule.tick.p.r")); err != nil {
+        t.Fatal(err)
+    }
+    batch, _ := cons1.Fetch(1, jetstream.FetchMaxWait(35*time.Second))
+    var first jetstream.Msg
+    for m := range batch.Messages() {
+        first = m
+    }
+    if first == nil {
+        t.Fatal("P9 no tick")
+    }
+    meta, _ := first.Metadata()
+    took := time.Now()
+    t.Logf("P9 first delivery: seq=%d stored=%s delivered-stored=%s num_delivered=%d; not acknowledged, connection closed",
+        meta.Sequence.Stream, meta.Timestamp.UTC().Format(time.RFC3339Nano), took.Sub(meta.Timestamp).Round(time.Millisecond), meta.NumDelivered)
+    nc1.Close() // the crash
+
+    nc2, _ := nats.Connect(s.ClientURL())
+    defer nc2.Close()
+    js2, _ := jetstream.New(nc2)
+    cons2, _ := js2.Consumer(ctx, "RULE_TIMERS", "rule-p-timer")
+    batch, _ = cons2.Fetch(1, jetstream.FetchMaxWait(20*time.Second))
+    for m := range batch.Messages() {
+        meta2, _ := m.Metadata()
+        now := time.Now()
+        t.Logf("P9 redelivery on a new connection: seq=%d num_delivered=%d delivered-stored=%s delivered-first_delivery=%s (ack wait %s)",
+            meta2.Sequence.Stream, meta2.NumDelivered, now.Sub(meta2.Timestamp).Round(time.Millisecond), now.Sub(took).Round(time.Millisecond), ackWait)
+        _ = m.Ack()
+    }
+}
+```
+
+### `firstoutage_test.go`
+
+```go
+package probe
+
+import (
+    "context"
+    "testing"
+    "time"
+
+    "github.com/nats-io/nats.go"
+    "github.com/nats-io/nats.go/jetstream"
+)
+
+// P10: a server outage over a schedule's first due instant, before any tick
+// was handled. The catch-up tick is stored after the restart; its header names
+// the following instant. The schedule's own instants (parseCron) show that no
+// instant lies just before the stored time, so the tick is recognisably late.
+func TestServerOutageBeforeFirstTick(t *testing.T) {
+    dir := t.TempDir()
+    s := startServer(t, dir)
+    ctx := context.Background()
+    nc, _ := nats.Connect(s.ClientURL())
+    js, _ := jetstream.New(nc)
+    _, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: "RULE_TIMERS", Subjects: []string{"rule.schedule.>", "rule.tick.>"},
+        Storage: jetstream.FileStorage, AllowMsgSchedules: true, MaxMsgsPerSubject: 100})
+    if err != nil {
+        t.Fatal(err)
+    }
+    if _, err := js.CreateOrUpdateConsumer(ctx, "RULE_TIMERS", jetstream.ConsumerConfig{Durable: "c", FilterSubject: "rule.tick.>",
+        AckPolicy: jetstream.AckExplicitPolicy, DeliverPolicy: jetstream.DeliverNewPolicy}); err != nil {
+        t.Fatal(err)
+    }
+    const pattern = "*/20 * * * * *"
+    now := time.Now()
+    due, _ := parseCron(pattern, nil, now.UnixNano())
+    if due.Sub(now) < 4*time.Second { // leave room to stop the server before the first due instant
+        due, _ = parseCron(pattern, nil, due.UnixNano())
+    }
+    if _, err := js.Publish(ctx, "rule.schedule.p.r", nil, jetstream.WithScheduleCron(pattern), jetstream.WithScheduleTarget("rule.tick.p.r")); err != nil {
+        t.Fatal(err)
+    }
+    nc.Close()
+    s.Shutdown()
+    s.WaitForShutdown()
+    t.Logf("P10 server stopped %s before the first due instant %s", time.Until(due).Round(time.Millisecond), due.UTC().Format(time.RFC3339))
+    <-time.After(time.Until(due) + 15*time.Second)
+    s = startServer(t, dir)
+    defer s.Shutdown()
+    restarted := time.Now()
+    nc, _ = nats.Connect(s.ClientURL())
+    defer nc.Close()
+    js, _ = jetstream.New(nc)
+    cons, _ := js.Consumer(ctx, "RULE_TIMERS", "c")
+    batch, _ := cons.Fetch(1, jetstream.FetchMaxWait(5*time.Second))
+    got := 0
+    for m := range batch.Messages() {
+        got++
+        meta, _ := m.Metadata()
+        next := m.Headers().Get("Nats-Schedule-Next")
+        stored := meta.Timestamp
+        inWindow, _ := parseCron(pattern, nil, stored.Add(-10*time.Second-time.Nanosecond).UnixNano())
+        t.Logf("P10 catch-up tick: stored=%s (%s after restart, %s after the missed instant) Nats-Schedule-Next=%s",
+            stored.UTC().Format(time.RFC3339Nano), stored.Sub(restarted).Round(time.Millisecond), stored.Sub(due).Round(time.Millisecond), next)
+        t.Logf("P10 first schedule instant after stored-10s (the grace) is %s, which is after the stored time: %v",
+            inWindow.UTC().Format(time.RFC3339), inWindow.After(stored))
+        _ = m.Ack()
+    }
+    if got == 0 {
+        t.Log("P10 no catch-up tick within 5 s of the restart")
+    }
+}
+```
+
+### Raw output: P9
+
+```text
+=== RUN   TestCrashBeforeAck
+    crash_test.go:46: P9 first delivery: seq=2 stored=2026-12-01T11:29:30.001566Z delivered-stored=1ms num_delivered=1; not acknowledged, connection closed
+    crash_test.go:58: P9 redelivery on a new connection: seq=2 num_delivered=2 delivered-stored=4.003s delivered-first_delivery=4.002s (ack wait 4s)
+--- PASS: TestCrashBeforeAck (26.90s)
+```
+
+### Raw output: P10
+
+```text
+=== RUN   TestServerOutageBeforeFirstTick
+    firstoutage_test.go:43: P10 server stopped 19.071s before the first due instant 2026-12-01T11:30:20Z
+    firstoutage_test.go:60: P10 catch-up tick: stored=2026-12-01T11:30:35.261281Z (249ms after restart, 15.261s after the missed instant) Nats-Schedule-Next=2026-12-01T11:30:40Z
+    firstoutage_test.go:62: P10 first schedule instant after stored-10s (the grace) is 2026-12-01T11:30:40Z, which is after the stored time: true
+--- PASS: TestServerOutageBeforeFirstTick (34.37s)
+PASS
+ok      probe   34.682s
 ```

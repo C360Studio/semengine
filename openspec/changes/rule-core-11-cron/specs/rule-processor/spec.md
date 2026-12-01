@@ -90,9 +90,21 @@ nothing left bound.
 - **THEN** `Start` fails naming the stream, and no consumer or subscription is left bound
 - **AND** the test that verifies this is `TestStartFailsOnForeignTimerStream`
 
+### Requirement: The timer consumer exists before any schedule
+
+When the pack has a cron rule, `Start` SHALL bind the durable consumer `rule-<pack ID>-timer` on
+`rule.timer.tick.<pack ID>.>`, with explicit acknowledgement and deliver-new, before it publishes any schedule, so no
+tick is stored before the consumer exists. A consumer that already exists SHALL keep its place.
+
+#### Scenario: First start
+
+- **WHEN** a pack with a cron rule starts against an empty `RULE_TIMERS`
+- **THEN** the consumer's creation time is no later than the stored time of the first schedule message
+- **AND** the test that verifies this is `TestTimerConsumerPrecedesSchedules`
+
 ### Requirement: Start keeps one schedule per enabled cron rule
 
-Before any input binds, `Start` SHALL keep the schedule of each enabled cron rule at
+After the timer consumer is bound, `Start` SHALL keep the schedule of each enabled cron rule at
 `rule.timer.schedule.<pack ID>.<rule ID>`, targeting `rule.timer.tick.<pack ID>.<rule ID>`: an unchanged schedule
 left as stored, a changed one purged and published again, and the schedule and ticks of a rule that is not enabled
 purged. `Stop` SHALL leave the schedules.
@@ -106,14 +118,14 @@ purged. `Stop` SHALL leave the schedules.
 
 ### Requirement: A cron tick on time fires the rule once
 
-The timer input SHALL read `rule.timer.tick.<pack ID>.>` through the durable consumer `rule-<pack ID>-timer`. An
-on-time tick of an enabled rule SHALL run on the keyed pool under the rule's own lane key: one read of the rule's
-record, one call of `fire` with the cron kind, one save fenced at the revision read, then one acknowledgement. Its
-context SHALL have no entity and no message.
+The timer input SHALL read ticks through the durable consumer `rule-<pack ID>-timer`. An on-time tick of an enabled
+rule SHALL run on the keyed pool under the rule's own lane key: one read of the rule's record, one call of `fire`
+with the cron kind, one save fenced at the revision read, then one acknowledgement. Its context SHALL have no entity
+and no message.
 
 #### Scenario: A rule fires on a running processor
 
-- **WHEN** a processor with an enabled cron rule scheduled `@every 1s` is started
+- **WHEN** a processor with an enabled cron rule scheduled `*/10 * * * * *` is started
 - **THEN** the rule's action is called and the tick is acknowledged
 - **AND** the test that verifies this is `TestCronRuleFires`
 
@@ -129,13 +141,15 @@ context SHALL have no entity and no message.
 - **WHEN** the tick step runs over a record inside its cooldown, over one at a count that every-N skips, and over one
   whose first action denies
 - **THEN** the first and second run no action and keep `FiredAt`, the third runs no later action, and each sets the
-  last-checked time and the next tick
+  last-checked time
 - **AND** the test that verifies this is `TestTickStep`
 
-### Requirement: No tick's actions run twice
+### Requirement: A tick's actions run at most once on one consumer
 
 A failed read of a tick's record SHALL run nothing. A failed save SHALL be logged at Error and counted. Both SHALL be
-acknowledged. A tick delivered again after its actions ran SHALL be late, and SHALL NOT run them again.
+acknowledged. A tick delivered again on the same durable consumer, after a crash between its actions and its
+acknowledgement, SHALL be late and SHALL NOT run them again. The documentation SHALL list what is not promised:
+clustered streams, a processor clock off from the server's by more than the grace, a deleted consumer or stream.
 
 #### Scenario: A failed save
 
@@ -143,36 +157,55 @@ acknowledged. A tick delivered again after its actions ran SHALL be late, and SH
 - **THEN** the failure is counted under `save`, the tick is acknowledged, and its actions ran once
 - **AND** the test that verifies this is `TestCronTickSaveFails`
 
+#### Scenario: A crash before the acknowledgement
+
+- **WHEN** a tick's action is held, the processor's connection is closed before the acknowledgement, and a new
+  processor for the pack starts and receives the tick again after the acknowledgement wait
+- **THEN** the second delivery is counted missed and the action was called once
+- **AND** the test that verifies this is `TestCronRedeliveryNotRun`
+
 ### Requirement: A late tick is counted missed and never fires
 
-A tick SHALL be due at the earlier of its stored time and its rule's recorded next tick, and SHALL be late when it is
-delivered more than the smaller of 10 seconds and half its period after it was due; its period is its
-`Nats-Schedule-Next` time minus its due time. A late tick SHALL run no action, SHALL be logged at Warn with its stored
-and due times, counted `missed`, and acknowledged. A reconcile that adds or changes a rule's schedule SHALL clear that
-rule's recorded next tick.
+A tick SHALL be on time only when an instant of its rule's schedule lies within the grace before its stored time and
+it is delivered within the grace after its stored time. The grace SHALL be the smaller of 10 seconds and half the gap
+from that instant to the schedule's next one. Lateness SHALL be judged from the tick and the schedule alone, with no
+stored state.
+
+#### Scenario: Instants and grace
+
+- **WHEN** lateness is computed for an on-time tick, one delivered late, a catch-up stored late with and without a
+  handled tick before it, and a live tick after a backlog
+- **THEN** only the first and the last are on time
+- **AND** the test that verifies this is `TestTickLateness`
+
+### Requirement: A late tick is logged, counted and acknowledged
+
+A late tick SHALL run no action, SHALL be logged at Warn with its stored time, its delivery time and the instant it
+stood for, counted `missed`, and acknowledged.
 
 #### Scenario: Ticks stored while the processor was stopped
 
 - **WHEN** a pack's processor is stopped, its schedule stores ticks, and a new processor for the pack starts
-- **THEN** the stored ticks are each counted missed and their actions are not called, and the next on-time tick fires
+- **THEN** the stored ticks are each counted missed and their actions are not called, the next live tick fires, and
+  the rule's record holds that tick's time as its fired time
 - **AND** the test that verifies this is `TestCronRestartWithPendingTick`
 
-#### Scenario: A catch-up tick after a server outage
+#### Scenario: A server outage before the first tick
 
-- **WHEN** the NATS server is down past a rule's due time and its catch-up tick arrives after it returns
-- **THEN** the tick is counted missed and its action is not called
-- **AND** the test that verifies this is `TestCronServerOutageTickMissed`
+- **WHEN** a pack starts, the NATS server stops before the rule's first instant and returns after it, with no tick
+  handled and no record for the rule
+- **THEN** the catch-up tick is counted missed, its action is not called, and the next instant's tick fires
+- **AND** the test that verifies this is `TestCronServerOutageBeforeFirstTick`
 
-#### Scenario: Due time and grace
+#### Scenario: A server outage after a tick
 
-- **WHEN** lateness is computed for an on-time tick, for one delivered late, and for one stored late after a recorded
-  next tick
-- **THEN** only the first is on time
-- **AND** the test that verifies this is `TestTickLateness`
+- **WHEN** a rule has fired once, and the NATS server stops before its next instant and returns after it
+- **THEN** the catch-up tick is counted missed, its action is not called, and the next instant's tick fires
+- **AND** the test that verifies this is `TestCronServerOutageAfterTick`
 
 ### Requirement: Cron ticks are admitted in order
 
-A delivery SHALL be checked in this order: late ticks (by stored time) are counted missed; a tick for a rule that is
+A delivery SHALL be checked in this order: late ticks are counted missed; a tick for a rule that is
 not an enabled cron rule of the pack is acknowledged and counted under `unknown_rule`; a tick that comes while the
 rule's previous tick is queued or running is acknowledged, logged at Warn and counted `inflight_skipped`; any other is
 admitted to its lane. A delivery that comes after the processor stopped taking input SHALL be left unsettled and

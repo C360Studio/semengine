@@ -16,8 +16,9 @@ a clean copy of the pin (`git archive 8b99efe9`).
 | `owner_lane.go` | (shared) | none (D4) | the scheduler's one serial lane |
 | tests | 2,994 + `test_owner_proof_test.go` 186 | rewritten: 109 tests pass at the pin (§ 4) | 11 `time.Sleep` lines; 35 direct `s.fire(...)` calls |
 
-Estimate on main: about 650 production lines and 1,600 test lines, against a guide of 3,000. No new module: the
-timer is the NATS server's, through nats.go v1.55.0, already in `go.mod`.
+Estimate on main: about 750 production lines and 1,800 test lines, against a guide of 3,000, including about 150
+lines for `schedule.go`, our own parser and next-instant function (D7). No new module: the timer is the NATS server's,
+through nats.go v1.55.0, already in `go.mod`, and robfig/cron is not carried.
 
 ## 2. Shape sweep (pin copy; disposition basis in brackets)
 
@@ -66,8 +67,12 @@ Go 1.26.4, darwin/arm64. Pin: `go test -count=1 -race -run 'Cron|Schedule|OwnerP
   gain a leading `0`; a descriptor passes through; a zone is a header.
 - C2, accepted forms: both accept names (`mon`), `?`, `@annually`, `@midnight` and `@every 1h`; both refuse `7` for
   Sunday, `L`, `1#2`, `@reboot` and six fields. They differ only on `@every` under 1 s and a zone prefix, which the
-  translation handles: the server refuses `@every 500ms`, and a zone travels as `Nats-Schedule-Time-Zone`.
-- With no zone the server uses UTC (`cron.go:56-58`); robfig used the host's zone (P2).
+  translation handles: the server refuses `@every 500ms`, and a zone travels as `Nats-Schedule-Time-Zone`. (Six
+  fields are refused here as a rule's form translated to seven; sent untranslated they are the server's native form,
+  which P6 uses.)
+- C1 covers matching zones given to both parsers. With no zone the server uses UTC (`cron.go:56-58`) and robfig used
+  the host's zone (P2), so an unprefixed schedule on a non-UTC host fires at other instants. The owner ruled this an
+  accepted change (#790 comment 7309643473); it is not a comparison failure.
 - Missed ticks: the pin fires none and logs a count capped at 100 (`cron_scheduler.go:286-365`); the server fires
   one catch-up after its own outage (#703 answer 5) and, with the processor away, keeps storing ticks (P6). Under the
   ruling neither fires; both are counted (D5, D6).
@@ -83,6 +88,15 @@ Single node, nats-server v2.15.3 in process, file storage.
 - P7: a clean server restart keeps the unacknowledged ticks and the durable consumer, and the schedule keeps firing.
 - P8: publishing the same schedule twice leaves one schedule message and the same cadence. Purging the subject, then
   publishing a new schedule, switches the cadence.
+- P9: a tick read and not acknowledged, whose connection is then closed (the crash between the action and the
+  acknowledgement), comes back on a new connection only once the acknowledgement wait has passed: with a 4 s wait,
+  the second delivery came 4.002 s after the first, `num_delivered` 2.
+- P10: the server stopped 19 s before a `*/20 * * * * *` schedule's first instant (11:30:20Z, no tick yet handled)
+  and restarted 15 s after it. The catch-up tick was stored 249 ms after the restart, 15.261 s after the missed
+  instant, with `Nats-Schedule-Next` 11:30:40Z, the following instant. No instant of the schedule lies within 10 s
+  before its stored time, so D5 judges it late without any record.
+- The server's `@every` next fire is the stored time rounded plus the interval, or now rounded plus the interval when
+  that is past (`scheduler.go:334-350`), so a catch-up carries the same chain as an on-time tick (D5, D7).
 - Not probed: a hard kill with ticks pending, a clustered stream, a leader change, power loss. The headers and
   timings above are observed, not promised (ADR-112).
 
@@ -116,7 +130,7 @@ Checked-in rule JSON, semteams `c8571b34`, semboids `37dbdb08`:
   through hot reload (PR 12). It uses `schedule` `0 9 * * *`, `cooldown` `20h` (described there as persisted across
   restarts), `$schedule.last_fired_at` (twice), `metadata`, and one `publish_agent` action (semteams' family).
 - Zero: `fire_every_n_events` on a cron rule, `when` on a cron action, `$schedule.id`, `$schedule.spec`, `@every`, a
-  `TZ=` prefix, a 6-field spec.
+  `TZ=` prefix, a 6-field spec. The pin refused six fields; this change accepts them and refuses `@every` (D13).
 - Go readers: semteams `cmd/semteams/research_loop_budget_integration_test.go:180-302` builds `NewCronScheduler`
   and reads `RULE_SCHEDULES`; it changes at semteams' cutover. semboids: none.
 

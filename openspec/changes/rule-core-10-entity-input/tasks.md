@@ -91,9 +91,11 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   Done: `processor/rule/entity_input.go`, `debounce_integration_test.go`; `TestPutDeleteRecreateOrder` gained the
   detached debounce batch; the lifecycle suite with an entity input folds; seen to fail and choices in
   `notes/4.2.md`.
-- [ ] 4.3 Forwarded tests as NATS processor tests: semteams' four action test shapes and two evaluator tests, pin
+- [x] 4.3 Forwarded tests as NATS processor tests: semteams' four action test shapes and two evaluator tests, pin
   `rule_integration_test.go:71-221` and `:772-964` (inventory § 15 items 10 and 13), rewritten to the harness rules
   (§ 10). Check: listed in `notes/4.3.md` with what each proves; `task verify`.
+  Done: `processor/rule/forwarded_integration_test.go`, seven tests listed with what each proves, the hand mutants that
+  show each can fail, in `notes/4.3.md`.
 - [ ] 4.4 Docs: `processor/rule/docs/entity-watching.md` (F7 fixed, D12 stated), the rule half of `entity-or-bucket`,
   the README's "not yet available", `docs/boot.md:61-71`'s reader list, D11's operational cost (no rule readiness
   gauges, no status-publish-failure counter). For the boot guidance, exercise the documented warm restart with an

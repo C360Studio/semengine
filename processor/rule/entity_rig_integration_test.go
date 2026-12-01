@@ -132,7 +132,9 @@ type entityRig struct {
 	metrics  *metric.MetricsRegistry
 	// lifecycle is the lifecycle manager the processor is built with, nil for none.
 	lifecycle LifecycleManager
-	p         *Processor
+	// handlers are product action types the processor is built with beside the rig's own.
+	handlers map[string]ActionHandler
+	p        *Processor
 }
 
 // newEntityRig resets the shared server and creates ENTITY_STATES and RULE_STATE, with no
@@ -154,10 +156,11 @@ func newEntityRig(t *testing.T) *entityRig {
 
 // register registers the rule processor with the rig's action types and lifecycle manager.
 func (r *entityRig) register(registry *component.Registry) error {
-	return RegisterWith(registry, Extensions{
-		Handlers:         map[string]ActionHandler{scriptType: r.script, seenType: r.seen},
-		LifecycleManager: r.lifecycle,
-	})
+	handlers := map[string]ActionHandler{scriptType: r.script, seenType: r.seen}
+	for name, handler := range r.handlers {
+		handlers[name] = handler
+	}
+	return RegisterWith(registry, Extensions{Handlers: handlers, LifecycleManager: r.lifecycle})
 }
 
 // build builds, unstarted, the rig's processor with the entity input entities, the given

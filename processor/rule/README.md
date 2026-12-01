@@ -7,21 +7,24 @@ on).
 
 ## What works today
 
-The processor reads messages and fires the rules that match them. A processor:
+The processor reads messages and follows the stored graph, and fires the rules that match them. A processor:
 
 - refuses, when it is built, any rule that cannot run, and an enabled rule no input feeds;
 - reads messages from its `nats` (core NATS) and `jetstream` input ports, decodes each through the product's payload
   registry, and evaluates every enabled rule without an entity pattern for it, in load order;
+- follows `ENTITY_STATES` through a `kv-watch` input, when it has one, and evaluates every enabled rule whose
+  `entity.pattern` matches each entity written or deleted, over the entity's current value (see
+  [docs/entity-watching.md](docs/entity-watching.md));
 - keeps a record per rule and entity for a message whose generic JSON payload carries an `entity_id`, so cooldowns
   and firing caps apply; any other message is evaluated without a record;
 - settles each `jetstream` message once, by what its rules did: acknowledged, retried after a delay when every
   failure was transient and no action was attempted, or terminated;
 - sends a notification for each firing when it has a `rule_events` output port;
 - opens its state bucket (`RULE_STATE`), reports its health, metrics and status, and on `Stop` lets each accepted
-  message finish before it returns.
+  message and entity update finish before it returns.
 
-Not yet available: watching entities, cron rules and reloading rules while the processor runs. Each arrives with its
-own input; until then a configuration naming one is refused with a message saying so.
+Not yet available: cron rules and reloading rules while the processor runs. Until then a configuration naming one is
+refused with a message saying so.
 
 ## Register it
 
@@ -87,8 +90,9 @@ pattern and no declared predicate:
 
 ## Where it keeps state
 
-`Start` opens one NATS KV bucket, `RULE_STATE`, as its owner. The evaluation stores one record per rule and keyed
-message's entity there, under `<pack ID>.<rule ID>.<entity key>`, so two packs on one server never share a record.
+`Start` opens one NATS KV bucket, `RULE_STATE`, as its owner. The evaluation stores one record per rule and entity,
+watched or named by a keyed message, there, under `<pack ID>.<rule ID>.<entity key>`, so two packs on one server never
+share a record.
 [docs/state-tracking.md](docs/state-tracking.md) describes the record; [docs/operations.md](docs/operations.md)
 shows how to read it.
 
@@ -100,6 +104,7 @@ shows how to read it.
 | Conditions | [docs/conditions.md](docs/conditions.md) |
 | Actions | [docs/actions.md](docs/actions.md) |
 | State tracking | [docs/state-tracking.md](docs/state-tracking.md) |
+| Entity watching | [docs/entity-watching.md](docs/entity-watching.md) |
 | Configuration | [docs/configuration.md](docs/configuration.md) |
 | Operations | [docs/operations.md](docs/operations.md) |
 
@@ -111,7 +116,8 @@ shows how to read it.
 | `config.go` | The configuration and its strict decode |
 | `processor.go` | Construction, `Start`, `Stop`, health, status and the projection binding |
 | `input.go` | Binds each input: the core subscription, the pack's durable consumer, and their callbacks |
-| `delivery.go` | The keyed lanes messages are evaluated on, stopping input, and `Stop`'s drain |
+| `delivery.go` | The keyed lanes messages and entity updates are evaluated on, stopping input, and `Stop`'s drain |
+| `entity_input.go` | The entity input: the `ENTITY_STATES` follower, reading, retrying, deletes, damage and folding |
 | `message_path.go` | Reading a message, its key, evaluating every message rule and announcing firings |
 | `settle.go` | How a message is settled from its rules' outcomes, and the failure reasons |
 | `publisher.go` | Sends a publish action's message, to a stream or as a core NATS message, and the rule-event notification |

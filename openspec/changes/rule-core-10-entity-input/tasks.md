@@ -96,11 +96,15 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   (§ 10). Check: listed in `notes/4.3.md` with what each proves; `task verify`.
   Done: `processor/rule/forwarded_integration_test.go`, seven tests listed with what each proves, the hand mutants that
   show each can fail, in `notes/4.3.md`.
-- [ ] 4.4 Docs: `processor/rule/docs/entity-watching.md` (F7 fixed, D12 stated), the rule half of `entity-or-bucket`,
+- [x] 4.4 Docs: `processor/rule/docs/entity-watching.md` (F7 fixed, D12 stated), the rule half of `entity-or-bucket`,
   the README's "not yet available", `docs/boot.md:61-71`'s reader list, D11's operational cost (no rule readiness
   gauges, no status-publish-failure counter). For the boot guidance, exercise the documented warm restart with an
   entity pack enabled alongside the existing readers and record the pack count, versions and observed result under
   the documented max_pending setting (`notes/4.4.md`). Check: `task docs:check`; the note exists.
+  Done: `processor/rule/docs/entity-watching.md`, the README, `doc.go`, `configuration.md`, `operations.md`,
+  `conditions.md`, `state-tracking.md`, the skill and `docs/boot.md`; every stale "no entity input" statement found by
+  a grep of the rule docs corrected; the warm restart with one entity pack passed with no slow consumer, in
+  `notes/4.4.md`.
 
 ## 5. Ledger, forwards, close-out
 

@@ -4,8 +4,10 @@ The rule processor's configuration, key by key. A processor is built from this c
 manager creates the instance, and the whole configuration is checked then: a mistake stops the boot, naming the
 key, the rule or the file, rather than leaving a rule that never runs.
 
-The processor reads messages from its input ports and evaluates its message rules for each one; it does not watch
-entities yet. See [operations.md](operations.md) for what a running processor does with each message.
+The processor reads messages from its input ports and evaluates its message rules for each one, and, with an entity
+input, follows the stored graph and evaluates its entity rules for each entity written or deleted. See
+[operations.md](operations.md) for what a running processor does with each message, and
+[entity-watching.md](entity-watching.md) for the entity input.
 
 ## Example
 
@@ -49,17 +51,20 @@ The `config` object holds the keys below. `name` is the name the processor is re
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `pack_id` | string | none, required | The rule pack's name |
-| `ports` | object | the `graph_mutations` output | Input ports the messages come from, and output ports for the rules' actions |
+| `ports` | object | the `graph_mutations` output | Input ports the messages and entities come from, and output ports for the rules' actions |
 | `rules_files` | array of strings | none | Paths of JSON files, each holding one rule or an array of rules |
 | `inline_rules` | array of objects | none | Rules written in the configuration |
 | `enable_graph_integration` | bool | `false` | Lets the pack's triple actions write to the graph |
 | `projection_contracts` | array | derived from the rules | The pack's projection contracts |
 | `max_live_deliveries` | whole number | twice the input's `max_ack_pending` | Most messages each `jetstream` input holds at once |
+| `debounce_delay_ms` | whole number | 0 | Entity input only: folds an entity's live writes within this many milliseconds into one evaluation |
+| `startup_attempts` | whole number | 30 | Entity input only: how many times `Start` looks for `ENTITY_STATES` |
+| `startup_interval_ms` | whole number | 500 | Entity input only: milliseconds between those looks |
 
-Any other key is refused, naming the key. The entity-watch keys (`entity_watch_buckets`, `debounce_delay_ms`,
-`startup_attempts` and `startup_interval_ms`) are among them until the entity input exists. A key repeated in the
-configuration, or spelled with other capitals (`PACK_ID`), is refused as well, and so is any data after the closing
-brace.
+Any other key is refused, naming the key; `entity_watch_buckets`, which older configurations carried, is one of them.
+The three entity input keys are refused, naming the key, when the processor has no entity input, whatever their value,
+and so is a value below 0; 0 takes the default. A key repeated in the configuration, or spelled with other capitals
+(`PACK_ID`), is refused as well, and so is any data after the closing brace.
 
 ### pack_id
 
@@ -78,14 +83,24 @@ that is present replaces that default, so list `graph_mutations` again if the pa
 
 #### Inputs
 
-An input port is of kind `nats` or `jetstream` and names exactly one subject. Any other kind (`kv-watch`, for
-example) is refused, naming the port and its kind, and so is an input naming no subject or several. A processor with
-an input needs the product's payload registry, the component dependency that decodes messages, and refuses to build
-without one.
+A **message input** is of kind `nats` or `jetstream` and names exactly one subject; an input naming no subject or
+several is refused. A processor with a message input needs the product's payload registry, the component dependency
+that decodes messages, and refuses to build without one.
 
-Every message, from every input, is decoded through that registry and evaluated by every **message rule**: an enabled
-rule with no `entity.pattern`. The rules run in load order. An enabled rule that has an `entity.pattern` is refused,
-because the processor does not watch entities yet, and so is an enabled message rule when there is no input.
+The **entity input** is one input of kind `kv-watch` on `ENTITY_STATES`, with no key filter and no history:
+
+```json
+{"name": "entities", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}
+```
+
+It feeds every **entity rule**, an enabled rule with an `entity.pattern`; the rules' patterns decide which entities
+they run on. A second `kv-watch` input, one on another bucket or with a key filter or history, and an entity input
+when no rule has a pattern are refused. Any other kind of input is refused, naming the port and its kind. What the
+entity input does is in [entity-watching.md](entity-watching.md).
+
+Every message, from every message input, is decoded through the payload registry and evaluated by every **message
+rule**: an enabled rule with no `entity.pattern`. The rules run in load order. An enabled entity rule with no entity
+input is refused, and so is an enabled message rule when there is no message input.
 
 **The message key.** A message is **keyed** when its payload is a `core.json.v1` (generic JSON) payload whose
 `entity_id` is a string holding an entity ID. A keyed message is evaluated against the record its rule keeps for
@@ -197,16 +212,19 @@ reconciler, naming the pack.
 | A missing or invalid `pack_id` | `pack_id` and the cause |
 | `projection_contracts` set to `null` | `projection_contracts` |
 | `max_live_deliveries` below 1, or `null` | `max_live_deliveries` |
-| An input port of a kind other than `nats` or `jetstream` | The port and its kind |
+| An input port of a kind other than `nats`, `jetstream` or `kv-watch` | The port and its kind |
+| A `kv-watch` input not on `ENTITY_STATES`, or with a key filter or history, or a second one | The port |
+| `debounce_delay_ms`, `startup_attempts` or `startup_interval_ms` with no entity input, or below 0 | The key |
+| An entity input when no rule has an `entity.pattern` | The port |
 | An input port naming no subject or several | The port and the number of subjects |
 | A `jetstream` input whose name holds `-` or cannot be part of its consumer's name | The port and the consumer name |
 | A `jetstream` input with `ack_policy` `none` or `all` | The port and the policy |
 | A `jetstream` input with `max_ack_pending` `-1` | The port |
-| An input port and no payload registry | The payload registry |
+| A message input and no payload registry | The payload registry |
 | A rules file that cannot be read or is not an array | The path |
 | A rule that does not decode or that `Load` refuses | The rule's ID, source, the position in the rule and the cause |
 | An enabled rule with an `entity.pattern` | The rule ID and its source: no entity input feeds it |
-| An enabled message rule, and no input port | The rule ID and its source: no input feeds it |
+| An enabled message rule, and no message input | The rule ID and its source: no input feeds it |
 | An enabled `cron` rule | The rule: the processor has no timer to fire it |
 | A rule holding a `lifecycle_*` action, with no lifecycle manager registered | The rule and the action |
 | A rule holding a triple action, with `enable_graph_integration` false | The rule and the action |
@@ -255,6 +273,5 @@ nothing would fill it, so the condition would never hold.
 
 These are not accepted, and a configuration naming one is refused:
 
-- Watching entities: a `kv-watch` input, and enabled rules with an `entity.pattern`.
 - Enabled `cron` rules.
 - Reloading rules while the processor runs, and any runtime configuration.

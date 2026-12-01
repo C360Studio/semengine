@@ -202,9 +202,10 @@ Its three limits:
    required, so a rule that checks messages without an entity cannot use it. On a `$state.`, `$prev.`,
    `$entity.lifecycle.` or `$message.` field it is an unsupported-operator error.
 2. **"Previous" is the value at this rule's last evaluation of the entity**, not the value just before the current
-   one. If quick changes reach the rule together, A then B then C can read as A to C. This is not yet checked: the
-   rule engine's entity watcher, which decides how changes reach a rule, is not yet in this repository.
-3. **Equality only.** Previous values are recorded as text (by the rule engine, not yet in this repository), and
+   one. An entity rule evaluates the value stored when its turn comes, so when quick writes reach it together, A then
+   B then C can read as A to C; with `debounce_delay_ms` above 0 the writes inside one window always do (see
+   [entity-watching.md](entity-watching.md)).
+3. **Equality only.** Previous values are recorded as text in the rule's record, and
    `from` and `value` are compared for equality (numeric text still compares as a number, so `"5"` equals `5`).
    A threshold crossing ("battery fell below 20") is an ordinary condition, `lt 20`, whose rule acts when it starts
    to match.

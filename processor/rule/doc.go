@@ -121,8 +121,11 @@
 //
 // The processor reads messages from its nats and jetstream input ports,
 // evaluates every enabled rule without an entity pattern for each, and
-// settles each jetstream message once by what its rules did. Nothing in this
-// package watches entities yet, so an enabled rule with an entity pattern is
-// refused, and so is an enabled cron rule, as nothing yet fires one on its
-// schedule.
+// settles each jetstream message once by what its rules did. With a
+// kv-watch input of ENTITY_STATES it follows the stored graph, keys only,
+// and evaluates every enabled rule whose entity pattern matches each entity
+// written or deleted, over the entity read when its rules run;
+// docs/entity-watching.md describes it. An enabled entity rule with no such
+// input is refused, and so is an enabled cron rule, as nothing yet fires one
+// on its schedule.
 package rule

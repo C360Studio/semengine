@@ -21,8 +21,9 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   own-write skip, fence, generation or `UpdateWatchBuckets` (D6, D13)?" (`design.md` D1-D13), recording `Judged-by:`
   on PR #824 (owner ruling, #9 comment 7256403168), or the owner declines. Check: the comment URL.
   Done: Yes at 5bf3f597 (round 3 of 3), codex (gpt-6.2-astra, high), PR #824 comment 7296922940.
-- [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
+- [x] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
   `git log -1 origin/main`.
+  Done: `origin/main` at 49b5472e, the branch's merge base; nothing to merge.
 
 ## 2. Unit A: input and readiness
 

@@ -4,12 +4,11 @@
 
 ### Requirement: Metrics are on the injected registry, per pack
 
-The processor SHALL register `semengine_rule_active_rules{pack_id}` (enabled rules, set at `Start` and at each applied
-rule set, removed at `Stop`), `semengine_rule_reloads_total{pack_id,outcome}` (`applied` or `refused`, once per
-attempted activation: each `ApplyRules` call and each config-manager candidate, one refused before the apply included)
-and `semengine_rule_events_published_total{event_type}` (`action_publish` per publish action sent, `rule_event` per
-rule-event notification sent) through `metric.RegisterOrGet` on the registry it is given, and none without one. It SHALL
-hand that registry to the executor and register nothing under the executor's keys.
+The processor SHALL register `semengine_rule_active_rules{pack_id}` (enabled rules, set at `Start` and each applied set,
+removed at `Stop`), `semengine_rule_reloads_total{pack_id,outcome}` and `semengine_rule_events_published_total{event_type}`
+(`action_publish` per publish action sent, `rule_event` per rule event sent) through `metric.RegisterOrGet` on the
+registry it is given, and none without one. It SHALL hand that registry to the executor and register nothing under the
+executor's keys.
 
 #### Scenario: Two packs, one registry
 
@@ -21,7 +20,8 @@ hand that registry to the executor and register nothing under the executor's key
 
 - **WHEN** a running processor is given one set it accepts and one it refuses
 - **THEN** its reloads counter reads one `applied` and one `refused`, and active rules match the accepted set
-- **AND** the test that verifies this is `TestReloadMetrics`
+- **AND** each `ApplyRules` call and each config-manager candidate, one refused before the apply included, counts once
+- **AND** the tests that verify this are `TestReloadMetrics` and `TestConfigManagerRefusedInitialSet`
 
 ### Requirement: Status reports the loaded rules
 

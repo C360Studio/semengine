@@ -67,9 +67,9 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
   changes); #196 (the config manager adopts `internal/lifecycleguard`); #821 (P10: the family watch's marker shows the
   same class of omission on History 5; the boot check `WaitInitial` uses). Notes linked from a PR comment. Check:
   comment URLs in the PR body.
-- [ ] 5.2 `implemented-by:` and `reviewed-by:` in the PR body after an approving review record at the head. Check: both
+- [x] 5.2 `implemented-by:` and `reviewed-by:` in the PR body after an approving review record at the head. Check: both
   lines in the PR body.
-- [ ] 5.3 Archive the change and sync the specs in the final documents-only commit. Check: the archived change is under
+- [x] 5.3 Archive the change and sync the specs in the final documents-only commit. Check: the archived change is under
   `openspec/changes/archive/` and `openspec/specs/rule-processor`, `config-manager` and `rule-config` contain the
   accepted deltas.
 

@@ -5,16 +5,21 @@
 ### Requirement: The configuration is strict
 
 Construction SHALL refuse, classified invalid and naming the key, a configuration key the processor does not define,
-`message_cache`, `buffer_window_size`, `alert_cooldown_period`, `consumer` and `entity_watch_buckets` included. It
-SHALL refuse a missing or invalid `pack_id`, a `projection_contracts` of null, and data after the configuration
-object. It SHALL accept `debounce_delay_ms`, `startup_attempts` and `startup_interval_ms`, each read by the entity
-input.
+`message_cache`, `buffer_window_size`, `alert_cooldown_period`, `consumer` and `entity_watch_buckets` included, and
+`debounce_delay_ms`, `startup_attempts` or `startup_interval_ms` without an entity input. It SHALL refuse a missing
+or invalid `pack_id`, a `projection_contracts` of null, and data after the configuration object.
 
 #### Scenario: A dead key
 
 - **WHEN** the configuration holds `buffer_window_size`, or `entity_watch_buckets`
 - **THEN** construction and the port declarer both fail naming that key
 - **AND** the test that verifies this is `TestConfigRefusesUnknownKeys`
+
+#### Scenario: An entity key with no entity input
+
+- **WHEN** the configuration holds `debounce_delay_ms` and no `kv-watch` input
+- **THEN** construction and the port declarer both fail naming `debounce_delay_ms`
+- **AND** the test that verifies this is `TestEntityInputAdmission`
 
 ### Requirement: The port declarer refuses what the raw configuration shows
 
@@ -23,11 +28,11 @@ rules files is construction's alone.
 
 #### Scenario: What the raw configuration shows
 
-- **WHEN** the configuration has an unknown key, a missing or invalid `pack_id`, a null `projection_contracts`, data
-  after the object, an input port of a kind other than `nats`, `jetstream` or `kv-watch`, a `kv-watch` input that is
-  not of `ENTITY_STATES` or has a key filter or history, a second `kv-watch` input, a `jetstream` input port whose
-  name cannot be part of a consumer name or holds `-`, a `jetstream` input whose ack policy is `none` or `all` or
-  whose `max_ack_pending` is `-1`, or a `max_live_deliveries` below 1
+- **WHEN** the configuration has an unknown key, an entity key with no entity input, a missing or invalid `pack_id`,
+  a null `projection_contracts`, data after the object, an input port of a kind other than `nats`, `jetstream` or
+  `kv-watch`, a `kv-watch` input that is not of `ENTITY_STATES` or has a key filter or history, a second `kv-watch`
+  input, a `jetstream` input port whose name cannot be part of a consumer name or holds `-`, a `jetstream` input whose
+  ack policy is `none` or `all` or whose `max_ack_pending` is `-1`, or a `max_live_deliveries` below 1
 - **THEN** the port declarer refuses it, as construction does
 
 #### Scenario: The declarer and construction agree
@@ -138,22 +143,34 @@ does not appear, `Start` SHALL fail, classified transient, and hold nothing.
 
 ### Requirement: An entity update reaches every matching entity rule
 
-For each entry, every enabled entity rule whose pattern matches the key SHALL be evaluated on that key's lane, over
-the entity read at evaluation time and the revision read. A put whose read finds no entity SHALL evaluate nothing.
-The follower SHALL be told a revision is complete only after its evaluations, actions, saves and notifications
-finished.
+For each entry, every enabled entity rule whose pattern matches the key SHALL be evaluated on that key's lane, under
+the run context, over the entity read at evaluation time and the revision read. A put whose read finds no entity
+SHALL evaluate nothing.
 
 #### Scenario: A write fires a rule
 
 - **WHEN** an entity matching a rule's pattern and conditions is written
-- **THEN** the rule's `on_enter` runs once, and the follower's envelope reports the revision complete only afterwards
-- **AND** the tests that verify this are `TestEntityRuleFiresOnEntityWrite` and `TestEnvelopeCompletesAfterEvaluation`
+- **THEN** the rule's `on_enter` runs once
+- **AND** the test that verifies this is `TestEntityRuleFiresOnEntityWrite`
+
+### Requirement: Every entity entry is completed once
+
+Each delivered entry SHALL be completed exactly once: at delivery when no enabled entity rule matches its key or the
+key is refused, else after its rules, actions, saves and notifications, whatever their outcome. It SHALL be left
+incomplete only when input has stopped or the key is still folded at `Stop`. The processor SHALL report no unresolved
+failures to the follower.
+
+#### Scenario: Unmatched entries and replay
+
+- **WHEN** the store holds entities no rule matches and one a rule matches, and the processor starts
+- **THEN** the envelope reports `bootstrap_complete` only after the matching entity's rule has run
+- **AND** the tests that verify this are `TestUnmatchedEntryCompletes` and `TestEnvelopeCompletesAfterEvaluation`
 
 ### Requirement: A restart recovers each entity once
 
-The first delivery of a key marked as before the end of the replay SHALL be evaluated as a bootstrap snapshot; every
-later delivery of that key SHALL be evaluated as live. The processor does not rely on a watch delivering a key once
-during the replay; that is not promised.
+The first replay entry of a key that matches an entity rule SHALL be evaluated as a bootstrap snapshot; every later
+entry of that key SHALL be evaluated as live. The processor does not rely on a watch delivering a key once during the
+replay; that is not promised.
 
 #### Scenario: A key replayed twice
 
@@ -163,10 +180,10 @@ during the replay; that is not promised.
 
 ### Requirement: A transient failure is retried alone
 
-A rule whose evaluation failed transiently with no action attempted SHALL be evaluated again alone on the same
-snapshot: at most three attempts, one then two seconds apart, then logged at Error and counted `exhausted`. A rule
-that attempted an action SHALL NOT be evaluated again for that snapshot, even when its save failed. A failure not
-classified transient SHALL NOT be retried.
+A rule whose evaluation failed transiently with no action attempted, or whose entity read failed transiently, SHALL
+be evaluated again alone on the same snapshot: at most three attempts, one then two seconds apart, then counted
+`exhausted`. No retry SHALL start once input has stopped. A rule that attempted an action SHALL NOT be evaluated
+again for that snapshot. A failure not classified transient SHALL NOT be retried.
 
 #### Scenario: Two rules, one transient lookup
 
@@ -181,12 +198,18 @@ classified transient SHALL NOT be retried.
 - **THEN** the rule is evaluated once, nothing runs, and the failure is counted `invalid`
 - **AND** the test that verifies this is `TestPermanentLookupNotRetried`
 
+#### Scenario: Stopping during a retry
+
+- **WHEN** a rule's lookup fails transiently and `Stop` begins before its second attempt
+- **THEN** no second attempt runs, the failure is counted `exhausted`, and the rule's record is unchanged
+- **AND** the test that verifies this is `TestNoRetryAfterStop`
+
 ### Requirement: A deleted entity exits and loses its records
 
 A delete or purge entry SHALL be applied as delivered and never decoded: each matching entity rule is evaluated as not
-matching, so a saved match runs `on_exit`, and then every record of the pack for that entity, message rules' records
-included, SHALL be deleted. A delivery at or below a revision already applied, and a second delete, SHALL run no
-action.
+matching, so a saved match runs `on_exit`. Then, when a matching rule had a record or the pack has a message input,
+every record of the pack for that entity SHALL be deleted. A delivery at or below an applied revision, and a second
+delete, SHALL run no action.
 
 #### Scenario: Delete after a match
 
@@ -194,12 +217,18 @@ action.
 - **THEN** `on_exit` runs once and no record of the pack remains for the entity
 - **AND** the tests that verify this are `TestEntityDeleteExitsAndClearsRecords` and `TestDuplicateDeliveryFiresOnce`
 
+#### Scenario: A replayed tombstone with no state
+
+- **WHEN** a pack with no message input restarts over a deleted entity none of its rules holds a record for
+- **THEN** no listing of the rule-state bucket runs for it
+- **AND** the test that verifies this is `TestReplayedTombstoneListsNothing`
+
 ### Requirement: A damaged entity is skipped and reported until repaired
 
 A stored value `graph.UnmarshalEntityState` refuses SHALL be reported to the follower as damaged, SHALL evaluate no
 rule and SHALL count `reason="damaged"`; other entities SHALL keep being evaluated. A valid write or a delete of the
-key SHALL clear it with no restart. Health SHALL be degraded, naming each follower stuck state (a lost feed, damaged
-entities) and the halt reason, while any holds.
+key SHALL clear it with no restart. Health SHALL be degraded, naming each follower stuck state and the intake-stop
+reason, while any holds.
 
 #### Scenario: Damage and repair
 
@@ -210,8 +239,8 @@ entities) and the halt reason, while any holds.
 
 ### Requirement: Each pack publishes its own readiness
 
-The follower SHALL publish the pack's envelope under `GRAPH_STATUS` key `rule.<pack_id>`, and the processor SHALL
-register no readiness gauges.
+The follower SHALL publish the pack's envelope under the `GRAPH_STATUS` key `readiness.RuleKey(pack_id)`
+(`rule.<pack_id>`), and the processor SHALL register no readiness gauges.
 
 #### Scenario: Two packs
 
@@ -221,9 +250,9 @@ register no readiness gauges.
 
 ### Requirement: Entity updates can be folded
 
-With `debounce_delay_ms` above 0, live entries of one key SHALL be folded so the key is evaluated once per window
-over its current state, and its highest delivered revision completed; bootstrap entries SHALL NOT be folded. At
-`Stop`, keys still folded SHALL be dropped, to be evaluated by the next start's replay.
+With `debounce_delay_ms` above 0, live puts of one key SHALL be folded so the key is evaluated once per window over
+its current state, and its greatest delivered revision completed; replay entries and deletes SHALL NOT be folded,
+and a delete SHALL drop its key's folded put.
 
 #### Scenario: Three quick writes
 
@@ -235,7 +264,7 @@ over its current state, and its highest delivered revision completed; bootstrap 
 
 The processor SHALL register `semengine_rule_entity_updates_total{pack_id}` and
 `semengine_rule_entity_failures_total{pack_id,reason}`, with reasons `exhausted`, `invalid`, `conflict`, `save`,
-`panic` and `damaged` set at each site, and count entity firings in `semengine_rule_firings_total`.
+`panic`, `damaged` and `notification` set at each site, and count entity firings in `semengine_rule_firings_total`.
 
 #### Scenario: An update that fires
 
@@ -245,8 +274,8 @@ The processor SHALL register `semengine_rule_entity_updates_total{pack_id}` and
 
 ### Requirement: A rule's own write is bounded by its cap
 
-The processor SHALL evaluate a rule over a revision its own action wrote, as over any other. A while_true rule that
-writes its own entity SHALL stop at its firing cap.
+The processor SHALL evaluate a rule over a revision its own action wrote, as over any other. A while_true rule with a
+firing cap that writes its own entity SHALL stop at that cap.
 
 #### Scenario: A rule writing its own entity
 

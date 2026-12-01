@@ -62,12 +62,15 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 
 ## 4. Docs, ADRs, ledger
 
-- [ ] 4.1 `docs/adr/031-time-trigger-primitive.md` ported with its header (D12); the ADR-111 Question 6 note; the cron
+- [x] 4.1 `docs/adr/031-time-trigger-primitive.md` ported with its header (D12); the ADR-111 Question 6 note; the cron
   sections in `processor/rule/docs/configuration.md` and `operations.md` (the local zone and prefix, missed ticks, D9
   metrics, D10 one copy); `README.md`, `doc.go` and `docs/syntax.md` corrected. Check: `task docs:check`.
-- [ ] 4.2 Ledger: the `processor/rule` row (cron carried; D2-D4 and D9's dropped surface; robfig in
+  Done: `task docs:check` reports `Summary: 0 issues in 0 files`; `docs/state-tracking.md` also corrected where it said
+  cron rules are not run.
+- [x] 4.2 Ledger: the `processor/rule` row (cron carried; D2-D4 and D9's dropped surface; robfig in
   `dependencies_and_side_effects`), and an ADR-031 row. Check:
   `task ledger:diff -- processor/rule docs/adr/031-time-trigger-primitive.md`.
+  Done: that command exits 0 (the ADR row is adapt, so it reports 1 differing file).
 
 ## 5. Close-out
 

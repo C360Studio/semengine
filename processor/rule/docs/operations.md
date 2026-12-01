@@ -5,7 +5,8 @@ How to run the rule processor, see what it is doing and find out why it refused 
 
 The processor reads messages from its `nats` and `jetstream` input ports and evaluates every message rule for each
 one. With an entity input it also follows `ENTITY_STATES` and evaluates its entity rules for each entity written or
-deleted; [entity-watching.md](entity-watching.md) describes that path, its readiness and its health in full.
+deleted; [entity-watching.md](entity-watching.md) describes that path, its readiness and its health in full. A cron
+rule is fired by a timer inside the processor instead; see [Cron rules](#cron-rules).
 
 ## What a start does
 
@@ -30,14 +31,18 @@ port the processor cannot read stops the boot there. See "What stops the boot" i
    stopped.
 6. With an entity input, starts the watch, which replays every stored entity and then follows new writes, and, with
    `debounce_delay_ms` above 0, the folding of quick writes. Nothing is evaluated for an entity before this step.
-7. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules.
+7. With enabled cron rules, reads each one's record and reports the ticks it missed while the processor was not
+   running (see [Cron rules](#cron-rules)). A record that cannot be read or decoded fails `Start`, naming the rule.
+8. Starts the cron timer, last, so no tick can arrive before the inputs and the executor exist.
+9. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules, cron rules included.
 
 The inputs' work runs under a context of the processor's own, which only `Stop` ends, so ending the context passed to
 `Start` stops nothing. The processor starts once: a second `Start` is refused.
 
-`Stop` stops the entity watch, then every input taking messages, lets each message and entity update already accepted
-finish its rules, actions, save and settlement, waits for all of that work, then removes the pack's active-rules
-series. If the context given to `Stop`
+`Stop` first stops the cron timer, so no further tick is admitted, then stops the entity watch and every input taking
+messages. It lets each cron tick, message and entity update already accepted finish its rules, actions, save and
+settlement, waits for all of that work, then removes the pack's active-rules and next-tick series. If the context
+given to `Stop`
 ends first, `Stop` returns that context's error and keeps everything; a later `Stop` waits again. An action that never
 returns therefore keeps `Stop` waiting until its context ends. A second `Stop` after one that returned nil does
 nothing.
@@ -120,6 +125,10 @@ global registry. With no registry it registers nothing, and the collectors still
 | `semengine_rule_events_published_total` | counter | `event_type` | Messages the processor sent: `action_publish`, a publish action's message, and `rule_event`, a rule-event notification. A failed send counts nothing |
 | `semengine_rule_action_capped_total` | counter | `rule_id`, `action_type` | Actions skipped because their firing count reached the cap |
 | `semengine_rule_action_failures_total` | counter | `action_type`, `class` | Actions that failed, `when` guards that could not be evaluated, and failed `rule.action.capped` writes (`action_type` is `cap_fact`) |
+| `semengine_rule_cron_ticks_total` | counter | `pack_id`, `rule_id`, `status` | Cron ticks by what became of them: `success`, `error` (an action failed or its guard could not be evaluated), `denied`, `cooldown_skipped`, `every_n_skipped`, `inflight_skipped` (the rule's previous tick was still queued or running) and `halted` (the processor had stopped taking input) |
+| `semengine_rule_cron_failures_total` | counter | `pack_id`, `reason` | Cron ticks not fully handled: `read` (the record could not be read, so the tick ran nothing; a failed read at start counts here too), `save` (the actions ran and the record was not saved) and `panic` |
+| `semengine_rule_cron_missed_ticks_total` | counter | `pack_id`, `rule_id` | Ticks the startup report counted as missed, summed over starts |
+| `semengine_rule_cron_next_tick_timestamp_seconds` | gauge | `pack_id`, `rule_id` | A running cron rule's next scheduled tick, in Unix seconds; removed by `Stop` |
 
 Two processors on one registry share the collectors: each pack's series is told apart by `pack_id`. The action
 counters belong to the action executor, which `Start` builds on the same registry.
@@ -129,6 +138,55 @@ The two `events_published_total` series exist from the start, so a scrape reads 
 Not present: counters for evaluations, state transitions and evaluation latency, and, for a pack with an entity input,
 readiness gauges and a counter of failed status publishes. Such a pack's readiness is its envelope in `GRAPH_STATUS`,
 under `rule.<pack_id>`, and its Health (see [entity-watching.md](entity-watching.md#readiness)).
+
+## Cron rules
+
+A cron rule's schedule is kept by a timer in the processor's memory, rebuilt at each `Start`. What survives a restart
+is the rule's one record in `RULE_STATE`, at `<pack ID>.<rule ID>.schedule` (see "Reading a record"). It holds when
+the rule last ran its actions, its every-N count and the last tick the processor handled, which is stored even when a
+cooldown or the count held the actions back. [configuration.md](configuration.md#cron-rules) says how to write one.
+
+Each tick runs on a lane of its own for the rule, so a slow rule delays no other. A tick that comes while the rule's
+previous tick is still queued or running is skipped, logged and counted `inflight_skipped`; the timer does not skip
+it. A tick that comes after the processor stopped taking input runs nothing and counts `halted`.
+
+### Missed ticks
+
+A tick the processor was not running for is never run afterwards. At `Start`, before the timer starts, the processor
+estimates how many there were, once for each enabled cron rule that has a record:
+
+1. It takes one report time for the pack.
+2. It counts the instants the rule's schedule names strictly after the record's last handled tick and through the
+   report time, stopping at 100.
+3. For a count above 0 it logs one warning naming the rule, the count and the interval counted, and adds the count to
+   `semengine_rule_cron_missed_ticks_total`. At the cap the count is reported as "at least 100".
+
+A rule with no record, which is a first start, reports nothing. The report runs no action and writes nothing. These are
+the limits of the estimate:
+
+- It is a count of scheduled instants since the last saved tick, not a list of ticks that failed to run.
+- The counter sums what each start observed. Starting again before another tick is saved reports the same gap again.
+- A tick whose actions ran but whose save failed or was lost can show up in the gap.
+- For `@every`, the last saved tick is the origin of the interval, so the count follows from that time.
+- A running timer does no such count. The processor makes no promise to reconstruct ticks that did not happen while
+  the host slept or its clock changed.
+
+### Start fails on a damaged record
+
+A missing record is a normal first start. Any other failure reading or decoding a rule's record at start counts a
+`read` failure and fails `Start`, naming the rule and the cause, so a timer never starts over a record it could not
+read. Nothing is run and the stored bytes are left as they were. Fix or delete the record (see "Reading a record"),
+then start again. If the context passed to `Start` ends during the check, `Start` returns that context's error.
+
+A failed read during a running tick is different: that tick runs nothing, is counted under `read` and logged at
+Error, and the next tick tries again. A save that fails or finds the record changed is logged and counted under
+`save`; the actions already ran, and the next tick reads whatever record is stored, so a cooldown may fail to hold for
+one tick.
+
+### One copy
+
+Run one copy of a pack with cron rules. A second copy runs the same actions at the same ticks, and the fenced save
+cannot undo them.
 
 ## Status
 
@@ -158,6 +216,8 @@ nats kv ls RULE_STATE
 nats kv get RULE_STATE "drone-operations.battery-low.acme.logistics.robotics.fleet.drone.drone-007"
 ```
 
+A cron rule's record is `<pack ID>.<rule ID>.schedule`, for example `nats kv get RULE_STATE "drone-operations.nightly-report.schedule"`.
+
 [state-tracking.md](state-tracking.md) lists the record's fields. Entity rules and keyed messages store records; an
 unkeyed message stores none. Deleting an entity deletes the pack's records for it.
 
@@ -178,6 +238,10 @@ The processor logs through `slog`, on the default logger:
 | `rule processor: core NATS message not evaluated ...` | Error | A core message's evaluation could not start or ended outside its rules; the processor stopped taking input |
 | `rule processor: core NATS message dropped ...` | Error | The first core message an input dropped after the stop; later ones are counted only |
 | `rule processor: rule-event notification not sent ...` | Error | The first notification that failed since the processor started; later ones are counted (`notification`), not logged. The message is settled by its rules |
+| `rule processor: cron rule missed ticks while the processor was not running; they are not run` | Warn | At start, a rule's schedule named ticks after its last handled tick; the line gives `missed_ticks`, `counted_after` and `counted_through` |
+| `rule processor: cron tick skipped: the rule's previous tick is still queued or running` | Warn | A tick came while the rule's last tick had not finished |
+| `rule processor: cron tick not fully handled` | Error | A tick's record could not be read or saved, or the tick panicked; the line gives the `reason` |
+| `rule processor: cron tick not run: it did not reach its lane` | Error | A tick was admitted and could not be queued |
 | `rule cannot read this payload type ...` | Warn | Once per rule and payload type: the payload declares no rule-readable fields |
 | `rule evaluated a message with no entity_id ...` | Warn | Once per rule: it evaluated an unkeyed message, which keeps no record (the line names the JSON type when `entity_id` is there but not a string) |
 | `rule processor: entity update not fully handled ...` | Error | An entity update's rule, read or record deletion failed, with its reason |
@@ -208,9 +272,13 @@ where there is one, and the reason.
 | `Start` fails acquiring `RULE_STATE` | The bucket could not be created or opened, for example because NATS is unreachable. The error names the cause |
 | A rule using a `lifecycle_*` action is refused | Register the processor with `rule.RegisterWith` and a lifecycle manager |
 | A triple action is refused | Set `enable_graph_integration` to `true` |
+| `Start` fails naming a cron rule and its record | The record could not be read or decoded. Fix or delete it, then start again |
+| A cron rule logs `skipped` and counts `inflight_skipped` | Its actions take longer than its schedule. Lengthen the schedule or make the actions faster |
+| A cron rule's ticks stop and `cron_failures_total{reason="read"}` rises | `RULE_STATE` could not be read; each tick runs nothing until it can |
+| A cron rule ran twice at each tick | Two copies of the pack are running. Stop one |
+| A cron rule fires at the wrong hour | Its schedule has no zone, so it follows the host's local zone. Add a `CRON_TZ=` prefix |
 
 ## Not available yet
 
-- Cron rules, and with them any metric, health state or log line about them.
 - Changing which entities a pack watches while it runs: the watch is fixed at `Start`.
 - Reloading rules and changing configuration while the processor runs: a change takes effect at the next boot.

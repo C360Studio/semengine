@@ -5248,6 +5248,23 @@
   owner: rule-core-01-expression developer
   disposition: adapt
 
+- source_path: docs/adr/031-time-trigger-primitive.md
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the decision record for cron rules in the rule processor, which processor/rule's cron.go implements; ported with
+    it (rule-core-11-cron design D12)
+  destination: docs/adr/031-time-trigger-primitive.md
+  contract: the decision text as at the pin, under a header naming what changed here
+  dependencies_and_side_effects: none; a document
+  known_risks: >-
+    a port header under the title says what differs here: the timer is in memory and rebuilt at Start, the durable
+    record is the rule's one RULE_STATE record (no RULE_SCHEDULES bucket or ScheduleTracker), missed ticks are a
+    startup-only estimate that is never replayed, one copy runs per pack with cron rules, four collectors replace the
+    pin's seven, and deadlines stay on NATS; links to records not in this repository are plain text
+  proving_tests: n/a (task docs:check lints it)
+  owner: rule-core-11-cron technical writer
+  disposition: adapt
+
 - source_path: processor/rule/docs/conditions.md
   source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
   consumer_purpose: >-
@@ -5371,7 +5388,9 @@
     PR 9, rewritten from message_handler.go, processor.go's subscriptions and stream consumers and publisher.go's
     rule-event send, with message_match.go folded into message_path.go; entity_input.go and
     docs/entity-watching.md from PR 10, rewritten from entity_watcher.go, readiness.go and message_handler.go's
-    evaluateRulesForEntityState onto graph/follower). PRs 5-12 add state and lifecycle
+    evaluateRulesForEntityState onto graph/follower; cron.go from PR 11, rewritten from cron_scheduler.go,
+    schedule_tracker.go, cron_rule.go, cron_substitution.go and cron_metrics.go onto the processor's keyed pool and
+    RULE_STATE, with the cron sections of docs/configuration.md and docs/operations.md). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5384,7 +5403,8 @@
     and naming rule ID, source, position and cause: an unknown action type, a key a built-in does not read, a reserved
     user.response.> publish subject, an undeclared or substituted triple predicate, a rule-opaque or undeclared condition
     field, a bad or templated regex, an ID that is not one KV literal token, a bad entity pattern, negative counts,
-    rerun_on_recovery with nothing to re-run, and an enabled cron rule. The firing-cap key is the action's id or a
+    rerun_on_recovery with nothing to re-run, and, for a cron rule, a missing or unparseable schedule, no action and a field a
+    tick never reads. The firing-cap key is the action's id or a
     SHA-256 over rule ID, type and the canonical body. Added by rule-core-03-context (the rule-substitution and
     rule-state specs): ExecutionContext (EntityID, Entity, State, MessageData, Lifecycle) with RuleID,
     SubstituteVariables, SubstituteVariablesTyped and SubstituteVariablesWith, which fills a handler's own names in
@@ -5545,7 +5565,22 @@
     (Complete for a decoded put or a delete, CompleteUnread otherwise); every entry completes once, Failed reports
     nothing; debounce_delay_ms folds live writes through internal/revcoalesce; each pack publishes its envelope at
     readiness.RuleKey(pack_id); Health joins the intake-stop reason and the follower's stuck states. Metrics added:
-    semengine_rule_entity_updates_total{pack_id} and semengine_rule_entity_failures_total{pack_id,reason}
+    semengine_rule_entity_updates_total{pack_id} and semengine_rule_entity_failures_total{pack_id,reason}. Added by
+    rule-core-11-cron (the rule-processor, rule-definitions, rule-state and rule-substitution specs): an enabled
+    cron rule runs its actions on its schedule through fire's
+    cron path, from one in-memory robfig/cron/v3 timer built at Start and stopped first in Stop, and needs no input
+    port. Load parses the schedule once (five fields, descriptors including @every, an optional TZ= or CRON_TZ= prefix;
+    no prefix means the processor's local zone) and refuses an expression rule's schedule and actions, and a cron
+    rule's conditions, transition lists, rerun_on_recovery, max_iterations, entity.pattern, a logic of or, and a
+    when that reads $entity., $message., $prev. or $state.. A tick is admitted by halt, then overlap (skipped and
+    counted), then the keyed pool under schedule:<rule ID>; it reads the rule's one RULE_STATE record
+    (<pack ID>.<rule ID>.schedule), runs fire, stamps LastChecked and saves once under the stale-write fence.
+    $schedule.id, $schedule.spec and $schedule.last_fired_at resolve in the one substitution scan. At Start, before the
+    timer, a startup-only report counts the scheduled instants after each record's LastChecked (at most 100) as
+    missed, logs and counts them and never runs them; any other failed read or decode fails Start naming the rule.
+    Metrics added: semengine_rule_cron_ticks_total{pack_id,rule_id,status},
+    semengine_rule_cron_failures_total{pack_id,reason}, semengine_rule_cron_missed_ticks_total{pack_id,rule_id} and
+    semengine_rule_cron_next_tick_timestamp_seconds{pack_id,rule_id}
   dependencies_and_side_effects: >-
     natsclient (key validators; KVStore for StateTracker; the KV writer), metric (the firing counters), graph/kvcatalog (CheckGenericWrite),
     pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
@@ -5569,14 +5604,18 @@
     component's registry. From PR 10: graph/follower, graph/readiness (RuleKey), graph/kvcatalog's catalog reader and
     internal/revcoalesce; one keys-only KV watch on ENTITY_STATES with its heartbeat goroutine, a Get of the entity per
     job, envelope writes to GRAPH_STATUS, and, with debounce_delay_ms above 0, one coalescer goroutine, all ended and
-    joined by Stop (follower first, then the coalescer, then the lanes); two more collectors
+    joined by Stop (follower first, then the coalescer, then the lanes); two more collectors. From PR 11:
+    github.com/robfig/cron/v3 v3.0.1 (MIT, no transitive module) as the timer; Start starts it last, after the inputs,
+    and Stop stops it first and waits for its tick callbacks, which run on goroutines the library starts; each tick
+    reads and writes one RULE_STATE record, the write under context.WithoutCancel bounded to 3 s, and the startup
+    report reads one record per enabled cron rule; four more collectors on the component's registry
   known_risks: >-
     not carried, by ruling: Factory, Dependencies, Schema and the registry functions, interfaces.go,
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
     approve, related_patterns, entity watch_buckets with ErrorCodeEntityWatchBucketUnsupported, and the pin's
     shape-only fingerprint (an edit to any body key now starts a fresh count; stored counts are not migrated).
     effectiveMaxIterations and isUnlimited are the fire path's: the cap is read where the action is fired. Moved to PR 8: rule_loader.go, schema.go,
-    status.go. Enabled cron rules are refused until PR 11 (shortcut in load.go). Not carried from the pin's
+    status.go. Not carried from the pin's
     execution context and state files: the $caller.* and $related.* namespaces, RelatedID, Related and pair keys,
     $schedule.* and Schedule (PR 11), SubstituteVariablesWithIterVar, the iteration overlay and ResolveListValue,
     StateTracker.Delete, the nil-bucket branches, the nine-regex substitution passes and
@@ -5698,7 +5737,14 @@
     every running copy of a pack with an entity input runs every action, so such a pack runs as one copy (D12); a
     retry holds its lane up to about three seconds; how far nats.go buffers a blocked keys-only watch and what it
     drops is not promised, and a lost delivery of a key owing a recovery stalls bootstrap visibly. Port issue #789 is
-    retired here
+    retired here. Cron, not carried from the pin: ScheduleTracker, LastFireRecord and the RULE_SCHEDULES bucket (the
+    rule's one RULE_STATE record is the only persisted state), the separate CronScheduler lifecycle owner and its second
+    Start and Stop, the single owner lane every rule shared (a tick runs on the rule's own lane), the in-memory
+    cooldown and every-N gates, the duration histogram, and the registered, running and capped collectors. Declared,
+    not prevented: every running copy of a pack with cron rules has its own timer and runs every action, so such a
+    pack runs as one copy; a process that dies between a tick's actions and its save loses that save, so the next
+    start counts the tick as missed and a cooldown may not hold once; the missed count is an estimate that sums
+    startup observations; an unprefixed schedule follows the host's zone
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -5779,11 +5825,19 @@
     (TestEntityRuleRunsProductAction, TestEntityWriteNotifies, TestEntityTransitionUpdatesKV,
     TestEntityFiringCapPerEntity, TestEntityMatchHistorySurvivesRestart, TestEntityRuleTripleActions,
     TestEntityRuleLifecycleTransition); notes/2.1.md to 4.4.md of change rule-core-10-entity-input record
+    failing-first output, mutation checks and the choices the design left open; PR 11: cron_test.go (TestCronStep,
+    TestMissedTicks, TestCronTimerTicksOnSchedule, TestCronTickAdmission), load_cron_test.go (TestLoadCronRule,
+    TestExpressionRuleRefusesCronFields, TestCronWhenPathCheck), schedule_substitution_test.go
+    (TestScheduleSubstitution), cron_integration_test.go (TestCronRuleFires, TestCronStateSurvivesRestart,
+    TestStopFinishesHeldCronFire, TestRestartWithoutCronRules, TestCronBootReadFails, TestCronMetrics,
+    TestConstructionAdmitsCronOnlyPack, TestMessageDeliverySkipsCronRules,
+    TestRuleProcessorLifecycleSuiteWithCronRule); notes/2.1.md, 3.1.md and 3.3.md of change rule-core-11-cron record
     failing-first output, mutation checks and the choices the design left open
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;
-    rule-core-08-processor developer; rule-core-09-message-input developer; rule-core-10-entity-input developer
+    rule-core-08-processor developer; rule-core-09-message-input developer; rule-core-10-entity-input developer;
+    rule-core-11-cron developer
   disposition: adapt
 
 # Change rule-core-08-processor (PR #812, epic #9): the rule processor's three guides, PR 8 of the rule-core split plan.
@@ -5801,7 +5855,7 @@
     whose rule loads; lists the package's files and the guides. Changed by rule-core-09-message-input: what works
     today is the message input (nats and jetstream inputs, the key, settlement, the rule-event notification and
     the drain on Stop); not yet available are the entity watch, cron rules and hot reload; the example reads a
-    stream and its rule is enabled
+    stream and its rule is enabled. Changed by rule-core-11-cron: cron rules run; only hot reload is not yet available
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: its NewConfig and NewProcessor quick start, its entity-watching
@@ -5828,7 +5882,9 @@
     and Extensions. Changed by rule-core-09-message-input: the inputs (kinds, one subject, the payload registry,
     which rules each message reaches, the message key, core NATS at most once, the consumer rule-<pack_id>-<port>
     and its port settings with their defaults), the outputs' wildcard routing to streams with no core fallback and
-    the rule_events port, the max_live_deliveries key and its default, and the new refusals
+    the rule_events port, the max_live_deliveries key and its default, and the new refusals. Changed by
+    rule-core-11-cron: the cron section (the schedule forms, the local zone and the zone prefix, the required action,
+    the refused fields, $schedule.*, the one-copy limit) and the cron refusals
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no message_cache, buffer, alert-cooldown, consumer or
@@ -5855,7 +5911,9 @@
     three log lines, and a table from each symptom to its cause; says what is not available yet. Changed by
     rule-core-09-message-input: Start binds the inputs and Stop drains them; the settlement table, what is not
     promised about settlement, the interrupted delivery that stops the processor's input with Health degraded,
-    the eight metrics, data flow and health, the message-path log lines and their symptoms
+    the eight metrics, data flow and health, the message-path log lines and their symptoms. Changed by
+    rule-core-11-cron: the cron section (the startup missed-tick estimate and its limits, the boot-error policy, the
+    one-copy limit), Start's and Stop's cron steps, the four cron metrics, the cron log lines and symptoms
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no evaluation, trigger, buffer or latency metrics, no runtime

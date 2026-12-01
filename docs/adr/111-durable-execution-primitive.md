@@ -177,8 +177,10 @@ below as the record of what was weighed.
    keeps the pin's key; ADR-105 for loops. 6. **Timers and signals.** Named in the half (#8), ruled nowhere.
    `RULE_SCHEDULES` is a tier-0 durable timer that ports with the rule processor (change 6); the approval sweeper (#24's
    body) is tier 2. Options: inside #24; their own epic when a consumer names them (recommended); out of scope. Cost of
-   "inside #24": #24 grows before it has a consumer. 7. **#138 items 1–2.** The five single-method interfaces and the
-   alias package have no reader; recommended: release the hold of K1 (PR #93 design D6's "kept with a reason" item for
+   "inside #24": #24 grows before it has a consumer. Cron rules now run on an in-process timer that keeps its record
+   in `RULE_STATE`; deadlines stay on NATS one-shot scheduled messages.
+   7. **#138 items 1–2.** The five single-method interfaces and the alias package have no reader; recommended: release
+   the hold of K1 (PR #93 design D6's "kept with a reason" item for
    the two packages' unread surface) and land them after #93, because nothing uses them (not because they are outside
    the primitive: they are the write edge Decision 1 includes). Cost of keeping: API nobody asked for. 8. **What is
    decided before a tier-0 consumer qualifies.** Recommended: Decisions 1–6 (pin shapes change 3 and 4 need); Questions

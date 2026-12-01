@@ -126,6 +126,12 @@
 // and evaluates every enabled rule whose entity pattern matches each entity
 // written or deleted, over the entity read when its rules run;
 // docs/entity-watching.md describes it. An enabled entity rule with no such
-// input is refused, and so is an enabled cron rule, as nothing yet fires one
-// on its schedule.
+// input is refused. An enabled cron rule needs no input: the processor starts
+// one in-memory timer at Start, with an entry per enabled cron rule, and
+// stops it first in Stop. Each tick runs the rule's actions through the same
+// firing step as any rule, then saves the rule's one record in RULE_STATE,
+// which keeps its cooldown, count and last handled tick across a restart. At
+// Start the processor reports, and never runs, the ticks that fell while it
+// was stopped. Run one copy of a pack that holds cron rules.
+// docs/configuration.md and docs/operations.md describe both.
 package rule

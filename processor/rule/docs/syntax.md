@@ -89,10 +89,14 @@ declared key spelt with another case (`"ID"` for `"id"`) or a key repeated in an
 | `rerun_on_recovery` | bool | `false` | Re-run `on_enter` on restart for a rule with no `on_recovery` |
 | `max_iterations` | int | `0` | The value an action's `when` reads as `$state.max_iterations`; not a limit |
 | `fire_every_n_events` | int | `0` | Fire the actions on every Nth match, counted per entity and kept; never negative |
-| `schedule`, `actions` | string, array | | Cron rules only |
+| `schedule`, `actions` | string, array | refused (cron) | Cron rules only: the schedule, and the actions each tick runs |
 
-An enabled cron rule is refused at load, as nothing in this repository yet fires a rule on a schedule. A disabled one
-loads.
+A cron rule is fired by a timer on its `schedule`, runs `actions` on each tick, and needs no entity or message.
+A cron rule with no `schedule` or no `actions`, with a field a tick never reads (`conditions`, the transition lists,
+`rerun_on_recovery`, a `max_iterations` other than 0, `entity.pattern`, a `logic` of `or`), or with a `when` that reads
+`$entity.`, `$message.`, `$prev.` or `$state.`, is refused at load, enabled or not, and so is an expression rule that
+carries a `schedule` or `actions`. [configuration.md](configuration.md#cron-rules) describes the schedule forms, the
+zone, and `$schedule.id`, `$schedule.spec` and `$schedule.last_fired_at`.
 
 ## Entities or messages: the rule's path
 
@@ -258,4 +262,5 @@ the position (such as `on_enter[1].when[0]`) and the cause:
 - a negative `fire_every_n_events` or action `max_iterations`, and `rerun_on_recovery` with no `on_enter` or
   `on_recovery`;
 - an action of a type not in the handler set, or one its handler refuses;
-- an enabled cron rule.
+- a cron rule with no `schedule` that the parser accepts, or no action, or a field or `when` a tick cannot use, and an
+  expression rule with a `schedule` or `actions`.

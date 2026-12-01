@@ -14,6 +14,7 @@ import (
 	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/graph/readiness"
+	"github.com/c360studio/semengine/internal/revcoalesce"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -47,6 +48,9 @@ type entityInput struct {
 	follower *follower.Follower
 	reader   kvcatalog.CatalogReader
 	run      *runState
+	// coalescer folds the live writes of each key matched by an entity
+	// rule, with debounce_delay_ms above 0; nil without.
+	coalescer *revcoalesce.Coalescer
 
 	// live and admitted are Deliver's alone, on the follower's goroutine:
 	// live is set at the first entry after the replay, and admitted holds
@@ -105,14 +109,20 @@ func (p *Processor) openEntityInput(ctx context.Context) (*entityInput, error) {
 		return nil, errs.Wrap(err, processorName, "Start", "open the "+graph.BucketEntityStates+" reader of input "+p.entityPort)
 	}
 	in.follower, in.reader = f, reader
+	if p.debounceDelay > 0 {
+		in.coalescer = revcoalesce.New(p.debounceDelay, in.submitBatch)
+	}
 	return in, nil
 }
 
 // deliver is the follower's Deliver, on its Run goroutine, under its
 // context. It admits the first replay entry of each key an entity rule
-// matches as the key's recovery, and settles or submits the entry. A submit
-// waits while the lane's queue is full; one refused because the follower's
-// context ended or the pool stopped leaves the entry incomplete.
+// matches as the key's recovery, and settles or submits the entry. With a
+// debounce window, a live write an entity rule matches is folded instead,
+// and a delete drops its key's folded write; replay entries are never
+// folded. A submit waits while the lane's queue is full; one refused because
+// the follower's context ended or the pool stopped leaves the entry
+// incomplete.
 func (in *entityInput) deliver(ctx context.Context, e follower.Entry) {
 	if !e.Replay && !in.live {
 		in.live, in.admitted = true, nil
@@ -125,6 +135,11 @@ func (in *entityInput) deliver(ctx context.Context, e follower.Entry) {
 		in.settleUnreadable(e, err)
 		return
 	}
+	if e.Deleted && in.coalescer != nil {
+		// The delete supersedes the key's folded write, and completing
+		// the delete completes the folded revision.
+		in.coalescer.Remove(e.Key)
+	}
 	job := entityJob{key: e.Key, revision: e.Revision, deleted: e.Deleted, rules: r.p.entityRulesFor(e.Key)}
 	switch {
 	case len(job.rules) == 0 && !e.Deleted:
@@ -132,6 +147,10 @@ func (in *entityInput) deliver(ctx context.Context, e follower.Entry) {
 		return
 	case len(job.rules) == 0 && !r.p.hasMessageInput():
 		in.follower.Complete(e.Key, e.Revision)
+		return
+	}
+	if !e.Replay && !e.Deleted && in.coalescer != nil {
+		in.coalescer.Add(e.Key, e.Revision)
 		return
 	}
 	if e.Replay && len(job.rules) > 0 {
@@ -143,10 +162,37 @@ func (in *entityInput) deliver(ctx context.Context, e follower.Entry) {
 			job.bootstrap = !e.Deleted
 		}
 	}
-	if err := r.pool.SubmitBlocking(ctx, e.Key, func(laneCtx context.Context) { in.runJob(laneCtx, job) }); err != nil {
+	in.submit(ctx, job)
+}
+
+// submit hands job to its key's lane under ctx, waiting while the lane's
+// queue is full. A submit refused because ctx ended or the pool stopped
+// leaves the entry incomplete.
+func (in *entityInput) submit(ctx context.Context, job entityJob) {
+	r := in.run
+	if err := r.pool.SubmitBlocking(ctx, job.key, func(laneCtx context.Context) { in.runJob(laneCtx, job) }); err != nil {
 		slog.Default().Debug("rule processor: entity entry not submitted; the next start's replay evaluates it",
-			slog.String("pack_id", r.p.packID), slog.String("key", e.Key), slog.Uint64("revision", e.Revision),
+			slog.String("pack_id", r.p.packID), slog.String("key", job.key), slog.Uint64("revision", job.revision),
 			slog.Any("error", err))
+	}
+}
+
+// submitBatch is the coalescer's callback, on its Run goroutine: each folded
+// key goes to its lane as one live write at the greatest revision delivered
+// for it, whose completion completes every revision it folded. Once the
+// processor has stopped taking input, or ctx has ended, it submits nothing
+// more, leaving the rest incomplete.
+//
+// A batch taken before a delete of one of its keys and handed on after it
+// does no stale work: its job reads the key, which a delete has removed or a
+// recreation has written at a revision above the delete, so the read is not
+// at the job's revision and nothing is evaluated.
+func (in *entityInput) submitBatch(ctx context.Context, batch []revcoalesce.Entry) {
+	for _, e := range batch {
+		if in.run.haltReason() != "" || ctx.Err() != nil {
+			return
+		}
+		in.submit(ctx, entityJob{key: e.Key, revision: e.Revision, rules: in.run.p.entityRulesFor(e.Key)})
 	}
 }
 
@@ -451,10 +497,23 @@ func (in *entityInput) endRecovery(key string) {
 
 // follow runs the entity follower, when there is one, on a goroutine of its
 // own under a child of runCtx, which stopEntityInput ends, as does an
-// interruption that stops the processor taking input, before or after.
+// interruption that stops the processor taking input, before or after. With
+// a debounce window it first runs the coalescer the same way, under a child
+// of its own that only stopEntityInput ends.
 func (r *runState) follow(runCtx context.Context) {
 	if r.entity == nil {
 		return
+	}
+	if coalescer := r.entity.coalescer; coalescer != nil {
+		foldCtx, stopFolding := context.WithCancel(runCtx)
+		folding := make(chan struct{})
+		r.mu.Lock()
+		r.stopFolding, r.foldingDone = stopFolding, folding
+		r.mu.Unlock()
+		go func() {
+			defer close(folding)
+			coalescer.Run(foldCtx)
+		}()
 	}
 	ctx, stop := context.WithCancel(runCtx)
 	done := make(chan struct{})
@@ -475,24 +534,41 @@ func (r *runState) follow(runCtx context.Context) {
 }
 
 // stopEntityInput ends the entity follower's context and waits for its Run
-// to return, which stops the watch and joins its heartbeat. A follower that
-// never ran, or was already joined, needs nothing. If ctx ends first it
-// returns ctx's error with the follower kept, and a later call waits again.
+// to return, which stops the watch and joins its heartbeat, then does the
+// same for the coalescer, so nothing is folded after it stops; writes still
+// folded then stay incomplete, and the next start's replay evaluates them. A
+// follower or coalescer that never ran, or was already joined, needs
+// nothing. If ctx ends first it returns ctx's error with what is left kept,
+// and a later call waits again.
 func (r *runState) stopEntityInput(ctx context.Context) error {
 	r.mu.Lock()
 	stop, done := r.stopFollower, r.followerDone
 	r.mu.Unlock()
-	if stop == nil {
+	if stop != nil {
+		stop()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		r.mu.Lock()
+		r.stopFollower, r.followerDone = nil, nil
+		r.mu.Unlock()
+	}
+	r.mu.Lock()
+	stopFolding, folding := r.stopFolding, r.foldingDone
+	r.mu.Unlock()
+	if stopFolding == nil {
 		return nil
 	}
-	stop()
+	stopFolding()
 	select {
-	case <-done:
+	case <-folding:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	r.mu.Lock()
-	r.stopFollower, r.followerDone = nil, nil
+	r.stopFolding, r.foldingDone = nil, nil
 	r.mu.Unlock()
 	return nil
 }

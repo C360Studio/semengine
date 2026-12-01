@@ -91,6 +91,9 @@ func held(p *Processor) []string {
 		if p.run.followerDone != nil {
 			names = append(names, "entity follower "+readiness.RuleKey(p.packID))
 		}
+		if p.run.foldingDone != nil {
+			names = append(names, "entity coalescer")
+		}
 		p.run.mu.Unlock()
 	}
 	return names

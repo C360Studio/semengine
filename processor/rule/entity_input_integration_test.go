@@ -148,14 +148,14 @@ func TestReadinessPerPack(t *testing.T) {
 
 // Requirement: rule-processor/"Stop finishes every accepted message before the
 // run context ends", the lifecycle suite with an entity input: each owner
-// follows ENTITY_STATES with an enabled entity rule. A started owner holds the
-// follower and its watch is on the stream; a Stop that returns nil has stopped
-// the watch and released the follower.
+// follows ENTITY_STATES with an enabled entity rule and folds live writes. A
+// started owner holds the follower and the coalescer and its watch is on the
+// stream; a Stop that returns nil has stopped the watch and released both.
 func TestRuleProcessorLifecycleSuiteWithEntityInput(t *testing.T) {
 	url := shared.Reset(t)
 	client := natsfixture.Open(t, url, openClient)
 	createEntityStates(t, client)
-	raw := entityPack(t, quickStartup)
+	raw := entityPack(t, map[string]any{"startup_attempts": 2, "startup_interval_ms": 50, "debounce_delay_ms": 50})
 	factory := func() lifecycletest.Owner { return suiteOwner{onServer(t, client, Register, raw)} }
 	mustFail := func() lifecycletest.Owner {
 		doomed := natsfixture.Open(t, url, openClient)
@@ -172,29 +172,33 @@ func TestRuleProcessorLifecycleSuiteWithEntityInput(t *testing.T) {
 		require.NoError(t, p.Start(t.Context()))
 		started := held(p)
 		assert.Contains(t, started, "entity follower "+readiness.RuleKey(testPackID))
-		assert.Len(t, started, 4, "an executor, the rule state, the message path and the entity follower: %v", started)
+		assert.Contains(t, started, "entity coalescer")
+		assert.Len(t, started, 5, "an executor, the rule state, the message path, the entity follower and the coalescer: %v",
+			started)
 		awaitStreamConsumers(t, client, entityStatesStream, 1)
 		health := p.Health()
 		assert.True(t, health.Healthy, "Health = %+v", health)
 
 		require.NoError(t, p.Stop(t.Context()))
-		// Stop returned nil, so it joined the follower's Run, which joins its heartbeat: from here no
-		// goroutine runs a Follower method, read once with no wait.
-		assert.Empty(t, followerFrames(), "a goroutine still runs in the follower after Stop returned")
+		// Stop returned nil, so it joined the follower's Run, which joins its heartbeat, and the
+		// coalescer's Run: from here no goroutine runs a method of either, read once with no wait.
+		assert.Empty(t, framesIn("follower.(*Follower)"), "a goroutine still runs in the follower after Stop returned")
+		assert.Empty(t, framesIn("revcoalesce.(*Coalescer)"), "a goroutine still runs in the coalescer after Stop returned")
 		assert.Empty(t, held(p))
 		awaitStreamConsumers(t, client, entityStatesStream, 0)
 	})
 }
 
-// followerFrames returns each goroutine's stack that is executing a follower.Follower method, or
-// "" when none is. Only executing frames count: a goroutine the follower started names it in its
-// "created by" line until the goroutine exits, which it may do just after its joiner returned.
-func followerFrames() string {
+// framesIn returns each goroutine's stack that is executing a function whose frame contains
+// function, or "" when none is. Only executing frames count: a goroutine a method started names it
+// in its "created by" line until the goroutine exits, which it may do just after its joiner
+// returned.
+func framesIn(function string) string {
 	buf := make([]byte, 1<<20)
 	var found []string
 	for _, stack := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
 		for _, line := range strings.Split(stack, "\n") {
-			if strings.Contains(line, "follower.(*Follower)") && !strings.HasPrefix(line, "created by ") {
+			if strings.Contains(line, function) && !strings.HasPrefix(line, "created by ") {
 				found = append(found, stack)
 				break
 			}

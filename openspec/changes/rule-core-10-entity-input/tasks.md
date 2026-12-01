@@ -73,7 +73,8 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   `graph/follower/damaged.go:18-41`, `processor/graph-index/index.go:160-235`, pin `message_handler.go:246-362`.
   Check: each failed against a stub (`notes/3.1.md`), then passes.
   Done: `entity_path_integration_test.go`, `entity_rig_integration_test.go`, `TestEvaluatorDelete`; each failed against
-  the stub and passes; mutation checks and the observed `Get` errors in `notes/3.1.md`, with what debounce adds.
+  the stub and passes; mutation checks and the observed `Get` errors in `notes/3.1.md`, with what debounce adds. The
+  detached debounce batch of `TestPutDeleteRecreateOrder` is proven under 4.2.
 - [x] 3.2 Deliver's pattern filter and completion rule, lane submit and job context, re-read, bootstrap admission,
   retry, delete cleanup, damage, intake stop, metrics (D6-D9, D13, D14). Check: 3.1 passes; `task verify` on a clean
   tree.
@@ -86,7 +87,10 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   Premise: `processor/graph-index/revision_coalescer.go:9-70`. Check: graph-index's tests pass; `task verify`.
   Done: `internal/revcoalesce`; `Take` exported for the batch a window hands over, which graph-index's detached-batch
   test now takes through; choices in `notes/4.1.md`.
-- [ ] 4.2 `TestDebounceFoldsUpdates` first, then debounce on it (D4). Check: passes; `task verify`.
+- [x] 4.2 `TestDebounceFoldsUpdates` first, then debounce on it (D4). Check: passes; `task verify`.
+  Done: `processor/rule/entity_input.go`, `debounce_integration_test.go`; `TestPutDeleteRecreateOrder` gained the
+  detached debounce batch; the lifecycle suite with an entity input folds; seen to fail and choices in
+  `notes/4.2.md`.
 - [ ] 4.3 Forwarded tests as NATS processor tests: semteams' four action test shapes and two evaluator tests, pin
   `rule_integration_test.go:71-221` and `:772-964` (inventory § 15 items 10 and 13), rewritten to the harness rules
   (§ 10). Check: listed in `notes/4.3.md` with what each proves; `task verify`.

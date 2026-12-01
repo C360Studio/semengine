@@ -565,7 +565,8 @@ func TestFailedReadKeepsDamage(t *testing.T) {
 // follows its key" and "A delete applies before a recreated entity". Each case holds the drone's
 // lane while later writes queue behind it in order.
 //
-// The debounce part of the scenario, a detached batch of folded puts, waits for debounce.
+// The last case folds the puts: a batch of them taken before the delete is handed to the lane only
+// after the delete and the recreation.
 func TestPutDeleteRecreateOrder(t *testing.T) {
 	lists := map[string]string{"on_enter": "enter", "on_exit": "exit", "on_recovery": "recover"}
 
@@ -647,6 +648,36 @@ func TestPutDeleteRecreateOrder(t *testing.T) {
 		rig.awaitIndexed(t, written)
 		assert.Equal(t, []actionRun{{"gate", gated}, {"recover", id}}, rig.script.recorded(),
 			"the recovery follows the key to the first value it can evaluate")
+	})
+
+	t.Run("a detached debounce batch", func(t *testing.T) {
+		rig := newEntityRig(t)
+		in := rig.startDebounced(t, noWindow, entityLevelRule("order", testEntityPattern, lists))
+		id := drone("001")
+		first := rig.put(t, id, 3)
+		in.submitBatch(t.Context(), takeUntil(t, in, id, first))
+		rig.awaitIndexed(t, first)
+
+		// A batch holding the next write is taken, as the end of a window does, and held while
+		// the delete is applied and the entity is recreated.
+		detached := takeUntil(t, in, id, rig.put(t, id, 3))
+		rig.awaitIndexed(t, rig.del(t, id))
+		recreated := rig.put(t, id, 3)
+		in.submitBatch(t.Context(), detached)
+		awaitEntityUpdates(t, rig.p, 3)
+		assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}}, rig.script.recorded(),
+			"the detached batch acted after the delete")
+		_, err := rig.states(t).Get(t.Context(), "order", id)
+		require.ErrorIs(t, err, ErrStateNotFound, "the detached batch saved a record after the delete")
+
+		in.submitBatch(t.Context(), takeUntil(t, in, id, recreated))
+		rig.awaitIndexed(t, recreated)
+		assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}, {"enter", id}}, rig.script.recorded(),
+			"the old match exits once and the recreated one enters once")
+		record, err := rig.states(t).Get(t.Context(), "order", id)
+		require.NoError(t, err, "the recreated record was erased")
+		assert.Equal(t, recreated, record.SourceRevision)
+		assert.True(t, record.IsMatching)
 	})
 }
 

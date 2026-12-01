@@ -81,6 +81,11 @@ type runState struct {
 	// runs, and again once Stop has joined it.
 	stopFollower context.CancelFunc
 	followerDone chan struct{}
+	// stopFolding ends the coalescer's context, and foldingDone closes once
+	// its Run has returned; both are nil with no debounce window, until it
+	// runs, and again once Stop has joined it.
+	stopFolding context.CancelFunc
+	foldingDone chan struct{}
 }
 
 // newRunState builds the keyed pool on runCtx, whose cancel it keeps.

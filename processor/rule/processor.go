@@ -39,10 +39,12 @@ type Processor struct {
 	outputs []component.Port
 	// entityPort names the entity input, empty when the processor has none.
 	// startupAttempts and startupInterval bound Start's wait for
-	// ENTITY_STATES when it has one.
+	// ENTITY_STATES when it has one; debounceDelay, above 0, is the window
+	// an entity's live writes are folded in.
 	entityPort      string
 	startupAttempts int
 	startupInterval time.Duration
+	debounceDelay   time.Duration
 	// decoder decodes a message input's messages through the product's
 	// payload registry; nil when the processor has no message input.
 	decoder *message.Decoder
@@ -183,6 +185,7 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 	return &Processor{inputs: ports.inputs, outputs: ports.outputs, decoder: decoder,
 		entityPort: ports.entity, startupAttempts: startupAttempts,
 		startupInterval:   time.Duration(startupIntervalMs) * time.Millisecond,
+		debounceDelay:     time.Duration(cfg.DebounceDelayMs) * time.Millisecond,
 		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts,
 		handlers: handlers, rules: rules, messageRules: messageRules, entityRules: entityRules,
 		client: deps.NATSClient, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager,

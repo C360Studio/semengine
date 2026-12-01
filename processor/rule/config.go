@@ -56,9 +56,6 @@ type config struct {
 
 	// DebounceDelayMs, above 0, folds an entity's live writes within the
 	// window into one evaluation of its current state.
-	//
-	// shortcut: admitted and not yet read, so no write is folded, until
-	// entity rules are evaluated and debounce folds their live writes.
 	DebounceDelayMs int `json:"debounce_delay_ms" schema:"type:int,min:0,default:0,category:advanced,description:Entity input only: fold an entity's live writes within this many milliseconds into one evaluation of its current state (0 evaluates each write)"`
 	// StartupAttempts and StartupIntervalMs bound Start's wait for
 	// ENTITY_STATES, which graph-ingest creates; 0 takes 30 and 500, the

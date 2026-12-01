@@ -42,8 +42,8 @@ type laneResult struct {
 // runState is what Start started for the message path, kept until a Stop
 // has joined all of it: the run context's cancel, the executor and record
 // store the lanes evaluate with, the rule-event sender (nil with no
-// rule_events port), the keyed pool, every input's handle and the live
-// delivery helpers.
+// rule_events port), the keyed pool, the entity input (nil with none), every
+// input's handle and the live delivery helpers.
 type runState struct {
 	p        *Processor
 	cancel   context.CancelFunc
@@ -51,6 +51,7 @@ type runState struct {
 	states   *StateTracker
 	events   *ruleEvents
 	pool     *dispatch.KeyedPool[laneJob]
+	entity   *entityInput
 
 	// helpers counts the live delivery helpers. Stop waits for them only
 	// once no consumer callback runs, so none is added after the wait
@@ -69,11 +70,16 @@ type runState struct {
 	halt string
 	// drainIssued is set once Stop has asked every consumer to drain.
 	drainIssued bool
+	// stopFollower ends the entity follower's context, and followerDone
+	// closes once its Run has returned; both are nil until the follower
+	// runs, and again once Stop has joined it.
+	stopFollower context.CancelFunc
+	followerDone chan struct{}
 }
 
 // newRunState builds the keyed pool on runCtx, whose cancel it keeps.
 func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor, executor *actionExecutor,
-	states *StateTracker, events *ruleEvents,
+	states *StateTracker, events *ruleEvents, entity *entityInput,
 ) (*runState, error) {
 	pool, err := dispatch.NewKeyedPool(runCtx, dispatch.KeyedConfig[laneJob]{
 		Lanes:      ruleLanes,
@@ -84,7 +90,8 @@ func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor
 	if err != nil {
 		return nil, err
 	}
-	return &runState{p: p, cancel: cancel, executor: executor, states: states, events: events, pool: pool}, nil
+	return &runState{p: p, cancel: cancel, executor: executor, states: states, events: events, pool: pool,
+		entity: entity}, nil
 }
 
 // addConsumer records a bound consumer and its input. One bound after the
@@ -246,12 +253,16 @@ func (p *Processor) countMessage(port string, in inbound) {
 
 // drain stops every input taking messages and lets each accepted message
 // finish its rules, actions, save and settlement under the live run
-// context: every consumer drains and every core subscription drains, their
-// handlers are joined, then the delivery helpers and the keyed pool, and
-// only then does the run context end. If ctx ends first it returns its
-// error with the run context live and everything kept, and a later drain
-// takes up the same waits.
+// context: the entity follower stops first and is joined, so no entity
+// update is submitted after it, then every consumer drains and every core
+// subscription drains, their handlers are joined, then the delivery helpers
+// and the keyed pool, and only then does the run context end. If ctx ends
+// first it returns its error with the run context live and everything kept,
+// and a later drain takes up the same waits.
 func (r *runState) drain(ctx context.Context) error {
+	if err := r.stopEntityInput(ctx); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	consumers := slices.Clone(r.consumers)
 	subscriptions := slices.Clone(r.subscriptions)

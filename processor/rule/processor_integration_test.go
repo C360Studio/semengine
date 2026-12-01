@@ -20,6 +20,7 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/harness/lifecycletest"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
 	"github.com/c360studio/semengine/internal/harness/probe"
@@ -86,6 +87,9 @@ func held(p *Processor) []string {
 		}
 		for _, subscription := range p.run.subscriptions {
 			names = append(names, fmt.Sprintf("subscription %p", subscription))
+		}
+		if p.run.followerDone != nil {
+			names = append(names, "entity follower "+readiness.RuleKey(p.packID))
 		}
 		p.run.mu.Unlock()
 	}

@@ -31,7 +31,7 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   Premise: `inventory.md` § 1 (estimates). Check: the note lists carried, moved and dropped ranges.
   Done: `notes/2.1.md`; file sizes match, `processor.go`'s ranges sum to 304 (not ~350) and `rule_integration_test.go`'s
   to 500 (not 496); nats.go v1.55.0.
-- [ ] 2.2 `TestEntryMarksReplay` (the marker observed consumed before the live write) and
+- [x] 2.2 `TestEntryMarksReplay` (the marker observed consumed before the live write) and
   `TestCompleteUnreadKeepsDamage` first, seen to fail, then `Entry.Replay` and `Follower.CompleteUnread`. Premise:
   `graph/follower/follower.go:54-66`, `:258-279`, `:379-383`. Check: both pass; matches the `entity-state-follower`
   delta.
@@ -39,16 +39,21 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 - [x] 2.3 `readiness.KeyRule` becomes `readiness.RuleKey(packID)`. Premise: `graph/readiness/watcher.go:65-67` (no
   reader, `git grep KeyRule`). Check: `task verify`; ledger line in 5.1.
   Done: `graph/readiness/watcher.go`, `TestRuleKeyIsOnePerPack`; no `KeyRule` left outside `openspec/changes`.
-- [ ] 2.4 Tests first, each seen to fail: `TestEntityInputAdmission` (D2 refusals, the three keys without an entity
+- [x] 2.4 Tests first, each seen to fail: `TestEntityInputAdmission` (D2 refusals, the three keys without an entity
   input), `TestDeclarePortsMatchesConstruction`, `TestConfigRefusesUnknownKeys` (`entity_watch_buckets`),
   `TestStartFailsWithoutEntityStates`, `TestReadinessPerPack` (empty bucket: each key reaches `bootstrap_complete`),
   the lifecycle suite with an entity input (the follower stopped by `Stop`). Premises: `config.go:167-171`,
   `processor.go:175-196`, `:296-388`, `follower.go:155-219`, `processor_integration_test.go:100-145`,
   `metric/registry.go:29-46`. Check: each failed against the base (`notes/2.4.md`), then passes.
-- [ ] 2.5 Admission, the three keys, follower open and run under a child of the run context, its stop first in drain,
+  Done: `processor_test.go`, `entity_input_integration_test.go`, `processor_integration_test.go`; each failed against
+  `72559986` and passes; mutation checks in `notes/2.4.md` (the follower join detected in 8 of 10 runs).
+- [x] 2.5 Admission, the three keys, follower open and run under a child of the run context, its stop first in drain,
   Health with `Stuck()`, the per-pack key; Deliver completes every entry (no evaluation yet); `debounce_delay_ms`
   is admitted here and unread until 4.2. Check: 2.4 passes;
   `task verify` on a clean tree.
+  Done: `processor/rule/config.go`, `processor.go`, `delivery.go`, `input.go`, `entity_input.go`; choices in
+  `notes/2.5.md`; `task verify` passed on a clean tree at the commit that ticks this task (reported on PR #824 at the
+  unit's review).
 
 ## 3. Unit B: the entity path
 

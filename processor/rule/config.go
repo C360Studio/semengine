@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
@@ -25,8 +26,9 @@ type config struct {
 
 	// Ports are the processor's ports; absent, it has the graph_mutations
 	// output only. Its inputs are nats and jetstream ports, which every
-	// enabled message rule reads.
-	Ports *component.PortConfig `json:"ports" schema:"type:ports,category:basic,description:Input ports (nats or jetstream) whose messages every enabled message rule reads; output ports for rule actions"`
+	// enabled message rule reads, and at most one entity input, a kv-watch of
+	// every ENTITY_STATES key, which feeds the enabled entity rules.
+	Ports *component.PortConfig `json:"ports" schema:"type:ports,category:basic,description:Input ports: nats or jetstream inputs whose messages every enabled message rule reads and at most one kv-watch of every ENTITY_STATES key with no history for the entity rules; output ports for rule actions"`
 
 	// RulesFiles are paths of JSON files, each holding one rule object or an
 	// array of them, read once at construction.
@@ -48,7 +50,33 @@ type config struct {
 	// processor holds at once, redeliveries included. Nil when not given; a
 	// given value below 1 is refused.
 	MaxLiveDeliveries *int `json:"max_live_deliveries" schema:"type:int,min:1,category:advanced,description:Most deliveries each jetstream input holds at once (redeliveries included); omit for twice the input's max_ack_pending (taken as 1000 when that is omitted)"`
+
+	// The keys below apply to the entity input only, and are refused
+	// without one.
+
+	// DebounceDelayMs, above 0, folds an entity's live writes within the
+	// window into one evaluation of its current state.
+	//
+	// shortcut: admitted and not yet read, so no write is folded, until
+	// entity rules are evaluated and debounce folds their live writes.
+	DebounceDelayMs int `json:"debounce_delay_ms" schema:"type:int,min:0,default:0,category:advanced,description:Entity input only: fold an entity's live writes within this many milliseconds into one evaluation of its current state (0 evaluates each write)"`
+	// StartupAttempts and StartupIntervalMs bound Start's wait for
+	// ENTITY_STATES, which graph-ingest creates; 0 takes 30 and 500, the
+	// wait of every other reader of the bucket.
+	StartupAttempts   int `json:"startup_attempts" schema:"type:int,min:0,default:30,category:advanced,description:Entity input only: how many times Start looks for ENTITY_STATES before it fails"`
+	StartupIntervalMs int `json:"startup_interval_ms" schema:"type:int,min:0,default:500,category:advanced,description:Entity input only: milliseconds between Start's looks for ENTITY_STATES"`
 }
+
+// The wait for ENTITY_STATES a configuration that gives none takes, the same
+// as every other reader of the bucket.
+const (
+	defaultStartupAttempts   = 30
+	defaultStartupIntervalMs = 500
+)
+
+// entityInputKeys are the configuration keys of the entity input, refused
+// when the processor has none.
+var entityInputKeys = []string{"debounce_delay_ms", "startup_attempts", "startup_interval_ms"}
 
 // configKeys are the keys config declares, read from its JSON tags.
 var configKeys = jsonKeys(reflect.TypeOf(config{}))
@@ -73,10 +101,11 @@ func defaultPorts() *component.PortConfig {
 // resolveConfig decodes raw and resolves its input and output ports. It
 // refuses a key config does not define, data after the configuration object,
 // a missing or invalid pack_id, a projection_contracts of null, a
-// max_live_deliveries below 1 and an input port messageInput refuses, all
-// classified invalid. It reads no file: it is the one derivation the port
-// declarer and construction share, and reading the rules files is
-// construction's alone.
+// max_live_deliveries below 1, an input port messageInput or checkEntityInput
+// refuses, a second entity input, and an entity key below 0 or given with no
+// entity input, all classified invalid. It reads no file: it is the one
+// derivation the port declarer and construction share, and reading the rules
+// files is construction's alone.
 func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 	refuse := func(err error, action string) (config, resolvedPorts, error) {
 		return config{}, resolvedPorts{}, errs.WrapInvalid(err, processorName, "config", action)
@@ -85,13 +114,13 @@ func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 	if err := component.SafeUnmarshal(raw, &cfg); err != nil {
 		return refuse(err, "decode")
 	}
+	var keys map[string]json.RawMessage
 	if len(raw) > 0 {
 		// encoding/json keeps the last of two equal keys, so a repeated key
 		// would let one silently override the other.
 		if err := checkNoDuplicateKeys(raw, "config"); err != nil {
 			return refuse(err, "decode")
 		}
-		var keys map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &keys); err != nil {
 			return refuse(err, "decode")
 		}
@@ -131,10 +160,33 @@ func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 		if err != nil {
 			return refuse(err, "input port")
 		}
-		if err := messageInput(cfg.PackID, port); err != nil {
+		if port.Config.Kind() == component.PortKindKVWatch {
+			if ports.entity != "" {
+				return refuse(fmt.Errorf("input port %q is a second kv-watch input; the rule processor follows ENTITY_STATES through one, %q",
+					port.Name, ports.entity), "input port")
+			}
+			if err := checkEntityInput(port); err != nil {
+				return refuse(err, "input port")
+			}
+			ports.entity = port.Name
+		} else if err := messageInput(cfg.PackID, port); err != nil {
 			return refuse(err, "input port")
 		}
 		ports.inputs = append(ports.inputs, port)
+	}
+	values := map[string]int{"debounce_delay_ms": cfg.DebounceDelayMs, "startup_attempts": cfg.StartupAttempts,
+		"startup_interval_ms": cfg.StartupIntervalMs}
+	for _, key := range entityInputKeys {
+		if _, present := keys[key]; !present {
+			continue
+		}
+		if ports.entity == "" {
+			return refuse(fmt.Errorf("%s applies to the entity input, and the processor has no entity input: give it a kv-watch input of every %s key, or leave %s out",
+				key, graph.BucketEntityStates, key), key)
+		}
+		if values[key] < 0 {
+			return refuse(fmt.Errorf("%s %d is below 0; give 0 or more, or leave it out", key, values[key]), key)
+		}
 	}
 	for _, definition := range cfg.Ports.Outputs {
 		port, err := definition.Resolve(component.DirectionOutput)
@@ -146,9 +198,33 @@ func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 	return cfg, ports, nil
 }
 
-// resolvedPorts are a configuration's ports, resolved.
+// resolvedPorts are a configuration's ports, resolved, in the order given.
+// entity names the entity input among inputs, empty when there is none.
 type resolvedPorts struct {
 	inputs, outputs []component.Port
+	entity          string
+}
+
+// hasMessageInput says whether an input other than the entity input is
+// among the ports.
+func (r resolvedPorts) hasMessageInput() bool {
+	if r.entity != "" {
+		return len(r.inputs) > 1
+	}
+	return len(r.inputs) > 0
+}
+
+// checkEntityInput refuses a kv-watch input other than the entity input: a watch
+// of every ENTITY_STATES key, latest values only, which the processor
+// follows. A watch of another bucket, a key filter or history would declare
+// a feed nothing reads; the enabled entity rules' patterns choose the keys.
+func checkEntityInput(port component.Port) error {
+	watch, ok := port.Config.(component.KVWatchPort)
+	if !ok || watch.Bucket != graph.BucketEntityStates || len(watch.Keys) > 0 || watch.History {
+		return fmt.Errorf("input port %q: the entity input is a kv-watch of every %s key with no history; the enabled entity rules' patterns choose the entities",
+			port.Name, graph.BucketEntityStates)
+	}
+	return nil
 }
 
 // messageInput refuses an input port the processor cannot read messages

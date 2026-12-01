@@ -291,7 +291,7 @@ applies.
   keyed lanes `delivery.go:18-22`), and a processed delete leaves no record to fire an exit from again
   (`state_tracker.go:224-242`; `evaluation.go:81-85`). This is a measured premise for the design, not a settled one.
 
-## 15. Forwards to PR 10 (from #789's comments and PRs 7 to 9), and where each is measured
+## 15. Forwards to PR 10 (#789 comments, PRs 7 to 9)
 
 | # | Forward (source) | Measured in |
 | --- | --- | --- |

@@ -105,7 +105,7 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   Done: `processor/rule/docs/entity-watching.md`, the README, `doc.go`, `configuration.md`, `operations.md`,
   `conditions.md`, `state-tracking.md`, the skill and `docs/boot.md`; every stale "no entity input" statement found by
   a grep of the rule docs corrected; the warm restart with one entity pack passed with no slow consumer, in
-  `notes/4.4.md`.
+  `notes/4.4.md`, with the exact probe in `notes/4.4-probe.md` and the raw output in `notes/4.4-run.md`.
 
 ## 5. Ledger, forwards, close-out
 

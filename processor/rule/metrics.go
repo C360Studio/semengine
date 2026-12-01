@@ -47,6 +47,16 @@ type processorMetrics struct {
 	// declare the others).
 	entityUpdates  *prometheus.CounterVec
 	entityFailures *prometheus.CounterVec
+	// cronTicks counts each cron tick by what became of it, by pack, rule
+	// and status (the cronStatus values); cronFailures counts what failed
+	// on the cron path, by pack and reason: read, save or panic;
+	// cronMissed counts the ticks the startup report found missed, by pack
+	// and rule; cronNextTick is each running cron rule's next tick, in Unix
+	// seconds, by pack and rule, removed by Stop.
+	cronTicks    *prometheus.CounterVec
+	cronFailures *prometheus.CounterVec
+	cronMissed   *prometheus.CounterVec
+	cronNextTick *prometheus.GaugeVec
 }
 
 // newProcessorMetrics builds the collectors and, given a registry, registers
@@ -105,6 +115,33 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Help: "Failures on the rule processor's entity path, by pack and reason; " +
 			"no entity write is delivered again, so each is final",
 	}, []string{"pack_id", "reason"})
+	cronTicks := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "cron_ticks_total",
+		Help: "Cron rule ticks by what became of them, by pack, rule and status: success, error, denied, " +
+			"cooldown_skipped, every_n_skipped, inflight_skipped (the rule's previous tick was still queued or running) " +
+			"or halted (the processor had stopped taking input)",
+	}, []string{"pack_id", "rule_id", "status"})
+	cronFailures := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "cron_failures_total",
+		Help:      "Failures on the rule processor's cron path, by pack and reason: read, save or panic",
+	}, []string{"pack_id", "reason"})
+	cronMissed := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "cron_missed_ticks_total",
+		Help: "Scheduled cron ticks the startup report counted between a rule's last handled tick and the start, " +
+			"at most 100 per rule and start; none is run",
+	}, []string{"pack_id", "rule_id"})
+	cronNextTick := prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "cron_next_tick_timestamp_seconds",
+		Help:      "Each running cron rule's next scheduled tick, in Unix seconds, by pack and rule",
+	}, []string{"pack_id", "rule_id"})
 	if registry != nil {
 		var err error
 		if activeRules, err = metric.RegisterOrGet(registry, metricService, "active_rules", activeRules); err != nil {
@@ -131,10 +168,23 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		if entityFailures, err = metric.RegisterOrGet(registry, metricService, "entity_failures_total", entityFailures); err != nil {
 			return processorMetrics{}, err
 		}
+		if cronTicks, err = metric.RegisterOrGet(registry, metricService, "cron_ticks_total", cronTicks); err != nil {
+			return processorMetrics{}, err
+		}
+		if cronFailures, err = metric.RegisterOrGet(registry, metricService, "cron_failures_total", cronFailures); err != nil {
+			return processorMetrics{}, err
+		}
+		if cronMissed, err = metric.RegisterOrGet(registry, metricService, "cron_missed_ticks_total", cronMissed); err != nil {
+			return processorMetrics{}, err
+		}
+		if cronNextTick, err = metric.RegisterOrGet(registry, metricService, "cron_next_tick_timestamp_seconds", cronNextTick); err != nil {
+			return processorMetrics{}, err
+		}
 	}
 	// The series exist from construction, so a scrape reads 0 messages
 	// rather than no answer.
 	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(eventTypeActionPublish),
 		ruleEvents: published.WithLabelValues(eventTypeRuleEvent), messages: messages, firings: firings,
-		failures: failures, unreadable: unreadable, entityUpdates: entityUpdates, entityFailures: entityFailures}, nil
+		failures: failures, unreadable: unreadable, entityUpdates: entityUpdates, entityFailures: entityFailures,
+		cronTicks: cronTicks, cronFailures: cronFailures, cronMissed: cronMissed, cronNextTick: cronNextTick}, nil
 }

@@ -153,6 +153,21 @@ func TestStateTrackerRoundTrip(t *testing.T) {
 			assert.NotContains(t, stored, key)
 		}
 	})
+
+	// Requirement: rule-state/"A cron rule keeps one record", scenario "The
+	// record round-trips": the record a tick saves, under the rule's
+	// schedule key.
+	t.Run("a cron rule's record", func(t *testing.T) {
+		want := MatchState{RuleID: "pulse", EntityKey: scheduleRecordKey,
+			LastChecked: time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC),
+			FireState:   FireState{FiredAt: time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC), MatchCount: 4}}
+		require.NoError(t, tracker.save(t.Context(), want, 0))
+		got, err := tracker.Get(t.Context(), "pulse", "schedule")
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+		_, err = bucket.Get(t.Context(), testPackID+".pulse.schedule")
+		require.NoError(t, err, "stored under <pack ID>.<rule ID>.schedule")
+	})
 }
 
 func TestStateTracker(t *testing.T) {

@@ -42,10 +42,12 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 
 ## 3. Unit B: the timer and the tick
 
-- [ ] 3.1 Tests first, each seen to fail: `TestCronStep`, `TestMissedTicks`, then inside `testing/synctest`
+- [x] 3.1 Tests first, each seen to fail: `TestCronStep`, `TestMissedTicks`, then inside `testing/synctest`
   `TestCronTimerTicksOnSchedule`, `TestCronTickAdmission`. Premises:
   `fire.go:117-199`, `evaluation.go:82-222`, `state_tracker.go:23-85`; pin `cron_scheduler.go:336-363`, `:477-551`;
   probes P3-P5. Check: each failed against a stub (`notes/3.1.md`), then passes.
+  Done: each failed against a stub (`TestCronTickAdmission` by hanging, and by two mutation detections), then
+  passed (`notes/3.1.md`).
 - [ ] 3.2 The timer in the run state (started last in `start`, stopped first in `drain`), admission (halt, overlap,
   keyed pool), the read-fire-save, the startup missed-tick report, the boot-error policy, the four collectors, enabled
   cron rules in status and `active_rules`, a cron-only pack with no input. Check: 3.1 passes; `task verify` on a clean
@@ -53,8 +55,8 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 - [ ] 3.3 Integration tests, each seen to fail against the base or a mutant (`notes/3.3.md`): `TestCronRuleFires`,
   `TestCronStateSurvivesRestart`, `TestStopFinishesHeldCronFire`, `TestRestartWithoutCronRules`,
   `TestCronBootReadFails`, `TestCronMetrics`,
-  `TestConstructionAdmitsCronOnlyPack`, and the lifecycle suite with a cron rule. Check: each passes; `task verify` on
-  a clean tree.
+  `TestConstructionAdmitsCronOnlyPack`, `TestMessageDeliverySkipsCronRules`, and the lifecycle suite with a cron rule.
+  Check: each passes; `task verify` on a clean tree.
 
 ## 4. Docs, ADRs, ledger
 

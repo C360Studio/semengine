@@ -92,6 +92,7 @@ SHALL run one at a time. Message delivery SHALL skip cron rules.
 
 - **WHEN** a pack has an enabled message rule and an enabled cron rule, and a message arrives between scheduled ticks
 - **THEN** message delivery evaluates only the message rule
+- **AND** the test that verifies this is `TestMessageDeliverySkipsCronRules`
 
 ## ADDED Requirements
 

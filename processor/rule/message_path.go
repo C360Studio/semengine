@@ -85,7 +85,8 @@ func messageKey(msg message.Message) (string, error) {
 // evaluateMessage evaluates every message rule for in, in load order, with
 // the executor and record store Start built, and returns each rule's outcome
 // in that order. Which input the message came from does not matter: every
-// enabled rule with no entity pattern sees every message.
+// enabled expression rule with no entity pattern sees every message, and no
+// cron rule does.
 //
 // A payload no rule can read evaluates no rule and returns nothing: each rule
 // counts it and reports it once for its payload type (reportUnreadable). A keyed message is

@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/nats-io/nats.go/jetstream"
+	cronlib "github.com/robfig/cron/v3"
 
 	"github.com/c360studio/semengine/internal/dispatch"
 	"github.com/c360studio/semengine/natsclient"
@@ -86,6 +87,11 @@ type runState struct {
 	// runs, and again once Stop has joined it.
 	stopFolding context.CancelFunc
 	foldingDone chan struct{}
+	// timer is the cron timer, nil until Start starts it and for a pack
+	// with no enabled cron rule; timerDone closes once every tick callback
+	// it started has returned, nil until Stop first stops it.
+	timer     *cronlib.Cron
+	timerDone <-chan struct{}
 }
 
 // newRunState builds the keyed pool on runCtx, whose cancel it keeps.
@@ -279,16 +285,19 @@ func (p *Processor) countMessage(port string, in inbound) {
 	p.metrics.messages.WithLabelValues(p.packID, port, strconv.FormatBool(in.key != "")).Inc()
 }
 
-// drain stops every input taking messages and lets each accepted message
-// and entity update finish its rules, actions, saves and settlement under
-// the live run context, with no entity retry waiting on: the entity
-// follower stops first and is joined, so no entity update is submitted
-// after it, then every consumer drains and every core
-// subscription drains, their handlers are joined, then the delivery helpers
-// and the keyed pool, and only then does the run context end. If ctx ends
-// first it returns its error with the run context live and everything kept,
-// and a later drain takes up the same waits.
+// drain stops the cron timer and every input taking messages and lets each
+// admitted cron tick, accepted message and entity update finish its rules,
+// actions, saves and settlement under the live run context, with no entity
+// retry waiting on: the timer stops first, so it admits no tick, then the
+// entity follower stops and is joined, so no entity update is submitted
+// after it, then every consumer drains and every core subscription drains,
+// their handlers are joined, then the delivery helpers and the timer's tick
+// callbacks, so none submits after, then the keyed pool, and only then does
+// the run context end. If ctx ends first it returns its error with the run
+// context live and everything kept, and a later drain takes up the same
+// waits.
 func (r *runState) drain(ctx context.Context) error {
+	timerDone := r.stopTimer()
 	r.endInput()
 	if err := r.stopEntityInput(ctx); err != nil {
 		return err
@@ -326,6 +335,13 @@ func (r *runState) drain(ctx context.Context) error {
 	case <-r.helpersDone:
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+	if timerDone != nil {
+		select {
+		case <-timerDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if err := r.pool.Shutdown(ctx); err != nil {
 		return err

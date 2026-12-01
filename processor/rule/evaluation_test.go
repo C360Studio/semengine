@@ -841,3 +841,39 @@ func TestHandlersGetRecordCopy(t *testing.T) {
 			ReportedCaps: []string{"other"}}}, *got.save)
 	assert.Equal(t, saved, handed, "the record the step was handed is unchanged")
 }
+
+// Requirement: rule-processor/"A deleted entity exits and loses its records".
+// A delete is evaluated as not matching, with no lookup and no match: a saved
+// match exits once and saves the exit at the delete's revision; a key with no
+// record, a delete at or below the record's revision, and a second delete
+// change nothing.
+func TestEvaluatorDelete(t *testing.T) {
+	mgr := newFakeManager()
+	h := newEvalHarness(t, HandlerConfig{LifecycleActions: true}, mgr)
+	r := h.load(t, listsRule)
+	deleteAt := func(rev uint64) evaluation {
+		return evaluation{key: droneID(t), revision: rev, deleted: true, now: at(time.Duration(rev) * time.Second)}
+	}
+
+	got := h.mustEvaluate(t, r, deleteAt(3))
+	assert.Equal(t, recorded{}, got, "a delete of a key with no record")
+	_, stored := h.record(t, r, droneID(t))
+	assert.False(t, stored, "a delete of a key with no record saved one")
+
+	h.mustEvaluate(t, r, atLevel(t, 3, 5))
+	assert.Equal(t, []string{"enter"}, h.steps.take())
+	lookups := mgr.lookups
+
+	assert.Equal(t, recorded{}, h.mustEvaluate(t, r, deleteAt(5)), "a delete at the record's revision")
+	got = h.mustEvaluate(t, r, deleteAt(6))
+	assert.Equal(t, fireExit, got.kind)
+	assert.Equal(t, []string{"exit"}, h.steps.take())
+	rec, _ := h.record(t, r, droneID(t))
+	assert.False(t, rec.IsMatching)
+	assert.Equal(t, uint64(6), rec.SourceRevision)
+	assert.Equal(t, string(transitionExited), rec.LastTransition)
+
+	h.mustEvaluate(t, r, deleteAt(7))
+	assert.Empty(t, h.steps.take(), "a second delete ran an action")
+	assert.Equal(t, lookups, mgr.lookups, "a delete looked the entity up")
+}

@@ -38,6 +38,9 @@ const (
 	// reasonNotification: a rule-event notification was not sent. The
 	// message is settled by its rules all the same.
 	reasonNotification = "notification"
+	// reasonDamaged: an entity's stored value did not decode, so none of
+	// its rules was evaluated. Entity path only.
+	reasonDamaged = "damaged"
 )
 
 // verdict is how one message is settled, decided from its rules' outcomes.

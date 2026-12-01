@@ -19,6 +19,7 @@ import (
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
+	semtypes "github.com/c360studio/semengine/pkg/types"
 )
 
 var (
@@ -273,6 +274,22 @@ func readDefinitions(cfg config) ([]sourcedDefinition, error) {
 		}
 	}
 	return defs, nil
+}
+
+// hasMessageInput says whether the processor has an input other than the
+// entity input: it has a decoder exactly then.
+func (p *Processor) hasMessageInput() bool { return p.decoder != nil }
+
+// entityRulesFor returns the enabled entity rules whose pattern matches key,
+// in load order. A key that is not an entity ID matches no pattern.
+func (p *Processor) entityRulesFor(key string) []*Rule {
+	var matched []*Rule
+	for _, r := range p.entityRules {
+		if inside, err := semtypes.MatchEntityIDPattern(r.def.Entity.Pattern, key); err == nil && inside {
+			matched = append(matched, r)
+		}
+	}
+	return matched
 }
 
 // InputPorts returns the input ports, the entity input included, fixed at

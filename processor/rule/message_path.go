@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/types"
@@ -144,13 +146,16 @@ func evaluateRule(ctx context.Context, executor *actionExecutor, states *StateTr
 	return outcome
 }
 
-// announceFirings counts each rule whose evaluation of in attempted an
+// announceFirings counts each rule whose evaluation for key attempted an
 // action, one that then panicked included, and, with a rule_events port,
-// sends that firing's notification. A
-// notification that is not sent is counted (reason notification), the first
-// one of the run also logged at Error, and changes nothing else: the message
-// is settled by its rules' outcomes all the same.
-func (r *runState) announceFirings(ctx context.Context, in inbound, outcomes []ruleOutcome) {
+// sends that firing's notification. A notification that is not sent is
+// counted in failures (reason notification), the first one of the run also
+// logged at Error with source, which names the message or entity revision
+// evaluated, and changes nothing else: the message or entity update is
+// settled by its rules' outcomes all the same.
+func (r *runState) announceFirings(ctx context.Context, key string, source slog.Attr, outcomes []ruleOutcome,
+	failures *prometheus.CounterVec,
+) {
 	p := r.p
 	now := time.Now()
 	for _, o := range outcomes {
@@ -161,18 +166,18 @@ func (r *runState) announceFirings(ctx context.Context, in inbound, outcomes []r
 		if r.events == nil {
 			continue
 		}
-		if err := r.events.send(ctx, o.rule.def.ID, in.key, now); err != nil {
-			p.metrics.failures.WithLabelValues(p.packID, reasonNotification).Inc()
+		if err := r.events.send(ctx, o.rule.def.ID, key, now); err != nil {
+			failures.WithLabelValues(p.packID, reasonNotification).Inc()
 			if !r.events.failLogged.CompareAndSwap(false, true) {
 				continue
 			}
-			slog.Default().Error("rule processor: rule-event notification not sent; the message is settled by its rules all the same; "+
+			slog.Default().Error("rule processor: rule-event notification not sent; the work is settled by its rules all the same; "+
 				"later failures are counted, not logged, until the processor is restarted",
 				slog.String("pack_id", p.packID),
 				slog.String("reason", reasonNotification),
 				slog.String("rule_id", o.rule.def.ID),
-				slog.String("key", in.key),
-				slog.String("message_id", in.msg.ID()),
+				slog.String("key", key),
+				source,
 				slog.Any("error", err))
 		}
 	}

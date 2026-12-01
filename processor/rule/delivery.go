@@ -25,9 +25,10 @@ const (
 	laneQueueDepth = 64
 )
 
-// laneJob is one message's evaluation, run on its key's lane. laneCtx is
-// the lane's, the run context; a jetstream delivery's job evaluates under
-// its own delivery context instead, which the job was made with.
+// laneJob is one message's or entity entry's evaluation, run on its key's
+// lane. laneCtx is the lane's, the run context; a jetstream delivery's job
+// evaluates under its own delivery context instead, which the job was made
+// with. A message keyed by an entity and that entity's entries share a lane.
 type laneJob func(laneCtx context.Context)
 
 // laneResult is what a message's lane gave: each rule's outcome, or why it
@@ -60,6 +61,11 @@ type runState struct {
 	waitHelpers sync.Once
 	helpersDone chan struct{}
 
+	// inputStopped closes once the processor stops taking input, by an
+	// interruption or by Stop; no entity retry waits past it.
+	inputStopped chan struct{}
+	stopInput    sync.Once
+
 	// mu guards the fields below.
 	mu            sync.Mutex
 	inputs        []*streamInput
@@ -90,8 +96,17 @@ func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor
 	if err != nil {
 		return nil, err
 	}
-	return &runState{p: p, cancel: cancel, executor: executor, states: states, events: events, pool: pool,
-		entity: entity}, nil
+	r := &runState{p: p, cancel: cancel, executor: executor, states: states, events: events, pool: pool,
+		entity: entity, inputStopped: make(chan struct{})}
+	if entity != nil {
+		entity.run = r
+	}
+	return r, nil
+}
+
+// endInput closes inputStopped, once.
+func (r *runState) endInput() {
+	r.stopInput.Do(func() { close(r.inputStopped) })
 }
 
 // addConsumer records a bound consumer and its input. One bound after the
@@ -131,9 +146,10 @@ var errIntakeStopped = errors.New("the processor has stopped taking input")
 
 // haltIntake stops the processor taking input, the first time: every
 // consumer stops pulling, so messages not yet delivered stay on their
-// streams, and core messages arriving from now on are dropped and declared
-// by their callback. Work already on a lane finishes; work not yet started
-// starts none (runJob).
+// streams, core messages arriving from now on are dropped and declared by
+// their callback, and the entity follower's context ends, which stops its
+// watch. Work already on a lane finishes; work not yet started starts none
+// (runJob, entityInput.runJob), and no entity retry waits on.
 //
 // It returns every consumer's Closed channel. On a healthy connection
 // nats.go closes it once the unsubscribe has marked the subscription
@@ -158,7 +174,14 @@ func (r *runState) haltIntake(port string, cause error) []<-chan struct{} {
 			port, cause)
 	}
 	consumers := slices.Clone(r.consumers)
+	stopFollower := r.stopFollower
 	r.mu.Unlock()
+	if first {
+		r.endInput()
+		if stopFollower != nil {
+			stopFollower()
+		}
+	}
 	closed := make([]<-chan struct{}, 0, len(consumers))
 	for _, handle := range consumers {
 		if first {
@@ -198,7 +221,7 @@ func (r *runState) runJob(ctx context.Context, in inbound) (result laneResult) {
 		}
 	}()
 	outcomes := r.p.evaluateMessage(ctx, r.executor, r.states, in)
-	r.announceFirings(ctx, in, outcomes)
+	r.announceFirings(ctx, in.key, slog.String("message_id", in.msg.ID()), outcomes, r.p.metrics.failures)
 	return laneResult{outcomes: outcomes}
 }
 
@@ -252,14 +275,16 @@ func (p *Processor) countMessage(port string, in inbound) {
 }
 
 // drain stops every input taking messages and lets each accepted message
-// finish its rules, actions, save and settlement under the live run
-// context: the entity follower stops first and is joined, so no entity
-// update is submitted after it, then every consumer drains and every core
+// and entity update finish its rules, actions, saves and settlement under
+// the live run context, with no entity retry waiting on: the entity
+// follower stops first and is joined, so no entity update is submitted
+// after it, then every consumer drains and every core
 // subscription drains, their handlers are joined, then the delivery helpers
 // and the keyed pool, and only then does the run context end. If ctx ends
 // first it returns its error with the run context live and everything kept,
 // and a later drain takes up the same waits.
 func (r *runState) drain(ctx context.Context) error {
+	r.endInput()
 	if err := r.stopEntityInput(ctx); err != nil {
 		return err
 	}

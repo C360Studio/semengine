@@ -57,7 +57,7 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 ## 3. Unit B: the entity path
 
-- [ ] 3.1 Tests first, each seen to fail: `TestEntityRuleFiresOnEntityWrite`, `TestUnmatchedEntryCompletes`,
+- [x] 3.1 Tests first, each seen to fail: `TestEntityRuleFiresOnEntityWrite`, `TestUnmatchedEntryCompletes`,
   `TestEnvelopeCompletesAfterEvaluation`, `TestEntityReadsCurrentState`, `TestBootstrapAdmitsOnePerKey`,
   `TestBootstrapRetryPublishesOnce` (A and B at revision 7), `TestPermanentLookupNotRetried`, `TestNoRetryAfterStop`,
   `TestEntityDeleteExitsAndClearsRecords`, `TestDeleteClearsMessageRuleRecords`, `TestReplayedTombstoneListsNothing`,
@@ -72,9 +72,13 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   `message_path.go:121-185`, `delivery.go:146-205`, `:254-294`, `state_tracker.go:224-242`,
   `graph/follower/damaged.go:18-41`, `processor/graph-index/index.go:160-235`, pin `message_handler.go:246-362`.
   Check: each failed against a stub (`notes/3.1.md`), then passes.
-- [ ] 3.2 Deliver's pattern filter and completion rule, lane submit and job context, re-read, bootstrap admission,
+  Done: `entity_path_integration_test.go`, `entity_rig_integration_test.go`, `TestEvaluatorDelete`; each failed against
+  the stub and passes; mutation checks and the observed `Get` errors in `notes/3.1.md`, with what debounce adds.
+- [x] 3.2 Deliver's pattern filter and completion rule, lane submit and job context, re-read, bootstrap admission,
   retry, delete cleanup, damage, intake stop, metrics (D6-D9, D13, D14). Check: 3.1 passes; `task verify` on a clean
   tree.
+  Done: `processor/rule/entity_input.go`, `evaluation.go`, `delivery.go`, `metrics.go`; choices in `notes/3.2.md`;
+  `task verify` passed on a clean tree at the commit that ticks this task (reported on PR #824 at the unit's review).
 
 ## 4. Unit C: debounce, docs, forwarded tests
 

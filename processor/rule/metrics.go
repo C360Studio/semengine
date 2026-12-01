@@ -40,6 +40,13 @@ type processorMetrics struct {
 	// unreadable counts, for each rule, the messages whose payload declares
 	// no fields a rule can read, by pack, rule and payload type.
 	unreadable *prometheus.CounterVec
+	// entityUpdates counts the entity writes and deletes taken to a pack's
+	// entity rules, by pack; entityFailures counts what failed on the entity
+	// path, by pack and reason: exhausted, invalid, conflict, save, panic,
+	// damaged or notification (entityFailureReason and the sites that
+	// declare the others).
+	entityUpdates  *prometheus.CounterVec
+	entityFailures *prometheus.CounterVec
 }
 
 // newProcessorMetrics builds the collectors and, given a registry, registers
@@ -85,6 +92,19 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Name:      "unreadable_payloads_total",
 		Help:      "Messages no rule could be evaluated for, as the payload declares no rule-readable fields, by pack, rule and payload type",
 	}, []string{"pack_id", "rule_id", "payload_type"})
+	entityUpdates := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "entity_updates_total",
+		Help:      "Entity writes and deletes the rule processor took to a pack's entity rules, by pack",
+	}, []string{"pack_id"})
+	entityFailures := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "entity_failures_total",
+		Help: "Failures on the rule processor's entity path, by pack and reason; " +
+			"no entity write is delivered again, so each is final",
+	}, []string{"pack_id", "reason"})
 	if registry != nil {
 		var err error
 		if activeRules, err = metric.RegisterOrGet(registry, metricService, "active_rules", activeRules); err != nil {
@@ -105,10 +125,16 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		if unreadable, err = metric.RegisterOrGet(registry, metricService, "unreadable_payloads_total", unreadable); err != nil {
 			return processorMetrics{}, err
 		}
+		if entityUpdates, err = metric.RegisterOrGet(registry, metricService, "entity_updates_total", entityUpdates); err != nil {
+			return processorMetrics{}, err
+		}
+		if entityFailures, err = metric.RegisterOrGet(registry, metricService, "entity_failures_total", entityFailures); err != nil {
+			return processorMetrics{}, err
+		}
 	}
 	// The series exist from construction, so a scrape reads 0 messages
 	// rather than no answer.
 	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(eventTypeActionPublish),
 		ruleEvents: published.WithLabelValues(eventTypeRuleEvent), messages: messages, firings: firings,
-		failures: failures, unreadable: unreadable}, nil
+		failures: failures, unreadable: unreadable, entityUpdates: entityUpdates, entityFailures: entityFailures}, nil
 }

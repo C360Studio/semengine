@@ -75,7 +75,8 @@ Go 1.26.4, darwin/arm64. Pin: `go test -count=1 -race -run 'Cron|Schedule|OwnerP
   accepted change (#790 comment 7309643473); it is not a comparison failure.
 - Missed ticks: the pin fires none and logs a count capped at 100 (`cron_scheduler.go:286-365`); the server fires
   one catch-up after its own outage (#703 answer 5) and, with the processor away, keeps storing ticks (P6). Under the
-  ruling neither fires; both are counted (D5, D6).
+  rulings a tick runs only when delivered within the grace window of an instant: a catch-up inside a later instant's
+  window runs as that instant's tick, and any other late tick is counted (D5, D6).
 
 **A processor outage with the server up (P6-P8).** The judge asked for this case; #703 covered a server outage only.
 Single node, nats-server v2.15.3 in process, file storage.
@@ -132,7 +133,8 @@ Checked-in rule JSON, semteams `c8571b34`, semboids `37dbdb08`:
 - Zero: `fire_every_n_events` on a cron rule, `when` on a cron action, `$schedule.id`, `$schedule.spec`, `@every`, a
   `TZ=` prefix, a 6-field spec. The pin refused six fields; this change accepts them and refuses `@every` (D13).
 - Go readers: semteams `cmd/semteams/research_loop_budget_integration_test.go:180-302` builds `NewCronScheduler`
-  and reads `RULE_SCHEDULES`; it changes at semteams' cutover. semboids: none.
+  and reads `RULE_SCHEDULES`; it changes at semteams' cutover. The same file uses `@every 1s` at lines 203, 270 and
+  382, which move to `* * * * * *` (`notes/consumers.md`). semboids: none.
 
 ## 8. Guidance that returns with the code
 

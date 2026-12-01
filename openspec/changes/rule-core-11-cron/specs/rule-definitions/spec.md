@@ -105,8 +105,9 @@ and day names, ranges, steps and lists within its bounds; or one of `@yearly`, `
 
 - **WHEN** a corpus of schedules is checked by `Load` and published, translated, to a NATS server, and a schedule
   fires
-- **THEN** each is accepted by both or refused by both, and each fired tick's `Nats-Schedule-Next` time is the
-  instant `Load`'s schedule computes after the one the tick stood for
+- **THEN** each is accepted by both or refused by both, except `@every 1h`, which the server accepts and `Load`
+  refuses; and each fired tick's `Nats-Schedule-Next` time is the instant `Load`'s schedule computes after the one the
+  tick stood for
 - **AND** the test that verifies this is `TestScheduleCheckMatchesServer`
 
 #### Scenario: Instants across daylight-saving changes

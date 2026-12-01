@@ -94,12 +94,15 @@ nothing left bound.
 
 When the pack has a cron rule, `Start` SHALL bind the durable consumer `rule-<pack ID>-timer` on
 `rule.timer.tick.<pack ID>.>`, with explicit acknowledgement and deliver-new, before it publishes any schedule, so no
-tick is stored before the consumer exists. A consumer that already exists SHALL keep its place.
+tick is stored before the consumer exists. A consumer that already exists SHALL keep its place. Its ack wait SHALL be
+30 seconds with no backoff, whatever the pack's input ports declare.
 
 #### Scenario: First start
 
 - **WHEN** a pack with a cron rule starts against an empty `RULE_TIMERS`
-- **THEN** the consumer's creation time is no later than the stored time of the first schedule message
+- **THEN** the consumer's creation time is no later than the stored time of the first schedule message, and its
+  configuration read back from the server has explicit acknowledgement, deliver-new, a 30 s ack wait and no backoff,
+  with a jetstream input port in the pack declaring another `ack_wait`
 - **AND** the test that verifies this is `TestTimerConsumerPrecedesSchedules`
 
 ### Requirement: Start keeps one schedule per enabled cron rule
@@ -144,12 +147,11 @@ and no message.
   last-checked time
 - **AND** the test that verifies this is `TestTickStep`
 
-### Requirement: A tick's actions run at most once on one consumer
+### Requirement: A tick's actions run at most once for an unsettled delivery
 
 A failed read of a tick's record SHALL run nothing. A failed save SHALL be logged at Error and counted. Both SHALL be
-acknowledged. A tick delivered again on the same durable consumer, after a crash between its actions and its
-acknowledgement, SHALL be late and SHALL NOT run them again. The documentation SHALL list what is not promised:
-clustered streams, a processor clock off from the server's by more than the grace, a deleted consumer or stream.
+acknowledged. A tick left unsettled by a crash between its actions and its acknowledgement, and delivered again on the
+same durable consumer, SHALL be late and SHALL NOT run them again. The timer path SHALL never nak a tick.
 
 #### Scenario: A failed save
 
@@ -159,49 +161,61 @@ clustered streams, a processor clock off from the server's by more than the grac
 
 #### Scenario: A crash before the acknowledgement
 
-- **WHEN** a tick's action is held, the processor's connection is closed before the acknowledgement, and a new
-  processor for the pack starts and receives the tick again after the acknowledgement wait
+- **WHEN** a tick's action is held, the processor's connection is closed before the acknowledgement so the delivery
+  stays unsettled, and a new processor for the pack starts and receives the tick again after the acknowledgement wait
 - **THEN** the second delivery is counted missed and the action was called once
 - **AND** the test that verifies this is `TestCronRedeliveryNotRun`
 
-### Requirement: A late tick is counted missed and never fires
+### Requirement: What the timer does not promise is documented
 
-A tick SHALL be on time only when an instant of its rule's schedule lies within the grace before its stored time and
-it is delivered within the grace after its stored time. The grace SHALL be the smaller of 10 seconds and half the gap
-from that instant to the schedule's next one. Lateness SHALL be judged from the tick and the schedule alone, with no
-stored state.
+The rule documentation SHALL list what the timer does not promise: that every catch-up after a server outage is
+suppressed; redelivery timing after an explicit nak; clustered streams and leader changes; a processor clock off from
+the server's by more than the grace; ticks lost when an operator deletes the consumer or stream.
+
+#### Scenario: The limits are written down
+
+- **WHEN** a reader opens `processor/rule/docs/operations.md`
+- **THEN** it lists each of these limits
+
+### Requirement: A tick runs only within the grace window of an instant
+
+A tick's instant SHALL be the latest instant of its rule's schedule at or before its stored time, and its grace the
+smaller of 10 seconds and half the gap from that instant to the next. A tick SHALL run only when it is delivered within
+the grace after its instant; any later tick SHALL be missed. A catch-up delivery inside a later instant's grace SHALL
+run as that instant's tick. No stored state SHALL be read.
 
 #### Scenario: Instants and grace
 
-- **WHEN** lateness is computed for an on-time tick, one delivered late, a catch-up stored late with and without a
-  handled tick before it, and a live tick after a backlog
-- **THEN** only the first and the last are on time
+- **WHEN** lateness is computed for `*/20 * * * * *` for an on-time tick, one delivered late, a catch-up stored at
+  11:30:35.261Z after the missed 11:30:20Z, a catch-up stored at 11:30:41Z, a backlog tick, and a live tick after it
+- **THEN** the on-time tick, the catch-up at 11:30:41Z (as 11:30:40Z's tick) and the live tick run, and the others
+  are missed
 - **AND** the test that verifies this is `TestTickLateness`
 
-### Requirement: A late tick is logged, counted and acknowledged
+### Requirement: A missed tick is logged, counted and acknowledged
 
-A late tick SHALL run no action, SHALL be logged at Warn with its stored time, its delivery time and the instant it
-stood for, counted `missed`, and acknowledged.
+A missed tick SHALL run no action, SHALL be logged at Warn with its stored time, its delivery time and its instant,
+counted `missed`, and acknowledged.
 
 #### Scenario: Ticks stored while the processor was stopped
 
 - **WHEN** a pack's processor is stopped, its schedule stores ticks, and a new processor for the pack starts
-- **THEN** the stored ticks are each counted missed and their actions are not called, the next live tick fires, and
-  the rule's record holds that tick's time as its fired time
+- **THEN** each stored tick whose instant is more than its grace old is counted missed and its action is not called,
+  the next live tick fires, and the rule's record holds that tick's time as its fired time
 - **AND** the test that verifies this is `TestCronRestartWithPendingTick`
 
-#### Scenario: A server outage before the first tick
+#### Scenario: A catch-up stored outside every window
 
-- **WHEN** a pack starts, the NATS server stops before the rule's first instant and returns after it, with no tick
-  handled and no record for the rule
+- **WHEN** the NATS server stops before a rule's instant and returns more than the grace after it and before the next
 - **THEN** the catch-up tick is counted missed, its action is not called, and the next instant's tick fires
-- **AND** the test that verifies this is `TestCronServerOutageBeforeFirstTick`
+- **AND** the test that verifies this is `TestCronCatchUpOutsideWindowMissed`
 
-#### Scenario: A server outage after a tick
+#### Scenario: A catch-up stored inside a later instant's window
 
-- **WHEN** a rule has fired once, and the NATS server stops before its next instant and returns after it
-- **THEN** the catch-up tick is counted missed, its action is not called, and the next instant's tick fires
-- **AND** the test that verifies this is `TestCronServerOutageAfterTick`
+- **WHEN** the NATS server stops before a rule's instant, stays down through the next, and returns within the grace of
+  that later instant
+- **THEN** the catch-up tick runs as the later instant's tick, and the rule's record holds its time as its fired time
+- **AND** the test that verifies this is `TestCronCatchUpInLaterWindowRuns`
 
 ### Requirement: Cron ticks are admitted in order
 

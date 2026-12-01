@@ -16,8 +16,9 @@ that a timer is a message: cron runs on NATS scheduled messages (#703, #790).
 
 Each enabled cron rule keeps one repeating NATS schedule in the `RULE_TIMERS` stream. Each time it comes due, the
 server stores a tick, which the processor reads like any other message and runs through the same `fire` function.
-The rule's cooldown, every-N count and `$schedule.last_fired_at` live in its one `RULE_STATE` record. A tick that
-arrives late, for example after an outage, is logged and counted as missed, and never fires. The comparison the
+The rule's cooldown, every-N count and `$schedule.last_fired_at` live in its one `RULE_STATE` record. A tick runs only
+when it is delivered within the grace window of a scheduled instant; any later tick is logged and counted as missed.
+A catch-up after an outage that lands inside a later instant's window runs as that instant's tick. The comparison the
 owner asked for passed: given the same zone, the NATS server and robfig give the same firing instants for every
 schedule the products and the pin use, in five zones, to 2028. With no zone, a schedule now runs in UTC rather than
 the host's zone, a change the owner accepted.
@@ -34,25 +35,31 @@ Approving accepts the recommended option of each decision unless you name anothe
   the processor is stopped (D1).
 - Keep each cron rule's firing state in its one `RULE_STATE` record, with no new field, apart from the stream that
   delivers ticks. Do not carry `ScheduleTracker`, `RULE_SCHEDULES` or robfig/cron (D2).
-- Read ticks through a durable consumer per pack on PR 9's delivery helper. `Start` bounds the setup, and a failed
-  `Start` is cleaned up. `Stop` joins each admitted tick through its actions, save and acknowledgement, and can be
+- Read ticks through a durable consumer per pack on PR 9's delivery helper, with its own fixed settings: a 30 s ack
+  wait, no backoff, and nothing taken from the pack's input ports. `Start` bounds the setup, and a failed `Start` is
+  cleaned up. `Stop` joins each admitted tick through its actions, save and acknowledgement, and can be
   retried (D3).
 - Admit ticks in this order: late ticks are counted missed; ticks for rules that are not enabled are counted; ticks
   that overlap the rule's previous one are skipped. The rest go to the rule's lane. A halted processor leaves ticks
   unsettled (D4).
-- Judge each tick alone, from its stored time, its delivery time and the rule's schedule: it is on time only when a
-  schedule instant lies within the grace before its stored time and it is delivered within the grace after. The grace
-  is the smaller of 10 s and half the period. A catch-up tick after a server outage, each tick of a backlog, and a
-  redelivered tick are late; the first live tick after a backlog is on time (D5).
-- Promise that a tick's actions run at most once on one stream and its consumer, across a crash before the
-  acknowledgement, restarts and copies. Do not promise it on a clustered stream, with the processor's clock off from
-  the server's by more than the grace, or after an operator deletes the consumer or stream (D5, D10).
-- Count missed ticks as they arrive: up to 100 per rule after a processor outage, and one after a server outage.
+- Run a tick only when it is delivered within the grace window of a scheduled instant, as the owner ruled (#790):
+  the latest instant at or before its stored time, and a grace of the smaller of 10 s and half the period. Count any
+  later tick as missed. A catch-up after a server outage that lands inside a later instant's window runs as that
+  instant's tick; nothing promises that every catch-up is suppressed. Judge each tick alone, with no stored state
+  (D5, D6).
+- Promise that a tick's actions run at most once for an unsettled delivery on one stream and its consumer, across a
+  crash before the acknowledgement, restarts and copies; the timer never naks. Do not promise it on a clustered
+  stream, with the processor's clock off from the server's by more than the grace, or after an operator deletes the
+  consumer or stream (D3, D5, D10).
+- Count missed ticks as they arrive: up to 100 per rule after a processor outage, and at most one after a server
+  outage.
   Nothing is replayed, and nothing scans at `Start` (D6, ADR-031).
 - Run a schedule with no zone in UTC, as the owner ruled (#790). SemStreams used the host's zone; a rule that wants
   local time names it, as in `CRON_TZ=America/New_York 0 9 * * *`. Parse schedules and compute their instants in our
   own small code, checked against a real server. Accept the server's six-field form with seconds; refuse `@every`,
-  whose catch-up tick cannot be told from an on-time one (D7).
+  whose instants the server sets from when it fires, so they cannot be computed (D7). The server accepts
+  `@every 1h`; this is an intended difference. semteams' integration tests move from `@every 1s` to `* * * * * *`
+  (`notes/consumers.md`).
 - At load, refuse fields that do not apply to the rule's type, as in round 1, and resolve `$schedule.*` without new
   exported surface (D7, D8).
 - Register three cron collectors (D9).

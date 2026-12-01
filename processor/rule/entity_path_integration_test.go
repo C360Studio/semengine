@@ -733,12 +733,15 @@ func TestEntityMetrics(t *testing.T) {
 	rig := newEntityRig(t)
 	rig.start(t, entityLevelRule("counted", testEntityPattern, map[string]string{"on_enter": "enter"}))
 	rig.awaitIndexed(t, rig.put(t, drone("001"), 3))
+	// The update is counted once its job has returned, after its completion: wait for the count.
+	awaitEntityUpdates(t, rig.p, 1)
 
 	assert.Equal(t, map[string]float64{testPackID: 1}, gathered(t, rig.metrics, "semengine_rule_entity_updates_total", "pack_id"))
 	assert.Equal(t, map[string]float64{"counted": 1}, gathered(t, rig.metrics, "semengine_rule_firings_total", "rule_id"))
 	assert.Empty(t, gathered(t, rig.metrics, "semengine_rule_entity_failures_total", "reason"))
 
 	rig.awaitIndexed(t, rig.putRaw(t, drone("002"), []byte("not an entity")))
+	awaitEntityUpdates(t, rig.p, 2)
 	assert.Equal(t, map[string]float64{reasonDamaged: 1},
 		gathered(t, rig.metrics, "semengine_rule_entity_failures_total", "reason"))
 	assert.Equal(t, map[string]float64{testPackID: 2}, gathered(t, rig.metrics, "semengine_rule_entity_updates_total", "pack_id"))

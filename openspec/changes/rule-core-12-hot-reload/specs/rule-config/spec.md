@@ -27,10 +27,10 @@ once. Its worker SHALL run on a context only `Stop` ends.
 
 ### Requirement: The initial set is applied before the processor starts
 
-`Start` SHALL wait under its context until the family has synced, then build the candidate from the latest bytes
-delivered per member, decoding each with `DecodeDefinition` (source `rules.<id>`) and refusing an entry whose rule ID
-is not its member name, and apply it before the processor starts. A refused candidate, a decode failure included, or
-a context that ends before the sync SHALL fail `Start`, naming the member and cause.
+`Start` SHALL call `family.WaitInitial` under its context, then build the candidate from the latest bytes delivered per
+member, decoding each with `DecodeDefinition` (source `rules.<id>`) and refusing an entry whose rule ID is not its
+member name, and apply it before the processor starts. A refused candidate, a decode failure included, or an error from
+the wait SHALL fail `Start`, naming the member and cause.
 
 #### Scenario: An invalid stored member fails Start
 
@@ -40,10 +40,10 @@ a context that ends before the sync SHALL fail `Start`, naming the member and ca
 
 ### Requirement: Live changes come from the family watch
 
-After the sync, the family's handler SHALL only record each delivered member's latest bytes or deletion and signal the
-worker. The worker SHALL build, count and apply the whole candidate from those bytes, with no read of the bucket. A
-refused candidate SHALL be logged naming the member and cause and leave the last accepted set active; the next change
-SHALL retry the current desired set, any still-invalid member included.
+After the initial set, the family's handler SHALL only record each delivered member's latest bytes or deletion and
+signal the worker. The worker SHALL build, count and apply the whole candidate from those bytes, with no read of the
+bucket. A refused candidate SHALL be logged naming the member and cause and leave the last accepted set active; the next
+change SHALL retry the current desired set, any still-invalid member included.
 
 #### Scenario: A live change
 

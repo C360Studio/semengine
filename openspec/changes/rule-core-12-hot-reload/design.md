@@ -1,9 +1,11 @@
 # Design: rule-core-12-hot-reload
 
 Split plan PR 12 (#791). Pin paths are SemStreams `8b99efe9`, `processor/rule/`; main paths are at base `0420a32d`.
-Evidence: `inventory.md` (§ n, F n), the robfig probes P6-P9 (`notes/probe-robfig-reload.md`) and the boot-boundary
-probes P10-P12 (`notes/probe-boot-boundary.md`). Round 2: the design judge's round-1 rulings (PR #827 comment
-7323918934) settle Q1-Q4, and its replacement wording stands verbatim under D1-D2, D3-D4, D6 and D8.
+Evidence: `inventory.md` (§ n, F n), the robfig probes P6-P9 (`notes/probe-robfig-reload.md`), the raw-marker probe
+P10-P12 (`notes/probe-boot-boundary.md`) and the boot-cut probes P13-P17 (`notes/probe-boot-cut.md`). Round 3: the
+design judge's round-1 rulings (PR #827 comment 7323918934) settle Q1-Q4, its round-1 wording stands verbatim under
+D1-D2, D3-D4, D6 and D8, and its round-2 wording (comment 7324670927) stands verbatim under D6's "How initial completion
+is made observable".
 
 ## Goal and non-goals
 
@@ -72,8 +74,8 @@ admission, overlap and series behaviour above is the processor's own, proved by 
 **D5. Status and metrics (Q4).** Reuse the injected registry, live status and the active-rules gauge.
 `semengine_rule_reloads_total{pack_id,outcome}`, `outcome` `applied` or `refused`, counts each attempted activation
 exactly once: a direct `ApplyRules`, and each candidate the manager builds, including one refused before the processor
-apply (a stored member that does not decode). A store acknowledgement, CRUD validation and the delivery of a watch
-entry are not activations. No receipt type, history reader or bucket. Proof: `TestReloadMetrics`.
+apply (a stored member that does not decode). A store acknowledgement, CRUD validation and the delivery of a watch entry
+are not activations. No receipt type, history reader or bucket. Proof: `TestReloadMetrics`.
 
 **D6. The config manager.**
 
@@ -94,13 +96,47 @@ cannot promise what a concurrent writer will leave there, and must not prevent c
 members. A deployment opting into stored rules binds exactly one selected pack before StartAll and refuses ambiguous
 selection. The direct-only processor needs no config manager.
 
-How initial completion is made observable (P10-P12). The watch's end-of-snapshot marker alone is not enough: in 23 of
-2,000 runs it came before a member being overwritten (P10). Right after opening each family watch, `config.Manager`
-reads the family's last stream sequence; a failed read fails its `Start`. A family's initial set is complete once the
-marker has come and an entry at or past that sequence has been delivered, or at the marker when the family has no
-message (P11; a trailing delete counts, P12). Entries until then are delivered with `Initial` true; then the handler
-gets one entry with the new operation `KeyFamilySynced`. In P10 this rule left nothing out and delivery order never
-put an older value after a newer one. A lost watch never syncs, so the rule manager's `Start` fails under its context.
+How initial completion is made observable.
+
+Config owns the family’s boot snapshot and the handoff to live delivery. The rule manager calls `family.WaitInitial(ctx)
+error` before validating or applying its initial candidate. Success means the family handler has received the complete
+desired state at an identified boundary, including puts and deletes, and subsequent changes continue in order on the
+same handoff. An empty family can complete. Watch loss or shutdown before completion wakes the waiter with an error. The
+caller’s context bounds the wait. Existing family handlers continue to receive named puts and deletes.
+
+A nil marker plus a later stream sequence does not establish completeness. Qualify the smallest boot-only check that
+either establishes a complete snapshot or fails startup before any rule action. A sufficient starting case to qualify is
+a snapshot taken during a verified interval with no family writes, with the family revision checked before opening the
+watch and again after consuming its initial entries. If concurrent writes invalidate that proof, return a descriptive
+startup error unless completeness can still be established. Keep the existing live delivery path. No periodic scan,
+per-change read or retry timer is required.
+
+Prove the boundary with the backlogged History 5 witness in this ruling. Its continuously invalid member must reach
+validation or startup must fail before activation. A successful sync that omits the member fails the test. Also prove
+that a stable populated family and an empty family can start, and that a watch lost before completion releases a waiting
+caller. Compare the desired map at the declared cut with an independent record of acknowledged writes, including deleted
+members. Report the pinned probe’s measurements separately from the guarantees these checks establish.
+
+The qualified check, and what it guarantees. `config.Manager` reads the family's last stream sequence S1 (0 when the
+family has no message) before opening the family watch, and S2 once the watch's entries up to its nil marker have
+reached the handler. With S1 = S2 no family write landed in between: the watch started from the state at S1, and on
+this bucket nothing removes a message without a write (no age or TTL limit, `config/manager.go:200-204`; history
+pruning happens only on a write), so `WaitInitial` returns nil. Otherwise it returns an error naming both sequences and
+saying a rules write ran while the process started; the boot fails before any rule action, and a restart takes a fresh
+snapshot. A failed S1 read fails `config.Manager.Start`; a failed S2 read, a lost watch or `Stop` before the marker
+makes `WaitInitial` return an error. `KeyFamilyEntry.Initial` keeps its meaning (before the marker). Not covered:
+removing stream messages outside the KV API, an operator act the docs name.
+
+What the pinned probe measured (P13-P17, `notes/probe-boot-cut.md`), separate from the guarantee above. On the judge's
+witness the raw marker omitted `x` and the check failed startup, in each of three runs (P13). A stable family of 769
+members matched an independent record of acknowledged writes, deletes included, in 50 of 50 snapshots (P14); an empty
+family completed (P15). Under a continuous writer, three runs of 2,000 snapshots gave 2,774 complete verdicts, every
+one equal to that record at S1, and 3,226 startup failures (P16). A watch stopped before its marker closed its updates
+with no marker (P17).
+
+```go
+func (f *KeyFamily) WaitInitial(ctx context.Context) error // nil once the initial set has reached the handler complete
+```
 
 ```go
 func NewConfigManager(logger *slog.Logger) (*ConfigManager, error)
@@ -113,16 +149,19 @@ func (m *ConfigManager) GetRule(ctx context.Context, id string) (*Definition, er
 func (m *ConfigManager) ListRules(ctx context.Context) (map[string]Definition, error)
 ```
 
-`Start` waits for the sync under its context, then builds, counts and applies the initial candidate; a refusal fails
-`Start` naming the member and cause (Q3). Its worker then runs on a context only `Stop` ends.
-`// shortcut: one hot-reloading pack per deployment (the "rules" prefix); key by pack when a product runs two.` Proofs:
-`TestKeyFamilySyncsUnderConcurrentWrites`, `TestKeyFamilySyncsEmptyFamily`, `TestConfigManagerAppliesStoredRules`,
-`TestConfigManagerRefusedInitialSet`, `TestConfigManagerLiveChange`, `TestConfigManagerInvalidMemberRetried`,
-`TestSaveRuleChecksTheDefinition`, `TestConfigManagerRefusesAmbiguousSelection`, `TestConfigManagerLifecycleSuite`.
+`Start` calls `family.WaitInitial(ctx)`, then builds, counts and applies the initial candidate; an error from the wait
+or a refusal fails `Start`, naming the member and cause (Q3). Its worker then runs on a context only `Stop` ends. `//
+shortcut: one hot-reloading pack per deployment (the "rules" prefix); key by pack when a product runs two.` Proofs:
+`TestKeyFamilyWaitInitialBacklogWitness` (P13's witness: the invalid member reaches validation or `WaitInitial` fails; a
+nil result without it fails the test), `TestKeyFamilyWaitInitialStableFamily` and `TestKeyFamilyWaitInitialEmpty` (each
+compared with a record of acknowledged writes, deletes included), `TestKeyFamilyWaitInitialWatchLost`,
+`TestConfigManagerAppliesStoredRules`, `TestConfigManagerRefusedInitialSet`, `TestConfigManagerLiveChange`,
+`TestConfigManagerInvalidMemberRetried`, `TestSaveRuleChecksTheDefinition`,
+`TestConfigManagerRefusesAmbiguousSelection`, `TestConfigManagerLifecycleSuite`.
 
 **D7. Activation facts (Q4).** Not built: D5's counter and the manager's outcome log, plus `ApplyRules`' return to a
-direct caller. A CRUD success acknowledges storage only; a log or an aggregate counter cannot establish the outcome of
-a particular revision.
+direct caller. A CRUD success acknowledges storage only; a log or an aggregate counter cannot establish the outcome of a
+particular revision.
 
 **D8. Consumer migrations.**
 
@@ -135,21 +174,23 @@ output describes saved, deleted or desired rules accurately. Qualification remai
 
 **D9. Docs, ADR, ledger.** `processor/rule/docs/examples.md` (split.md: PR 12), the hot-reload sections of
 `configuration.md` and `operations.md`, `docs/boot.md` (the config manager between steps 8 and 10, stopped before
-`StopAll`), the `config` docs for `KeyFamilySynced`. ADR-094's header distinguishes whole-set hot activation (ported)
-from the omitted receipt, per-revision outcomes, activation bucket and dependent status reads, and keeps ADR-113's
-lifecycle override. The consumer migrations are described as pending until qualified. The ledger records the
-adaptations and drops (F1-F13) on the `processor/rule` and `config` rows.
+`StopAll`), the `config` docs for `WaitInitial` and the startup failure a concurrent rules write causes. ADR-094's
+header distinguishes whole-set hot activation (ported) from the omitted receipt, per-revision outcomes, activation
+bucket and dependent status reads, and keeps ADR-113's lifecycle override. The consumer migrations are described as
+pending until qualified. The ledger records the adaptations and drops (F1-F13) on the `processor/rule` and `config`
+rows.
 
 ## Generated checks
 
-`TestApplyRules` runs a seeded sequence of random sets (add, edit, disable, remove, retype, refused) against a
-reference model of the expected live set and cron entries; seed, completed checks and a replayable failure are
-recorded (`docs/testing.md`). `TestKeyFamilySyncsUnderConcurrentWrites` repeats P10's concurrent overwrite and delete
-and checks every synced set against the bucket's state at the sync. The other proofs are examples, each fixing one
-ordering by holding work on a channel.
+`TestApplyRules` runs a seeded sequence of random sets (add, edit, disable, remove, retype, refused) against a reference
+model of the expected live set and cron entries; seed, completed checks and a replayable failure are recorded
+(`docs/testing.md`). `TestKeyFamilyWaitInitialStableFamily` and the witness test compare the set at the cut with an
+independent record of acknowledged writes, deletes included. The other proofs are examples, each fixing one ordering by
+holding work on a channel.
 
 ## Risks
 
-- P10 measured one server image and one client version; a bump to either reruns it (`notes/probe-boot-boundary.md`).
+- P13-P17 measured one server image and one client version; a bump to either reruns them (`notes/probe-boot-cut.md`).
+- A rules write during startup fails the boot (P16); a restart takes a fresh snapshot.
 - A stored rule that boots fine and later meets a changed handler set fails the next boot (Q3), as a bad file rule does.
-- Merge order: after PR 11 (merged). Merge `origin/main` before the final review; #761 (nats.go 1.56.0) reruns P10.
+- Merge order: after PR 11 (merged). Merge `origin/main` before the final review; #761 (nats.go 1.56.0) reruns P13-P17.

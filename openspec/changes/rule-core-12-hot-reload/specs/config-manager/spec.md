@@ -5,7 +5,7 @@
 ### Requirement: A registered key family is delivered to its owner
 
 `NewConfigManager` SHALL accept `WithKeyFamily(family)` and SHALL refuse a nil family or a prefix the Manager owns.
-Start SHALL open the family's watch `<prefix>.*` and then read the family's last stream sequence before publishing its
+Start SHALL read the family's last stream sequence, then open the family's watch `<prefix>.*` before publishing its
 handles, and SHALL fail when it cannot do either.
 
 #### Scenario: Nil family or a prefix the Manager owns
@@ -13,32 +13,38 @@ handles, and SHALL fail when it cannot do either.
 - **WHEN** `NewConfigManager` is given `WithKeyFamily` with a nil family, or with a prefix the Manager owns
 - **THEN** it refuses; `TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys` verifies the prefix the Manager owns
 
-### Requirement: A key family handler receives its snapshot and then its changes
+## ADDED Requirements
 
-After Start the handler SHALL receive, marked initial, every entry until the family's initial set is complete: the
-watch's end-of-snapshot marker has come and an entry at or past the last sequence read at Start has been delivered, or
-the marker has come and the family had no message. It SHALL then receive one entry with the operation `KeyFamilySynced`
-and no name, also for an empty family, then each put and delete with its member name, value and operation, until Stop
-returns.
+### Requirement: A key family's owner can wait for a complete initial set
 
-#### Scenario: Snapshot then changes
+`KeyFamily.WaitInitial(ctx)` SHALL return nil only once the handler has received every entry up to the watch's
+end-of-snapshot marker and the family's last stream sequence, read again then, equals the one read before the watch
+opened. It SHALL return an error naming both sequences when they differ, and an error when the watch ends or the Manager
+stops before the marker. The caller's context SHALL bound the wait. An empty family SHALL complete.
 
-- **WHEN** a bucket holds `rules.a`, the Manager starts with a `rules` family, then `rules.b` is put and `rules.a`
-  deleted
-- **THEN** the handler receives `a` marked initial, then the sync, then `b` as a put and `a` as a delete, and nothing
-  outside `rules.*`
-- **AND** the tests that verify this are `TestKeyFamilyDeliversSnapshotThenChanges`,
-  `TestBoundKeyFamilyRefusesBeforeAnyStoreAccess` and `TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys`
+#### Scenario: The backlogged witness
 
-#### Scenario: Sync under concurrent writes
+- **WHEN** a family holds 768 members of 64 KiB, an invalid member `x` and `tail`, and `other` and six overwrites of `x`
+  are written after the watch opens and before its entries are read
+- **THEN** either `WaitInitial` fails, or it returns nil and the handler has received `x`; a nil result without `x`
+  fails the test
+- **AND** the test that verifies this is `TestKeyFamilyWaitInitialBacklogWitness`
 
-- **WHEN** the watch opens while one member is overwritten in a loop and another is deleted and put again, many times
-- **THEN** every set the handler holds at the sync has every member that existed throughout, and no member's value is
-  older than one delivered before it
-- **AND** the test that verifies this is `TestKeyFamilySyncsUnderConcurrentWrites`
+#### Scenario: A stable populated family
 
-#### Scenario: An empty family syncs
+- **WHEN** a family holding members and deleted members starts with no concurrent write
+- **THEN** `WaitInitial` returns nil, and the handler's desired map equals an independent record of acknowledged writes,
+  deletes included
+- **AND** the test that verifies this is `TestKeyFamilyWaitInitialStableFamily`
 
-- **WHEN** the Manager starts with a `rules` family that has no message
-- **THEN** the handler's first entry is the sync
-- **AND** the test that verifies this is `TestKeyFamilySyncsEmptyFamily`
+#### Scenario: An empty family
+
+- **WHEN** the Manager starts with a family that has no message
+- **THEN** `WaitInitial` returns nil
+- **AND** the test that verifies this is `TestKeyFamilyWaitInitialEmpty`
+
+#### Scenario: A watch lost before completion
+
+- **WHEN** the family's watch ends before its marker while a caller waits
+- **THEN** `WaitInitial` returns an error and the caller is released
+- **AND** the test that verifies this is `TestKeyFamilyWaitInitialWatchLost`

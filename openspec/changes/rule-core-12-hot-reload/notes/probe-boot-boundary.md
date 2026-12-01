@@ -1,5 +1,10 @@
 # Probe: the rules family's initial snapshot under concurrent writes
 
+> **Superseded conclusion.** The completion rule this note proposed (marker plus an entry at or past the family's last
+> sequence read after the watch opened) is refuted: the design judge's backlog witness (PR #827 comment 7324670927)
+> declares it complete while a continuously present member is missing. The check the design now uses, and its
+> qualification, are in `notes/probe-boot-cut.md` (P13-P17). P10's measurement of the raw marker still stands.
+
 Question: when the config manager opens the family watch `rules.*` on the configuration bucket (History 5) while
 another writer overwrites and deletes members, is the watch's end-of-snapshot marker a safe sign that every member has
 been delivered, and can a stale value replace a newer one? If the marker is not safe, which rule is?

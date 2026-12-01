@@ -76,7 +76,7 @@ Each runs one rule processor (semteams `configs/flow-bootstrap.json:271`, semboi
 
 - Open issues naming the package or the seam: #791 (this; `Closes`), #9 (epic; `Addresses`), #196 (lifecycleguard
   adoption: `ConfigManager` adopts it; stays open, other owners remain), #821 (listing omits an overwritten key: this
-  design reads no listing, and P10 found the same class on the family watch's marker, which D6's sync rule covers;
+  design reads no listing, and P10 found the same class on the family watch's marker, which D6's boot check covers;
   stays open), #703, #714, #704 (later units; untouched), #820 (service docs;
   untouched).
 - Forwards on #791: PR 7 (owner lane with its first submitter; edited cap key starts fresh; reload keeps cooldown and
@@ -93,10 +93,14 @@ Each runs one rule processor (semteams `configs/flow-bootstrap.json:271`, semboi
   probes P6-P9 (`notes/probe-robfig-reload.md`).
 - A family watch's end-of-snapshot marker is not a complete initial set: it came before a member being overwritten in
   23 of 2,000 runs on the configuration bucket (History 5) at the pinned server and client (P10). #821 measured the
-  same class of omission on History 1 listings. The marker plus an entry at or past the family's last sequence read
-  after the watch opened was complete in every run (P10), with an empty family and a trailing delete covered (P11,
-  P12). Delivery order never put an older value of a member after a newer one (P10). Probes:
+  same class of omission on History 1 listings. Round 2's rule (the marker plus an entry at or past the family's last
+  sequence read after the watch opened) passed P10 but is refuted by the judge's backlog witness, where it declares a
+  set complete without a continuously present member (PR #827 comment 7324670927). Probes:
   `notes/probe-boot-boundary.md`.
+- The check D6 uses, the family's last sequence read before the watch opens and again after the marker, with startup
+  failing unless both are equal, failed startup on that witness in every run and matched an independent record of
+  acknowledged writes in every complete verdict (P13-P17, `notes/probe-boot-cut.md`). The bucket has no age or TTL
+  limit (`config/manager.go:200-204`).
 - Delivery after the snapshot is not promised forever: a watch can be lost, which `config.Manager` logs and reports
-  in `Health` (`config/manager.go:670-690`). No change arrives through a lost watch; before the sync, the rule
-  manager's `Start` then fails under its context.
+  in `Health` (`config/manager.go:670-690`). No change arrives through a lost watch; before the initial set completes,
+  `WaitInitial` returns an error and the rule manager's `Start` fails.

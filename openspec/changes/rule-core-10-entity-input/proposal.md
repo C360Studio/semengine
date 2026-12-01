@@ -1,6 +1,7 @@
 # Proposal: rule-core-10-entity-input
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:9d98cf60ae14
 
 Track: `design`. Split plan PR 10. Changes `rule-processor` and `entity-state-follower`. Closes #789. Addresses #9.
 

@@ -5,9 +5,8 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
 
 ## 1. Design
 
-- [ ] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under
+- [x] 1.1 The inventory review passes, the design review passes; the owner fills `Approved-by:`, or under
   hold-my-beer a judge writes `Judged-by:`. Check: `task spec:queue` shows no hold.
-  Hold: OPEN-Q proposal awaits owner approval
 - [x] 1.2 A cross-provider judge answers, before any code: "Is this the right shape for the entity input's connection
   ownership, readiness, boot and bootstrap: a `graph/follower` plug-in on the component manager's connection with one
   keys-only watch and `Entry.Replay` (D1); the watch set from the enabled rules' patterns inside ADR-094's boot-fixed

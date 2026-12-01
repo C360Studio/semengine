@@ -70,6 +70,7 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
   Notes linked from a PR comment. Check: comment URLs in the PR body.
 - [ ] 5.2 `implemented-by:` and `reviewed-by:` in the PR body after an approving review record at the head. Check:
   both lines in the PR body.
-- [ ] 5.3 Archive and spec sync, last, in one documents-only commit; then `task merge:check -- 826` at the archived
-  head, its result recorded in a PR comment. Check: `openspec/changes/archive/` holds the change, and the comment
-  URL.
+- [ ] 5.3 Archive the change and sync the specs in the final documents-only commit. Check: the archived change
+  is under `openspec/changes/archive/` and the four current specs contain the accepted deltas.
+
+After the archive commit, run `task merge:check -- 826` at that head and record the result in a PR comment.

@@ -12,13 +12,13 @@ A cron rule is fed by the processor's timer and needs no input port.
 
 #### Scenario: An enabled message rule with a message input
 
-- **WHEN** the processor is built with an enabled rule that has no `entity.pattern` and a `nats` input port
+- **WHEN** the processor is built with an enabled expression rule that has no `entity.pattern` and a `nats` input port
 - **THEN** construction succeeds
 - **AND** the test that verifies this is `TestConstructionAdmitsMessageInputs`
 
 #### Scenario: An enabled message rule with no message input
 
-- **WHEN** the processor is built with an enabled rule that has no `entity.pattern` and no input port
+- **WHEN** the processor is built with an enabled expression rule that has no `entity.pattern` and no input port
 - **THEN** construction fails naming the rule
 
 #### Scenario: An enabled entity rule
@@ -76,14 +76,31 @@ return that error, leave the run context live and keep what it holds for a later
   second `Stop` returns nil
 - **AND** the test that verifies this is `TestStopFinishesHeldCronFire`
 
+### Requirement: A message is decoded and reaches every message rule
+
+Each message SHALL be decoded through the payload registry and validated. Every enabled expression rule with no
+`entity.pattern` SHALL be evaluated for it, in load order, whatever the input it came from. Evaluations of one key
+SHALL run one at a time. Message delivery SHALL skip cron rules.
+
+#### Scenario: Two inputs, one rule
+
+- **WHEN** a rule's conditions match messages arriving on two different message inputs
+- **THEN** the rule is evaluated for the messages of both
+- **AND** the test that verifies this is `TestEveryRuleSeesEveryInput`
+
+#### Scenario: Message delivery in a pack with a cron rule
+
+- **WHEN** a pack has an enabled message rule and an enabled cron rule, and a message arrives between scheduled ticks
+- **THEN** message delivery evaluates only the message rule
+
 ## ADDED Requirements
 
 ### Requirement: An enabled cron rule fires on its schedule
 
 From `Start` until `Stop`, each enabled cron rule SHALL be ticked at each time its schedule names, by one in-process
-timer that `Start` starts after the inputs. Each tick SHALL run on the keyed pool under the rule's own lane key and
-call `fire` with the cron kind, so cooldown, `fire_every_n_events` and each action's `when` apply, a deny stops the
-list, and no firing cap binds. A tick's context SHALL have no entity and no message.
+timer that `Start` starts after the inputs. Each admitted tick SHALL run on the keyed pool under the rule's own lane
+key and call `fire` with the cron kind, so cooldown, `fire_every_n_events` and each action's `when` apply, a deny
+stops the list, and no firing cap binds. A tick's context SHALL have no entity and no message.
 
 #### Scenario: Ticks on the schedule
 

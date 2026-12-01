@@ -14,7 +14,7 @@ missed ticks logged and counted from the rule's firing record and never replayed
 
 ## What changes
 
-An enabled cron rule fires on its schedule from `Start` to `Stop`. Each tick runs on the rule's keyed lane through
+An enabled cron rule fires on its schedule from `Start` to `Stop`. Each admitted tick runs on the rule's keyed lane through
 the same `fire` function as every other rule. Its cooldown, every-N count and `$schedule.last_fired_at` come from its
 one `RULE_STATE` record, so they survive a restart. Missed ticks are reported once, at startup. Load refuses
 fields that do not apply to the rule's type.
@@ -32,15 +32,17 @@ Approving accepts each decision as written unless you name another.
 - Treat a missing record as a first start; any other startup read or decode error fails `Start`, naming the rule (D3).
 - Admit ticks in order: a halted processor runs none; a tick that overlaps the rule's previous one is skipped; the
   rest go to the keyed pool, one lane per rule. A deleted or disabled rule has no timer entry (D4).
-- Run each tick as one read, `fire(fireCron)` and one fenced save, saving cooldown and every-N outcomes too. An
-  action that already ran cannot be undone by a save failure (D5).
+- For an admitted tick, read its record, treating absence as first use. On any other read error count the failure
+  and run nothing. Otherwise call `fire(fireCron)` and save once with a revision fence, including cooldown and
+  every-N outcomes. A failed save cannot undo an action (D5).
 - Report missed ticks once, at startup: the scheduled instants after the record's `LastChecked` through the report
   time, up to 100, in a Warn line and a counter. A running timer does no gap scan; nothing is replayed (D6,
   ADR-031).
 - Keep the pin's parser, `@every` and the time-zone prefix; a schedule with no zone runs in the processor's local
   zone. Refuse fields that do not apply to the rule's type (D7).
 - Resolve `$schedule.id`, `$schedule.spec` and `$schedule.last_fired_at` without new exported surface (D8).
-- Register four cron collectors; drop the pin's other four (D9).
+- Carry the tick, missed-tick and next-tick collectors, add a failure counter, and drop the pin's duration,
+  registered, running and capped collectors (D9).
 - Run one copy of each pack with cron rules, because every copy runs the actions (D10).
 - Port ADR-031 with a header naming these changes, and add a note to ADR-111 Question 6 (D12).
 

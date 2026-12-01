@@ -48,21 +48,23 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
   probes P3-P5. Check: each failed against a stub (`notes/3.1.md`), then passes.
   Done: each failed against a stub (`TestCronTickAdmission` by hanging, and by two mutation detections), then
   passed (`notes/3.1.md`).
-- [ ] 3.2 The timer in the run state (started last in `start`, stopped first in `drain`), admission (halt, overlap,
+- [x] 3.2 The timer in the run state (started last in `start`, stopped first in `drain`), admission (halt, overlap,
   keyed pool), the read-fire-save, the startup missed-tick report, the boot-error policy, the four collectors, enabled
   cron rules in status and `active_rules`, a cron-only pack with no input. Check: 3.1 passes; `task verify` on a clean
   tree.
-- [ ] 3.3 Integration tests, each seen to fail against the base or a mutant (`notes/3.3.md`): `TestCronRuleFires`,
+  Done: `task verify` ok on a clean tree at `5b51ed27`; judgement calls in `notes/3.1.md`.
+- [x] 3.3 Integration tests, each seen to fail against the base or a mutant (`notes/3.3.md`): `TestCronRuleFires`,
   `TestCronStateSurvivesRestart`, `TestStopFinishesHeldCronFire`, `TestRestartWithoutCronRules`,
   `TestCronBootReadFails`, `TestCronMetrics`,
   `TestConstructionAdmitsCronOnlyPack`, `TestMessageDeliverySkipsCronRules`, and the lifecycle suite with a cron rule.
   Check: each passes; `task verify` on a clean tree.
+  Done: evidence and the one recorded survivor in `notes/3.3.md`; `task verify` ok on a clean tree at `5b51ed27`.
 
 ## 4. Docs, ADRs, ledger
 
 - [ ] 4.1 `docs/adr/031-time-trigger-primitive.md` ported with its header (D12); the ADR-111 Question 6 note; the cron
   sections in `processor/rule/docs/configuration.md` and `operations.md` (the local zone and prefix, missed ticks, D9
-  metrics, D10 one copy); `README.md` and `doc.go` corrected. Check: `task docs:check`.
+  metrics, D10 one copy); `README.md`, `doc.go` and `docs/syntax.md` corrected. Check: `task docs:check`.
 - [ ] 4.2 Ledger: the `processor/rule` row (cron carried; D2-D4 and D9's dropped surface; robfig in
   `dependencies_and_side_effects`), and an ADR-031 row. Check:
   `task ledger:diff -- processor/rule docs/adr/031-time-trigger-primitive.md`.

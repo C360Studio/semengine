@@ -8,7 +8,7 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 - [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
   `Judged-by:`. Check: `task spec:queue` shows no hold.
   Hold: OPEN-Q proposal awaits owner approval
-- [ ] 1.2 A cross-provider judge answers, before any code (round 2 of the simplicity question, after the judge's No at
+- [x] 1.2 A cross-provider judge answers, before any code (round 2 of the simplicity question, after the judge's No at
   PR #826 comment 7310637247, under the owner's ruling on #790, comment 7310413370): "Is this the simplest design that
   meets the ruling, and does it avoid being too clever: robfig/cron in the processor (D1); the firing record in
   `RULE_STATE` with no new field and no `RULE_SCHEDULES` (D2); the timer started last and stopped first by the
@@ -19,6 +19,8 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
   `@every` and the local zone (D7); and the substitution, metrics and one-copy rules (D8-D10)?" (`design.md` D1-D13),
   recording `Judged-by:` on PR #826 (owner ruling, #9 comment 7256403168), or the owner declines. Check: the comment
   URL.
+  Done: the simplicity judge answered Yes at `bbc7796d` (PR #826 comment 7310747393), under the owner's ruling on
+  #790 (comment 7310413370).
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
   `git log -1 origin/main`.
 

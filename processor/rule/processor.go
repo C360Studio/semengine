@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/c360studio/semengine/component"
@@ -30,7 +31,8 @@ var (
 // Processor is the rule processor component. It is built from its
 // configuration by the factory Register or RegisterWith registers, which
 // reads and checks every rule of the pack, disabled ones included, so a pack
-// holding a rule that cannot run never boots.
+// holding a rule that cannot run never boots. ApplyRules replaces the rule
+// set while it runs; everything else is fixed at construction.
 type Processor struct {
 	// inputs are the input ports, the nats and jetstream ports the processor
 	// reads messages from and the entity input, in the order given, and
@@ -55,22 +57,17 @@ type Processor struct {
 	// contracts are the pack's projection contracts, given in the
 	// configuration or derived from its rules, worked out once.
 	contracts []projection.Contract
-	// handlers is the action handler set every rule was loaded with.
+	// handlers is the action handler set every rule is loaded with, built
+	// at construction.
 	handlers Handlers
-	// rules are every rule of the pack in load order: the rules files in
-	// order, each file's rules in order, then the inline rules. Disabled
-	// rules are held but are never given to an input.
-	rules []*Rule
-	// messageRules are the enabled expression rules with no entity
-	// pattern, in load order: the rules every message of every input is
-	// evaluated for.
-	messageRules []*Rule
-	// entityRules are the enabled rules with an entity pattern, in load
-	// order: the rules the entity input feeds.
-	entityRules []*Rule
-	// cronRules are the enabled cron rules, in load order: the rules the
-	// timer Start builds ticks.
-	cronRules []*Rule
+	// set is the live rule set: the one construction loaded, then the last
+	// one ApplyRules accepted. A delivery reads it once, when admitted.
+	set atomic.Pointer[ruleSet]
+	// applyMu orders applies with Start's last step and with Stop; it is
+	// never held during I/O. closed, which it guards, is set once Stop has
+	// begun, after which an apply is refused.
+	applyMu sync.Mutex
+	closed  bool
 
 	// client is the NATS connection Start acquires RULE_STATE and sends the
 	// actions' outputs over; the component manager owns it.
@@ -80,8 +77,6 @@ type Processor struct {
 	// lifecycleManager is the manager the product registered, nil for none;
 	// the handler set has lifecycle actions on exactly when it is set.
 	lifecycleManager LifecycleManager
-	// status is what DebugStatus reports, fixed at construction.
-	status debugStatus
 	// metrics are the processor's collectors; registry is the metrics
 	// registry they were registered on, which Start hands the executor, nil
 	// for none.
@@ -163,19 +158,15 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 	if err != nil {
 		return nil, errs.WrapInvalid(err, processorName, "create", "action handlers")
 	}
-	rules := make([]*Rule, 0, len(defs))
-	for _, d := range defs {
-		r, err := Load(d.def, d.source, handlers)
-		if err != nil {
-			return nil, errs.WrapInvalid(err, processorName, "create", "load rule")
-		}
-		rules = append(rules, r)
-	}
-	messageRules, entityRules, cronRules, err := fedRules(defs, rules, ports)
+	set, err := loadSet(defs, handlers, ports.entity, ports.hasMessageInput(), "create")
 	if err != nil {
 		return nil, err
 	}
-	status := debugStatus{RulesLoaded: len(rules), RulesEnabled: len(messageRules) + len(entityRules) + len(cronRules)}
+	if ports.entity != "" && !slices.ContainsFunc(defs, func(d sourcedDefinition) bool { return d.def.Entity.Pattern != "" }) {
+		return nil, errs.WrapInvalid(fmt.Errorf(
+			"input port %q is the entity input and no rule has an entity pattern: give a rule an entity.pattern, or remove the port",
+			ports.entity), processorName, "create", "entity input")
+	}
 	metrics, err := newProcessorMetrics(deps.MetricsRegistry)
 	if err != nil {
 		return nil, errs.Wrap(err, processorName, "create", "metrics")
@@ -187,30 +178,26 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 	if startupIntervalMs == 0 {
 		startupIntervalMs = defaultStartupIntervalMs
 	}
-	return &Processor{inputs: ports.inputs, outputs: ports.outputs, decoder: decoder,
+	p := &Processor{inputs: ports.inputs, outputs: ports.outputs, decoder: decoder,
 		entityPort: ports.entity, startupAttempts: startupAttempts,
 		startupInterval:   time.Duration(startupIntervalMs) * time.Millisecond,
 		debounceDelay:     time.Duration(cfg.DebounceDelayMs) * time.Millisecond,
-		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts,
-		handlers: handlers, rules: rules, messageRules: messageRules, entityRules: entityRules, cronRules: cronRules,
+		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts, handlers: handlers,
 		client: deps.NATSClient, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager,
-		status: status, metrics: metrics, registry: deps.MetricsRegistry}, nil
+		metrics: metrics, registry: deps.MetricsRegistry}
+	p.set.Store(set)
+	return p, nil
 }
 
-// fedRules returns the enabled rules, in load order, split into the message
-// rules (the expression rules with no entity pattern), the entity rules and
-// the cron rules, or refuses, naming the rule and its source, an enabled
-// expression rule no input feeds: one on entities when ports has no entity
-// input, and one on messages when it has no message input. A cron rule is
-// fed by the timer and needs no input. It also refuses, naming the port, an
-// entity input when no rule has an entity pattern: a pack whose entity rules
-// are all disabled keeps its input, as the watch is fixed at boot. rules[i]
-// is defs[i] loaded.
-func fedRules(defs []sourcedDefinition, rules []*Rule, ports resolvedPorts) (messageRules, entityRules, cronRules []*Rule, err error) {
-	patterned := false
+// fedRules returns the enabled rules, in order, split into the message rules
+// (the expression rules with no entity pattern), the entity rules and the
+// cron rules, or refuses, as op, naming the rule and its source, an enabled
+// expression rule no input feeds: one on entities when entityPort is empty,
+// and one on messages when messageInput is not set. A cron rule is fed by
+// the timer and needs no input. rules[i] is defs[i] loaded.
+func fedRules(defs []sourcedDefinition, rules []*Rule, entityPort string, messageInput bool, op string,
+) (messageRules, entityRules, cronRules []*Rule, err error) {
 	for i, r := range rules {
-		onEntities := r.def.Entity.Pattern != ""
-		patterned = patterned || onEntities
 		if !r.def.Enabled {
 			continue
 		}
@@ -218,27 +205,23 @@ func fedRules(defs []sourcedDefinition, rules []*Rule, ports resolvedPorts) (mes
 			cronRules = append(cronRules, r)
 			continue
 		}
+		onEntities := r.def.Entity.Pattern != ""
 		var cause string
 		switch {
-		case onEntities && ports.entity == "":
+		case onEntities && entityPort == "":
 			cause = "the rule is enabled and runs on entities, and no entity input feeds it: give the processor a kv-watch input of every " +
 				graph.BucketEntityStates + " key, or disable the rule"
 		case onEntities:
 			entityRules = append(entityRules, r)
 			continue
-		case !ports.hasMessageInput():
+		case !messageInput:
 			cause = "the rule is enabled and runs on messages, and no input feeds it: give the processor a nats or jetstream input port, or disable the rule"
 		default:
 			messageRules = append(messageRules, r)
 			continue
 		}
 		return nil, nil, nil, errs.WrapInvalid(fmt.Errorf("rule %q (source %s): %s", r.def.ID, defs[i].source, cause),
-			processorName, "create", "enabled rule")
-	}
-	if ports.entity != "" && !patterned {
-		return nil, nil, nil, errs.WrapInvalid(fmt.Errorf(
-			"input port %q is the entity input and no rule has an entity pattern: give a rule an entity.pattern, or remove the port",
-			ports.entity), processorName, "create", "entity input")
+			processorName, op, "enabled rule")
 	}
 	return messageRules, entityRules, cronRules, nil
 }
@@ -294,11 +277,11 @@ func readDefinitions(cfg config) ([]sourcedDefinition, error) {
 // entity input: it has a decoder exactly then.
 func (p *Processor) hasMessageInput() bool { return p.decoder != nil }
 
-// entityRulesFor returns the enabled entity rules whose pattern matches key,
-// in load order. A key that is not an entity ID matches no pattern.
+// entityRulesFor returns the live set's enabled entity rules whose pattern
+// matches key, in order. A key that is not an entity ID matches no pattern.
 func (p *Processor) entityRulesFor(key string) []*Rule {
 	var matched []*Rule
-	for _, r := range p.entityRules {
+	for _, r := range p.set.Load().entityRules {
 		if inside, err := semtypes.MatchEntityIDPattern(r.def.Entity.Pattern, key); err == nil && inside {
 			matched = append(matched, r)
 		}
@@ -328,11 +311,11 @@ func (p *Processor) Health() component.HealthStatus {
 // DataFlow reports the shell's counts (component.Lifecycle.DataFlow).
 func (p *Processor) DataFlow() component.FlowMetrics { return p.lifecycle.DataFlow() }
 
-// DebugStatus reports how many rules the processor loaded, disabled ones
+// DebugStatus reports how many rules the live set holds, disabled ones
 // included, and how many are enabled, as the JSON object
-// {"rules_loaded": n, "rules_enabled": m}. Both are fixed at construction, so
-// it never waits for Start or Stop.
-func (p *Processor) DebugStatus() any { return p.status }
+// {"rules_loaded": n, "rules_enabled": m}. It reads the published set, so it
+// never waits for Start, Stop or an apply.
+func (p *Processor) DebugStatus() any { return p.set.Load().status }
 
 // Initialize marks the processor initialized; it does no I/O.
 func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
@@ -353,14 +336,15 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // the pack's durable consumer for each jetstream input, whose stream must
 // exist. A failure there fails Start, and the cleanup stops and joins what
 // was bound. It then runs the follower under a child of the run context.
-// With enabled cron rules it then reads each one's record under ctx and
-// reports the ticks missed since its last handled tick (reportMissedTicks):
-// a missing record is a first start, and any other failed read or decode
-// fails Start naming the rule, and the cleanup stops what was started. Last
-// it starts the cron timer, one entry per enabled cron rule, each rule's
-// next-tick series set. Once all is built, the pack's active-rules series is
-// set to its enabled rules, cron rules included; Stop removes it and the
-// next-tick series.
+// With enabled cron rules in the live set it then reads each one's record
+// under ctx and reports the ticks missed since its last handled tick
+// (reportMissedTicks): a missing record is a first start, and any other
+// failed read or decode fails Start naming the rule, and the cleanup stops
+// what was started. Last it starts the rules (startRules): the cron timer,
+// one entry per enabled cron rule of the live set, each rule's next-tick
+// series set, and the pack's active-rules series set to the live set's
+// enabled rules, cron rules included. From then on an accepted ApplyRules
+// switches both; Stop removes them.
 //
 // ctx bounds Start only: the inputs' work runs under the run context, which
 // only Stop ends, so ending ctx after Start returned stops nothing (ADR-113).
@@ -440,11 +424,10 @@ func (p *Processor) start(ctx context.Context) error {
 		return errs.WrapTransient(err, processorName, "Start", "context ended during startup")
 	}
 	run.follow(runCtx)
-	if err := p.reportMissedTicks(ctx, states); err != nil {
+	if err := p.reportMissedTicks(ctx, states, p.set.Load().cronRules); err != nil {
 		return err
 	}
-	run.startTimer(runCtx, p.cronRules)
-	p.metrics.activeRules.WithLabelValues(p.packID).Set(float64(p.status.RulesEnabled))
+	p.startRules(runCtx, run, run.runTick)
 	return nil
 }
 
@@ -459,10 +442,11 @@ func (p *Processor) start(ctx context.Context) error {
 // what it holds, and a later Stop takes up the same waits.
 func (p *Processor) Stop(ctx context.Context) error { return p.lifecycle.Stop(ctx) }
 
-// cleanup drains the message path, then removes the pack's active-rules and
-// next-tick series and drops what start built. A drain that ctx cuts short keeps
+// cleanup refuses every later apply, drains the message path, then removes
+// the pack's active-rules and next-tick series and drops what start built. A drain that ctx cuts short keeps
 // everything for the next Stop.
 func (p *Processor) cleanup(ctx context.Context) error {
+	p.closeRules()
 	p.mu.Lock()
 	run := p.run
 	p.mu.Unlock()
@@ -470,11 +454,9 @@ func (p *Processor) cleanup(ctx context.Context) error {
 		if err := run.drain(ctx); err != nil {
 			return errs.Wrap(err, processorName, "Stop", "drain the message path")
 		}
+		run.removeNextTicks()
 	}
 	p.metrics.activeRules.DeleteLabelValues(p.packID)
-	for _, r := range p.cronRules {
-		p.metrics.cronNextTick.DeleteLabelValues(p.packID, r.def.ID)
-	}
 	p.mu.Lock()
 	p.executor, p.states, p.run = nil, nil, nil
 	p.mu.Unlock()

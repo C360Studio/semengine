@@ -20,18 +20,18 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
   (`design.md` D1-D9), recording `Judged-by:` on PR #827 (owner ruling, #9 comment 7256403168), or the owner declines.
   Check: the comment URL.
   Done: the design judge answered Yes in round 3 at `5a86d616` (PR #827 comment 7324914056).
-- [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
+- [x] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved. Check: `git log -1 origin/main`.
 
 ## 2. Unit A: the processor's live set
 
-- [ ] 2.1 Tests first, each seen to fail: `TestApplyRules` (generated, against a reference model; D1-D2's refusals),
+- [x] 2.1 Tests first, each seen to fail: `TestApplyRules` (generated, against a reference model; D1-D2's refusals),
   `TestApplyRulesCopies`, `TestApplyDuringEvaluation`, `TestApplyBeforeStart`, `TestApplyAfterStopRefused`,
   `TestReloadKeepsRecords`, `TestHotAddedEntityRule`, `TestReloadMetrics`, `TestDebugStatus` (after an apply), and
   inside `testing/synctest` `TestApplyFirstCronRule` and `TestApplyCronReplaceWhileHeld`. Premises:
   `processor.go:60-73`, `:153`, `:165-243`, `:299-307`, `:335`, `:446-447`; `projection_contracts.go:76-81`, `:114-127`;
   `message_path.go:105-115`; `entity_input.go:158`, `:248`; `cron.go:47-150`; probes P6-P9. Check: each failed against
   the base or a stub (`notes/2.1.md`), then passes.
-- [ ] 2.2 The published rule set, `Rules`, `ApplyRules`, the shared check, the readers capturing their rules once, cron
+- [x] 2.2 The published rule set, `Rules`, `ApplyRules`, the shared check, the readers capturing their rules once, cron
   entries following the set (timer started by the first cron rule, overlap per rule ID, obsolete callbacks inert),
   status and the reloads counter. Check: 2.1 passes; `task verify` on a clean tree.
 

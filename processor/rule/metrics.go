@@ -57,6 +57,9 @@ type processorMetrics struct {
 	cronFailures *prometheus.CounterVec
 	cronMissed   *prometheus.CounterVec
 	cronNextTick *prometheus.GaugeVec
+	// reloads counts each attempted activation of a rule set, by pack and
+	// outcome: applied or refused.
+	reloads *prometheus.CounterVec
 }
 
 // newProcessorMetrics builds the collectors and, given a registry, registers
@@ -142,6 +145,13 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Name:      "cron_next_tick_timestamp_seconds",
 		Help:      "Each running cron rule's next scheduled tick, in Unix seconds, by pack and rule",
 	}, []string{"pack_id", "rule_id"})
+	reloads := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "reloads_total",
+		Help: "Attempted activations of a rule set, by pack and outcome: applied, or refused with the last " +
+			"accepted set left running",
+	}, []string{"pack_id", "outcome"})
 	if registry != nil {
 		var err error
 		if activeRules, err = metric.RegisterOrGet(registry, metricService, "active_rules", activeRules); err != nil {
@@ -180,11 +190,15 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		if cronNextTick, err = metric.RegisterOrGet(registry, metricService, "cron_next_tick_timestamp_seconds", cronNextTick); err != nil {
 			return processorMetrics{}, err
 		}
+		if reloads, err = metric.RegisterOrGet(registry, metricService, "reloads_total", reloads); err != nil {
+			return processorMetrics{}, err
+		}
 	}
 	// The series exist from construction, so a scrape reads 0 messages
 	// rather than no answer.
 	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(eventTypeActionPublish),
 		ruleEvents: published.WithLabelValues(eventTypeRuleEvent), messages: messages, firings: firings,
 		failures: failures, unreadable: unreadable, entityUpdates: entityUpdates, entityFailures: entityFailures,
-		cronTicks: cronTicks, cronFailures: cronFailures, cronMissed: cronMissed, cronNextTick: cronNextTick}, nil
+		cronTicks: cronTicks, cronFailures: cronFailures, cronMissed: cronMissed, cronNextTick: cronNextTick,
+		reloads: reloads}, nil
 }

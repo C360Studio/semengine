@@ -5,9 +5,8 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
 
 ## 1. Design
 
-- [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes `Judged-by:`.
+- [x] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes `Judged-by:`.
   Check: `task spec:queue` shows no hold.
-  Hold: OPEN-Q proposal awaits approval
 - [x] 1.2 A cross-provider judge answers, before any code (round 3, after the judge's No at PR #827 comments 7323918934
   and 7324670927; round 1's rulings settle Q1-Q4): "Is this the simplest correct design for live rule changes, and does
   it avoid being too clever: `Rules` (a copy) and `ApplyRules` sharing construction's load, feed and existing

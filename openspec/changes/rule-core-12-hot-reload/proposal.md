@@ -1,6 +1,7 @@
 # Proposal: rule-core-12-hot-reload
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:1497e074079e
 
 Track: `design`. Split plan PR 12. Changes `rule-processor` and `config-manager`; adds `rule-config`. Closes #791.
 Addresses #9.

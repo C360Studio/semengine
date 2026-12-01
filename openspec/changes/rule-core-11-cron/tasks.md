@@ -35,9 +35,10 @@ and B (task groups 2 and 3) each end at a local clean-tree `task verify` pass an
 - [x] 2.2 `robfig/cron/v3` v3.0.1 in `go.mod`, the cron checks in `Load`, the shortcut removed, `definition.go`'s text
   corrected. Check: 2.1 passes; `task tidy:check`, `task vuln`.
   Done: 2.1 passes; `task tidy:check` and `task vuln` pass (`notes/2.1.md`).
-- [ ] 2.3 `TestScheduleSubstitution` first, seen to fail, then `$schedule.*` in `resolve`. Premise:
+- [x] 2.3 `TestScheduleSubstitution` first, seen to fail, then `$schedule.*` in `resolve`. Premise:
   `execution_context.go:216-229`; pin `cron_substitution.go:74-89`. Check: it passes; matches the
   `rule-substitution` delta; `task verify` on a clean tree.
+  Done: evidence in `notes/2.1.md`; `task verify` ok on a clean tree at `0b50704a`.
 
 ## 3. Unit B: the timer and the tick
 

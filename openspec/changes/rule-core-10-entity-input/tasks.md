@@ -36,8 +36,9 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   `graph/follower/follower.go:54-66`, `:258-279`, `:379-383`. Check: both pass; matches the `entity-state-follower`
   delta.
   Done: `graph/follower/follower.go`; both failed against a stub and pass, mutation checks in `notes/2.2.md`.
-- [ ] 2.3 `readiness.KeyRule` becomes `readiness.RuleKey(packID)`. Premise: `graph/readiness/watcher.go:65-67` (no
+- [x] 2.3 `readiness.KeyRule` becomes `readiness.RuleKey(packID)`. Premise: `graph/readiness/watcher.go:65-67` (no
   reader, `git grep KeyRule`). Check: `task verify`; ledger line in 5.1.
+  Done: `graph/readiness/watcher.go`, `TestRuleKeyIsOnePerPack`; no `KeyRule` left outside `openspec/changes`.
 - [ ] 2.4 Tests first, each seen to fail: `TestEntityInputAdmission` (D2 refusals, the three keys without an entity
   input), `TestDeclarePortsMatchesConstruction`, `TestConfigRefusesUnknownKeys` (`entity_watch_buckets`),
   `TestStartFailsWithoutEntityStates`, `TestReadinessPerPack` (empty bucket: each key reaches `bootstrap_complete`),

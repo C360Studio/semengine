@@ -63,7 +63,7 @@ B (task groups 2 and 3) each end at a local clean-tree `task verify` pass and ar
 
 ## 5. Close-out
 
-- [ ] 5.1 Comments, each saying the work is implemented on this PR: #791 (what is implemented, with D8's consumer
+- [x] 5.1 Comments, each saying the work is implemented on this PR: #791 (what is implemented, with D8's consumer
   changes); #196 (the config manager adopts `internal/lifecycleguard`); #821 (P10: the family watch's marker shows the
   same class of omission on History 5; the boot check `WaitInitial` uses). Notes linked from a PR comment. Check:
   comment URLs in the PR body.

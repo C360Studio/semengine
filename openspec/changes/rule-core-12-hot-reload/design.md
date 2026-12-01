@@ -1,138 +1,155 @@
 # Design: rule-core-12-hot-reload
 
 Split plan PR 12 (#791). Pin paths are SemStreams `8b99efe9`, `processor/rule/`; main paths are at base `0420a32d`.
-Evidence: `inventory.md` (§ n, F n) and the robfig probes P6-P9 (`notes/probe-robfig-reload.md`). Owner questions
-Q1-Q4 are in `proposal.md`; each decision below that rests on one names it.
+Evidence: `inventory.md` (§ n, F n), the robfig probes P6-P9 (`notes/probe-robfig-reload.md`) and the boot-boundary
+probes P10-P12 (`notes/probe-boot-boundary.md`). Round 2: the design judge's round-1 rulings (PR #827 comment
+7323918934) settle Q1-Q4, and its replacement wording stands verbatim under D1-D2, D3-D4, D6 and D8.
 
 ## Goal and non-goals
 
 A running rule processor takes a new rule set, expression and cron rules alike, without a restart (ADR-094 "Rule
 definitions are the one live exception"). A product changes the set either directly on the processor (semboids) or
-through rules stored in the configuration bucket under `rules.<id>` (semteams).
+through rules stored under `rules.<id>` in the configuration bucket (semteams).
 
 Non-goals: changing the component envelope live (ports, the entity watch, graph integration, pack ID, projection
-contracts; ADR-094 `:90-92`); more than one hot-reloading pack per deployment (D6); ADR-094's activation-fact bucket
-(D7, Q4); the agent tools that call the CRUD methods (semteams owns them now that agentic tools are not ported).
+bindings; ADR-094 `:90-92`); ADR-094's receipts, per-revision outcomes and activation bucket (D7, Q4); the agent tools
+that call the CRUD methods (semteams owns them now that agentic tools are not ported).
+
+## Rulings (judge, round 1)
+
+- **Q1.** Work already admitted finishes with its starting rules. Records are kept by rule ID through edit, removal and
+  re-add, cron's schedule record included; an edited action with a different cap key starts a fresh count. Reload
+  performs no state I/O, fires no exits and replays no entities; entity deletion, recovery and bootstrap keep their
+  semantics.
+- **Q2.** The boot file and inline definitions are the baseline. Stored definitions overlay them by ID, stored-only IDs
+  are appended in order, and nothing is written at boot. Deleting an override exposes the baseline; deleting a
+  stored-only rule removes it.
+- **Q3.** An invalid initial candidate fails boot naming the member and cause, before bootstrap actions or the cron
+  missed-tick report. An invalid live candidate leaves the whole last accepted set active; a later change retries the
+  current desired set, any still-invalid member included. A decode failure is a refusal too.
+- **Q4.** The direct apply result, the manager's outcome log and the per-pack applied/refused metric, as an explicit
+  departure from #791, split.md's "activation facts" and ADR-094's per-revision contract (inventory § 1).
 
 ## Decisions
 
-**D1. The processor's surface: `Rules` and `ApplyRules`.**
+**D1-D2. Two typed methods and a single switch.**
 
 ```go
-func (p *Processor) Rules() []Definition           // the live set, in order, as decoded
-func (p *Processor) ApplyRules(defs []Definition) error // check the whole set, then switch to it, or change nothing
+func (p *Processor) Rules() []Definition
+func (p *Processor) ApplyRules(defs []Definition) error
 ```
 
-No `map[string]any` (F8), no `GetRuntimeConfig`/`ValidateConfigUpdate`/`ApplyConfigUpdate` (F7, F9), no
-`HotReloadTarget` (F13): `ApplyRules` refuses atomically, so a separate validate call adds nothing. semboids' toggle
-becomes "read `Rules()`, flip `Enabled` on the pair, `ApplyRules`". The config manager calls the same unexported path
-with per-rule sources. Proof: `TestApplyRules`.
+Rules returns a caller-owned copy of the ordered definitions. Changing a returned definition or a previously submitted
+definition, including a nested action body, cannot change live behaviour. Construction and apply share Load, feed
+validation and the existing duplicate-ID check. If duplicate diagnostics name both sources, extend the existing
+diagnostic. On apply, check projection obligations against the bindings fixed at boot. Removing their last use does not
+require unbinding them. Refuse an uncovered obligation or an enabled expression rule with no matching input. Publish a
+complete accepted set once. A refusal leaves rules, timer entries and status intact. Capture the selected rules once per
+admitted delivery. Use the existing keyed execution paths without an owner lane. Support apply before Start and while
+running. Once shutdown has closed admission, refuse a new apply.
 
-**D2. One check, one switch (ADR-094 `:94-95`; F1).** `ApplyRules` loads every definition with the handler set built at
-construction and runs construction's feed checks, so it refuses, naming the rule and its source:
+The duplicate-ID check is `refuseRepeatedRuleIDs` (`projection_contracts.go:76-81`, `:114-127`), already on the
+construction path (`processor.go:153`); this change adds no second guard. No `map[string]any` methods and no
+`HotReloadTarget` (F8, F13). Ruling item 4: an edit halfway through a delivery must not run actions from two sets; the
+entity job already carries its selected rules (`entity_input.go:158`, `:248`), and a message's evaluation and a tick
+take theirs once. Proofs: `TestApplyRules` (generated, against a reference model), `TestApplyRulesCopies`,
+`TestApplyDuringEvaluation`, `TestApplyBeforeStart`, `TestApplyAfterStopRefused`.
 
-- a rule `Load` refuses;
-- an ID used twice (construction gains this refusal too, inventory § 3);
-- an enabled entity rule when the processor has no entity input, and an enabled message rule when it has no message
-  input (PR 10's forward);
-- a set whose projection contracts, worked out as at construction, differ from the ones the reconciler was bound to.
+**D3-D4. Keep robfig and the existing record ownership.**
 
-Construction's refusal of an entity input with no patterned rule stays at construction only: the watch is fixed at
-boot and feeding no rule is harmless. On any refusal nothing changes. Otherwise the processor switches to one new
-immutable rule set (the four lists and the status counts) in one step. A definition equal to the live one keeps its
-loaded rule, so its once-only warnings and its cron entry carry on. Applies are serialized with each other and with
-`Start`'s timer build. An apply does no I/O and waits on nothing but the timer's own loop (P6-P9), so it takes no
-context.
+The first enabled cron rule applied to a running pack starts ticking even if the pack started with none. Use the
+existing robfig timer and keyed pool. A tick admitted before the switch finishes under its starting rule. After the
+switch an obsolete callback cannot admit work or recreate a removed next-tick series. While a tick for an ID is queued
+or running, another tick for that ID is skipped, including across an edit or remove/re-add. Preserve an unchanged
+schedule. A successful Stop joins admitted work and leaves no timer or next-tick series. Prove the first hot-added cron
+rule and replacement while an old tick is held, using the normal admission path.
 
-Ruling item 4, the owner lane: not carried. Each message, entity update and tick takes the current set once, when it
-is accepted (a message when its evaluation begins, an entity update when its job is queued, a tick when its entry
-fires), and keeps it to the end. That replaces the lane's job of ordering runtime changes against evaluations, with
-nothing queued. Proof: `TestApplyDuringEvaluation` (a held evaluation finishes under the old rule; the next delivery
-uses the new one).
+P6-P9 qualify live entry changes and robfig's callback join (`Stop` waits for a removed entry's running job); the
+admission, overlap and series behaviour above is the processor's own, proved by `TestApplyFirstCronRule` and
+`TestApplyCronReplaceWhileHeld` (inside `testing/synctest`). Records follow Q1: an apply reads, writes and deletes no
+`RULE_STATE` record (`TestReloadKeepsRecords`, `TestHotAddedEntityRule`).
 
-**D3. Cron entries follow the set (PR 11's forward; P6-P9).** On a switch while the timer runs, a cron rule that was
-removed, disabled or changed loses its entry, and one that was added, enabled or changed gets one; an unchanged rule
-keeps its entry and its overlap flag. A removed entry's running tick finishes, and `Stop` still waits for it (P7).
-Next-tick series are set and deleted with the entries. Before `Start`, a switch only changes the set `Start` builds the
-timer from; after `Stop`, there is no timer to change. The startup missed-tick report covers the cron rules in the set
-at `Start`. Proof: `TestApplyCronRules` (inside `testing/synctest`).
+**D5. Status and metrics (Q4).** Reuse the injected registry, live status and the active-rules gauge.
+`semengine_rule_reloads_total{pack_id,outcome}`, `outcome` `applied` or `refused`, counts each attempted activation
+exactly once: a direct `ApplyRules`, and each candidate the manager builds, including one refused before the processor
+apply (a stored member that does not decode). A store acknowledgement, CRUD validation and the delivery of a watch
+entry are not activations. No receipt type, history reader or bucket. Proof: `TestReloadMetrics`.
 
-**D4. Work in flight and saved state (Q1).** Work already accepted finishes under the rule set it was accepted with
-(D2), queued entity jobs included. Saved
-records in `RULE_STATE` are kept by rule ID through every edit, removal and re-add: match state, cooldown and every-N
-counts carry over, an action whose cap key changed starts a new count (PR 7's forward), and a removed rule's records,
-its cron record included, stay and are picked up if the rule returns. Removing a rule therefore acts like disabling
-it, and needs no I/O. A disabled rule is given to no input, so it never runs `on_exit` against saved matches. A rule
-added or enabled while running sees an entity from that entity's next change; the next restart's bootstrap evaluates it
-over every entity. Proof: `TestReloadKeepsRecords`, `TestHotAddedEntityRule`.
+**D6. The config manager.**
 
-**D5. Status and metrics follow the set.** `DebugStatus` and `semengine_rule_active_rules{pack_id}` report the live set.
-New: `semengine_rule_reloads_total{pack_id,outcome}`, `outcome` `applied` or `refused`, counted by `ApplyRules`.
-Proof: `TestReloadMetrics`.
+Register the rules family before config starts. Establish one complete initial desired set and an ordered handoff to
+live changes before releasing rule-processor startup. Use the existing family watch’s delivered values and deletions.
+Make initial completion observable to its consumer, including for an empty family. Qualify the boot boundary at the
+pinned versions with a concurrent overwrite and delete, so stale initial data cannot replace a newer update and an
+omitted or invalid initial member cannot silently permit bootstrap. If completeness cannot be established, Start fails
+under its caller’s context. Keep the latest desired bytes per member, including invalid bytes until corrected or
+deleted. The handler only records the change and signals the manager’s worker. The worker validates and applies a whole
+candidate. No per-change Get, retry timer, debounce or live re-list is needed. Desired reads return the file overlay
+with stored changes, or a named error when it cannot be decoded. Rules reports the last accepted set. Keep the lifecycle
+guard and ADR-113’s Start-bounded initialization, Stop-owned run lifetime and retryable join.
 
-**D6. The config manager (semteams' seam).**
+SaveRule validates the submitted definition with the processor’s loader and handler set before persisting it. DeleteRule
+removes the named override. Validate the whole effective set at activation. A stale local precheck of the entire store
+cannot promise what a concurrent writer will leave there, and must not prevent correcting one of two invalid stored
+members. A deployment opting into stored rules binds exactly one selected pack before StartAll and refuses ambiguous
+selection. The direct-only processor needs no config manager.
+
+How initial completion is made observable (P10-P12). The watch's end-of-snapshot marker alone is not enough: in 23 of
+2,000 runs it came before a member being overwritten (P10). Right after opening each family watch, `config.Manager`
+reads the family's last stream sequence; a failed read fails its `Start`. A family's initial set is complete once the
+marker has come and an entry at or past that sequence has been delivered, or at the marker when the family has no
+message (P11; a trailing delete counts, P12). Entries until then are delivered with `Initial` true; then the handler
+gets one entry with the new operation `KeyFamilySynced`. In P10 this rule left nothing out and delivery order never
+put an older value after a newer one. A lost watch never syncs, so the rule manager's `Start` fails under its context.
 
 ```go
 func NewConfigManager(logger *slog.Logger) (*ConfigManager, error)
-func (m *ConfigManager) KeyFamily() *config.KeyFamily // register with config.WithKeyFamily before config.Manager.Start
-func (m *ConfigManager) Start(ctx context.Context, p *Processor) error
+func (m *ConfigManager) KeyFamily() *config.KeyFamily
+func (m *ConfigManager) Start(ctx context.Context, processors []*Processor) error // exactly one, else refused naming the packs
 func (m *ConfigManager) Stop(ctx context.Context) error
-func (m *ConfigManager) SaveRule(ctx context.Context, def Definition) error
+func (m *ConfigManager) SaveRule(ctx context.Context, id string, def Definition) error // refuses id != def.ID
 func (m *ConfigManager) DeleteRule(ctx context.Context, id string) error
-func (m *ConfigManager) GetRule(ctx context.Context, id string) (Definition, error)
-func (m *ConfigManager) ListRules(ctx context.Context) ([]Definition, error)
+func (m *ConfigManager) GetRule(ctx context.Context, id string) (*Definition, error)
+func (m *ConfigManager) ListRules(ctx context.Context) (map[string]Definition, error)
 ```
 
-- **Where it starts.** The root calls `Start` after `ConfigureFromServices` and before `StartAll` (`docs/boot.md` steps
-  8 and 10), with the one processor `service.ComponentsImplementing[*rule.Processor]` returns, and `Stop` before
-  `StopAll`. Stored rules are then part of the set the processor starts with, so the entity bootstrap and the
-  missed-tick report cover them as they cover file rules.
-- **What it applies (Q2).** The processor's file and inline rules, each replaced by a stored rule with its ID, then the
-  stored rules with new IDs in ID order. Nothing is written at startup (F5): a changed rules file takes effect at the
-  next boot, deleting a stored rule brings back the file's version, and a file rule is switched off live by storing it
-  with `enabled: false`.
-- **`Start`.** Refuses a nil context and a nil processor, and runs once (`internal/lifecycleguard`, F3). Under `ctx`
-  it lists the family once, decodes each entry with `DecodeDefinition` (source `rules.<id>`), refuses an entry whose
-  rule ID is not its member name, and applies the set. A read error or a refused set fails `Start`, naming the rule
-  and cause (Q3). It then starts its loop on a run context that only `Stop` ends (ADR-113, F2).
-- **The loop.** The family's handler records the changed member name and leaves a one-slot wake-up; it never blocks.
-  The loop reads each pending name with `Get` (absent means deleted), updates its stored-rule map and applies the
-  overlaid set. It never lists the family again, so #821 cannot drop a live rule (F6); a name left out of `Start`'s
-  one listing because it was being overwritten arrives through the watch. A refused set is logged at Error naming the
-  rule and counted `refused` (D5); the live set stays, and the next change tries again (Q3). A failed read keeps the
-  name pending, is logged, and is read again after one second or at the next change. No debounce (F11).
-- **`Stop`.** Ends the run context and joins the loop; ctx bounds the wait, and a later `Stop` waits again.
-- **CRUD.** `SaveRule` and `DeleteRule` refuse before `Start`, check the resulting set with the processor's check (D2)
-  without applying it, and write; the switch then follows through the watch, so success means stored, not yet live
-  (ADR-094 `:103-104`). `GetRule` and `ListRules` read the stored rules over the processor's file rules; `ListRules`
-  lists the family, so it can miss a rule being overwritten at that moment (#821, a read only).
-- **One pack.** `Start` takes one processor. `// shortcut: one hot-reloading pack per deployment (the "rules" prefix);
-  key by pack when a product runs two.` Both consumers run one (inventory § 4).
-- Proofs: `TestConfigManagerAppliesStoredRules`, `TestConfigManagerLiveChange`, `TestConfigManagerRefusedSet`,
-  `TestConfigManagerReadRetry`, `TestSaveRuleRefusesWhatApplyWould`, the lifecycle suite on the config manager.
+`Start` waits for the sync under its context, then builds, counts and applies the initial candidate; a refusal fails
+`Start` naming the member and cause (Q3). Its worker then runs on a context only `Stop` ends.
+`// shortcut: one hot-reloading pack per deployment (the "rules" prefix); key by pack when a product runs two.` Proofs:
+`TestKeyFamilySyncsUnderConcurrentWrites`, `TestKeyFamilySyncsEmptyFamily`, `TestConfigManagerAppliesStoredRules`,
+`TestConfigManagerRefusedInitialSet`, `TestConfigManagerLiveChange`, `TestConfigManagerInvalidMemberRetried`,
+`TestSaveRuleChecksTheDefinition`, `TestConfigManagerRefusesAmbiguousSelection`, `TestConfigManagerLifecycleSuite`.
 
-**D7. Activation facts (Q4).** Not built. `ApplyRules` returns its outcome to a direct caller; the config manager's
-outcome is a log line and the `refused`/`applied` counter (D5), and `Rules()` shows what is live. ADR-094's per-revision
-outcomes, receipts and activation bucket (`:98-121`) were never built at the pin (inventory § 1); its header records
-this as a decision not ported, for the owner.
+**D7. Activation facts (Q4).** Not built: D5's counter and the manager's outcome log, plus `ApplyRules`' return to a
+direct caller. A CRUD success acknowledges storage only; a log or an aggregate counter cannot establish the outcome of
+a particular revision.
 
-**D8. Consumers migrate.** semboids binds `Rules` and `ApplyRules` instead of its three-method interface. semteams
-calls `Start(ctx, processor)` before `StartAll` instead of its `rule-config` service's start after it, and
-`SaveRule(ctx, def)` instead of `SaveRule(ctx, id, def)`. The split plan's "semteams qualifies after 12" holds.
+**D8. Consumer migrations.**
 
-**D9. Docs, ADR, ledger.** `processor/rule/docs/examples.md` (split.md: PR 12), the hot-reload section of
-`configuration.md` and `operations.md`, `docs/boot.md` (the step-9 call), ADR-094's header (rule activation ported,
-D7's decision named), and the `processor/rule` ledger row (carried; F7-F13 dropped).
+semboids changes its required RuleControl binding and pair toggle to Rules and ApplyRules. semteams keeps its family
+registration and changes its target discovery and boot ordering so the selected processor has accepted the stored
+overlay before its own Start. Preserve stop-before-processor teardown, including cleanup if subsequent boot fails.
+Preserve GetRule’s pointer and ListRules’ ID-keyed result. Keep SaveRule(ctx, id, def) and reject a disagreement between
+id and def.ID, so this port introduces no extra tool-interface migration for its own sake. At cutover, semteams’ tool
+output describes saved, deleted or desired rules accurately. Qualification remains a consumer check.
+
+**D9. Docs, ADR, ledger.** `processor/rule/docs/examples.md` (split.md: PR 12), the hot-reload sections of
+`configuration.md` and `operations.md`, `docs/boot.md` (the config manager between steps 8 and 10, stopped before
+`StopAll`), the `config` docs for `KeyFamilySynced`. ADR-094's header distinguishes whole-set hot activation (ported)
+from the omitted receipt, per-revision outcomes, activation bucket and dependent status reads, and keeps ADR-113's
+lifecycle override. The consumer migrations are described as pending until qualified. The ledger records the
+adaptations and drops (F1-F13) on the `processor/rule` and `config` rows.
 
 ## Generated checks
 
 `TestApplyRules` runs a seeded sequence of random sets (add, edit, disable, remove, retype, refused) against a
 reference model of the expected live set and cron entries; seed, completed checks and a replayable failure are
-recorded (docs/testing.md). The other proofs are examples: each fixes one ordering by holding work on a channel.
+recorded (`docs/testing.md`). `TestKeyFamilySyncsUnderConcurrentWrites` repeats P10's concurrent overwrite and delete
+and checks every synced set against the bucket's state at the sync. The other proofs are examples, each fixing one
+ordering by holding work on a channel.
 
 ## Risks
 
-- An apply racing `Start`'s timer build: serialized (D2); `TestApplyDuringStart`.
-- A stored rule that boots fine and later meets a changed handler set fails the next boot (Q3): that is how a bad file
-  rule fails today.
-- Merge order: after PR 11 (merged). Merge `origin/main` before the final review; #761 would only move the F5 citation.
+- P10 measured one server image and one client version; a bump to either reruns it (`notes/probe-boot-boundary.md`).
+- A stored rule that boots fine and later meets a changed handler set fails the next boot (Q3), as a bad file rule does.
+- Merge order: after PR 11 (merged). Merge `origin/main` before the final review; #761 (nats.go 1.56.0) reruns P10.

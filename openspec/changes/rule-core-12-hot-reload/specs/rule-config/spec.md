@@ -2,11 +2,11 @@
 
 ## ADDED Requirements
 
-### Requirement: Stored rules override file rules
+### Requirement: Stored rules overlay file rules
 
-The config manager SHALL apply to its processor the processor's file and inline rules, each replaced by the stored
+The config manager SHALL build each candidate from the processor's file and inline rules, each replaced by the stored
 rule under `rules.<id>` with the same ID, followed by the stored rules with new IDs in ID order. It SHALL write nothing
-to the bucket at startup.
+to the bucket at startup. Deleting an override SHALL expose the file rule; deleting a stored-only rule SHALL remove it.
 
 #### Scenario: Override, add and revert
 
@@ -14,25 +14,36 @@ to the bucket at startup.
 - **THEN** the processor runs the stored `a` and `b`, then the file's `a` and the stored `b`
 - **AND** the test that verifies this is `TestConfigManagerAppliesStoredRules`
 
-### Requirement: Start applies the stored rules before the processor starts
+### Requirement: Start binds exactly one pack
 
-`Start` SHALL refuse a nil context and a nil processor, and SHALL run once. Under its context it SHALL list the family
-once, decode each entry with `DecodeDefinition` (source `rules.<id>`), refuse an entry whose rule ID is not its member
-name, and apply the set; a failed read or a refused set SHALL fail `Start` naming the rule and cause. Its loop SHALL
-run on a context only `Stop` ends.
+`Start` SHALL refuse a nil context and any selection other than exactly one processor, naming the packs, and SHALL run
+once. Its worker SHALL run on a context only `Stop` ends.
 
-#### Scenario: A refused stored set fails Start
+#### Scenario: Two processors
 
-- **WHEN** the bucket holds a rule with an unknown action type and `Start` is called
-- **THEN** `Start` fails naming the rule, and the processor's set is its file rules
-- **AND** the test that verifies this is `TestConfigManagerRefusedSet`
+- **WHEN** `Start` is given two rule processors
+- **THEN** it fails naming both packs, and nothing is applied
+- **AND** the test that verifies this is `TestConfigManagerRefusesAmbiguousSelection`
 
-### Requirement: A stored change is applied without listing the family
+### Requirement: The initial set is applied before the processor starts
 
-After `Start`, the config manager SHALL read each changed member by name, treat an absent one as deleted, and apply
-the resulting set. It SHALL not list the family after `Start`. A refused set SHALL be logged naming the rule and leave
-the live set; the next change SHALL try again. A failed read SHALL keep the name pending, be logged, and be read again
-after one second or at the next change.
+`Start` SHALL wait under its context until the family has synced, then build the candidate from the latest bytes
+delivered per member, decoding each with `DecodeDefinition` (source `rules.<id>`) and refusing an entry whose rule ID
+is not its member name, and apply it before the processor starts. A refused candidate, a decode failure included, or
+a context that ends before the sync SHALL fail `Start`, naming the member and cause.
+
+#### Scenario: An invalid stored member fails Start
+
+- **WHEN** the bucket holds a rule with an unknown action type and `Start` is called before the processor starts
+- **THEN** `Start` fails naming the member, and the processor's set is its file rules
+- **AND** the test that verifies this is `TestConfigManagerRefusedInitialSet`
+
+### Requirement: Live changes come from the family watch
+
+After the sync, the family's handler SHALL only record each delivered member's latest bytes or deletion and signal the
+worker. The worker SHALL build, count and apply the whole candidate from those bytes, with no read of the bucket. A
+refused candidate SHALL be logged naming the member and cause and leave the last accepted set active; the next change
+SHALL retry the current desired set, any still-invalid member included.
 
 #### Scenario: A live change
 
@@ -40,27 +51,29 @@ after one second or at the next change.
 - **THEN** the processor's live set comes to hold it, and the next matching message runs its actions
 - **AND** the test that verifies this is `TestConfigManagerLiveChange`
 
-#### Scenario: A read fails, then succeeds
+#### Scenario: Correcting one of two invalid members
 
-- **WHEN** the read of a changed member fails once
-- **THEN** the change is applied after the retry, with no further change to the bucket
-- **AND** the test that verifies this is `TestConfigManagerReadRetry`
+- **WHEN** two stored members are invalid, one is corrected, then the other
+- **THEN** the first correction is refused for the remaining invalid member, and the second is applied with both
+- **AND** the test that verifies this is `TestConfigManagerInvalidMemberRetried`
 
-### Requirement: Writes are checked before they are stored
+### Requirement: Writes validate the submitted rule
 
-`SaveRule` and `DeleteRule` SHALL refuse before `Start`, and SHALL refuse a change whose resulting set the processor
-would refuse, naming the rule, before writing. Success SHALL mean stored; the processor applies the change through the
-watch. `GetRule` and `ListRules` SHALL return the stored rules over the processor's file rules.
+`SaveRule(ctx, id, def)` SHALL refuse before `Start`, refuse an `id` that is not `def.ID`, and load `def` with the
+processor's loader and handler set before writing, refusing it naming the rule. `DeleteRule` SHALL remove the named
+override. Success SHALL mean stored; the switch follows through the watch. `GetRule` and `ListRules` SHALL return the
+file rules overlaid with the stored ones, as a pointer and an ID-keyed map, or an error naming a member whose bytes do
+not decode.
 
 #### Scenario: A rule the processor would refuse
 
-- **WHEN** `SaveRule` is given a rule with an unknown action type
+- **WHEN** `SaveRule` is given a rule with an unknown action type, or an `id` other than its `def.ID`
 - **THEN** it fails naming the rule, and nothing is written
-- **AND** the test that verifies this is `TestSaveRuleRefusesWhatApplyWould`
+- **AND** the test that verifies this is `TestSaveRuleChecksTheDefinition`
 
-### Requirement: Stop ends the loop
+### Requirement: Stop ends the worker
 
-`Stop` SHALL refuse a nil context, end the loop's context and wait for the loop under its context; if that context
+`Stop` SHALL refuse a nil context, end the worker's context and wait for the worker under its context; if that context
 ends first it SHALL return its error and a later `Stop` SHALL wait again.
 
 #### Scenario: The lifecycle suite

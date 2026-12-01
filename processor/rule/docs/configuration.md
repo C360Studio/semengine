@@ -223,7 +223,7 @@ reconciler, naming the pack.
 | A message input and no payload registry | The payload registry |
 | A rules file that cannot be read or is not an array | The path |
 | A rule that does not decode or that `Load` refuses | The rule's ID, source, the position in the rule and the cause |
-| An enabled rule with an `entity.pattern` | The rule ID and its source: no entity input feeds it |
+| An enabled rule with an `entity.pattern`, and no entity input | The rule ID and its source: no entity input feeds it |
 | An enabled message rule, and no message input | The rule ID and its source: no input feeds it |
 | An enabled `cron` rule | The rule: the processor has no timer to fire it |
 | A rule holding a `lifecycle_*` action, with no lifecycle manager registered | The rule and the action |

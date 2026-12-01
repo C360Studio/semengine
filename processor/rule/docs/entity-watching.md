@@ -64,8 +64,9 @@ names the port, the rule or the key.
 ## Starting and stopping
 
 `Start` waits for `ENTITY_STATES`, which graph-ingest creates, for up to `startup_attempts` × `startup_interval_ms`.
-If the bucket has not appeared, `Start` fails with a transient error and holds nothing, so the component manager can
-start it again once graph-ingest is up.
+If the bucket has not appeared, `Start` fails with a transient error and holds nothing. A processor starts at most
+once, so a second `Start` on the same processor is refused even after a failed one: once graph-ingest is up, build a
+new processor from the same configuration, or restart the process.
 
 `Stop` first stops the watch, so nothing new arrives, then lets every entity update already accepted finish its rules,
 actions and saves, then stops the rest. Work that had not started when the processor stopped, and writes still being
@@ -121,18 +122,20 @@ record and enters afresh.
 
 With `debounce_delay_ms` above 0, the live writes of one entity that arrive within the window are **folded**: the rules
 are evaluated once, over the entity's value when the window ends, and the update counts for every write it folded. The
-replay is never folded, and a delete is never held: it drops the entity's folded write and is applied at once. Folding
-drops the intermediate values, so a rule never sees a value that was replaced within the window; leave it at 0 when
-every value matters.
+replay is never folded, and a delete is never held: it drops the entity's folded write, even one a window's end has
+already taken, and is applied at once. Folding drops the intermediate values, so a rule never sees a value that was
+replaced within the window. At 0 nothing is folded, but a rule is still evaluated only over the value it was delivered
+for while that value is current: a write already replaced by the time its turn comes evaluates nothing.
 
 ## Readiness
 
 Each pack with an entity input publishes its readiness to the `GRAPH_STATUS` bucket under the key `rule.<pack_id>`,
 so two packs never overwrite each other. The envelope reports `bootstrap_complete` once every entity in the replay has
 been dealt with: evaluated, passed over, or failed and counted. Failures are counted where they happen and never held
-back as unresolved, so `bootstrap_complete` means "replayed and dealt with", not "every rule succeeded". The envelope
-goes stale, and turns degraded after 30 seconds with no update finished, when an action holds an entity's queue that
-long or the processor has stopped taking input.
+back as unresolved, so `bootstrap_complete` means "replayed and dealt with", not "every rule succeeded". While the
+pack is behind, the envelope turns degraded after 30 seconds with no update finished, as when an action holds an
+entity's queue that long. When the processor stops taking input, the watch and the heartbeat that rewrites the envelope
+stop with it: the envelope keeps its last state and goes stale, and `Health` names the stop.
 
 A replayed entity whose recovery is still owed keeps the replay unfinished until a later delivery of that entity
 settles it. If that later delivery were lost, the replay would never finish and the envelope would stay short of

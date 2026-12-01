@@ -244,7 +244,10 @@ func (in *entityInput) applyPut(ctx context.Context, job entityJob) {
 // saved match exits, and then every record of the pack for the entity is
 // deleted when a rule had one, when a rule's record could not be read, or
 // when the pack has a message input, whose rules key records by entity too.
-// It ends any recovery owed for the key.
+// It ends any recovery owed for the key. A delete whose retry a stop cut
+// short deletes no record and stays incomplete: the rule it cut short ran
+// nothing, and the next start's replay of the tombstone runs its exit, which
+// needs the record.
 func (in *entityInput) applyDelete(ctx context.Context, job entityJob) {
 	in.endRecovery(job.key)
 	ev := evaluation{key: job.key, revision: job.revision, deleted: true, now: time.Now()}
@@ -253,7 +256,7 @@ func (in *entityInput) applyDelete(ctx context.Context, job entityJob) {
 	for _, o := range outcomes {
 		listRecords = listRecords || o.step.save != nil || o.err != nil
 	}
-	if listRecords {
+	if listRecords && !stopped {
 		if err := in.run.states.DeleteAllForEntity(ctx, job.key); err != nil {
 			in.declare(job, reasonSave, "", fmt.Errorf("delete the deleted entity's records: %w", err))
 		}

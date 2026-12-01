@@ -334,7 +334,15 @@ func entityFailuresCounted(p *Processor) map[string]float64 {
 // and stops the subscriber.
 func (r *entityRig) failGets(t *testing.T, key string, before func(n int) bool) (restore func()) {
 	t.Helper()
-	stream, err := r.js.Stream(t.Context(), entityStatesStream)
+	return r.failBucketGets(t, graph.BucketEntityStates, key, before)
+}
+
+// failBucketGets is failGets for key in bucket, whose reader was bound while direct reads were
+// allowed.
+func (r *entityRig) failBucketGets(t *testing.T, bucket, key string, before func(n int) bool) (restore func()) {
+	t.Helper()
+	streamName := natsclient.KVStreamPrefix + bucket
+	stream, err := r.js.Stream(t.Context(), streamName)
 	require.NoError(t, err)
 	cfg := stream.CachedInfo().Config
 	cfg.AllowDirect = false
@@ -350,7 +358,7 @@ func (r *entityRig) failGets(t *testing.T, key string, before func(n int) bool) 
 		_, err := r.js.UpdateStream(ctx, cfg)
 		return err
 	}
-	subject := "$JS.API.DIRECT.GET." + entityStatesStream + ".$KV." + graph.BucketEntityStates + "." + key
+	subject := "$JS.API.DIRECT.GET." + streamName + ".$KV." + bucket + "." + key
 	subscription, err := r.client.Subscribe(t.Context(), subject, func(ctx context.Context, msg *nats.Msg) {
 		mu.Lock()
 		defer mu.Unlock()

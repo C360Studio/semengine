@@ -21,6 +21,7 @@ import (
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/harness/probe"
+	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -304,6 +305,53 @@ func TestNoRetryAfterStop(t *testing.T) {
 	assert.Equal(t, 1, lookups.count(id), "a second attempt ran after Stop began")
 	assert.Empty(t, rig.script.recorded())
 	assert.Equal(t, map[string]float64{reasonExhausted: 1}, entityFailuresCounted(rig.p))
+	assert.Empty(t, rig.records(t))
+}
+
+// Requirement: rule-processor/"A transient failure is retried alone", scenario "Stopping during a
+// retry", for a delete. The rule's record read fails transiently once Stop has begun: nothing ran,
+// so the delete deletes no record and stays incomplete, and the next start's replay of the
+// tombstone runs the rule's on_exit and then clears the record.
+func TestStoppedDeleteKeepsRecords(t *testing.T) {
+	rig := newEntityRig(t)
+	rule := entityLevelRule("x", testEntityPattern, map[string]string{"on_enter": "enter", "on_exit": "exit"})
+	rig.start(t, rule)
+	id := drone("001")
+	rig.awaitIndexed(t, rig.put(t, id, 3))
+	require.Equal(t, []string{testPackID + ".x." + id}, rig.records(t))
+
+	stopped := make(chan error, 1)
+	restore := rig.failBucketGets(t, graph.BucketRuleState, testPackID+".x."+id, func(n int) bool {
+		if n == 1 {
+			go func() { stopped <- rig.p.Stop(t.Context()) }()
+			// The read is answered once Stop has stopped taking input, which it does before it
+			// stops the watch.
+			_, err := probe.Await(t.Context(), func(ctx context.Context) (int, error) {
+				info, err := rig.js.Stream(ctx, entityStatesStream)
+				if err != nil {
+					return -1, err
+				}
+				return info.CachedInfo().State.Consumers, nil
+			}, func(consumers int) bool { return consumers == 0 })
+			if err != nil {
+				t.Errorf("the entity watch never left the stream: %v", err)
+			}
+		}
+		return n == 1
+	})
+	f := rig.follower(t)
+	deleted := rig.del(t, id)
+	require.NoError(t, <-stopped)
+	assert.Less(t, f.Indexed(), deleted, "the delete completed though its rule never ran")
+	assert.Equal(t, []string{testPackID + ".x." + id}, rig.records(t), "the cut-short delete deleted the record")
+	assert.Equal(t, map[string]float64{reasonExhausted: 1}, entityFailuresCounted(rig.p))
+	restore()
+
+	rig.metrics = metric.NewMetricsRegistry()
+	rig.start(t, rule)
+	rig.awaitIndexed(t, deleted)
+	assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}}, rig.script.recorded(),
+		"the replayed tombstone runs the exit the cut-short delete did not")
 	assert.Empty(t, rig.records(t))
 }
 

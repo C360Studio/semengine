@@ -183,7 +183,7 @@ terminal failure.
 ### Requirement: A delete applies before a recreated entity
 
 The processor SHALL hold to this: Apply a delete before evaluating a recreated entity. A superseded debounce batch
-must not submit stale work after the same key's delete. Each delivered revision reaches a terminal outcome once. A
+must not submit stale work after the same key’s delete. Each delivered revision reaches a terminal outcome once. A
 key-scoped completion may cover several folded revisions after the work they represent is terminal.
 
 #### Scenario: Recreate after delete
@@ -246,7 +246,7 @@ again for that snapshot. A failure not classified transient SHALL NOT be retried
 ### Requirement: A transient read is retried before any rule acts
 
 The processor SHALL hold to this: Retry a transient Get before any rule acts. The first successful read supplies the
-snapshot. Once acquired, keep that snapshot fixed for per-rule evaluation retries. Apply D7's attempt limits and
+snapshot. Once acquired, keep that snapshot fixed for per-rule evaluation retries. Apply D7’s attempt limits and
 intake-stop rule.
 
 #### Scenario: A read that fails once

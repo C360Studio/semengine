@@ -192,11 +192,11 @@ greatest folded delivery for debounce). If the read is newer, the put is superse
 value ahead of an intervening tombstone. A pending bootstrap recovery follows the key to the first evaluable value of
 the same incarnation, or ends at its tombstone. Keep that replay work outstanding until either outcome or a declared
 terminal failure. Apply a delete before evaluating a recreated entity. A superseded debounce batch must not submit
-stale work after the same key's delete. Each delivered revision reaches a terminal outcome once. A key-scoped
+stale work after the same key’s delete. Each delivered revision reaches a terminal outcome once. A key-scoped
 completion may cover several folded revisions after the work they represent is terminal.
 
 Retry a transient Get before any rule acts. The first successful read supplies the snapshot. Once acquired, keep that
-snapshot fixed for per-rule evaluation retries. Apply D7's attempt limits and intake-stop rule.
+snapshot fixed for per-rule evaluation retries. Apply D7’s attempt limits and intake-stop rule.
 
 Prove with a held lane and ordered put/delete/recreate deliveries, including a detached debounce batch: the old saved
 match exits once, the recreated match enters once, the recreated record survives, and bootstrap completion waits for

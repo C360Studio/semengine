@@ -116,7 +116,9 @@ B, C (task groups 2, 3, 4) each end at a local clean-tree `task verify` pass and
   dropped surface, tests), the `graph/follower` row (`Entry.Replay`, `CompleteUnread`), the `graph/readiness` row
   (`RuleKey`), the `processor/graph-index` row and a new `processor/graph-index/revision_coalescer.go` row for
   `internal/revcoalesce`; the check exits 0 for all three rows.
-- [ ] 5.2 Comments: #789 (what landed); #477 (rule does not fit graphview); #68 (the gauge site not carried); #790,
+- [x] 5.2 Comments: #789 (what landed); #477 (rule does not fit graphview); #68 (the gauge site not carried); #790,
   #791 (ruling item 4 for the owner lane passes on; no `UpdateWatchBuckets`; PR 12 refuses hot-adding an entity rule
   to a pack without an entity input); semteams' config change in the PR body. Check: comment URLs in the PR body.
+  Done: #789 c7299992269, #477 c7299992755, #68 c7299993193, #790 c7299993607, #791 c7299994022; notes linked
+  in PR #824 c7299996697; URLs and the semteams change in the PR body.
 - [ ] 5.3 `implemented-by:` and `reviewed-by:` in the PR body; `task merge:check -- 824`. Check: it passes.

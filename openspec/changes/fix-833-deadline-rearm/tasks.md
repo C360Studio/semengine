@@ -14,14 +14,20 @@ Gates per code task: `task verify` on a clean tree.
   rule is disabled fires once after the rule is enabled again, entity still matching; and runs nothing when the entity
   left the condition meanwhile), `TestDeadlineRestartReenabled` (rule disabled, timer falls due, pack restarted with
   the rule enabled: fires once), `TestDeadlineSweepPending` (a still-future pending deadline is armed again at its own
-  due time and fires once, not twice), `TestDeadlineSweepFailure` (a record read that fails on every attempt is
-  logged and counted once and the next record is still re-armed). Premises: `deadline.go:219-234`,
+  due time and fires once, not twice), `TestDeadlineSweepFailure` (an exhausted read is logged and counted once and the
+  next record is re-armed; an exhausted listing ends only its rule's sweep). Premises: `deadline.go:219-234`,
   `deadline.go:303-305`, `apply.go:129-152`, `apply.go:172-178`. Check: each failed against the base
   (`notes/2.1.md`), then passes.
-- [ ] 2.2 Implement D2 to D5: the sweep (list the rule's record keys, one lane job per key that reads the record and
-  re-arms a matching pending deadline at `max(due, now+1s)`), started from `startRules` for every enabled deadline
-  rule and from `activate` for each rule that became live, joined at `Stop`; transient failures retried three times,
-  then logged and counted. Check: 2.1 passes; `task verify` on a clean tree.
+- [ ] 2.2 `TestDeadlineSweeperStop`, inside `synctest.Test` with blocking fakes for listing, submission and re-arm:
+  start, sweep and stop; cancel while listing, while submission waits on a full lane, and during a retry wait, each
+  returning the context's error with no goroutine left; a nil context refused; an apply after `closeRules` refused;
+  the keyed pool's shutdown
+  returning only after every submitted job ended. Premises: `delivery.go:128-131`,
+  `delivery.go:298-365`, `entity_input.go:488-503`, `processor.go:465-470`. Check: fails against the base, then passes.
+- [ ] 2.3 Implement D2 to D6: the `deadlineSweeper` with `Run(ctx)` and `request`, the sweep context cancelled by
+  `endInput`, `drain` joining the worker after `endInput` and before the helpers, `Start` and `activate` requesting
+  sweeps, at most three attempts per listing, read and publish. Check: 2.1 and 2.2 pass; `task verify` on a clean
+  tree.
 
 ## 3. Docs and spec
 

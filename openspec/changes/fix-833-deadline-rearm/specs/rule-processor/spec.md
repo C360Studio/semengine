@@ -52,11 +52,45 @@ whichever is later. The sweep SHALL evaluate no rule and write no record, and SH
 
 ### Requirement: A failed re-arm is retried, then declared
 
-A transient failure to list, read or re-arm a record in the re-arm sweep SHALL be retried three times, then logged and
-counted as a failure of the deadline input. The sweep SHALL go on with the next record and SHALL end at `Stop`.
+Each listing, record read and timer publish of the re-arm sweep SHALL get at most three attempts in total. An
+exhausted read or publish SHALL be logged naming the rule and entity and counted once, and the sweep SHALL go on with
+the next record. An exhausted listing SHALL be logged naming the rule and counted once, and SHALL end that rule's sweep
+only.
 
 #### Scenario: A record that cannot be read
 
-- **WHEN** a record's read fails transiently on every attempt during the sweep
+- **WHEN** a record's read fails transiently on all three attempts during the sweep
 - **THEN** the failure is logged naming the rule and entity and counted once, and the next record is re-armed
 - **AND** the test that verifies this is `TestDeadlineSweepFailure`
+
+#### Scenario: A rule whose records cannot be listed
+
+- **WHEN** listing one rule's records fails transiently on all three attempts, and a second rule is to be swept
+- **THEN** the failure is logged naming the first rule and counted once, and the second rule's records are re-armed
+- **AND** the test that verifies this is `TestDeadlineSweepFailure`
+
+### Requirement: The re-arm sweep stops when input stops
+
+The sweep SHALL run as one `Run(ctx)` worker per run, refusing a nil context. Its context SHALL end when the processor
+stops taking input, before `Stop` waits for delivery helpers, and SHALL reach every listing, lane submission, read,
+publish and retry wait. `Stop` SHALL return only after the worker and every job it submitted have ended, bounded by
+`Stop`'s context alone. No apply SHALL request a sweep once `Stop` has begun.
+
+#### Scenario: Stopped mid-sweep
+
+- **WHEN** `Stop` is called while the sweep is listing, waiting to submit to a full lane, or waiting to retry
+- **THEN** the worker returns its context's error, each job it submitted returns without I/O before the lanes shut,
+  and no goroutine it started is left running
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+#### Scenario: A nil context
+
+- **WHEN** the worker's `Run` is given a nil context
+- **THEN** it returns an error and starts nothing
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+#### Scenario: An apply after Stop began
+
+- **WHEN** an apply enabling a deadline rule arrives after `Stop` has begun
+- **THEN** it is refused and no sweep is requested
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`

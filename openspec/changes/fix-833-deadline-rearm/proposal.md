@@ -35,11 +35,14 @@ Approving accepts the recommended option of each decision unless you name anothe
   has (D3).
 - A deadline already past is armed to fire one second from now; the normal firing check then runs it, or drops it if
   the entity has left the condition. Nothing runs `on_deadline` outside that check (D4).
-- A record the check cannot read or arm is retried like an entity evaluation, three tries, then logged and counted
-  as a failure; that deadline stays lost until the entity enters again (D5).
+- A listing, record read or timer publish the check cannot do gets at most three attempts in total. Then a record's
+  failure is logged and counted and the check goes on; a failed listing ends that rule's check only. The deadline
+  stays lost until the entity enters again or the next start checks again (D5).
+- The check runs in one background worker per running pack, which stops as soon as the pack stops taking input and
+  which `Stop` waits for, within `Stop`'s own time limit and with no fixed timeout of its own (D6).
 
 ## Impact
 
-`processor/rule` (`apply.go`, `deadline.go`, a background sweep joined at `Stop`), `docs/deadlines.md`, and the
-`rule-processor` spec. Estimate: about 120 production lines and 250 test lines. No new stream, subject, metric status
-or record field; re-armed timers count as `armed`. semteams needs no change.
+`processor/rule` (`apply.go`, `deadline.go`, `delivery.go`, a background sweeper joined at `Stop`),
+`docs/deadlines.md`, and the `rule-processor` spec. Estimate: about 180 production lines and 400 test lines. No new
+stream, subject, metric status or record field; re-armed timers count as `armed`. semteams needs no change.

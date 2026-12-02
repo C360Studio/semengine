@@ -5,9 +5,8 @@ Gates per code task: `task verify` on a clean tree. Units A and B (task groups 2
 
 ## 1. Design
 
-- [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
+- [x] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
   `Judged-by:`. Check: `task spec:queue` shows no hold.
-  Hold: OPEN-Q proposal awaits owner approval
 - [x] 1.2 A judge answers the design question before any code: "Is this the simplest design that meets the #703
   rulings (one-shot NATS scheduled messages; a firing re-checked against stored state and dropped when stale; no timer
   deleted): deadlines on entity rules only, refused with a cooldown or an every-N count (D1); one pending deadline

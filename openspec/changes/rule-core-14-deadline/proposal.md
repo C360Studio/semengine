@@ -1,6 +1,7 @@
 # Proposal: rule-core-14-deadline
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:3341bf6457b1
 
 Track: `design`. Split plan PR 14. Changes `rule-definitions`, `rule-state`, `rule-firing` and `rule-processor`.
 Closes #703. Addresses #9.

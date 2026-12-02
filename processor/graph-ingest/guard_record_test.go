@@ -154,12 +154,13 @@ func TestCorruptGuardRecordIsRefused(t *testing.T) {
 		t.Errorf("refusal logged %d times after the key is corrupted again, want 2", got)
 	}
 
-	// Repaired this time by writing a record that decodes: the arrival applies, and the key's next
-	// corruption is again a new refusal, logged again.
+	// Repaired this time by writing a record that decodes: the refused input comes back and applies
+	// (a later input would wait for it), and the key's next corruption is again a new refusal,
+	// logged again.
 	if _, err := guard.Put(context.Background(), guardRecordKey, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}); err != nil {
 		t.Fatalf("write a decodable guard record: %v", err)
 	}
-	applied("arrival after a decodable record is written", guardRecordID, 3)
+	applied("redelivery after a decodable record is written", guardRecordID, 2)
 	corrupt()
 	applied("another entity again", guardRecordOther, 2)
 	refused("arrival after the key is corrupted a third time", 4)

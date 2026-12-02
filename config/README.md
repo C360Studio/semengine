@@ -213,6 +213,10 @@ It refuses a `nil` `ctx`. On any non-nil `ctx` (live or already ended) it initia
 only to bound the wait for goroutines to exit, returning `nil` once all are joined or `ctx`'s error if `ctx` ended
 first so a later `Stop` can finish waiting. Pass a fresh bounded context on shutdown so watches have time to drain.
 
+`Started()` reports whether a `Start` has succeeded: false before `Start` and after a `Start` that refused, true from a
+successful `Start` on, including after `Stop`. It is not a health check. Until it is true, `GetConfig` holds the
+declared `platform.id`, and the component manager refuses a platform built from it.
+
 ### Platform identity
 
 The first `Start` on an empty bucket mints the deployment's effective `platform.id`, the declared value plus a

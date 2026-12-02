@@ -153,7 +153,10 @@ func (p *Processor) activate(defs []sourcedDefinition) error {
 }
 
 // checkSet checks defs against the projection bindings fixed at
-// construction, then loads them as construction does (loadSet).
+// construction, then loads them as construction does (loadSet). Apart from
+// an ID given twice, every condition it checks is on one rule, which is what
+// lets ConfigManager.SaveRule check a rule alone; a condition across rules
+// added here must be checked by SaveRule too.
 func (p *Processor) checkSet(defs []sourcedDefinition) (*ruleSet, error) {
 	// A pack built with no contracts is bound to none, so any reconcile
 	// action is uncovered: an empty declared set, not a nil one, which would

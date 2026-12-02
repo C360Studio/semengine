@@ -68,7 +68,8 @@
 // A composition root builds a Manager from a Registry of service constructors,
 // hands it the services section of the configuration, and starts it. effective
 // is the configuration manager's GetConfig().Get() after its Start, never the
-// file as loaded; docs/boot.md in the repository gives the whole boot order:
+// file as loaded, and a deps.Platform given before that Start has succeeded is
+// refused; docs/boot.md in the repository gives the whole boot order:
 //
 //	services := service.NewServiceRegistry()
 //	if err := service.RegisterAll(services); err != nil { // every built-in service

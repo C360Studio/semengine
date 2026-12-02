@@ -37,23 +37,29 @@ Gates per code task: `task verify` on a clean tree. Units A and B (task groups 2
 
 ## 3. Unit B: the deadline input
 
-- [ ] 3.1 Tests first, each seen to fail: `TestDeadlineFires`, `TestDeadlineReentry`, `TestDeadlineDuplicateFiring`,
+- [x] 3.1 Tests first, each seen to fail: `TestDeadlineFires`, `TestDeadlineReentry`, `TestDeadlineDuplicateFiring`,
   `TestDeadlineArmFailure`, `TestDeadlineRestart`, `TestDeadlineCatchUp` (a wait asserted before catch-up, then both
   orders), `TestDeadlineStream` (live settings, a conflicting stream, a short schedule within retention),
   `TestDeadlineFirstRuleApplied` (integration, real server), and `TestDeadlineHistories` (rapid, reference model,
   named witnesses first, the same-due-time re-entry among them; seed and completed checks recorded).
   Premises: `input.go:79-316`, `settle.go:69-111`, `fire.go:117-130`, `message_path.go:160`. Check: each failed against
   unit A's head (`notes/3.1.md`), then passes.
-- [ ] 3.2 `RULE_DEADLINES` ensured and its live settings verified, and the pack's consumer bound in `input.go`; the
+  Done: each failed to build against `39a9cc35` and failed against a wrong change, with one survivor recorded; all
+  pass (`notes/3.1.md`).
+- [x] 3.2 `RULE_DEADLINES` ensured and its live settings verified, and the pack's consumer bound in `input.go`; the
   firing's decode, lane job, stale and waiting checks, `fireDeadline`, the fenced save and settlement;
   `semengine_rule_deadlines_total`. Check: 3.1 passes; mutation checks of the pending-pair comparison and the revision
   wait detect (`task mutate:check`, recorded in `notes/3.2.md`); `task verify` on a clean tree.
+  Done: 3.1 passes; both detect (`notes/3.2.md`); `task verify` passed on a clean tree at `22d2b5ba` (`verify: ok`,
+  load 2.98 on 12 cores).
 
 ## 4. Docs and review
 
-- [ ] 4.1 The rule docs (`processor/rule/docs/` state tracking, syntax, entity watching), `doc.go` and the package
+- [x] 4.1 The rule docs (`processor/rule/docs/` state tracking, syntax, entity watching), `doc.go` and the package
   README describe `deadline` and `on_deadline`, the D7 limits and the D3/D4 risks, each NATS claim naming its test.
   Check: `task docs:check`.
+  Done: `docs/deadlines.md` added; syntax, state tracking, entity watching, operations, `doc.go` and README updated;
+  `task docs:check` passed.
 - [ ] 4.2 The Codex review approves the head; the record is on PR #828. Check: the record's URL.
 - [ ] 4.3 Archive: `openspec archive rule-core-14-deadline` and spec sync, in one commit touching only documents.
   Check: `task spec:check`.

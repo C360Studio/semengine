@@ -131,8 +131,10 @@ if err := rules.SaveRule(ctx, "battery-critical", def); err != nil {
 }
 ```
 
-`SaveRule` checks the rule with the processor's own `Load` and its action handlers before it writes anything, so a
-rule the processor could never run is refused here. A `nil` return means the rule is stored. The processor switches to
+`SaveRule` checks the rule as the processor checks a new rule set before it writes anything: its own `Load` with its
+action handlers, whether an input feeds the rule when it is enabled, and whether the projection contracts cover its
+`reconcile_predicates` actions. A rule the processor could never run is refused here, so it never reaches the bucket
+to fail the next start. A `nil` return means the rule is stored. The processor switches to
 the new set after the configuration watch delivers the change, so read the result from the metric,
 the log or `p.Rules()`, not from `SaveRule`.
 

@@ -1,6 +1,7 @@
 # Proposal: docs-843-rule-migration
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:fdc176c978be
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the change adds one
 consumer migration page, as the other ported packages have. Closes #843.

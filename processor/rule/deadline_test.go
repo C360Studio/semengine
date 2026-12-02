@@ -31,7 +31,7 @@ type fakeArmer struct {
 	fail  error
 }
 
-func (a *fakeArmer) arm(_ context.Context, ruleID, entityID string, pending PendingDeadline) error {
+func (a *fakeArmer) arm(_ context.Context, ruleID, entityID string, pending PendingDeadline, _ time.Time) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.fail != nil {
@@ -259,5 +259,33 @@ func TestDeadlineFiringDecode(t *testing.T) {
 	} {
 		_, err := decodeDeadlineFiring([]byte(body))
 		assert.Error(t, err, name)
+	}
+}
+
+// Requirement: rule-processor/"A deadline rule that becomes live re-arms its
+// pending deadlines": a re-armed timer is scheduled at its due time or one
+// second from now, whichever is later; an entry's timer at its due time.
+func TestArmTime(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 800_000_000, time.UTC)
+	floor := now.Add(time.Second) // 12:00:01.800
+	for _, tc := range []struct {
+		name           string
+		due, notBefore time.Time
+		want           time.Time
+	}{
+		{"a re-arm due just ahead waits a second", now.Add(100 * time.Millisecond), floor,
+			time.Date(2026, 12, 2, 12, 0, 2, 0, time.UTC)},
+		{"a re-arm already overdue waits a second", now.Add(-time.Hour), floor,
+			time.Date(2026, 12, 2, 12, 0, 2, 0, time.UTC)},
+		{"a re-arm due later keeps its due time", now.Add(5 * time.Second), floor,
+			time.Date(2026, 12, 2, 12, 0, 6, 0, time.UTC)},
+		{"an entry keeps its due time", now.Add(100 * time.Millisecond), time.Time{},
+			time.Date(2026, 12, 2, 12, 0, 1, 0, time.UTC)},
+		{"a whole-second due time is not moved", time.Date(2026, 12, 2, 12, 0, 9, 0, time.UTC), floor,
+			time.Date(2026, 12, 2, 12, 0, 9, 0, time.UTC)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, armTime(tc.due, tc.notBefore).UTC())
+		})
 	}
 }

@@ -141,7 +141,7 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 		// The timer is armed before any entry action runs: a failed arm
 		// leaves nothing done, so the evaluation can be tried again whole.
 		pending := PendingDeadline{EntityRevision: ev.revision, Due: ev.now.Add(r.deadline)}
-		if err := e.armDeadline(ctx, r, ev.key, pending); err != nil {
+		if err := e.armDeadline(ctx, r, ev.key, pending, time.Time{}); err != nil {
 			return recorded{}, err
 		}
 		next.PendingDeadline = &pending
@@ -194,16 +194,19 @@ func (e *actionExecutor) entityContext(ctx context.Context, r *Rule, key string,
 	return ec, fields, nil
 }
 
-// armDeadline publishes the timer of r's pending deadline for key. A failure
+// armDeadline publishes the timer of r's pending deadline for key, falling
+// due no earlier than notBefore unless it is zero (deadlineArmer). A failure
 // is returned classified transient, the store's own class kept when it has
 // one, as a later try can succeed; an executor with no deadline publisher
 // refuses, classified invalid.
-func (e *actionExecutor) armDeadline(ctx context.Context, r *Rule, key string, pending PendingDeadline) error {
+func (e *actionExecutor) armDeadline(ctx context.Context, r *Rule, key string, pending PendingDeadline,
+	notBefore time.Time,
+) error {
 	if e.deps.deadlines == nil {
 		return errs.WrapInvalid(fmt.Errorf("rule %q: entity %s: no deadline publisher to arm the deadline with",
 			r.def.ID, key), "actionExecutor", "armDeadline", "arm deadline")
 	}
-	if err := e.deps.deadlines.arm(ctx, r.def.ID, key, pending); err != nil {
+	if err := e.deps.deadlines.arm(ctx, r.def.ID, key, pending, notBefore); err != nil {
 		err = fmt.Errorf("rule %q: entity %s: arm the deadline: %w", r.def.ID, key, err)
 		if errs.IsInvalid(err) || errs.IsTransient(err) {
 			return err

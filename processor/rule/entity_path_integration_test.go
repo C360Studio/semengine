@@ -508,9 +508,12 @@ func TestFailedReadKeepsDamage(t *testing.T) {
 			require.Contains(t, rig.p.Health().LastError, id)
 
 			restore := rig.failGets(t, id, nil)
-			rig.awaitIndexed(t, rig.put(t, id, 3))
+			failed := rig.put(t, id, 3)
+			awaitEntityFailures(t, rig.p, reasonExhausted, 1)
 			health := rig.p.Health()
 			assert.Contains(t, health.LastError, id, "the failed read cleared the damage: %+v", health)
+			assert.Contains(t, health.LastError, oneWaiting, "the failed read does not wait: %+v", health)
+			assert.Less(t, rig.follower(t).Indexed(), failed, "the failed read completed its revision")
 			assert.Equal(t, map[string]float64{reasonDamaged: 1, reasonExhausted: 1}, entityFailuresCounted(rig.p))
 			assert.Empty(t, rig.script.recorded())
 			restore()
@@ -751,7 +754,8 @@ func TestEntityMetrics(t *testing.T) {
 // counted under its reason in the entity failures counter, with one Error line naming the rule
 // and the entity: a record another writer saved during the action (conflict), a record the
 // store cannot take after the action ran (save), a deleted entity whose records cannot be
-// deleted (save, naming no rule), and a notification the rule_events port cannot send.
+// deleted (save, naming no rule, once, as the delete waits), and a notification the rule_events
+// port cannot send.
 func TestEntityFailuresCounted(t *testing.T) {
 	id := drone("001")
 
@@ -791,9 +795,13 @@ func TestEntityFailuresCounted(t *testing.T) {
 		})
 		rig.start(t, entityLevelRule("acted", testEntityPattern, map[string]string{"on_enter": "enter", "on_exit": "drop"}))
 		rig.awaitIndexed(t, rig.put(t, id, 3))
-		rig.awaitIndexed(t, rig.del(t, id))
+		deleted := rig.del(t, id)
 
-		// The exit's save fails, and so does the deletion of the entity's records that follows.
+		// The exit's save fails, and so does the deletion of the entity's records that follows,
+		// which leaves the delete waiting.
+		awaitEntityFailures(t, rig.p, reasonSave, 2)
+		assert.Less(t, rig.follower(t).Indexed(), deleted, "the delete completed with its records left")
+		assert.Contains(t, rig.p.Health().LastError, oneWaiting)
 		assert.Equal(t, map[string]float64{reasonSave: 2}, entityFailuresCounted(rig.p))
 		lines := rig.log.declared(t)
 		require.Len(t, lines, 2, "%+v", lines)

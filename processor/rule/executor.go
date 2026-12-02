@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -29,10 +30,10 @@ type executorDeps struct {
 }
 
 // deadlineArmer publishes the timer of one rule's pending deadline for one
-// entity, which falls due no earlier than pending.Due. A second timer for the
-// same rule and entity replaces the first.
+// entity, which falls due no earlier than pending.Due and, unless it is zero,
+// notBefore. A second timer for the same rule and entity replaces the first.
 type deadlineArmer interface {
-	arm(ctx context.Context, ruleID, entityID string, pending PendingDeadline) error
+	arm(ctx context.Context, ruleID, entityID string, pending PendingDeadline, notBefore time.Time) error
 }
 
 // actionExecutor runs one action of one rule through the handler its type has

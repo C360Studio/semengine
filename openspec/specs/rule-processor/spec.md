@@ -3,9 +3,7 @@
 ## Purpose
 The rule processor is the component that holds one rule pack: how it is registered and configured, which rules
 it accepts at construction, what it acquires at `Start` and releases at `Stop`, and the metrics and status it reports.
-
 ## Requirements
-
 ### Requirement: The rule processor is registered by one call
 
 `rule.Register(registry)` and `rule.RegisterWith(registry, rule.Extensions{Handlers, LifecycleManager})` SHALL each
@@ -572,9 +570,10 @@ superseded. Its job must not apply the newer value ahead of an intervening tombs
 
 ### Requirement: Bootstrap recovery follows its key
 
-The processor SHALL hold to this: A pending bootstrap recovery follows the key to the first evaluable value of the
-same incarnation, or ends at its tombstone. Keep that replay work outstanding until either outcome or a declared
-terminal failure.
+The processor SHALL hold to this: A pending bootstrap recovery follows the key, per rule, to the first evaluable value
+of the same incarnation, or ends at its tombstone. A rule whose recovery ran out keeps owing it on the key's later
+values; a rule whose recovery ran SHALL NOT run it again. Keep that replay work outstanding until every owed recovery
+ran or ended.
 
 #### Scenario: A superseded replay put
 
@@ -582,6 +581,21 @@ terminal failure.
 - **THEN** the recovery runs on the first evaluable value of the same incarnation, or ends at its tombstone, and
   bootstrap completion waits for it
 - **AND** the test that verifies this is `TestPutDeleteRecreateOrder`
+
+#### Scenario: A later write while a recovery is owed
+
+- **WHEN** at bootstrap one rule's recovery runs and another's runs out, and a still-matching write arrives before the
+  failure clears
+- **THEN** once it clears the second rule's recovery runs once in place of its `while_true`, the first rule's
+  recovery does not run again, and `bootstrap_complete` is reported only after
+- **AND** the test that verifies this is `TestOwedRecoveryFollowsLaterWrite`
+
+#### Scenario: A tombstone while a recovery is owed
+
+- **WHEN** at bootstrap a rule's recovery runs out and the entity is then deleted
+- **THEN** the rule's `on_exit` runs once, its recovery never runs, no record remains, and `bootstrap_complete` is
+  reported
+- **AND** the test that verifies this is `TestOwedRecoveryEndsAtTombstone`
 
 ### Requirement: A delete applies before a recreated entity
 
@@ -599,8 +613,8 @@ key-scoped completion may cover several folded revisions after the work they rep
 
 Each delivered entry SHALL be completed exactly once: at delivery when its key is refused, or no enabled entity rule
 matches it and it is a put or the pack has no message input; else after its work, whatever the outcome. It SHALL be left
-incomplete only when input has stopped or the key is still folded at `Stop`. The processor SHALL report no unresolved
-failures to the follower.
+incomplete only when input has stopped, the key is still folded at `Stop`, or the update waits after its retries ran
+out. The processor SHALL report waiting updates, and no other failure, as unresolved to the follower.
 
 #### Scenario: Unmatched entries and replay
 
@@ -623,9 +637,9 @@ replay; that is not promised.
 ### Requirement: A transient failure is retried alone
 
 A rule whose evaluation failed transiently with no action attempted SHALL be evaluated again alone on the same
-snapshot: at most three attempts, one then two seconds apart, then counted
-`exhausted`. No retry SHALL start once input has stopped. A rule that attempted an action SHALL NOT be evaluated
-again for that snapshot. A failure not classified transient SHALL NOT be retried.
+snapshot: at most three attempts, one then two seconds apart, then counted `exhausted` once and left waiting. No retry
+SHALL start once input has stopped. A rule that attempted an action SHALL NOT be evaluated again for that snapshot. A
+failure not classified transient SHALL NOT be retried.
 
 #### Scenario: Two rules, one transient lookup
 
@@ -700,8 +714,8 @@ reason, while any holds.
 
 ### Requirement: A failed read keeps known damage
 
-The processor SHALL hold to this: Completing a terminal read failure advances the delivery watermark while preserving
-known damage. Clear damage only on evidence of a higher valid decoded value or a higher delivered tombstone.
+The processor SHALL hold to this: A read whose tries ran out leaves the revision waiting while preserving known damage.
+Clear damage only on evidence of a higher valid decoded value or a higher delivered tombstone.
 
 #### Scenario: Damage, then an exhausted read
 
@@ -984,9 +998,10 @@ enabled SHALL be evaluated from the next delivery on, with no replay of entities
 
 ### Requirement: Saved records outlive a reload
 
-An apply SHALL read, write and delete no `RULE_STATE` record, fire no exits and replay no entities. A rule's records, a
-cron rule's schedule record included, SHALL be used again under its ID after an edit, a removal or a re-add; an action
-whose cap key changed SHALL start a new count.
+An apply SHALL write and delete no `RULE_STATE` record, fire no exits and replay no entities; it SHALL read records
+only through the deadline re-arm sweep ("A deadline rule that becomes live re-arms its pending deadlines"), which runs
+after the switch. A rule's records, a cron rule's schedule record included, SHALL be used again under its ID after an
+edit, a removal or a re-add; an action whose cap key changed SHALL start a new count.
 
 #### Scenario: Remove and re-add
 
@@ -1096,3 +1111,168 @@ each stale firing and each wait.
 - **WHEN** a firing finds its entity no longer matching
 - **THEN** the counter's `stale` series rises by one and nothing is logged
 - **AND** the test that verifies this is `TestDeadlineReentry`
+
+### Requirement: An update whose retries ran out waits
+
+An entity update whose read, rule evaluation or record cleanup failed after its last try SHALL NOT be completed: it
+SHALL wait, and the pack SHALL report each waiting key as an unresolved `exhausted` failure to the follower. A later
+entry of the key SHALL end a waiting put; a later entry of a key whose delete waits SHALL wait behind that delete.
+
+#### Scenario: A read that fails through an outage
+
+- **WHEN** every read of an entity fails until the failure clears, with no new write of the entity
+- **THEN** while it fails Health and the envelope are degraded with one unresolved failure and the revision is not
+  indexed; once it clears the rule's `on_enter` runs once, the revision is indexed and both are healthy
+- **AND** the test that verifies this is `TestExhaustedReadEvaluatedAgain`
+
+#### Scenario: A later write ends the wait
+
+- **WHEN** an update waits and a later write of the same entity is evaluated
+- **THEN** the waiting update runs nothing more and Health and the envelope are healthy
+- **AND** the test that verifies this is `TestLaterWriteEndsTheWait`
+
+#### Scenario: A recreate behind a waiting delete
+
+- **WHEN** a saved match's entity is deleted while its rule's lifecycle lookup fails, and is then recreated
+- **THEN** the recreated entity enters only after the failure clears, once the delete's `on_exit` ran and its records
+  were removed
+- **AND** the tests that verify this are `TestExhaustedDeleteEvaluatedAgain` and `TestCleanupOnlyRetry`
+
+### Requirement: Waiting updates get a retry every five seconds
+
+Every five seconds the processor SHALL submit each waiting update to its key's lane, waiting for the lane's capacity,
+so a busy lane delays the retry. A retry SHALL run nothing when its update was completed or superseded after it was
+queued; one that fails again SHALL wait for a later pass. No retry SHALL start once input has stopped, and `Stop` SHALL
+return only after the retry driver has.
+
+#### Scenario: A busy lane, a later write, then a stop
+
+- **WHEN** a retry is queued behind a held lane, a later write of its entity arrives, and `Stop` begins
+- **THEN** the queued retry runs nothing, no action runs twice, `Stop` returns, and the next start evaluates what was
+  left once
+- **AND** the test that verifies this is `TestRetryBehindBusyLaneAndStop`
+
+### Requirement: A retry repeats only what is owed
+
+A retry SHALL evaluate only the rules whose evaluation ran out, or every rule after a failed read of the entity. A
+delete whose exits ran and whose record cleanup failed SHALL retry only the cleanup and SHALL evaluate no rule again.
+
+#### Scenario: One rule of a bootstrap update runs out
+
+- **WHEN** two rules hold saved matches at bootstrap and the second's lifecycle lookup fails until the failure clears
+- **THEN** each rule's recovery list runs exactly once, and `bootstrap_complete` is reported only after
+- **AND** the test that verifies this is `TestExhaustedRuleEvaluatedAgain`
+
+#### Scenario: A cleanup-only retry
+
+- **WHEN** a deleted entity's exits ran, its record cleanup fails with its records kept, the entity is recreated, and
+  the cleanup later succeeds
+- **THEN** no exit runs twice, the recreated entity enters once after the cleanup, and its new record survives
+- **AND** the test that verifies this is `TestCleanupOnlyRetry`
+
+#### Scenario: A retry's read runs out
+
+- **WHEN** one rule attempted its action but its save was refused, another rule's tries ran out, and a later retry's
+  reads of the entity all fail
+- **THEN** the update still owes only the second rule, and once the failures clear the first rule's action does not
+  run again for the same snapshot
+- **AND** the test that verifies this is `TestRetryReadKeepsOwedRules`
+
+### Requirement: A deadline rule that becomes live re-arms its pending deadlines
+
+When an enabled entity rule with a deadline becomes live, at `Start` or by an apply, the processor SHALL, in the
+background and on each entity's lane, read the rule's records and publish again the timer of each matching record with
+a pending deadline: the record's own revision and due time, scheduled at the due time or one second from now,
+whichever is later. The sweep SHALL evaluate no rule and write no record, and SHALL run no action.
+
+#### Scenario: Re-enabled after a dropped firing
+
+- **WHEN** an entity enters a rule with a deadline, the rule is disabled by an apply, the timer falls due and is
+  settled stale, and the rule is enabled again while the entity still matches
+- **THEN** `on_deadline` runs once for that entity
+- **AND** the test that verifies this is `TestDeadlineReenabled`
+
+#### Scenario: Re-enabled after the entity left
+
+- **WHEN** the same happens but the entity left the condition before the rule was enabled again
+- **THEN** nothing runs
+- **AND** the test that verifies this is `TestDeadlineReenabled`
+
+#### Scenario: Re-enabled across a restart
+
+- **WHEN** the rule is disabled, its timer falls due and is settled stale, and the pack restarts with the rule enabled
+- **THEN** `on_deadline` runs once for that entity
+- **AND** the test that verifies this is `TestDeadlineRestartReenabled`
+
+#### Scenario: A pending timer swept again
+
+- **WHEN** a pack starts while a pending deadline's timer is still in the future
+- **THEN** `on_deadline` runs once, at its due time, from the normal firing path, and the record is unchanged until
+  that firing saves it
+- **AND** the test that verifies this is `TestDeadlineSweepPending`
+
+### Requirement: A failed re-arm is retried, then declared
+
+Each listing, record read and timer publish of the re-arm sweep SHALL get at most three attempts in total. An
+exhausted read or publish SHALL be logged naming the rule and entity and counted once, and the sweep SHALL go on with
+the next record. An exhausted listing SHALL be logged naming the rule and counted once, and SHALL end that rule's sweep
+only.
+
+#### Scenario: A record that cannot be read
+
+- **WHEN** a record's read fails transiently on all three attempts during the sweep
+- **THEN** the failure is logged naming the rule and entity and counted once, and the next record is re-armed
+- **AND** the test that verifies this is `TestDeadlineSweepFailure`
+
+#### Scenario: A rule whose records cannot be listed
+
+- **WHEN** listing one rule's records fails transiently on all three attempts, and a second rule is to be swept
+- **THEN** the failure is logged naming the first rule and counted once, and the second rule's records are re-armed
+- **AND** the test that verifies this is `TestDeadlineSweepFailure`
+
+### Requirement: The re-arm sweep stops when input stops
+
+The sweep SHALL run as one `Run(ctx)` worker per run, refusing a nil context. Its context SHALL end when the processor
+stops taking input, before `Stop` waits for delivery helpers, and SHALL reach every listing, lane submission, read,
+publish and retry wait. `Stop` SHALL return only after the worker and every job it submitted have ended, bounded by
+`Stop`'s context alone. No apply SHALL request a sweep once `Stop` has begun.
+
+#### Scenario: Stopped mid-sweep
+
+- **WHEN** `Stop` is called while the sweep is listing, waiting to submit to a full lane, or waiting to retry
+- **THEN** the worker returns its context's error, each job it submitted returns without I/O before the lanes shut,
+  and no goroutine it started is left running
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+#### Scenario: A nil context
+
+- **WHEN** the worker's `Run` is given a nil context
+- **THEN** it returns an error and starts nothing
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+#### Scenario: An apply after Stop began
+
+- **WHEN** an apply enabling a deadline rule arrives after `Stop` has begun
+- **THEN** it is refused and no sweep is requested
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+### Requirement: A stalled re-arm sweep degrades Health
+
+While a rule's re-arm sweep is in progress and has made no progress for one minute (no listing returned, key submitted,
+record job completed or retry started), `Health` SHALL report the processor degraded, naming the rule, its step and its
+listed, submitted and completed counts, and SHALL clear at the next progress. The sweep SHALL count as finished only
+when every submitted record job has completed. Nothing SHALL be cancelled or retried because of it.
+
+#### Scenario: Submission held behind a full lane
+
+- **WHEN** the sweep's submission is held for more than a minute while the pack runs
+- **THEN** `Health` names the rule and the `submitting` step, and once the submission goes through the state clears
+- **AND** the test that verifies this is `TestDeadlineSweeperStall`
+
+#### Scenario: Record jobs held after the last submission
+
+- **WHEN** every key has been submitted but a record job is held for more than a minute
+- **THEN** `Health` names the rule and `waiting for records`, with more submitted than completed, and the sweep's
+  finished line is logged only after that job completes
+- **AND** the test that verifies this is `TestDeadlineSweeperStall`
+

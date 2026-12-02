@@ -13,7 +13,7 @@ sequence.
 #### Scenario: Redelivery within one generation
 
 - **WHEN** an input already applied in the current generation is delivered again
-- **THEN** it is acknowledged and the entity state does not change
+- **THEN** it is acknowledged and the entity's statements do not change
 
 #### Scenario: An older input after a newer one
 
@@ -48,7 +48,8 @@ than the newest applied is applied late".
 
 On a file-backed input stream, an input that graph-ingest did not acknowledge SHALL be delivered again after a process
 or broker restart, and applying it again SHALL leave the entity state equal to the state after one application. An
-input delivered after a newer input of its entity was applied SHALL be applied late, not dropped.
+input delivered after a newer input of its entity was applied SHALL be applied late, not dropped. Where a late
+input differs from in-order application is a declared limitation, not a promise.
 
 #### Scenario: Process killed between apply and acknowledgement
 
@@ -61,6 +62,12 @@ input delivered after a newer input of its entity was applied SHALL be applied l
 - **WHEN** the process is killed holding input N of an entity unapplied, input N+1 of the same entity is published,
   and the new process applies N+1 before N is delivered again
 - **THEN** N is applied late, and the entity holds every set N carried that N+1 did not
+
+#### Scenario: A fact deleted before the older input returns
+
+- **WHEN** N, held by a killed process, carries P; N+1 applies; a mutation deletes the entity; N+2 creates it again;
+  then N is delivered
+- **THEN** N is applied late and P is stored, which in-order application would not have kept; this is declared
 
 ### Requirement: A recreated or restored stream can be mistaken for a redelivery
 

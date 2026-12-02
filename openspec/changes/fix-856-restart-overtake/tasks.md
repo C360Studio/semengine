@@ -4,9 +4,8 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 1. Approve
 
-- [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`, ruling Open Question
+- [x] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`, ruling Open Question
   3 of `design.md` (Open Questions 1 and 2 answered by the owner, 2 after the Fable read).
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Change
 

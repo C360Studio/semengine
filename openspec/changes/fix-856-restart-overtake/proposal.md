@@ -1,6 +1,7 @@
 # Proposal: fix-856-restart-overtake
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:cbfab8131a00
 
 Track: `design`. A Requirement is added and two capabilities change (`graph-ingest-recovery`,
 `graph-entity-writes`). Closes #856 and #830.

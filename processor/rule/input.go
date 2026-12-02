@@ -103,6 +103,59 @@ func (p *Processor) bindInputs(ctx, runCtx context.Context, run *runState) error
 			return err
 		}
 	}
+	if p.entityPort != "" {
+		return p.bindDeadlines(ctx, runCtx, run)
+	}
+	return nil
+}
+
+// bindDeadlines starts the deadline input of a pack with an entity input,
+// whether or not it has a deadline rule yet, so a rule given one by an apply
+// has its firings read: it ensures the deadline stream, refuses a live one
+// that cannot keep the deadline contract (checkDeadlineStream), and consumes
+// the pack's due subjects through its durable consumer, with explicit
+// acknowledgement, every stored firing delivered, the default timing and no
+// delivery limit, through the same heartbeat delivery as a jetstream input.
+func (p *Processor) bindDeadlines(ctx, runCtx context.Context, run *runState) error {
+	refuse := func(err error, action string) error {
+		return errs.Wrap(err, processorName, "Start", "deadline input: "+action)
+	}
+	stream, err := p.client.EnsureStream(ctx, deadlineStreamConfig())
+	if err != nil {
+		return refuse(err, "ensure stream "+deadlineStream)
+	}
+	info, err := stream.Info(ctx)
+	if err != nil {
+		return refuse(errs.WrapTransient(err, processorName, "Start", "stream info"), "read stream "+deadlineStream)
+	}
+	if err := checkDeadlineStream(info.Config); err != nil {
+		return err
+	}
+	ackWait, heartbeat := deliveryTiming(component.ConsumerConfig{})
+	cfg := natsclient.StreamConsumerConfig{
+		StreamName:            deadlineStream,
+		ConsumerName:          consumerName(p.packID, deadlineInput),
+		FilterSubject:         deadlineSubjectRoot + "." + p.packID + ".due.>",
+		DeliverPolicy:         "all",
+		AckPolicy:             "explicit",
+		AckWait:               ackWait,
+		DisableMessageTimeout: true,
+	}
+	retry, err := natsclient.DelayedDeliveryRetry(transientRetryDelay)
+	if err != nil {
+		return refuse(err, "retry policy")
+	}
+	input := &streamInput{
+		p: p, run: run, port: deadlineInput, consumer: cfg, heartbeat: heartbeat, retry: retry,
+		slots: make(chan struct{}, liveDeliveryLimit(nil, 0)),
+	}
+	input.process = input.deadlineWork
+	handle, err := p.client.ConsumeStreamWithConfigContexts(ctx, runCtx,
+		natsclient.PortConsumerContext{Component: processorName, Port: deadlineInput}, cfg, input.accept)
+	if err != nil {
+		return refuse(err, "consume stream "+deadlineStream)
+	}
+	run.addConsumer(input, handle)
 	return nil
 }
 
@@ -160,6 +213,7 @@ func (p *Processor) bindJetStream(ctx, runCtx context.Context, run *runState, po
 		p: p, run: run, port: port.Name, consumer: cfg, heartbeat: heartbeat, retry: retry,
 		slots: make(chan struct{}, liveDeliveryLimit(p.maxLiveDeliveries, declared.MaxAckPending)),
 	}
+	input.process = input.work
 	handle, err := p.client.ConsumeStreamWithConfigContexts(ctx, runCtx,
 		natsclient.PortConsumerContext{Component: processorName, Port: port.Name}, cfg, input.accept)
 	if err != nil {
@@ -210,6 +264,9 @@ type streamInput struct {
 	// slots holds one entry per live delivery helper; its capacity is the
 	// input's limit.
 	slots chan struct{}
+	// process is a delivery's work: the message rules' (work) for a
+	// jetstream input port, a firing's (deadlineWork) for the deadline input.
+	process func(ctx context.Context, msg jetstream.Msg, data []byte) (natsclient.DeliveryDecision, error)
 }
 
 // accept is the consumer callback. It reserves a place for the delivery and
@@ -260,7 +317,7 @@ func (in *streamInput) refuse(msg jetstream.Msg, cause error) {
 func (in *streamInput) deliver(ctx context.Context, msg jetstream.Msg) {
 	policy, err := natsclient.ValidateHeartbeatDeliveryPolicy(ctx, in.consumer, in.heartbeat, in.retry,
 		func(workCtx context.Context, data []byte) (natsclient.DeliveryDecision, error) {
-			return in.work(workCtx, msg, data)
+			return in.process(workCtx, msg, data)
 		})
 	if err != nil {
 		// Start checked the timing, so only an ended context refuses the

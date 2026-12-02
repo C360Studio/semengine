@@ -1,0 +1,110 @@
+# Deadlines
+
+A rule on entities can run actions when its condition has held for an entity for a set time:
+
+```json
+{
+  "id": "clarification-timeout",
+  "type": "expression",
+  "entity": {"pattern": "c360.*.agent.run.*.*"},
+  "conditions": [{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "awaiting_approval"}],
+  "deadline": "30m",
+  "on_deadline": [
+    {"type": "lifecycle_fail", "workflow": "agent-run", "reason": "no answer to the clarification"}
+  ]
+}
+```
+
+- `deadline` is a Go duration from `1s` to `720h`. It is measured in wall-clock time from the entry the rule recorded:
+  the evaluation that found the entity matching when it did not before.
+- `on_deadline` runs once, when the deadline has passed, if the entity still matches.
+- Leaving the condition before then cancels it. Entering again starts a fresh deadline.
+
+A rule has both fields or neither. Only a rule with an `entity.pattern` can have them: a cron rule has no entry to
+count from, and a message rule's record follows messages rather than an entity's state. A deadline cannot be combined
+with a `cooldown` or with `fire_every_n_events` above 1, because either of those can leave an entry unrecorded.
+`on_deadline` actions are checked like `on_enter` actions and may be any action `on_enter` may run. The engine runs
+the list once; it never starts work again on a timer by itself.
+
+## How it works
+
+When the rule records an entry, the processor first publishes one timer, then runs `on_enter`. The timer is a NATS
+scheduled message on the `RULE_DEADLINES` stream. Its body names the rule, the entity, the entity revision that
+entered and the due time (entry time plus `deadline`). The entry's record stores the same revision and due time as
+its **pending deadline** (`pending_deadline` in [State Tracking](state-tracking.md)).
+
+If publishing the timer fails, no `on_enter` action runs and nothing is saved. The entity's evaluation is retried like
+any other failure before an action, and the next write of the entity enters again.
+
+When the timer comes due, the server stores its body on the pack's due subject, and the pack's consumer delivers it.
+The processor decides it on the entity's lane, against the live rule set:
+
+| What the processor finds | Outcome |
+| --- | --- |
+| The rule is gone, disabled, has no deadline or no longer matches the entity ID | stale |
+| The entity or the rule's record is gone | stale |
+| The record does not match, or its pending deadline differs from the firing's revision or due time | stale |
+| Otherwise, the entity has a revision the rule has not evaluated yet | waiting |
+| Otherwise | fired |
+
+- **Stale** runs nothing and acknowledges the firing. It is the normal way a deadline is cancelled: an exit clears the
+  pending deadline and a new entry replaces it, so the old firing no longer matches. Nothing deletes the old timer.
+- **Waiting** runs nothing, frees the lane and asks for the firing again after five seconds. The entity path is behind:
+  after a restart, for example, an exit made while the processor was down may not be evaluated yet. Each delivery
+  checks again.
+- **Fired** runs `on_deadline`, then saves the record with the pending deadline cleared, behind the same revision
+  check as every save. A second copy of the firing then finds nothing pending and is stale.
+
+`on_deadline` passes no cooldown and no every-N count and does not set `fired_at`. Each action's `when` and firing cap
+apply, as for `on_exit`. A crash after the actions and before the save runs them again when the firing is delivered
+again.
+
+## The stream and the consumer
+
+Every pack with an entity input starts its deadline input at `Start`, even with no deadline rule, so a rule that gets
+a deadline from a hot reload works. `Start` ensures this stream, shared by every pack on the server:
+
+| Setting | Value |
+| --- | --- |
+| Name, subjects | `RULE_DEADLINES`, `rule-deadline.>` |
+| Storage, retention | file, limits |
+| Message scheduling | allowed |
+| Messages per subject | 1 |
+| Age limit | 744 hours |
+| Size limit | 1 GiB, shared by every pack |
+| Discard | old |
+
+A pack's timer for one rule and entity is scheduled on `rule-deadline.<pack>.arm.<rule>.<entity>` and fires to
+`rule-deadline.<pack>.due.<rule>.<entity>`. With one message per subject, a new entry's timer replaces the pending one
+(`TestDeadlineReentry`), and the stream holds at most two messages per rule and entity.
+
+If the stream already exists, `Start` checks its subjects, scheduling, messages per subject, retention, discard,
+storage and limits, and fails naming the first setting that cannot keep the deadline contract (`TestDeadlineStream`).
+An age or size limit below the one in the table fails it, and so does no limit at all.
+Once a stream allows scheduling, NATS does not let it be turned off.
+
+The pack reads its due subjects through its durable consumer `rule-<pack>-deadline`, with explicit acknowledgement,
+every stored firing delivered (those stored while the pack was down included) and no delivery limit.
+
+## What is and is not promised
+
+- A timer is sent to the server rounded up to the next whole second, so it never fires before its due time
+  (`TestDeadlineFires`).
+- A pending deadline survives a restart while its timer or its fired message is still in the stream
+  (`TestDeadlineRestart`). The age and size limits bound what can be recovered: a timer the stream removed never fires,
+  and nothing reports it. The 744-hour age limit is 24 hours more than the longest deadline; that is headroom for a
+  720-hour timer, not an outage threshold.
+- Nothing is promised about recovery after a timer has expired, about whether a long restart fires a timer before it
+  expires, or about timing across clocks that differ: the processor computes the due time and the server fires it.
+- An edited deadline length leaves pending timers due at their old time. A deadline added to a rule arms only later
+  entries, not entities that already match.
+- A firing for a damaged entity, or one whose evaluation keeps failing, keeps waiting until a later write is evaluated
+  or the stream removes it.
+
+## Metrics
+
+`semengine_rule_deadlines_total{pack_id,status}` counts timers by what became of them: `armed`, `fired`, `stale` and
+`waiting`. A stale firing is counted, never logged. A firing that does not decode, a failed read and a failed save are
+counted in `semengine_rule_message_failures_total` and logged, like a message's. An `on_deadline` action that panics
+after it was called may have had its effect, so the firing is counted as `fired` and notified; the panic is counted
+and logged as a message's is, the firing is terminated, and the pending deadline is not cleared (`TestDeadlinePanic`).

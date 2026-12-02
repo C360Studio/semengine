@@ -22,6 +22,9 @@ The processor reads messages and follows the stored graph, and fires the rules t
 - runs each enabled `cron` rule's actions on its schedule, from a timer inside the processor (see
   [docs/configuration.md](docs/configuration.md#cron-rules)), and at start reports the scheduled ticks it missed while
   stopped, without running them;
+- runs an entity rule's `on_deadline` once its condition has held for an entity for the rule's `deadline`, through a
+  NATS scheduled message on the `RULE_DEADLINES` stream that it checks against the rule's record when it comes due
+  (see [docs/deadlines.md](docs/deadlines.md));
 - sends a notification for each firing when it has a `rule_events` output port;
 - opens its state bucket (`RULE_STATE`), reports its health, metrics and status, and on `Stop` lets each accepted
   message and entity update finish before it returns.
@@ -112,6 +115,7 @@ shows how to read it.
 | Actions | [docs/actions.md](docs/actions.md) |
 | State tracking | [docs/state-tracking.md](docs/state-tracking.md) |
 | Entity watching | [docs/entity-watching.md](docs/entity-watching.md) |
+| Deadlines | [docs/deadlines.md](docs/deadlines.md) |
 | Configuration | [docs/configuration.md](docs/configuration.md) |
 | Operations | [docs/operations.md](docs/operations.md) |
 

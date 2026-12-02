@@ -27,8 +27,10 @@ port the processor cannot read stops the boot there. See "What stops the boot" i
    `startup_interval_ms` (30 × 500 ms by default). A bucket that never appears fails `Start`, classified transient,
    and the processor holds nothing.
 5. Binds every message input: a core NATS subscription for each `nats` input, and for each `jetstream` input the
-   pack's durable consumer, once its stream exists. A failure here fails `Start`, and what was already bound is
-   stopped.
+   pack's durable consumer, once its stream exists. With an entity input, it then binds the deadline input: it
+   ensures the `RULE_DEADLINES` stream, checks a stream that already exists, and starts the pack's durable consumer
+   `rule-<pack ID>-deadline` (see [deadlines.md](deadlines.md)). A failure here fails `Start`, and what was already
+   bound is stopped.
 6. With an entity input, starts the watch, which replays every stored entity and then follows new writes, and, with
    `debounce_delay_ms` above 0, the folding of quick writes. Nothing is evaluated for an entity before this step.
 7. With enabled cron rules, reads each one's record and reports the ticks it missed while the processor was not
@@ -130,6 +132,7 @@ global registry. With no registry it registers nothing, and the collectors still
 | `semengine_rule_cron_failures_total` | counter | `pack_id`, `reason` | Cron ticks not fully handled: `read` (the record could not be read, so the tick ran nothing; a failed read at start counts here too), `save` (the actions ran and the record was not saved) and `panic` |
 | `semengine_rule_cron_missed_ticks_total` | counter | `pack_id`, `rule_id` | Ticks the startup report counted as missed, summed over starts |
 | `semengine_rule_cron_next_tick_timestamp_seconds` | gauge | `pack_id`, `rule_id` | A running cron rule's next scheduled tick, in Unix seconds; removed by `Stop` |
+| `semengine_rule_deadlines_total` | counter | `pack_id`, `status` | Deadline timers by what became of them: `armed`, `fired`, `stale` and `waiting`; see [deadlines.md](deadlines.md#metrics) |
 
 Two processors on one registry share the collectors: each pack's series is told apart by `pack_id`. The action
 counters belong to the action executor, which `Start` builds on the same registry.
@@ -274,6 +277,7 @@ where there is one, and the reason.
 | The boot stops naming a rule, a source and a position | `Load` refused the rule. The message gives the cause; the rule's source is the file and element, or `inline_rules[<index>]` |
 | `Start` fails naming a pack with projection contracts | No predicate reconciler was given. Call `service.ConfigureRulePackMutations` before starting the components |
 | `Start` fails acquiring `RULE_STATE` | The bucket could not be created or opened, for example because NATS is unreachable. The error names the cause |
+| `Start` fails naming `RULE_DEADLINES` and a setting | The stream exists with a setting that cannot keep the deadline contract. Delete the stream, or fix that setting, so `Start` can create it as [deadlines.md](deadlines.md#the-stream-and-the-consumer) lists |
 | A rule using a `lifecycle_*` action is refused | Register the processor with `rule.RegisterWith` and a lifecycle manager |
 | A triple action is refused | Set `enable_graph_integration` to `true` |
 | `Start` fails naming a cron rule and its record | The record could not be read or decoded. Fix or delete it, then start again |

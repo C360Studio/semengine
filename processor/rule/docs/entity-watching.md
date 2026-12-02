@@ -173,6 +173,13 @@ of the entity, like any other. A `while_true` list that writes its own entity ru
 cap stops it; the default cap is three. An action that sets `max_iterations: 0` has no cap and loops on its own writes,
 as any rule loop does; give such an action a condition that stops matching.
 
+## Deadlines
+
+An entity rule with a `deadline` runs `on_deadline` once its condition has held for an entity that long. A pack with an
+entity input starts a second input for it at `Start`, a durable consumer of the `RULE_DEADLINES` stream, whether or not
+a rule has a deadline yet. [deadlines.md](deadlines.md) describes the timer, what a firing comes to and what is
+promised.
+
 ## Run one copy of a pack
 
 Run each pack that has an entity input as **one copy**. Every running copy watches every entity and runs every action

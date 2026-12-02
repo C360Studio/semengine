@@ -52,6 +52,10 @@ type MatchState struct {
 	MaxIterations int `json:"max_iterations,omitempty"`
 	// FieldValues holds the watched field values seen at that evaluation.
 	FieldValues map[string]string `json:"field_values,omitempty"`
+	// PendingDeadline is the deadline the rule's last recorded entry is
+	// waiting on; nil when none is pending, as for a rule with no deadline,
+	// after an exit, and once on_deadline has run.
+	PendingDeadline *PendingDeadline `json:"pending_deadline,omitempty"`
 
 	// FireState is what the gates in front of the rule's actions read and
 	// write: its fields are stored beside the others, at the record's top
@@ -79,6 +83,18 @@ type FireState struct {
 	// been written to the entity as a rule.action.capped statement, so later
 	// skips write none.
 	ReportedCaps []string `json:"reported_caps,omitempty"`
+}
+
+// PendingDeadline names the entry a deadline counts from and when it falls
+// due. A deadline's timer carries the same two values, and a firing runs the
+// rule's on_deadline list only while the record still holds both: two
+// entries can share a due time, never an entering revision.
+type PendingDeadline struct {
+	// EntityRevision is the revision of the entity whose evaluation recorded
+	// the entry.
+	EntityRevision uint64 `json:"entity_revision"`
+	// Due is the entry's evaluation time plus the rule's deadline, unrounded.
+	Due time.Time `json:"due"`
 }
 
 // StateTracker stores one rule pack's MatchState records in a KV bucket under

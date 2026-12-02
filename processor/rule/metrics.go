@@ -60,6 +60,9 @@ type processorMetrics struct {
 	// reloads counts each attempted activation of a rule set, by pack and
 	// outcome: applied or refused.
 	reloads *prometheus.CounterVec
+	// deadlines counts deadline timers by what became of them, by pack and
+	// status: armed, fired, stale or waiting.
+	deadlines *prometheus.CounterVec
 }
 
 // newProcessorMetrics builds the collectors and, given a registry, registers
@@ -152,6 +155,14 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Help: "Attempted activations of a rule set, by pack and outcome: applied, or refused with the last " +
 			"accepted set left running",
 	}, []string{"pack_id", "outcome"})
+	deadlines := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "deadlines_total",
+		Help: "Deadline timers by what became of them, by pack and status: armed (published at an entry), " +
+			"fired (on_deadline ran), stale (the firing was for no pending deadline, as after an exit) or " +
+			"waiting (a delivery found the entity ahead of the rule's record and is delivered again)",
+	}, []string{"pack_id", "status"})
 	if registry != nil {
 		var err error
 		if activeRules, err = metric.RegisterOrGet(registry, metricService, "active_rules", activeRules); err != nil {
@@ -193,6 +204,9 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		if reloads, err = metric.RegisterOrGet(registry, metricService, "reloads_total", reloads); err != nil {
 			return processorMetrics{}, err
 		}
+		if deadlines, err = metric.RegisterOrGet(registry, metricService, "deadlines_total", deadlines); err != nil {
+			return processorMetrics{}, err
+		}
 	}
 	// The series exist from construction, so a scrape reads 0 messages
 	// rather than no answer.
@@ -200,5 +214,5 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		ruleEvents: published.WithLabelValues(eventTypeRuleEvent), messages: messages, firings: firings,
 		failures: failures, unreadable: unreadable, entityUpdates: entityUpdates, entityFailures: entityFailures,
 		cronTicks: cronTicks, cronFailures: cronFailures, cronMissed: cronMissed, cronNextTick: cronNextTick,
-		reloads: reloads}, nil
+		reloads: reloads, deadlines: deadlines}, nil
 }

@@ -48,11 +48,10 @@ read it rather than restate it here.
 4. **How can it end?** It succeeded, it failed on its own, or something outside stopped it. Each ending is a terminal
    phase with a recorded reason. `lifecycle_complete` moves the entity to the first terminal phase its phase has an
    edge to; `lifecycle_fail` moves it to `failed` and keeps the `reason` (`pkg/lifecycle/manager.go`, `Complete` and
-   `Fail`).
-   An outside stop is a `Manager.Transition` called with `lifecycle.TransitionSourceOperator` and a note.
-   `Manager.History` returns every transition with who triggered it and its note. Take the reason from a fixed set
-   where you can. Shared names for phase categories, outcomes and end reasons are open, in C360Studio/semvocab#46;
-   until then the product writes its own.
+   `Fail`). An outside stop is a `Manager.Transition` called with `lifecycle.TransitionSourceOperator` and a note.
+   `Manager.History` returns the retained transitions, the latest 64, each with who triggered it and its note; it is
+   an operator's window, not a full audit log. Take the reason from a fixed set where you can. Shared names for phase
+   categories, outcomes and end reasons are open, in C360Studio/semvocab#46; until then the product writes its own.
 
 5. **What notices when it stops making progress?** Give it a deadline, or a check on the measurement. A rule's
    `deadline` runs `on_deadline` once if the entity still matches after that long, and leaving the condition first

@@ -67,16 +67,18 @@ should see are graph facts when they describe a named entity. The rule processor
 
 ## Example: a review loop with a limit
 
-Rules over a `review` workflow whose phases include `ready`, `needs_fix` and `failed`, with an edge from `needs_fix`
-to `failed`. The review and the fix are components; the rules only start them and end the loop. The phase field and
-`lifecycle_fail` need the rule processor to have a lifecycle manager (`processor/rule/docs/actions.md`, "Lifecycle
-actions"):
+Rules over a `review` workflow whose phases include `ready`, `needs_fix`, `completed` and `failed`, with edges from
+`ready` to `completed` and from `needs_fix` to `failed`. The review and the fix are components; the rules only start
+them and end the loop. A failed review moves the entity to `needs_fix`, a fix moves it back to `ready`, and a passing
+review moves it to `completed` (for example by a rule on the review's result calling `lifecycle_complete`). The phase
+field and `lifecycle_fail` need the rule processor to have a lifecycle manager (`processor/rule/docs/actions.md`,
+"Lifecycle actions"):
 
 ```json
 [
   {"id": "request-review", "type": "expression", "entity": {"pattern": "acme.*.delivery.*.review.*"},
    "conditions": [{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "ready"}],
-   "on_enter": [{"type": "publish", "subject": "review.requested"}]},
+   "on_enter": [{"id": "review", "type": "publish", "subject": "review.requested", "max_iterations": 4}]},
   {"id": "request-fix", "type": "expression", "entity": {"pattern": "acme.*.delivery.*.review.*"},
    "conditions": [{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "needs_fix"}],
    "on_enter": [{"id": "fix", "type": "publish", "subject": "fix.requested", "max_iterations": 3}]},
@@ -86,8 +88,13 @@ actions"):
 ]
 ```
 
-The fourth entry into `needs_fix` skips the fix request at its cap. With triple writes on, that skip writes
+Every cap that can trip has an ending. The loop allows four reviews (the first and one after each of three fixes)
+and three fixes. Review 4 runs on the fourth entry into `ready`; if it passes, the entity completes. If it fails, the
+fourth entry into `needs_fix` skips the fix request at its cap. With triple writes on, that skip writes
 `rule.action.capped` to the entity with the object `<rule ID>:<cap key>`, here `request-fix:fix` because the action's
 `id` is its cap key (`processor/rule/docs/state-tracking.md`, "The firing cap"). `fix-limit` matches it and ends the
-loop; `TestCapFactFiresSecondRule` (`processor/rule`) runs the same hand-off. For the questions every such loop
-answers, see [loop-supervision](../loop-supervision/SKILL.md).
+loop in `failed`, so the review cap is never reached: there is no fifth entry into `ready`.
+`TestCapFactFiresSecondRule` (`processor/rule`) runs the same hand-off between a capped rule and the rule that reacts.
+Without `max_iterations` on `review`, its default cap of 3 would skip review 4 and leave the entity in `ready` with no
+fact any rule reacts to: count every entry each capped action can see. For the questions every such loop answers,
+see [loop-supervision](../loop-supervision/SKILL.md).

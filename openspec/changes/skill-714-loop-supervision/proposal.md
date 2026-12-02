@@ -1,6 +1,7 @@
 # Proposal: skill-714-loop-supervision
 
 Approved-by:
+Judged-by: codex (gpt-6.2-astra, high) sha256:792f509f69fc
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the change is agent
 guidance (a skill, its adapter, role-contract text). Closes #714.

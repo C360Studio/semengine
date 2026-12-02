@@ -1,6 +1,7 @@
 # Proposal: fix-830-redelivery-overtake
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:ac5869ed8c3c
 
 Track: `quick`. No spec Requirement is added and one capability changes: two existing Requirements of
 `graph-ingest-recovery` are modified. Closes #830.

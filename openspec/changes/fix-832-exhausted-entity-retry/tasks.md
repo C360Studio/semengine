@@ -9,7 +9,7 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 2. Tests and implementation
 
-- [ ] 2.1 Tests first, each seen to fail on the base, each reading Health and the envelope with actions and records:
+- [x] 2.1 Tests first, each seen to fail on the base, each reading Health and the envelope with actions and records:
   `TestExhaustedReadEvaluatedAgain`, `TestExhaustedRuleEvaluatedAgain`, `TestOwedRecoveryFollowsLaterWrite`,
   `TestOwedRecoveryEndsAtTombstone`, `TestExhaustedDeleteEvaluatedAgain`, `TestCleanupOnlyRetry` (its fault injection
   probed first), `TestLaterWriteEndsTheWait`, `TestRetryBehindBusyLaneAndStop`; the waiting outcome in
@@ -17,14 +17,22 @@ Gates per code task: `task verify` on a clean tree.
   completed after its tries ran out), `entity_input.go:80-85` (recovery owed per key), `evaluation.go:92-96` (a saved
   revision is not evaluated again, except a recovery). Check: each failed against the base (`notes/2.1.md`), then
   passes.
-- [ ] 2.2 The waiting map with evaluation owed or cleanup owed and a sequence number, recovery owed per rule, the
+  Done: each failed against `506709d5` (Health or envelope read healthy, or the revision completed), then passed; the
+  stream-cap probe showed the server accepts a delete at the cap, so `TestCleanupOnlyRetry` moves `RULE_STATE` off its
+  subjects instead (`notes/2.1.md`).
+- [x] 2.2 The waiting map with evaluation owed or cleanup owed and a sequence number, recovery owed per rule, the
   retry coalescer started in `follow` and joined in `stopEntityInput`, the waiting count reported to the follower, the
   held entry behind a waiting delete (`design.md` D1-D6). Check: 2.1 passes; `task verify` on a clean tree.
+  Done: 2.1 passes; `task verify` on a clean tree at `cc6e1eac` passed every step but `ateam:doctor`, which failed
+  only on the hook-latency ceiling (`hook latency 143435 us`, load 30.42 on 12 cores), the open host issue #803
+  (evidence added there); choices in `notes/2.2.md`.
 
 ## 3. Docs and review
 
-- [ ] 3.1 `processor/rule/docs/entity-watching.md` ("Retries", the Error line's meaning) and `operations.md` describe
+- [x] 3.1 `processor/rule/docs/entity-watching.md` ("Retries", the Error line's meaning) and `operations.md` describe
   the waiting update, its Health and envelope reading, and the five-second pass. Check: `task docs:check`.
+  Done: both docs describe the waiting update, its Health and envelope reading, the five-second pass and the held key;
+  `task docs:check` passed.
 - [ ] 3.2 The Codex review approves the head; the record is on PR #851. Check: the record's URL.
 - [ ] 3.3 Archive: `openspec archive fix-832-exhausted-entity-retry` and spec sync, in one commit touching only
   documents. Check: `task spec:check`.

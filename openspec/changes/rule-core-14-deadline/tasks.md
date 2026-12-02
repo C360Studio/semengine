@@ -23,14 +23,17 @@ Gates per code task: `task verify` on a clean tree. Units A and B (task groups 2
 
 ## 2. Unit A: definition, load and the record step
 
-- [ ] 2.1 Tests first, each seen to fail: `TestLoadDeadline` (every D1 refusal, a loading rule, `on_deadline`
+- [x] 2.1 Tests first, each seen to fail: `TestLoadDeadline` (every D1 refusal, a loading rule, `on_deadline`
   checked like `on_enter`), `TestDeadlineRecordStep` (entry sets the pending deadline, while-true and recovery keep the
   pair, exit clears it, a failed arm runs no action and saves nothing), `TestStateTrackerRoundTrip` with a pending
   deadline. Premises: `definition.go:20-75`, `load.go:69-176`, `evaluation.go:82-171`, `state_tracker.go:28-56`.
   Check: each failed against the base (`notes/2.1.md`), then passes.
-- [ ] 2.2 `Deadline` and `OnDeadline` in `Definition`, its decode and clone; the `Load` checks; the list added at the
+  Done: each failed against the base (build) and against the bare surface (34 subtests), then passed
+  (`notes/2.1.md`).
+- [x] 2.2 `Deadline` and `OnDeadline` in `Definition`, its decode and clone; the `Load` checks; the list added at the
   seven walk sites of D1; the pending deadline in `MatchState`; arming before `on_enter` through an unexported
   publisher the executor is built with. Check: 2.1 passes; `task verify` on a clean tree.
+  Done: 2.1 passes; `task verify` passed on a clean tree at `3ea1b048` (`verify: ok`, load 3.77 on 12 cores).
 
 ## 3. Unit B: the deadline input
 

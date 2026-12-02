@@ -64,16 +64,18 @@ func (r *entityRig) pending(t *testing.T, rule, key string) PendingDeadline {
 }
 
 // deliverFiring stores the firing of rule's pending deadline for key on its
-// due subject, as the server does when the timer comes due.
-func (r *entityRig) deliverFiring(t *testing.T, rule, key string, pending PendingDeadline) {
+// due subject, as the server does when the timer comes due, and returns its
+// stream sequence.
+func (r *entityRig) deliverFiring(t *testing.T, rule, key string, pending PendingDeadline) uint64 {
 	t.Helper()
 	_, due, err := deadlineSubjects(testPackID, rule, key)
 	require.NoError(t, err)
 	body, err := json.Marshal(deadlineFiring{RuleID: rule, EntityID: key, EntityRevision: pending.EntityRevision,
 		Due: pending.Due})
 	require.NoError(t, err)
-	_, err = r.js.Publish(t.Context(), due, body)
+	ack, err := r.js.Publish(t.Context(), due, body)
 	require.NoError(t, err)
+	return ack.Sequence
 }
 
 // deadlineStreamHandle is the live deadline stream.
@@ -181,6 +183,47 @@ func TestDeadlineDuplicateFiring(t *testing.T) {
 	awaitDeadlines(t, p, deadlineStale, 1)
 	assert.Equal(t, []string{"enter", "late"}, rig.labels(id), "the second copy ran nothing")
 	assert.InDelta(t, 1, deadlines(p, deadlineFired), 0)
+}
+
+// Requirement: rule-firing/"A deadline runs once while the entry still
+// holds" and rule-processor/"Deadlines are counted". An on_deadline action
+// that panics after it was called may have had its effect, so the firing is
+// counted, counted as fired and notified like any other; the panic settles
+// the firing as a message's panic does, and nothing is saved: the pending
+// deadline stays.
+func TestDeadlinePanic(t *testing.T) {
+	const events = "rule.events.deadline"
+	rig := newEntityRig(t)
+	p := rig.build(t, nil, map[string]any{"ports": map[string]any{
+		"inputs": []any{entityPort("entities", nil)}, "outputs": []any{eventsOutput(events)},
+	}}, deadlineEntityRule("linger", "1h"))
+	notified := subscribeEvents(t, rig.client, events)
+	require.NoError(t, p.Start(t.Context()))
+	id := drone("d1")
+	rig.awaitIndexed(t, rig.put(t, id, 3))
+	pending := rig.pending(t, "linger", id)
+
+	rig.script.on("late", func(context.Context) error { panic("the product action panicked") })
+	seq := rig.deliverFiring(t, "linger", id, pending)
+	awaitFailures(t, p, reasonPanic, 1)
+	requireOneError(t, rig.log, reasonPanic, "linger", id)
+	assert.Equal(t, []string{"enter", "late"}, rig.labels(id))
+	assert.InDelta(t, 2, firings(p, "linger"), 0, "the entry, and the deadline whose action was called")
+	assert.InDelta(t, 1, deadlines(p, deadlineFired), 0, "the deadline's action was called before the panic")
+	// The notification was sent before the failure was counted, on the
+	// connection the marker follows.
+	assert.Equal(t, map[string]int{"linger": 2}, countRuleEvents(t, rig.client, events, notified))
+	assert.Equal(t, pending, rig.pending(t, "linger", id), "no completion was saved")
+
+	// The panic terminates the firing: it is settled, never delivered again.
+	consumer, err := rig.js.Consumer(t.Context(), deadlineStream, consumerName(testPackID, deadlineInput))
+	require.NoError(t, err)
+	info, err := probe.Await(t.Context(), func(ctx context.Context) (*jetstream.ConsumerInfo, error) {
+		return consumer.Info(ctx)
+	}, func(info *jetstream.ConsumerInfo) bool { return info.AckFloor.Stream >= seq })
+	require.NoError(t, err)
+	assert.Zero(t, info.NumAckPending)
+	assert.Zero(t, info.NumRedelivered)
 }
 
 // Requirement: rule-processor/"A firing waits for the entity path", the
@@ -309,18 +352,33 @@ func TestDeadlineStream(t *testing.T) {
 		assert.Equal(t, "short", fired)
 	})
 
-	t.Run("an existing stream without schedules fails Start", func(t *testing.T) {
-		rig := newEntityRig(t)
-		_, err := rig.js.CreateStream(t.Context(), jetstream.StreamConfig{Name: deadlineStream,
-			Subjects: []string{"rule-deadline.>"}, Storage: jetstream.FileStorage, MaxMsgsPerSubject: 1,
-			MaxAge: 744 * time.Hour, MaxBytes: 1 << 30})
-		require.NoError(t, err)
-		p := rig.build(t, nil, nil, deadlineEntityRule("linger", "1h"))
-		err = p.Start(t.Context())
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "AllowMsgSchedules")
-		assert.True(t, errs.IsInvalid(err), "a conflicting stream is refused as invalid: %v", err)
-	})
+	// Each case is a stream another writer made that EnsureStream returns
+	// unchanged: Start refuses it, naming the setting, and keeps nothing.
+	for _, tc := range []struct {
+		name, setting string
+		change        func(*jetstream.StreamConfig)
+	}{
+		{"without schedules", "AllowMsgSchedules", func(c *jetstream.StreamConfig) { c.AllowMsgSchedules = false }},
+		{"with no age limit", "MaxAge", func(c *jetstream.StreamConfig) { c.MaxAge = 0 }},
+		{"with no size limit", "MaxBytes", func(c *jetstream.StreamConfig) { c.MaxBytes = -1 }},
+		{"with a zero size limit", "MaxBytes", func(c *jetstream.StreamConfig) { c.MaxBytes = 0 }},
+	} {
+		t.Run("an existing stream "+tc.name+" fails Start", func(t *testing.T) {
+			rig := newEntityRig(t)
+			cfg := deadlineStreamConfig()
+			tc.change(&cfg)
+			_, err := rig.js.CreateStream(t.Context(), cfg)
+			require.NoError(t, err)
+			p := rig.build(t, nil, nil, deadlineEntityRule("linger", "1h"))
+			err = p.Start(t.Context())
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.setting)
+			assert.True(t, errs.IsInvalid(err), "a conflicting stream is refused as invalid: %v", err)
+			assert.Empty(t, held(p), "a refused Start keeps nothing")
+			awaitStreamConsumers(t, rig.client, entityStatesStream, 0)
+			awaitStreamConsumers(t, rig.client, deadlineStream, 0)
+		})
+	}
 }
 
 // Requirement: rule-processor/"A pack with an entity input starts its

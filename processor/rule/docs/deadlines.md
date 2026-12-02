@@ -80,6 +80,7 @@ A pack's timer for one rule and entity is scheduled on `rule-deadline.<pack>.arm
 
 If the stream already exists, `Start` checks its subjects, scheduling, messages per subject, retention, discard,
 storage and limits, and fails naming the first setting that cannot keep the deadline contract (`TestDeadlineStream`).
+An age or size limit below the one in the table fails it, and so does no limit at all.
 Once a stream allows scheduling, NATS does not let it be turned off.
 
 The pack reads its due subjects through its durable consumer `rule-<pack>-deadline`, with explicit acknowledgement,
@@ -104,4 +105,6 @@ every stored firing delivered (those stored while the pack was down included) an
 
 `semengine_rule_deadlines_total{pack_id,status}` counts timers by what became of them: `armed`, `fired`, `stale` and
 `waiting`. A stale firing is counted, never logged. A firing that does not decode, a failed read and a failed save are
-counted in `semengine_rule_message_failures_total` and logged, like a message's.
+counted in `semengine_rule_message_failures_total` and logged, like a message's. An `on_deadline` action that panics
+after it was called may have had its effect, so the firing is counted as `fired` and notified; the panic is counted
+and logged as a message's is, the firing is terminated, and the pending deadline is not cleared (`TestDeadlinePanic`).

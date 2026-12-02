@@ -91,10 +91,12 @@ func checkDeadlineStream(live jetstream.StreamConfig) error {
 		return conflict("Discard", live.Discard, declared.Discard)
 	case live.Storage != declared.Storage:
 		return conflict("Storage", live.Storage, declared.Storage)
-	case live.MaxAge > 0 && live.MaxAge < declared.MaxAge:
-		return conflict("MaxAge", live.MaxAge, fmt.Sprintf("0 or at least %s", declared.MaxAge))
-	case live.MaxBytes > 0 && live.MaxBytes < declared.MaxBytes:
-		return conflict("MaxBytes", live.MaxBytes, fmt.Sprintf("0 or at least %d", declared.MaxBytes))
+	// A limit of 0 or below is none: an unbounded stream is refused like a
+	// short one, as the shared stream's bounds protect the server.
+	case live.MaxAge < declared.MaxAge:
+		return conflict("MaxAge", live.MaxAge, fmt.Sprintf("a limit of at least %s", declared.MaxAge))
+	case live.MaxBytes < declared.MaxBytes:
+		return conflict("MaxBytes", live.MaxBytes, fmt.Sprintf("a limit of at least %d", declared.MaxBytes))
 	}
 	return nil
 }
@@ -262,7 +264,8 @@ var errDeadlineWaiting = errors.New("the entity has a revision its rules have no
 type deadlineResult struct {
 	outcome deadlineOutcome
 	rule    ruleOutcome
-	// ran says on_deadline was run, whatever its actions came to.
+	// ran says on_deadline was run, whatever its actions came to; after a
+	// panic, that an action's handler was called before it.
 	ran bool
 	// lost says why the job did not run; nil when it did.
 	lost error
@@ -287,7 +290,9 @@ func (r *runState) runDeadlineJob(ctx context.Context, f deadlineFiring) (result
 	var attempted bool
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = deadlineResult{outcome: outcomeFire, rule: ruleOutcome{rule: rule, panicked: true,
+			// An action called before the panic may have had its effect, so
+			// the list counts as run and is announced; nothing was saved.
+			result = deadlineResult{outcome: outcomeFire, ran: attempted, rule: ruleOutcome{rule: rule, panicked: true,
 				err: fmt.Errorf("rule %q: entity %s: deadline panicked: %v", f.RuleID, f.EntityID, recovered)}}
 		}
 		result.rule.attempted = attempted

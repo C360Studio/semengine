@@ -21,13 +21,16 @@ Gates per code task: `task verify` on a clean tree.
 - [ ] 2.2 `TestDeadlineSweeperStop`, inside `synctest.Test` with blocking fakes for listing, submission and re-arm:
   start, sweep and stop; cancel while listing, while submission waits on a full lane, and during a retry wait, each
   returning the context's error with no goroutine left; a nil context refused; an apply after `closeRules` refused;
-  the keyed pool's shutdown
-  returning only after every submitted job ended. Premises: `delivery.go:128-131`,
-  `delivery.go:298-365`, `entity_input.go:488-503`, `processor.go:465-470`. Check: fails against the base, then passes.
-- [ ] 2.3 Implement D2 to D6: the `deadlineSweeper` with `Run(ctx)` and `request`, the sweep context cancelled by
+  the keyed pool's shutdown returning only after every submitted job ended. `TestDeadlineSweeperStall`, in the same
+  kind of bubble with no `Stop`: a submission held past one minute makes `stuck()` name the rule and `submitting`;
+  record jobs held after the last submission make it name `waiting for records`; releasing either clears it, and the
+  finished line follows the last completed job. Premises: `entity_input.go:646-655`, `processor.go:303-313`,
+  `delivery.go:128-131`, `delivery.go:298-365`, `entity_input.go:488-503`, `processor.go:465-470`. Check: each fails
+  against the base, then passes.
+- [ ] 2.3 Implement D2 to D7: the `deadlineSweeper` with `Run(ctx)` and `request`, the sweep context cancelled by
   `endInput`, `drain` joining the worker after `endInput` and before the helpers, `Start` and `activate` requesting
-  sweeps, at most three attempts per listing, read and publish. Check: 2.1 and 2.2 pass; `task verify` on a clean
-  tree.
+  sweeps, at most three attempts per listing, read and publish, and the D7 progress state read by `stuck()`. Check:
+  2.1 and 2.2 pass; `task verify` on a clean tree.
 
 ## 3. Docs and spec
 

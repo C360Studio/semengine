@@ -96,11 +96,31 @@ asked for twice before its sweep starts is swept once; a rule no longer live whe
   take the sweep context; a job already queued on a lane checks it first and returns without I/O.
 - *Join.* `Start` runs `Run` on a goroutine it starts and records its done channel. `drain`, after `endInput` and
   before waiting for helpers, waits on that channel or its own `ctx`, returning `ctx.Err()` with everything kept as it
-  does today, so a later `Stop` takes up the same wait. No fixed timeout. Jobs submitted before the cancel are joined
-  by the existing `pool.Shutdown(ctx)`; `Run` itself does not wait for its jobs once its context ends.
+  does today, so a later `Stop` takes up the same wait. No fixed timeout. After a rule's last submission, `Run` waits
+  for that rule's jobs to end, or for its context to end, before the next rule. Jobs submitted before the cancel are
+  joined by the existing `pool.Shutdown(ctx)`; `Run` does not wait for them once its context ends.
 - *Admission.* `closeRules` sets `closed` under `applyMu` before `drain` (`processor.go:465-470`), and `activate`
   refuses an apply once `closed` is set, so no request comes after `Stop` begins. A request after a halted intake
   finds `Run` returned; it is kept unread and the next `Start` sweeps every deadline rule anyway.
+
+**D7. A stalled sweep degrades Health.** The sweeper keeps, under its mutex, the rule it is sweeping, its step
+(`listing`, `submitting`, or `waiting for records`), the counts of keys listed, submitted and completed (a job
+completes when its record's re-arm has ended in any way of D5's or Supervision 4's), and the time of its last
+progress: the listing returning, a key submitted, a job completing, or a retry attempt starting. Submitting the last
+key is not completion; the rule sweep is finished only when every submitted job has completed, and only then is its
+Info line logged, with the counts.
+
+- *Observer:* `runState.stuck()` (`entity_input.go:646-655`), which `Health` reads (`processor.go:303-313`), asks the
+  sweeper for a stuck state. While a rule sweep is in progress and its last progress is more than one minute old, it
+  returns `deadline re-arm sweep of rule <id> made no progress for <age>: <step>, <listed>/<submitted>/<completed>`.
+- *Signal and action:* `Health` reports the processor degraded with that text, as it does for a lost entity feed. The
+  operator reads it in the service's health report and finds the blocked lane or dependency. Nothing is cancelled,
+  retried or sent again; the state clears at the next progress, and `Stop` still ends the sweep as D6 says.
+- The one-minute progress deadline is not a shutdown timeout: it waits on nothing, only compares two times when `Health`
+  is read. Retry waits (one and two seconds) and a JetStream call normally answer well inside it; a lane busy with a
+  product action longer than a minute degrades Health while it lasts, which is the point.
+
+*Rejected:* a watchdog goroutine that logs a stall: more background work to stop, for what `Health` already carries.
 
 *Rejected:* a goroutine per apply counted in `runState.helpers`: `drain` waits for helpers before anything cancels
 them, and each apply would start one.
@@ -120,11 +140,12 @@ records.
 4. **Endings:** re-armed (counted `armed`); skipped (record not matching, no pending deadline, or outside the pattern;
    nothing counted); exhausted (D5, logged and counted); stopped (the sweep context ended: one Info line per rule
    sweep cut short, naming the rule, not a failure).
-5. **No progress:** the sweep sets no deadline of its own. Each rule sweep logs an Info line when it starts and one
-   when it has submitted its last key, with the counts of keys listed and submitted. A stalled call is ended only by
-   `Stop`; nothing else notices it. A full lane queue blocks `SubmitBlocking` until a job finishes or `Stop`.
-6. **Readers:** operators and alerts read the failure counter and the Error lines; `TestDeadlineSweepFailure` reads
-   them; the re-armed timer is read by the deadline consumer, which fires it.
+5. **No progress:** D7. A rule sweep with no progress for a minute (listing, submitting into a full lane, or waiting
+   for a held record job) degrades `Health`, naming the rule, its step and its listed, submitted and completed counts,
+   until it progresses. Submitted is not completed: the finished line waits for every job.
+6. **Readers:** operators and alerts read the failure counter, the Error lines and degraded `Health`;
+   `TestDeadlineSweepFailure` and `TestDeadlineSweeperStall` read them; the re-armed timer is read by the deadline
+   consumer, which fires it.
 
 ## Risks / Trade-offs
 
@@ -144,7 +165,12 @@ deadline swept at `Start` fires once at its own due time. Unit: the "becomes liv
 exhausted listing (D5). Unit, inside `synctest.Test`, the sweeper driven by blocking fakes for listing, submission and
 re-arm: start, sweep, stop; cancel while listing, while `SubmitBlocking` waits on a full lane, and during a retry wait,
 each returning `ctx.Err()` with no goroutine left; nil context refused; an apply's request after `closeRules` refused,
-and the keyed pool's shutdown returning only after every submitted job has ended. The history model
+and the keyed pool's shutdown returning only after every submitted job has ended. Unit, inside `synctest.Test`,
+with the pack still running (`TestDeadlineSweeperStall`): a fake submission held past one minute of the bubble's
+clock makes `stuck()` name the rule and `submitting`; held record jobs after the last submission make it name
+`waiting for records` with submitted above completed; releasing either clears it with no `Stop`, and the finished
+line comes only after the last job completes. The bubble's clock moves only when every goroutine in it is blocked,
+so the hold is exact and no test sleeps. The history model
 (`TestDeadlineHistories`) is unchanged, since the record step is unchanged; examples suffice for the sweep because it
 calls only `arm` with the record's own pair.
 
@@ -156,4 +182,5 @@ None. Firings dropped before this change are recovered at the first start after 
 
 None open. Q1 (may the sweep read records after an apply?) was ruled (a) by the judge on PR #852 (comment
 7348136708) and is folded into D2. The proposal ruling (comment 7348254434) accepted D1-D4 and D5 in principle and
-asked for D5's bound, D6 and the supervision section, which this revision adds.
+asked for D5's bound, D6 and the supervision section; the second (comment 7348451010) asked for a no-progress
+check, which D7 adds.

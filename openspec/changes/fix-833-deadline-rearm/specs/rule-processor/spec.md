@@ -94,3 +94,23 @@ publish and retry wait. `Stop` SHALL return only after the worker and every job 
 - **WHEN** an apply enabling a deadline rule arrives after `Stop` has begun
 - **THEN** it is refused and no sweep is requested
 - **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+### Requirement: A stalled re-arm sweep degrades Health
+
+While a rule's re-arm sweep is in progress and has made no progress for one minute (no listing returned, key submitted,
+record job completed or retry started), `Health` SHALL report the processor degraded, naming the rule, its step and its
+listed, submitted and completed counts, and SHALL clear at the next progress. The sweep SHALL count as finished only
+when every submitted record job has completed. Nothing SHALL be cancelled or retried because of it.
+
+#### Scenario: Submission held behind a full lane
+
+- **WHEN** the sweep's submission is held for more than a minute while the pack runs
+- **THEN** `Health` names the rule and the `submitting` step, and once the submission goes through the state clears
+- **AND** the test that verifies this is `TestDeadlineSweeperStall`
+
+#### Scenario: Record jobs held after the last submission
+
+- **WHEN** every key has been submitted but a record job is held for more than a minute
+- **THEN** `Health` names the rule and `waiting for records`, with more submitted than completed, and the sweep's
+  finished line is logged only after that job completes
+- **AND** the test that verifies this is `TestDeadlineSweeperStall`

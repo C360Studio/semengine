@@ -41,6 +41,10 @@ Approving accepts the recommended option of each decision unless you name anothe
 - The check runs in one background worker per running pack, which stops as soon as the pack stops taking input and
   which `Stop` waits for, within `Stop`'s own time limit and with no fixed timeout of its own (D6).
 
+- If the check makes no progress for a minute while the pack runs (for example, stuck behind an entity whose actions
+  are blocked), the pack's health shows degraded, naming the rule and where it is stuck, until it moves again.
+  Nothing is retried or cancelled because of it (D7).
+
 ## Impact
 
 `processor/rule` (`apply.go`, `deadline.go`, `delivery.go`, a background sweeper joined at `Stop`),

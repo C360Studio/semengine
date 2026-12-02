@@ -174,9 +174,11 @@ func (r *componentRecord) managed() *component.ManagedComponent {
 // deps.Platform must be the pair deps.Manager holds: build it from
 // GetConfig().Get().Platform after the configuration manager's Start, which
 // may replace the declared platform.id with a minted one. A deps.Platform with
-// either field set that differs from that pair is refused, classified invalid
-// and naming both pairs, before any component factory runs. A wholly empty
-// deps.Platform is not refused here; a component that needs one refuses it.
+// either field set is refused, classified invalid and before any component
+// factory runs, when deps.Manager has not started (naming
+// config.Manager.Start) or when it differs from that pair (naming both pairs).
+// A wholly empty deps.Platform is not refused here; a component that needs one
+// refuses it.
 func NewComponentManager(rawConfig json.RawMessage, deps *Dependencies) (Service, error) {
 	var cfg ComponentManagerConfig
 	if err := decodeStrictServiceJSON(rawConfig, &cfg); err != nil {
@@ -188,6 +190,16 @@ func NewComponentManager(rawConfig json.RawMessage, deps *Dependencies) (Service
 	}
 	if deps.ComponentRegistry == nil {
 		return nil, fmt.Errorf("component-manager requires a component registry")
+	}
+
+	// Before the configuration manager's Start, its configuration holds the
+	// declared platform ID, so a platform compared against it would pass and
+	// every component would stamp the declared stem as its authority.
+	if deps.Platform != (types.PlatformMeta{}) && !deps.Manager.Started() {
+		return nil, errs.WrapInvalid(
+			errors.New("deps.Platform is set but the configuration manager has not started; "+
+				"call config.Manager.Start before composing, and build deps.Platform from GetConfig().Get().Platform"),
+			"ComponentManager", "NewComponentManager", "platform check")
 	}
 
 	// Runtime construction reads one snapshot of the configuration. Later

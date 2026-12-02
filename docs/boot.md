@@ -90,7 +90,11 @@ builds a `rule.ConfigManager` first, with `rule.NewConfigManager(logger)`, and p
 registered before `Start`, because `Start` opens the watch of each registered family. Without it, step 9's call
 waits for a set that never arrives.
 
-Start comes before step 4 because the effective platform ID exists only after it. Install the `Stop` call before you
+Start comes before step 4 because the effective platform ID exists only after it. Before `Start`, `GetConfig()`
+still holds the declared stem, so a `deps.Platform` built then would pass for the deployment's own and every entity
+would be written under the stem; the next correctly ordered boot mints the suffix, and everything written so far
+belongs to another authority. Step 8 therefore refuses a `deps.Platform` with either field set until `Start` has
+succeeded. Install the `Stop` call before you
 call `Start`, so a failed start can still clean up.
 
 `Start` runs once. A `config.Manager` and a `service.Manager` each start once per process; to start again, build a new
@@ -98,7 +102,7 @@ one, or restart the process.
 
 Component writes (`PutComponentToKV`, `DeleteComponentFromKV`) made after this step and before step 8 land in this
 boot. The component manager reads one snapshot of the effective configuration when step 8 builds it
-(`service/component_manager.go:186-189`), so a write made after step 8 is stored for the next boot only.
+(`service/component_manager.go:203-209`), so a write made after step 8 is stored for the next boot only.
 
 ### 4. Read the effective configuration
 
@@ -124,7 +128,7 @@ Three registrations, all in your `main` and all before step 8:
 
 - Components: build `component.NewRegistry()` and call each component package's `Register`. An enabled component whose
   factory you did not register makes the boot fail, and the error names every such component
-  (`service/component_manager.go:261-262`).
+  (`service/component_manager.go:305`).
 - Vocabulary: call `vocabulary.Register` for your own predicates (names and label predicates) before the components
   that read them are built. The text and name indexes read the label predicates once, when each component is
   constructed or started (`graph/entitytext/text.go:38-41`). A predicate registered later is not seen: name lookup and
@@ -165,6 +169,9 @@ Two values here are easy to take from the wrong copy:
   empty is not refused here; a component that needs one, such as graph-ingest, refuses it when it is built
   (`processor/graph-ingest/component.go:280`). The refusal is in `service/component_manager.go`, in
   `checkPlatform`.
+- Step 3's `Start` must have succeeded first. A `deps.Platform` with either field set over a configuration manager
+  that has not started (`config.Manager.Started` is false) is refused with an invalid error naming
+  `config.Manager.Start`, and no component is built.
 - `effective.Services`, not `cfg.Services`. The component manager reads the effective components, so passing the
   file's services runs the file's services next to the effective components. Nothing checks this for you.
 
@@ -307,6 +314,7 @@ calls them `stop`.
 | Step 6, product payload type missing | each message is counted and logged as refused | run time, per message |
 | Step 6, vocabulary registered late | name lookup and text search miss your names | nowhere |
 | Step 8, `deps.Platform` from the file | `ConfigureFromServices` fails, naming both pairs | boot error |
+| Step 3 skipped, or run after step 8 | `ConfigureFromServices` fails, naming `config.Manager.Start` | boot error |
 | Step 8, `cfg.Services` instead of effective | the file's services run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
 | Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |

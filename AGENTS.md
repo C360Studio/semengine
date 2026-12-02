@@ -170,7 +170,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `verify+review` | Architect/developer/reviewer: frontier tier, effort `medium`/`medium`/`high` (the first two `high` for cross-cutting concurrency/boundary work or failed reviews); writer: `sonnet`/`flash`, `low`/`medium`; adapters pin both (#224, #225) | `.agents/README.md`; `harness-boundaries` spec |
 | `verify+review` | `AGENTS.md` < 24,000 bytes, matching `.agents/rules-index.md` in domains and row counts (`verify`), row for row (`review`); adapters match contracts (#224, #225) | `task ateam:doctor`; `.agents/README.md`; `harness-boundaries` spec |
 | `merge:check+review` | Code PRs (any file not `.md` or `openspec/` `.yml`/`.yaml`/`.json`, or in `.claude/agents/`, `.agents/contracts/`, `{.agents,.claude}/skills/review-pr/`) need an approving head record by a not-weaker non-committing agent; docs-only commits: any agent's reviewer (#64, #66, #225) | `protocol`; `rev`; `merge-gate` spec |
-| `review` | A release milestone: one capability, ~8 issues, fixed scope; whole review per tag | `protocol` |
+| `review` | Release milestone: 1 capability, 5-8 issues, fixed scope, no harness work; whole review per tag | `protocol` |
 | `review` | Pushed claim branches update by merging `origin/main`, never rebase or force-push | `protocol` |
 | `review` | Evidence in a PR or task opens on another machine; git-ignored paths named local only | `protocol`; `.agents/skills/preflight` |
 | `review` | Docs are for a working developer: coined terms defined at first use, no jargon, no marketing | `writer`, `rev` |
@@ -181,7 +181,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 
 - **GitHub issues:** what is wanted and decided; rulings as comments; labels `type:epic`, `status:needs-decision`,
   `status:blocked`.
-- **Milestones:** what gates a release.
+- **Milestones:** release gates.
 - **Draft PRs:** claims; `Closes #n` for a leaf issue, `Addresses #n` for an epic.
 - **`openspec/changes/<id>/`:** target state (proposal, design, tasks, holds), archived on completion.
 - **`openspec/specs/<capability>/`:** current truth, checked against code before it is written.

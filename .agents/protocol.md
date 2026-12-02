@@ -20,21 +20,22 @@ memory. Each question has one home, and each home is a `gh` or `task` query. The
 - **An epic:** a tracking issue labeled `type:epic` whose body carries a task list of `#n` children. GitHub renders
   the progress; there is no separate epic document.
 - **What gates a release:** a GitHub milestone, one for each pre-release tag. `backlog` holds work that is not
-  scheduled, and `tier-2` the reserved tier. An epic sits in exactly one milestone. A release milestone follows four
-  rules (owner ruling, #845), which a reviewer and the owner apply; no command enforces them:
+  scheduled, and `tier-2` the LLM-backed tier, which is admitted separately. An epic sits in exactly one milestone.
+  A release milestone follows four rules (owner ruling, #845), which a reviewer and the owner apply; no command
+  enforces them:
   - **One capability.** It holds one consumer-visible capability: about 5 to 8 issues, sized for a coordinator run of
     a day or less. A port that needs more is split across several tags, each leaving something a consumer can use.
   - **Scope is fixed when it opens.** A defect found on the way joins only if it breaks that capability. Any other is
     filed and placed in `backlog` or a later milestone. Adding an issue to an open release milestone is a question of
     milestone scope: the owner's, or a judge's in hold-my-beer mode.
-  - **No harness upgrades.** An ateam pin or a change to CI plumbing is placed in `backlog` and lands between
-    releases.
+  - **No harness upgrades.** An ateam pin or a change to CI plumbing is placed in `backlog`, never in a release
+    milestone.
   - **A whole-repository review at each tag.** Review of a pull request sees one diff; this one reads the tree as a
-    system. `ateam review whole --at <sha>` records it, and its findings are filed before the next milestone's scope
-    is fixed.
+    system. `ateam review whole --at <sha>` records it.
 
-  `ateam state queue-check` reports a finished milestone left open, an issue with no milestone, and a milestone over
-  its size setting.
+  `ateam state queue-check` reports a finished milestone left open, an issue with no milestone or missing from its
+  milestone's `Order:` line, and a milestone over its size setting (15 open issues unless set), which is larger than
+  this rule's size.
 - **Who has claimed what:** a **draft PR** on an agent-prefixed branch (`claude/…`, `codex/…`, `gemini/…`) opened at the
   start of the work, with `Closes #n` for a leaf issue or `Addresses #n` for an epic. No draft PR, no claim.
   Design-phase work claims the same way; the OpenSpec change is its

@@ -1,6 +1,7 @@
 # Proposal: fix-833-deadline-rearm
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:3fcf138413d8
 
 Track: `design`. Adds a `rule-processor` requirement and changes "Saved records outlive a reload". Closes #833.
 

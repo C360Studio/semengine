@@ -6,7 +6,6 @@ Gates per code task: `task verify` on a clean tree.
 
 - [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
   `Judged-by:`. Check: `task spec:queue` shows no hold.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. The re-arm sweep
 

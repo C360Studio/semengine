@@ -1,6 +1,7 @@
 # Proposal: fix-831-save-rule-set-check
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:d48159dbdaa5
 
 Track: `quick`. No spec Requirement is added and one capability changes: one existing Requirement of `rule-config` is
 modified. Closes #831.

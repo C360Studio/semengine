@@ -88,6 +88,13 @@ type runState struct {
 	// runs, and again once Stop has joined it.
 	stopFolding context.CancelFunc
 	foldingDone chan struct{}
+	// sweeper re-arms the pending deadlines of rules that become live;
+	// stopSweep ends its context and sweepDone closes once its Run has
+	// returned. All three are nil with no entity input and until Start
+	// starts the rules.
+	sweeper   *deadlineSweeper
+	stopSweep context.CancelFunc
+	sweepDone chan struct{}
 	// timer is the cron timer, nil until the live set first has an enabled
 	// cron rule once the rules have started; timerDone closes once every
 	// tick callback it started has returned, nil until Stop first stops it.
@@ -125,9 +132,15 @@ func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor
 	return r, nil
 }
 
-// endInput closes inputStopped, once.
+// endInput closes inputStopped, once, and ends the re-arm sweep's context.
 func (r *runState) endInput() {
 	r.stopInput.Do(func() { close(r.inputStopped) })
+	r.mu.Lock()
+	stop := r.stopSweep
+	r.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
 }
 
 // addConsumer records a bound consumer and its input. One bound after the
@@ -295,7 +308,8 @@ func (p *Processor) countMessage(port string, in inbound) {
 	p.metrics.messages.WithLabelValues(p.packID, port, strconv.FormatBool(in.key != "")).Inc()
 }
 
-// drain stops the cron timer and every input taking messages and lets each
+// drain stops the cron timer, every input taking messages and the re-arm
+// sweep, which it joins before anything else, and lets each
 // admitted cron tick, accepted message and entity update finish its rules,
 // actions, saves and settlement under the live run context, with no entity
 // retry waiting on: the timer stops first, so it admits no tick, then the
@@ -309,6 +323,9 @@ func (p *Processor) countMessage(port string, in inbound) {
 func (r *runState) drain(ctx context.Context) error {
 	timerDone := r.stopTimer()
 	r.endInput()
+	if err := r.joinSweeper(ctx); err != nil {
+		return err
+	}
 	if err := r.stopEntityInput(ctx); err != nil {
 		return err
 	}

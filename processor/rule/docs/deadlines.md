@@ -59,6 +59,35 @@ The processor decides it on the entity's lane, against the live rule set:
 apply, as for `on_exit`. A crash after the actions and before the save runs them again when the firing is delivered
 again.
 
+## When a rule becomes live again
+
+A firing for a rule that is disabled, or missing from the live set, is stale, but the rule's record for the entity
+keeps its pending deadline. So when a rule with a deadline becomes live, at `Start` or when an apply enables it, adds
+it or gives it back its deadline, the processor runs a **re-arm sweep** of that rule in the background:
+
+1. It lists the rule's records, then hands each entity to its lane, so it never runs at the same time as that entity's
+   evaluation.
+2. For each record that matches, holds a pending deadline and is inside the rule's pattern, it publishes the timer
+   again with the record's own entity revision and due time. A due time still ahead keeps it; one already past is
+   scheduled one second from now. A timer still pending is replaced by the same one.
+3. The firing is then decided like any other: it fires if the entity still matches and the rule has caught up with it.
+
+The sweep only republishes timers: it evaluates no rule, writes no record, and runs no action. The rule-set switch
+itself still reads and writes nothing. Every `Start` sweeps every enabled deadline rule, because a rule disabled
+before a restart and enabled after it lost its firings the same way; that costs one listing per deadline rule and one
+read per record it has (`TestDeadlineReenabled`, `TestDeadlineRestartReenabled`, `TestDeadlineSweepPending`).
+
+Each listing, record read and publish gets at most three attempts, one then two seconds apart. A record that still
+fails is logged at Error, naming the rule and entity, and counted; the sweep goes on with the next record. A listing
+that still fails is logged naming the rule and counted, and ends that rule's sweep only (`TestDeadlineSweepFailure`).
+Either deadline stays lost until the entity enters again or the next `Start` sweeps again.
+
+The sweep stops as soon as the processor stops taking input, and `Stop` waits for it (`TestDeadlineSweeperStop`). A
+rule sweep with no progress for a minute, for example stuck behind a lane whose actions are blocked, makes `Health`
+report the processor degraded, naming the rule, its step (`listing`, `submitting` or `waiting for records`) and its
+listed, submitted and completed counts, until it moves again (`TestDeadlineSweeperStall`). Nothing is cancelled or
+retried because of it.
+
 ## The stream and the consumer
 
 Every pack with an entity input starts its deadline input at `Start`, even with no deadline rule, so a rule that gets
@@ -100,11 +129,15 @@ every stored firing delivered (those stored while the pack was down included) an
   entries, not entities that already match.
 - A firing for a damaged entity, or one whose evaluation keeps failing, keeps waiting until a later write is evaluated
   or the stream removes it.
+- A firing re-armed by the sweep for an entity that was written while its rule was disabled keeps waiting until the
+  entity's next write is evaluated: enabling a rule replays no entity, so its record has not seen that write
+  (`TestDeadlineReenabled`).
 
 ## Metrics
 
 `semengine_rule_deadlines_total{pack_id,status}` counts timers by what became of them: `armed`, `fired`, `stale` and
 `waiting`. A stale firing is counted, never logged. A firing that does not decode, a failed read and a failed save are
-counted in `semengine_rule_message_failures_total` and logged, like a message's. An `on_deadline` action that panics
+counted in `semengine_rule_message_failures_total` and logged, like a message's, as is a record or a listing the
+re-arm sweep could not finish; a timer the sweep re-armed is counted `armed`. An `on_deadline` action that panics
 after it was called may have had its effect, so the firing is counted as `fired` and notified; the panic is counted
 and logged as a message's is, the firing is terminated, and the pending deadline is not cleared (`TestDeadlinePanic`).

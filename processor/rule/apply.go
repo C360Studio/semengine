@@ -138,10 +138,12 @@ func (p *Processor) activate(defs []sourcedDefinition) error {
 		p.metrics.reloads.WithLabelValues(p.packID, reloadRefused).Inc()
 		return err
 	}
+	old := p.set.Load()
 	p.set.Store(set)
 	p.mu.Lock()
 	run := p.run
 	p.mu.Unlock()
+	run.requestSweep(liveDeadlineRules(old, set))
 	if run.cronStarted() {
 		run.setCron(set.cronRules, time.Now())
 		p.metrics.activeRules.WithLabelValues(p.packID).Set(float64(set.status.RulesEnabled))
@@ -167,13 +169,18 @@ func (p *Processor) checkSet(defs []sourcedDefinition) (*ruleSet, error) {
 }
 
 // startRules is Start's last step: it starts the cron timer with the live
-// set's cron rules, each admitted tick running work, and sets the pack's
-// active-rules series. From then on an accepted apply switches both.
+// set's cron rules, each admitted tick running work, starts the re-arm sweep
+// of every enabled deadline rule when the pack has an entity input, and sets
+// the pack's active-rules series. From then on an accepted apply switches
+// the timer and the series, and asks for a sweep of each rule it makes live.
 func (p *Processor) startRules(runCtx context.Context, run *runState, work func(context.Context, *Rule, time.Time)) {
 	p.applyMu.Lock()
 	defer p.applyMu.Unlock()
 	set := p.set.Load()
 	run.startCron(runCtx, work, set.cronRules, time.Now())
+	if run.entity != nil {
+		run.startSweeper(runCtx, run.sweepDeps(), liveDeadlineRules(nil, set))
+	}
 	p.metrics.activeRules.WithLabelValues(p.packID).Set(float64(set.status.RulesEnabled))
 }
 

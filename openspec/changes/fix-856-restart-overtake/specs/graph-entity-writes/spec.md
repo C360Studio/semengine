@@ -25,10 +25,20 @@ for an equal-time set.
 - **WHEN** a late input is equal to the input that last wrote each of its sets, and the entity has an indexing profile
 - **THEN** nothing is written and the entity keeps its revision
 
+#### Scenario: A set a reconcile cleared
+
+- **WHEN** a reconcile cleared P from source A, and an older input carrying P from A is then applied late
+- **THEN** P from A is stored again; this is declared
+
+#### Scenario: A storage reference
+
+- **WHEN** a late input carries a storage reference and the stored entity carries another or none
+- **THEN** the stored entity's storage reference is kept; this is declared
+
 #### Scenario: A mutation with an older time
 
-- **WHEN** a mutation replaced P from source A with statements at a time before those of an already-applied input,
-  and that input is delivered again late
+- **WHEN** a mutation replaced P from source A with statements at a time before those of an input older than the
+  newest applied, and that input is then applied late
 - **THEN** the input's statements of P from A replace the mutation's; this is declared
 
 ## MODIFIED Requirements

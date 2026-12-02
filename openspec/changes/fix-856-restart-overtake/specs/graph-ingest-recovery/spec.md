@@ -4,16 +4,16 @@
 
 ### Requirement: An input older than the newest applied is applied late
 
-Within one generation, an input whose sequence is not newer than the last applied SHALL be applied late, as
-`graph-entity-writes`' "A late stream input fills only what newer inputs left" states, and never dropped for its
-sequence alone. It SHALL NOT move the applied-sequence record and SHALL be counted in
-`semengine_graph_ingest_late_inputs_total`. An input of another generation SHALL NOT be late because of the record's
-sequence.
+Within one generation, an input whose sequence equals the applied-sequence record's SHALL be dropped as a redelivery,
+reading and changing nothing, and counted in `semengine_graph_ingest_redeliveries_dropped_total`. An input below the
+record's SHALL be applied late, as `graph-entity-writes`' "A late stream input fills only what newer inputs left"
+states, SHALL NOT move the record, and SHALL be counted in `semengine_graph_ingest_late_inputs_total`.
 
-#### Scenario: Redelivery within one generation
+#### Scenario: Redelivery of the newest applied input
 
-- **WHEN** an input already applied in the current generation is delivered again
-- **THEN** it is acknowledged and the entity's statements do not change
+- **WHEN** the input that last moved the record is delivered again
+- **THEN** it is acknowledged without reading the entity, the entity does not change, and it is counted as a dropped
+  redelivery
 
 #### Scenario: An older input after a newer one
 
@@ -21,24 +21,30 @@ sequence.
   predicate Q, and N+1 is applied before N
 - **THEN** after both, the entity holds P and Q, and nothing is counted as a dropped redelivery
 
+#### Scenario: A failed input returns after a newer one
+
+- **WHEN** input N fails with a retryable error and is sent back, and input N+1 of the same entity is applied before N
+  returns
+- **THEN** N is applied late when it returns
+
 #### Scenario: A late input for a deleted entity
 
-- **WHEN** an input the record covers arrives after its entity was deleted
+- **WHEN** an input below the record arrives after its entity was deleted
 - **THEN** it is acknowledged, the entity is not created, and it is counted in
   `semengine_graph_ingest_redeliveries_dropped_total`
 
-#### Scenario: A different generation is not late by sequence
+#### Scenario: A different generation is not judged by sequence
 
 - **WHEN** an input carries a generation other than the stored record's, at a sequence the record covers
-- **THEN** it is not treated as late because of the record's sequence
+- **THEN** it is neither dropped nor applied late because of the record's sequence
 
 ## REMOVED Requirements
 
 ### Requirement: A redelivery within one generation is dropped
 
-**Reason**: An input the record covers is no longer dropped; it is applied late, which leaves an exact redelivery
-unchanged and keeps the sets of an older input that a newer one overtook. Both scenarios carry over to "An input older
-than the newest applied is applied late".
+**Reason**: Only the newest applied input is still dropped; an older input the record covers is applied late, which
+keeps the sets a newer input overtook. Both scenarios carry over to "An input older than the newest applied is applied
+late".
 
 **Migration**: none; stored formats are unchanged.
 
@@ -73,24 +79,24 @@ input differs from in-order application is a declared limitation, not a promise.
 
 Replay protection SHALL NOT be relied on to tell stream generations apart. An input from a stream that was deleted and
 created again, or restored, can carry the generation an older record holds; such an input, at a sequence that record
-covers, is applied late, as an older input of the same generation is. These cases are declared limitations, not
-promises.
+covers, is applied late, or dropped when its sequence equals the record's, as an input of the same generation is.
+These cases are declared limitations, not promises.
 
 #### Scenario: Recreated between the generation read and the consumer's creation
 
 - **WHEN** the input stream is deleted and created again after `Start` reads its generation and before the stream's
   consumer is created (owner ruling, #214 comment 6157056960)
-- **THEN** an input at a sequence the older record covers is applied late
+- **THEN** an input at a sequence the older record covers is applied late, or dropped when equal to it
 - **AND** a broker restart at that moment, after which a producer creates a memory input stream again, may be such a
   case; that is not measured
 
 #### Scenario: Restored from a backup
 
 - **WHEN** the input stream is restored from a backup (owner ruling, #91 comment 6112550268)
-- **THEN** an input at a sequence the older record covers is applied late
+- **THEN** an input at a sequence the older record covers is applied late, or dropped when equal to it
 
 #### Scenario: Stream and consumer created again while disconnected
 
 - **WHEN** the input stream and graph-ingest's durable consumer are both created again while graph-ingest is
   disconnected from the server (owner ruling, #91 comment 6113959050)
-- **THEN** an input at a sequence the older record covers is applied late
+- **THEN** an input at a sequence the older record covers is applied late, or dropped when equal to it

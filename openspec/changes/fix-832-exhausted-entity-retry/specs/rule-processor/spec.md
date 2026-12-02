@@ -60,6 +60,14 @@ delete whose exits ran and whose record cleanup failed SHALL retry only the clea
 - **THEN** no exit runs twice, the recreated entity enters once after the cleanup, and its new record survives
 - **AND** the test that verifies this is `TestCleanupOnlyRetry`
 
+#### Scenario: A retry's read runs out
+
+- **WHEN** one rule attempted its action but its save was refused, another rule's tries ran out, and a later retry's
+  reads of the entity all fail
+- **THEN** the update still owes only the second rule, and once the failures clear the first rule's action does not
+  run again for the same snapshot
+- **AND** the test that verifies this is `TestRetryReadKeepsOwedRules`
+
 ## MODIFIED Requirements
 
 ### Requirement: Bootstrap recovery follows its key

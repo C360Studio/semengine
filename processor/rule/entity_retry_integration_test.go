@@ -405,3 +405,48 @@ func TestRetryBehindBusyLaneAndStop(t *testing.T) {
 	assert.Equal(t, []actionRun{{"gate", gated}, {"enter", id}, {"while", id}, {"while", id}}, rig.script.recorded(),
 		"the next start evaluates the update left waiting once")
 }
+
+// Requirement: rule-processor/"A retry repeats only what is owed", scenario "A retry's read runs
+// out". a attempts its action but its save is refused (another writer saved the record), and
+// b's lookups fail, so the update waits owing b alone. A later retry's three reads of the entity
+// all fail; the update keeps owing b alone, so once lookups succeed b enters and a's action does
+// not run again for the same snapshot.
+func TestRetryReadKeepsOwedRules(t *testing.T) {
+	rig := newEntityRig(t)
+	id := drone("001")
+	other := rig.states(t)
+	rig.script.on("conflict", func(ctx context.Context) error {
+		// Another writer saves a's record while its action runs, so a's save is refused.
+		return other.save(ctx, MatchState{RuleID: "a", EntityKey: id}, 0)
+	})
+	lookups := newScriptedLookups()
+	rig.lifecycle = lookups
+	var failing atomic.Bool
+	failing.Store(true)
+	failWhile(lookups, id, 1, &failing)
+	rig.start(t,
+		entityLevelRule("a", testEntityPattern, map[string]string{"on_enter": "conflict"}),
+		entityLevelRule("b", testEntityPattern, map[string]string{"on_enter": "enter-b"}))
+	rev := rig.put(t, id, 3)
+	awaitEntityFailures(t, rig.p, reasonExhausted, 1)
+	require.Equal(t, []actionRun{{"conflict", id}}, rig.script.recorded())
+	require.Equal(t, map[string]float64{reasonConflict: 1, reasonExhausted: 1}, entityFailuresCounted(rig.p))
+
+	// The next retry's reads fail: each of its entityAttempts tries, then the server answers.
+	readsFailed := make(chan struct{})
+	rig.failGets(t, id, func(n int) bool {
+		if n == entityAttempts {
+			close(readsFailed)
+		}
+		return n < entityAttempts
+	})
+	<-readsFailed
+	requireWaiting(t, rig)
+	failing.Store(false)
+	rig.awaitIndexed(t, rev)
+	assert.Equal(t, []actionRun{{"conflict", id}, {"enter-b", id}}, rig.script.recorded(),
+		"a rule that attempted its action ran again for the same snapshot")
+	assert.Equal(t, []string{testPackID + ".a." + id, testPackID + ".b." + id}, rig.records(t))
+	requireClear(t, rig, rev)
+	assert.Equal(t, map[string]float64{reasonConflict: 1, reasonExhausted: 1}, entityFailuresCounted(rig.p))
+}

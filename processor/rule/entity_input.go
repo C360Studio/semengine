@@ -135,7 +135,8 @@ type waitingUpdate struct {
 // revision, whether it is a delete, whether it is the key's admitted
 // recovery, and the live set's enabled entity rules its key matches, in order,
 // read when the job is made. A retry of a waiting update carries the wait's
-// seq instead, and its rules and cleanup are read from the wait when it runs.
+// seq instead, and its rules, the IDs of the rules it owes (owed, nil for
+// every rule) and cleanup are read from the wait when it runs.
 type entityJob struct {
 	key       string
 	revision  uint64
@@ -143,6 +144,7 @@ type entityJob struct {
 	bootstrap bool
 	rules     []*Rule
 	retry     uint64
+	owed      []string
 	cleanup   bool
 }
 
@@ -394,7 +396,10 @@ func (in *entityInput) applyPut(ctx context.Context, job entityJob) {
 		in.declare(job, reasonExhausted, "", fmt.Errorf("%w; the next start's replay evaluates it again", err))
 		return
 	case err != nil:
-		if in.wait(job, nil, false) {
+		// A retry keeps owing only what it owed: a rule that already
+		// attempted its action for this revision is never owed again, even
+		// when its save failed.
+		if in.wait(job, job.owed, false) {
 			in.declare(job, reasonExhausted, "", err)
 		}
 		return
@@ -801,9 +806,9 @@ func (in *entityInput) takeHeld(key string) (entityJob, bool) {
 	return held, true
 }
 
-// loadRetry fills a retry job from its wait: the rules still owed, looked up
-// by ID in the live set (every rule of the key when none is named), and
-// whether only a cleanup is owed. It reports false when the wait has ended
+// loadRetry fills a retry job from its wait: the IDs of the rules still owed,
+// those rules looked up by ID in the live set (every rule of the key when
+// none is named), and whether only a cleanup is owed. It reports false when the wait has ended
 // or a later one replaced it: the retry then does nothing.
 func (in *entityInput) loadRetry(job *entityJob) bool {
 	in.mu.Lock()
@@ -812,7 +817,7 @@ func (in *entityInput) loadRetry(job *entityJob) bool {
 	if !ok || w.seq != job.retry {
 		return false
 	}
-	job.revision, job.deleted, job.cleanup = w.revision, w.deleted, w.cleanup
+	job.revision, job.deleted, job.owed, job.cleanup = w.revision, w.deleted, w.rules, w.cleanup
 	job.rules = in.run.p.entityRulesFor(job.key)
 	if w.rules != nil {
 		job.rules = slices.DeleteFunc(job.rules, func(r *Rule) bool { return !slices.Contains(w.rules, r.def.ID) })

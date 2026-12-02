@@ -27,6 +27,12 @@ Gates per code task: `task verify` on a clean tree.
   only on the hook-latency ceiling (`hook latency 143435 us`, load 30.42 on 12 cores), the open host issue #803
   (evidence added there); choices in `notes/2.2.md`.
 
+- [x] 2.3 Review round 1 (PR #851 comment 7350830987, BLOCKING): a retry whose read of the entity runs out keeps the
+  rules it owed instead of owing every rule, so a rule that attempted its action is not run again for the same
+  snapshot. Premise: `entity_input.go:397` waited with every rule owed. Check: `TestRetryReadKeepsOwedRules` fails with
+  the old line and passes with the fix (`notes/2.3.md`); `task verify` on a clean tree.
+  Done: see `notes/2.3.md` for the runs and the generated-versus-examples decision.
+
 ## 3. Docs and review
 
 - [x] 3.1 `processor/rule/docs/entity-watching.md` ("Retries", the Error line's meaning) and `operations.md` describe

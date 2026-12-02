@@ -8,7 +8,7 @@ Gates per code task: `task verify` on a clean tree. Units A and B (task groups 2
 - [ ] 1.1 The design review passes; the owner fills `Approved-by:`, or under hold-my-beer a judge writes
   `Judged-by:`. Check: `task spec:queue` shows no hold.
   Hold: OPEN-Q proposal awaits owner approval
-- [ ] 1.2 A judge answers the design question before any code: "Is this the simplest design that meets the #703
+- [x] 1.2 A judge answers the design question before any code: "Is this the simplest design that meets the #703
   rulings (one-shot NATS scheduled messages; a firing re-checked against stored state and dropped when stale; no timer
   deleted): deadlines on entity rules only, refused with a cooldown or an every-N count (D1); one pending deadline
   (entering entity revision and unrounded due time) as the firing's identity and its fired mark (D2); the timer armed
@@ -17,6 +17,7 @@ Gates per code task: `task verify` on a clean tree. Units A and B (task groups 2
   verified at `Start` (D4); a firing that waits while its record is behind the entity, instead of evaluating the rule
   itself (D5); and `on_deadline` with the exit's gates, any action `on_enter` may run (D6, D8)?" (`design.md` D1-D9).
   Check: the ruling's comment URL on PR #828.
+  Done: the design judge answered Yes in round 3 at `54787779` (PR #828 comment 7330074675).
 - [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
   `git log -1 origin/main`.
 

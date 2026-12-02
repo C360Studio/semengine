@@ -145,7 +145,8 @@ func TestDeadlineReentry(t *testing.T) {
 // Requirement: rule-firing/"An entry arms its deadline before its actions",
 // scenario "A failed arm": with the deadline stream gone, publishing the
 // timer finds no stream, so the entry runs nothing and saves nothing, and the
-// entity path tries it again and counts it as a failure.
+// entity path tries it again, counts it as a failure once, and leaves the
+// update waiting.
 func TestDeadlineArmFailure(t *testing.T) {
 	rig := newEntityRig(t)
 	p := rig.start(t, deadlineEntityRule("linger", "1h"))
@@ -157,10 +158,11 @@ func TestDeadlineArmFailure(t *testing.T) {
 		return entityFailures(p, reasonExhausted), nil
 	}, func(n float64) bool { return n >= 1 })
 	require.NoError(t, err)
-	// The failure is counted once the entity path has given up on the write.
+	// The failure is counted once the update's tries ran out and it waits.
 	assert.Empty(t, rig.labels(id), "no on_enter action ran")
 	assert.Empty(t, rig.records(t), "no record was saved")
 	assert.Zero(t, deadlines(p, deadlineArmed))
+	assert.Contains(t, p.Health().LastError, oneWaiting)
 }
 
 // Requirement: rule-firing/"A deadline runs once while the entry still

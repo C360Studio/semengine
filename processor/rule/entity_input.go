@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,6 +27,10 @@ const entityAttempts = 3
 
 var entityRetryDelays = [entityAttempts - 1]time.Duration{time.Second, 2 * time.Second}
 
+// entityRetryInterval is how often the updates waiting after their tries ran
+// out are handed to their lanes again.
+const entityRetryInterval = 5 * time.Second
+
 // entityInput is the processor's entity input: the follower of ENTITY_STATES
 // that delivers each write and delete of an entity, keys only, and publishes
 // the pack's readiness under readiness.RuleKey(pack ID), and the reader each
@@ -35,15 +40,18 @@ var entityRetryDelays = [entityAttempts - 1]time.Duration{time.Second, 2 * time.
 // validator refuses, a write no enabled entity rule matches, and such a
 // delete when the pack has no message input. Every other entry goes to its
 // key's lane, where its job completes it once its rules, actions and saves
-// have run, whatever the outcome: Complete for a write decoded at its own
-// revision and for a delete, CompleteUnread for every other write, which
-// leaves damage recorded for the key in place. A folded write that a delete
-// of its key supersedes is completed by the delete. An entry is left
-// incomplete only when the processor has stopped taking input, when its
-// submit, or a delete's admission against the folded writes, is refused
-// because the follower stopped, when a retry is cut short by a stop, while
-// it holds a recovery still owed, or while it is still folded when the
-// processor stops; the next start's replay redoes it.
+// have run: Complete for a write decoded at its own revision and for a
+// delete, CompleteUnread for every other write, which leaves damage recorded
+// for the key in place. A folded write that a delete of its key supersedes is
+// completed by the delete. An entry is left incomplete when the processor has
+// stopped taking input, when its submit, or a delete's admission against the
+// folded writes, is refused because the follower stopped, when a retry is cut
+// short by a stop, while it holds a recovery still owed, or while it is still
+// folded when the processor stops; the next start's replay redoes it. It is
+// also left incomplete while it waits after a read, a rule's evaluation or a
+// delete's record cleanup failed after its last try (wait): the retry driver
+// hands it to its lane again every entityRetryInterval until it completes or
+// a later entry of the key completes it.
 type entityInput struct {
 	// follower and reader are set once, by openEntityInput, and run by
 	// newRunState, all before the follower runs.
@@ -77,24 +85,65 @@ type entityInput struct {
 	live     bool
 	admitted map[string]struct{}
 
-	// recovering holds each key whose admitted recovery is still owed: a
-	// replayed write read as gone or newer passes it to the key's later
-	// jobs, and the replayed revision stays incomplete until the recovery
-	// runs, ends at a delete or fails. Lanes of different keys use it at once.
-	mu         sync.Mutex
-	recovering map[string]struct{}
+	// retrier hands the waiting updates to their lanes once per
+	// entityRetryInterval; set once, by openEntityInput.
+	retrier *revcoalesce.Coalescer
+
+	// mu guards the maps below and seq; lanes of different keys, the
+	// retrier and the follower's Failed use them at once.
+	mu sync.Mutex
+	// recovering holds, for each key whose admitted recovery is still owed,
+	// which rules owe it. A replayed write read as gone or newer passes it to
+	// the key's later jobs, and the replayed revision stays incomplete until
+	// every owed recovery runs or the key's delete ends them.
+	recovering map[string]recoveryOwed
+	// waiting holds each key's update that waits after its tries ran out,
+	// and held the latest later entry of a key whose delete waits, which runs
+	// once that delete completes. seq numbers each wait, so a retry queued
+	// for an earlier one does nothing.
+	waiting map[string]waitingUpdate
+	held    map[string]entityJob
+	seq     uint64
+}
+
+// recoveryOwed is the rules of a key that still owe their recovery: every
+// rule, or the rules named.
+type recoveryOwed struct {
+	all   bool
+	rules map[string]struct{}
+}
+
+func (o recoveryOwed) owes(rule string) bool {
+	_, named := o.rules[rule]
+	return o.all || named
+}
+
+// waitingUpdate is an update that waits after its tries ran out: its
+// revision, whether it is a delete, and what is still owed. With cleanup a
+// delete owes only the deletion of its entity's records, no evaluation;
+// otherwise it owes the evaluation of the rules named, every rule when none
+// is (a read that failed), and a delete then its cleanup.
+type waitingUpdate struct {
+	seq      uint64
+	revision uint64
+	deleted  bool
+	rules    []string
+	cleanup  bool
 }
 
 // entityJob is one entry's work on its key's lane: the key, the delivered
 // revision, whether it is a delete, whether it is the key's admitted
 // recovery, and the live set's enabled entity rules its key matches, in order,
-// read when the job is made.
+// read when the job is made. A retry of a waiting update carries the wait's
+// seq instead, and its rules and cleanup are read from the wait when it runs.
 type entityJob struct {
 	key       string
 	revision  uint64
 	deleted   bool
 	bootstrap bool
 	rules     []*Rule
+	retry     uint64
+	cleanup   bool
 }
 
 // openEntityInput opens the pack's follower of ENTITY_STATES under ctx,
@@ -108,17 +157,19 @@ type entityJob struct {
 // derived from the status key, which holds the pack ID, and one gauge with a
 // pack label for every pack would change the readiness gauges of every other
 // producer. The envelope on GRAPH_STATUS and Health are the pack's readiness
-// signals. Failed reports nothing unresolved: no entity write is delivered
-// again, so a failure is final and is counted where it happens, not held.
+// signals. Failed reports each waiting update as unresolved, under reason
+// exhausted, so both read degraded while one waits.
 func (p *Processor) openEntityInput(ctx context.Context) (*entityInput, error) {
-	in := &entityInput{recovering: map[string]struct{}{}}
+	in := &entityInput{recovering: map[string]recoveryOwed{}, waiting: map[string]waitingUpdate{},
+		held: map[string]entityJob{}}
+	in.retrier = revcoalesce.New(entityRetryInterval, in.submitRetries)
 	f, err := follower.Open(ctx, follower.Config{
 		Client:          p.client,
 		Key:             readiness.RuleKey(p.packID),
 		StartupAttempts: p.startupAttempts,
 		StartupInterval: p.startupInterval,
 		Deliver:         in.deliver,
-		Failed:          func() (int64, map[string]uint64) { return 0, nil },
+		Failed:          in.failed,
 		KeysOnly:        true,
 	})
 	if err != nil {
@@ -281,22 +332,44 @@ func (in *entityInput) settleUnreadable(e follower.Entry, invalid error) {
 
 // runJob is an entry's job on its key's lane, under the lane's context, the
 // run context. Once the processor has stopped taking input it starts
-// nothing and leaves the entry incomplete. A panic outside every rule's
-// evaluation is counted, ends any recovery owed for the key, and completes
-// the entry. Each job that ran counts one entity update once it is done.
+// nothing and leaves the entry incomplete; a retry starts nothing once input
+// has stopped at all. A later entry of a key whose delete waits is held
+// behind it, and runs once the delete completes. A retry whose wait has
+// ended, or was replaced by a later one, does nothing. A panic outside every
+// rule's evaluation is counted, ends any recovery owed for the key, and
+// completes the entry. Each delivered entry's job counts one entity update
+// once it is done; a retry counts none.
 func (in *entityInput) runJob(ctx context.Context, job entityJob) {
 	r := in.run
 	if r.haltReason() != "" || ctx.Err() != nil {
 		return
 	}
+	if job.retry != 0 {
+		if r.inputHasStopped() || !in.loadRetry(&job) {
+			return
+		}
+	} else if in.holdBehindDelete(job) {
+		return
+	}
+	in.applyJob(ctx, job)
+	if held, ok := in.takeHeld(job.key); ok {
+		in.runJob(ctx, held)
+	}
+}
+
+// applyJob applies job and counts it.
+func (in *entityInput) applyJob(ctx context.Context, job entityJob) {
+	r := in.run
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			in.declare(job, reasonPanic, "", fmt.Errorf("the entity's evaluation panicked outside a rule: %v", recovered))
 			in.endRecovery(job.key)
 			in.complete(job, job.deleted)
 		}
-		// Counted once the update's work has settled, whatever its outcome.
-		r.p.metrics.entityUpdates.WithLabelValues(r.p.packID).Inc()
+		if job.retry == 0 {
+			// Counted once the update's work has settled, whatever its outcome.
+			r.p.metrics.entityUpdates.WithLabelValues(r.p.packID).Inc()
+		}
 	}()
 	if job.deleted {
 		in.applyDelete(ctx, job)
@@ -306,32 +379,34 @@ func (in *entityInput) runJob(ctx context.Context, job entityJob) {
 }
 
 // applyPut reads the entity and, when the read is at the delivered revision
-// and decodes, evaluates the job's rules over it; a recovery owed for the key
-// rides on the evaluation. A read retried after a transient failure, a read
-// that finds the key gone or at another revision, and a value that does not
-// decode evaluate nothing.
+// and decodes, evaluates the job's rules over it, each rule that still owes
+// the key's recovery as a bootstrap snapshot. A read retried after a
+// transient failure, a read that finds the key gone or at another revision,
+// and a value that does not decode evaluate nothing. A read or a rule whose
+// tries ran out leaves the revision waiting, owing the read or that rule.
 func (in *entityInput) applyPut(ctx context.Context, job entityJob) {
-	recovery := job.bootstrap || in.owesRecovery(job.key)
+	if job.bootstrap {
+		in.oweRecovery(job.key, recoveryOwed{all: true})
+	}
 	entry, err := in.read(ctx, job.key)
 	switch {
 	case errors.Is(err, errRetryStopped):
 		in.declare(job, reasonExhausted, "", fmt.Errorf("%w; the next start's replay evaluates it again", err))
 		return
 	case err != nil:
-		in.declare(job, reasonExhausted, "", err)
-		in.endRecovery(job.key)
-		in.follower.CompleteUnread(job.key, job.revision)
+		if in.wait(job, nil, false) {
+			in.declare(job, reasonExhausted, "", err)
+		}
 		return
 	case entry == nil || entry.Revision() != job.revision:
 		// The key is gone or holds another revision (newer, as revisions
 		// ascend): a later entry of the key does its work. A recovery owed
 		// stays owed, and the revision holding it stays incomplete, until
 		// then.
-		if recovery {
-			in.oweRecovery(job.key)
+		if in.owesAnyRecovery(job.key) {
 			return
 		}
-		in.follower.CompleteUnread(job.key, job.revision)
+		in.complete(job, false)
 		return
 	}
 	in.run.p.lifecycle.CountInput(len(entry.Value()))
@@ -339,56 +414,87 @@ func (in *entityInput) applyPut(ctx context.Context, job entityJob) {
 	if err := graph.UnmarshalEntityState(job.key, entry.Value(), &entity); err != nil {
 		in.reportDamaged(job.key, job.revision, err)
 		in.endRecovery(job.key)
-		in.follower.CompleteUnread(job.key, job.revision)
+		in.complete(job, false)
 		return
 	}
-	ev := evaluation{key: job.key, entity: &entity, revision: job.revision, bootstrap: recovery, now: time.Now()}
+	ev := evaluation{key: job.key, entity: &entity, revision: job.revision, now: time.Now()}
 	outcomes, stopped := in.evaluate(ctx, job, ev)
-	in.settle(ctx, job, outcomes)
+	owed := in.settle(ctx, job, outcomes, stopped)
 	if stopped {
 		return
 	}
-	in.endRecovery(job.key)
-	in.follower.Complete(job.key, job.revision)
+	in.settleRecovery(job.key, outcomes)
+	if len(owed) > 0 {
+		in.waitOwed(job, owed)
+		return
+	}
+	in.complete(job, true)
 }
 
 // applyDelete applies a delete or purge as delivered, never reading the
 // entity: each matching rule with a record is evaluated as not matching, so a
 // saved match exits, and then every record of the pack for the entity is
-// deleted when a rule had one, when a rule's record could not be read, or
-// when the pack has a message input, whose rules key records by entity too.
-// It ends any recovery owed for the key. A delete whose retry a stop cut
-// short deletes no record and stays incomplete: the rule it cut short ran
+// deleted when a rule had one, when a rule's record could not be read, when
+// the pack has a message input, whose rules key records by entity too, or on
+// a retry. It ends any recovery owed for the key. A delete whose retry a stop
+// cut short deletes no record and stays incomplete: the rule it cut short ran
 // nothing, and the next start's replay of the tombstone runs its exit, which
-// needs the record.
+// needs the record. A rule whose tries ran out leaves the delete waiting with
+// its records kept, owing that rule; a cleanup that failed leaves it waiting,
+// owing the cleanup alone, which evaluates no rule again.
 func (in *entityInput) applyDelete(ctx context.Context, job entityJob) {
 	in.endRecovery(job.key)
-	ev := evaluation{key: job.key, revision: job.revision, deleted: true, now: time.Now()}
-	outcomes, stopped := in.evaluate(ctx, job, ev)
-	listRecords := in.run.p.hasMessageInput()
-	for _, o := range outcomes {
-		listRecords = listRecords || o.step.save != nil || o.err != nil
-	}
-	if listRecords && !stopped {
-		if err := in.run.states.DeleteAllForEntity(ctx, job.key); err != nil {
-			in.declare(job, reasonSave, "", fmt.Errorf("delete the deleted entity's records: %w", err))
+	listRecords := in.run.p.hasMessageInput() || job.retry != 0
+	var outcomes []ruleOutcome
+	if !job.cleanup {
+		var stopped bool
+		ev := evaluation{key: job.key, revision: job.revision, deleted: true, now: time.Now()}
+		outcomes, stopped = in.evaluate(ctx, job, ev)
+		if stopped || ranOut(outcomes) {
+			if owed := in.settle(ctx, job, outcomes, stopped); len(owed) > 0 {
+				in.waitOwed(job, owed)
+			}
+			return
+		}
+		for _, o := range outcomes {
+			listRecords = listRecords || o.step.save != nil || o.err != nil
 		}
 	}
-	in.settle(ctx, job, outcomes)
-	if !stopped {
-		in.follower.Complete(job.key, job.revision)
+	if listRecords {
+		if err := in.run.states.DeleteAllForEntity(ctx, job.key); err != nil {
+			err = fmt.Errorf("delete the deleted entity's records: %w", err)
+			if in.wait(job, nil, true) {
+				in.declare(job, reasonSave, "", err)
+			} else {
+				in.stillWaiting(job, "", err)
+			}
+			in.settle(ctx, job, outcomes, false)
+			return
+		}
 	}
+	in.settle(ctx, job, outcomes, false)
+	in.complete(job, true)
 }
 
-// evaluate evaluates each of the job's rules for ev, in order. A rule
-// whose evaluation failed transiently before any action is evaluated again
-// alone, on the same ev, up to entityAttempts times; no retry waits once the
-// processor has stopped taking input, and stopped then says so. A rule that
-// attempted an action is never evaluated again for ev.
+// ranOut reports whether a rule's tries ran out in outcomes.
+func ranOut(outcomes []ruleOutcome) bool {
+	return slices.ContainsFunc(outcomes, func(o ruleOutcome) bool {
+		return o.err != nil && entityFailureReason(o) == reasonExhausted
+	})
+}
+
+// evaluate evaluates each of the job's rules for ev, in order, a put as a
+// bootstrap snapshot for each rule that still owes the key's recovery. A
+// rule whose evaluation failed transiently before any action is evaluated
+// again alone, on the same ev, up to entityAttempts times; no retry waits
+// once the processor has stopped taking input, and stopped then says so. A
+// rule that attempted an action is never evaluated again for ev.
 func (in *entityInput) evaluate(ctx context.Context, job entityJob, ev evaluation) (outcomes []ruleOutcome, stopped bool) {
 	r := in.run
+	owed := in.owedRecovery(job.key)
 	outcomes = make([]ruleOutcome, 0, len(job.rules))
 	for _, rule := range job.rules {
+		ev.bootstrap = !ev.deleted && owed.owes(rule.def.ID)
 		var o ruleOutcome
 		for attempt := 1; ; attempt++ {
 			o = evaluateEntityRule(ctx, r.executor, r.states, rule, ev)
@@ -406,14 +512,40 @@ func (in *entityInput) evaluate(ctx context.Context, job entityJob, ev evaluatio
 	return outcomes, stopped
 }
 
-// settle announces the job's firings and declares each rule that failed.
-func (in *entityInput) settle(ctx context.Context, job entityJob, outcomes []ruleOutcome) {
+// settle announces the job's firings and declares each rule that failed,
+// except a rule whose tries ran out with no stop cutting them short: those
+// are returned, still owed, for the caller to wait on (waitOwed).
+func (in *entityInput) settle(ctx context.Context, job entityJob, outcomes []ruleOutcome, stopped bool) []ruleOutcome {
 	in.run.announceFirings(ctx, job.key, slog.Uint64("revision", job.revision), outcomes, in.run.p.metrics.entityFailures)
+	var owed []ruleOutcome
 	for _, o := range outcomes {
 		if o.err == nil {
 			continue
 		}
-		in.declare(job, entityFailureReason(o), o.rule.def.ID, o.err)
+		reason := entityFailureReason(o)
+		if reason == reasonExhausted && !stopped {
+			owed = append(owed, o)
+			continue
+		}
+		in.declare(job, reason, o.rule.def.ID, o.err)
+	}
+	return owed
+}
+
+// waitOwed leaves job waiting on the rules of owed, whose tries ran out, and
+// declares each, unless the key was already waiting.
+func (in *entityInput) waitOwed(job entityJob, owed []ruleOutcome) {
+	rules := make([]string, 0, len(owed))
+	for _, o := range owed {
+		rules = append(rules, o.rule.def.ID)
+	}
+	first := in.wait(job, rules, false)
+	for _, o := range owed {
+		if first {
+			in.declare(job, reasonExhausted, o.rule.def.ID, o.err)
+		} else {
+			in.stillWaiting(job, o.rule.def.ID, o.err)
+		}
 	}
 }
 
@@ -504,8 +636,10 @@ func (r *runState) waitRetry(ctx context.Context, attempt int) bool {
 }
 
 // complete completes the job's revision: as read when read says a valid
-// value or a delete was applied, else unread.
+// value or a delete was applied, else unread. A wait of the key at or below
+// the revision ends first, as the completion covers it.
 func (in *entityInput) complete(job entityJob, read bool) {
+	in.endWait(job.key, job.revision)
 	if read {
 		in.follower.Complete(job.key, job.revision)
 		return
@@ -541,19 +675,25 @@ func (in *entityInput) declare(job entityJob, reason, rule string, cause error) 
 	p.lifecycle.CountError()
 }
 
-// owesRecovery, oweRecovery and endRecovery read, record and end the
-// recovery owed for key.
-func (in *entityInput) owesRecovery(key string) bool {
+// owedRecovery, owesAnyRecovery, oweRecovery and endRecovery read, record
+// and end the recovery owed for key.
+func (in *entityInput) owedRecovery(key string) recoveryOwed {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.recovering[key]
+}
+
+func (in *entityInput) owesAnyRecovery(key string) bool {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	_, owed := in.recovering[key]
 	return owed
 }
 
-func (in *entityInput) oweRecovery(key string) {
+func (in *entityInput) oweRecovery(key string, owed recoveryOwed) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	in.recovering[key] = struct{}{}
+	in.recovering[key] = owed
 }
 
 func (in *entityInput) endRecovery(key string) {
@@ -562,15 +702,162 @@ func (in *entityInput) endRecovery(key string) {
 	delete(in.recovering, key)
 }
 
+// settleRecovery keeps owing key's recovery only for the rules that owed it
+// and whose tries ran out in outcomes; a rule whose evaluation finished, or
+// that is no longer in the live set, owes it no more.
+func (in *entityInput) settleRecovery(key string, outcomes []ruleOutcome) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	owed, ok := in.recovering[key]
+	if !ok {
+		return
+	}
+	still := map[string]struct{}{}
+	for _, o := range outcomes {
+		if o.err != nil && entityFailureReason(o) == reasonExhausted && owed.owes(o.rule.def.ID) {
+			still[o.rule.def.ID] = struct{}{}
+		}
+	}
+	if len(still) == 0 {
+		delete(in.recovering, key)
+		return
+	}
+	in.recovering[key] = recoveryOwed{rules: still}
+}
+
+// wait leaves job's revision waiting, owing the rules named (every rule for
+// none) or, with cleanup, a delete's cleanup alone, replacing any earlier
+// wait of the key, and has the retrier hand it to the key's lane again. It
+// reports whether the key was not waiting before, so the caller declares the
+// failure once per wait, not on every retry.
+func (in *entityInput) wait(job entityJob, rules []string, cleanup bool) (first bool) {
+	in.mu.Lock()
+	_, already := in.waiting[job.key]
+	in.seq++
+	in.waiting[job.key] = waitingUpdate{seq: in.seq, revision: job.revision, deleted: job.deleted, rules: rules,
+		cleanup: cleanup}
+	in.mu.Unlock()
+	in.retrier.Add(job.key, job.revision)
+	return !already
+}
+
+// stillWaiting logs, at Debug, a failure of an update whose key already
+// waits: it was declared when the wait began.
+func (in *entityInput) stillWaiting(job entityJob, rule string, cause error) {
+	slog.Default().Debug("rule processor: entity update still fails; it waits to be evaluated again",
+		slog.String("pack_id", in.run.p.packID), slog.String("rule_id", rule), slog.String("key", job.key),
+		slog.Uint64("revision", job.revision), slog.Any("error", cause))
+}
+
+// endWait ends key's wait when it is at or below revision.
+func (in *entityInput) endWait(key string, revision uint64) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if w, ok := in.waiting[key]; ok && w.revision <= revision {
+		delete(in.waiting, key)
+	}
+}
+
+// failed is the follower's Failed: one unresolved failure, reason
+// exhausted, for each waiting key.
+func (in *entityInput) failed() (int64, map[string]uint64) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	n := len(in.waiting)
+	if n == 0 {
+		return 0, nil
+	}
+	return int64(n), map[string]uint64{reasonExhausted: uint64(n)}
+}
+
+// holdBehindDelete holds job when its key's delete waits: nothing after the
+// delete has run, so only the latest such entry is kept, and it runs once
+// the delete completes (takeHeld). It reports whether job was held.
+func (in *entityInput) holdBehindDelete(job entityJob) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	w, ok := in.waiting[job.key]
+	if !ok || !w.deleted || job.revision <= w.revision {
+		return false
+	}
+	if held, ok := in.held[job.key]; !ok || held.revision < job.revision {
+		in.held[job.key] = job
+	}
+	return true
+}
+
+// takeHeld takes key's held entry once no delete of the key waits.
+func (in *entityInput) takeHeld(key string) (entityJob, bool) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	held, ok := in.held[key]
+	if !ok {
+		return entityJob{}, false
+	}
+	if w, waiting := in.waiting[key]; waiting && w.deleted {
+		return entityJob{}, false
+	}
+	delete(in.held, key)
+	return held, true
+}
+
+// loadRetry fills a retry job from its wait: the rules still owed, looked up
+// by ID in the live set (every rule of the key when none is named), and
+// whether only a cleanup is owed. It reports false when the wait has ended
+// or a later one replaced it: the retry then does nothing.
+func (in *entityInput) loadRetry(job *entityJob) bool {
+	in.mu.Lock()
+	w, ok := in.waiting[job.key]
+	in.mu.Unlock()
+	if !ok || w.seq != job.retry {
+		return false
+	}
+	job.revision, job.deleted, job.cleanup = w.revision, w.deleted, w.cleanup
+	job.rules = in.run.p.entityRulesFor(job.key)
+	if w.rules != nil {
+		job.rules = slices.DeleteFunc(job.rules, func(r *Rule) bool { return !slices.Contains(w.rules, r.def.ID) })
+	}
+	return true
+}
+
+// submitRetries is the retrier's callback, on its Run goroutine: each key it
+// hands over that still waits goes to its lane as a retry carrying the
+// wait's seq, waiting while the lane's queue is full. Once the processor has
+// stopped taking input, or ctx has ended, it submits nothing more; the waits
+// stay, and their revisions stay incomplete.
+func (in *entityInput) submitRetries(ctx context.Context, batch []revcoalesce.Entry) {
+	for _, e := range batch {
+		if in.run.haltReason() != "" || in.run.inputHasStopped() || ctx.Err() != nil {
+			return
+		}
+		in.mu.Lock()
+		w, ok := in.waiting[e.Key]
+		in.mu.Unlock()
+		if !ok {
+			continue
+		}
+		in.submit(ctx, entityJob{key: e.Key, revision: w.revision, deleted: w.deleted, retry: w.seq})
+	}
+}
+
 // follow runs the entity follower, when there is one, on a goroutine of its
 // own under a child of runCtx, which stopEntityInput ends, as does an
-// interruption that stops the processor taking input, before or after. With
-// a debounce window it first runs the coalescer the same way, under a child
-// of its own that only stopEntityInput ends.
+// interruption that stops the processor taking input, before or after. It
+// first runs the retrier, and with a debounce window the coalescer, the same
+// way, each under a child of its own that only stopEntityInput ends.
 func (r *runState) follow(runCtx context.Context) {
 	if r.entity == nil {
 		return
 	}
+	retryCtx, stopRetrying := context.WithCancel(runCtx)
+	retrying := make(chan struct{})
+	r.mu.Lock()
+	r.stopRetrying, r.retryingDone = stopRetrying, retrying
+	r.mu.Unlock()
+	go func() {
+		defer close(retrying)
+		r.entity.retrier.Run(retryCtx)
+	}()
 	if coalescer := r.entity.coalescer; coalescer != nil {
 		foldCtx, stopFolding := context.WithCancel(runCtx)
 		folding := make(chan struct{})
@@ -602,11 +889,12 @@ func (r *runState) follow(runCtx context.Context) {
 
 // stopEntityInput ends the entity follower's context and waits for its Run
 // to return, which stops the watch and joins its heartbeat, then does the
-// same for the coalescer, so nothing is folded after it stops; writes still
-// folded then stay incomplete, and the next start's replay evaluates them. A
-// follower or coalescer that never ran, or was already joined, needs
-// nothing. If ctx ends first it returns ctx's error with what is left kept,
-// and a later call waits again.
+// same for the coalescer, so nothing is folded after it stops, and for the
+// retrier, so no retry is submitted after it stops; writes still folded and
+// updates still waiting then stay incomplete, and the next start's replay
+// evaluates them. A follower, coalescer or retrier that never ran, or was
+// already joined, needs nothing. If ctx ends first it returns ctx's error
+// with what is left kept, and a later call waits again.
 func (r *runState) stopEntityInput(ctx context.Context) error {
 	r.mu.Lock()
 	stop, done := r.stopFollower, r.followerDone
@@ -625,17 +913,31 @@ func (r *runState) stopEntityInput(ctx context.Context) error {
 	r.mu.Lock()
 	stopFolding, folding := r.stopFolding, r.foldingDone
 	r.mu.Unlock()
-	if stopFolding == nil {
+	if stopFolding != nil {
+		stopFolding()
+		select {
+		case <-folding:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		r.mu.Lock()
+		r.stopFolding, r.foldingDone = nil, nil
+		r.mu.Unlock()
+	}
+	r.mu.Lock()
+	stopRetrying, retrying := r.stopRetrying, r.retryingDone
+	r.mu.Unlock()
+	if stopRetrying == nil {
 		return nil
 	}
-	stopFolding()
+	stopRetrying()
 	select {
-	case <-folding:
+	case <-retrying:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	r.mu.Lock()
-	r.stopFolding, r.foldingDone = nil, nil
+	r.stopRetrying, r.retryingDone = nil, nil
 	r.mu.Unlock()
 	return nil
 }

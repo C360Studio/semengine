@@ -55,8 +55,8 @@ delete whose exits ran and whose record cleanup failed SHALL retry only the clea
 
 #### Scenario: A cleanup-only retry
 
-- **WHEN** a deleted entity's exits ran and saved, its record cleanup fails, the entity is recreated, and the cleanup
-  later succeeds
+- **WHEN** a deleted entity's exits ran, its record cleanup fails with its records kept, the entity is recreated, and
+  the cleanup later succeeds
 - **THEN** no exit runs twice, the recreated entity enters once after the cleanup, and its new record survives
 - **AND** the test that verifies this is `TestCleanupOnlyRetry`
 

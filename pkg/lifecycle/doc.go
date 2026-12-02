@@ -111,8 +111,10 @@
 //     failure leaves the entity terminal-but-present, reclaimable by a later
 //     Despawn.
 //
-// Reclaim is NOT derived-index GC: Despawn removes the entity but does not
-// clean PREDICATE/NAME/ALIAS/CONTEXT/spatial/embedding index rows.
+// Reclaim is NOT derived-index GC: Despawn removes the entity and returns
+// without cleaning PREDICATE/NAME/ALIAS/CONTEXT/spatial/embedding index rows
+// or waiting for them; each index's owner removes them when it sees the
+// deletion.
 //
 // To observe reclaims, use Manager.WatchEvents (the delete-visible sibling of
 // Watch): it delivers Events carrying Upserted (with the projected

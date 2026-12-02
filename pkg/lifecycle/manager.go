@@ -865,11 +865,11 @@ func (m *Manager) Fail(ctx context.Context, workflow, entityID, reason string) e
 // emits no delete (scopes the reclaim to a known workflow and refuses a delete
 // for a foreign entity).
 //
-// RECLAIM ≠ INDEX GC: Despawn removes the entity from ENTITY_STATES but does
-// NOT clean derived indexes (PREDICATE/NAME/ALIAS/CONTEXT/spatial/embedding),
-// and nothing else cleans them yet, so a despawned entity may
-// leave stale index rows. Despawn introduces no new leak (it centralizes the same
-// entity.delete consumers already call); it does not fix the existing one.
+// RECLAIM ≠ INDEX GC: Despawn removes the entity from ENTITY_STATES and
+// returns. It neither cleans derived indexes (PREDICATE/NAME/ALIAS/CONTEXT/
+// spatial/embedding) nor waits for them: each index's owner removes the
+// entity's rows when it sees the deletion (graph-index's follower does so for
+// its indexes), so an index read just after Despawn returns can still find it.
 func (m *Manager) Despawn(ctx context.Context, workflow, entityID string) error {
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {
@@ -909,7 +909,8 @@ func (m *Manager) Despawn(ctx context.Context, workflow, entityID string) error 
 // after a committed transition, so newer state causes revision_mismatch rather
 // than being silently reclaimed.
 //
-// Like Despawn, reclaim is NOT index GC.
+// Like Despawn, reclaim neither cleans derived indexes nor waits for their
+// owners to.
 func (m *Manager) DespawnWith(ctx context.Context, workflow, entityID string, source TransitionSource, note string) error {
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {

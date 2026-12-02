@@ -85,7 +85,8 @@ The rest of this page is about tier 0, because that is what every deployment get
 - "The stream accepted my message" is not the same as "my data is stored". Data is stored once the entity's state is
   in the `ENTITY_STATES` KV bucket and its content is in the object store.
 - Facts sent on a stream (the **stream lane**) are grouped by predicate and source. Each group replaces the stored
-  group with the same predicate and source; groups the message does not carry are left as they were. So a producer
+  group with the same predicate and source (after a restart, a message delivered late follows the stricter rule under
+  "Recovery after a restart"); groups the message does not carry are left as they were. So a producer
   cannot remove a predicate by no longer sending it: it stays stored until a write through the typed client removes
   it.
 - A stream-lane group keeps the timestamp its producer gave it. A group older than the stored one is skipped. The

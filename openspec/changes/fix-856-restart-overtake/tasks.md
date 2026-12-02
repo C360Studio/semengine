@@ -21,7 +21,7 @@ Gates per code task: `task verify` on a clean tree.
   not call `recordApplied`. Unit tests, hierarchy inference on and off (a birth is refused whatever the presence read
   saw): the newest input's redelivery is dropped, counted and reads nothing; a late input on a deleted entity is
   dropped, counted and writes no container; an equal-time set keeps the stored one; the message type is kept.
-- [ ] 2.4 A generated check through the lane and the real record: generated inputs with distinct times per set,
+- [x] 2.4 A generated check through the lane and the real record: generated inputs with distinct times per set,
   delivered in a generated order with repeated deliveries, leave the same (predicate, source) sets as in-order
   application; seed and completed checks recorded.
 - [ ] 2.5 The graph-ingest README's guard paragraph and metrics table, and `docs/contract.md`'s disk-stream row, state

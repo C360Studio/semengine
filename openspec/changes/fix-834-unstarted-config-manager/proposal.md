@@ -1,6 +1,7 @@
 # Proposal: fix-834-unstarted-config-manager
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:beb5dc0a95ea
 
 Track: `quick`. No spec Requirement is added and one capability changes: one existing Requirement of
 `service-lifecycle` is modified. Closes #834.

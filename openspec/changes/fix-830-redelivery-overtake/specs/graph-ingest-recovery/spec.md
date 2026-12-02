@@ -51,14 +51,29 @@ because a later input of its entity, stream and generation was applied first.
 - **WHEN** N has been delivered again and applied, N+1 and N+2 are still unsettled, and N+2 is delivered before N+1
 - **THEN** N+2 is held again; once N+1 is applied, N+2 is applied, and the entity holds the sets of all three
 
-#### Scenario: An interrupted input is not overtaken
+#### Scenario: Every send-back path holds the inputs behind it
 
-- **WHEN** the application of input N of entity E is interrupted and N is left unsettled, while input N+1 of E from
-  the same stream and generation is queued on the same lane
-- **THEN** N+1 is not applied until N is applied or dropped as an actual redelivery
+- **WHEN** input N of entity E is sent back without being acknowledged because its guard read failed, its entity
+  write failed with a retryable error, its applied-sequence stamp failed after the write, its application was
+  interrupted, or the lane recovered a panic, while input N+1 of E from the same stream and generation is queued on
+  the same lane
+- **THEN** N+1 is not applied until N is applied, dropped as an actual redelivery, or terminated
 
 #### Scenario: An input sent back on its last delivery
 
 - **WHEN** input N of entity E is sent back unapplied on its last delivery (`MaxDeliver`)
 - **THEN** later inputs of E are no longer held behind N, the server delivers N no more, and N's outcome is the
   server's max-deliveries advisory, which the `MAX_DELIVERY_EVENTS` stream records, not a dropped redelivery
+
+#### Scenario: A held input is parked after its last delivery
+
+- **WHEN** input N+1 of entity E is held behind N on each of its deliveries, up to its last (`MaxDeliver`, 3 by
+  default)
+- **THEN** N+1 is parked, recorded as N is, although it never failed itself; it is not dropped as a redelivery
+
+#### Scenario: An input that never returns
+
+- **WHEN** input N of entity E is sent back unapplied and never delivered to the process again, because the stream's
+  limits removed it or its last delivery never reached the process
+- **THEN** every later input of E from that stream and generation is held, counted, and parked on its last delivery,
+  until the process restarts; this is a declared limitation, repaired by restarting the process

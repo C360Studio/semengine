@@ -35,7 +35,9 @@ type maxDeliveriesAdvisory struct {
 // max-deliveries advisory, which the framework's MAX_DELIVERY_EVENTS stream records. Two ways
 // an input leaves its last delivery are checked: a negative acknowledgement asking for a
 // delay of the consumer's acknowledgement wait (a held or retried input), and no answer at
-// all until that wait runs out (an interrupted application).
+// all until that wait runs out (an interrupted application). The consumer allows one input
+// outstanding at a time, so the next input's delivery also shows the parked input no longer
+// takes a place in that window.
 func TestIntegration_LastDeliveryIsParkedAndRecorded(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -73,6 +75,9 @@ func TestIntegration_LastDeliveryIsParkedAndRecorded(t *testing.T) {
 				AckPolicy:  jetstream.AckExplicitPolicy,
 				AckWait:    lastDeliveryAckWait,
 				MaxDeliver: 2,
+				// One outstanding input at a time: the next input is delivered only once the
+				// parked one no longer counts against the window.
+				MaxAckPending: 1,
 			})
 			require.NoError(t, err)
 			inputIter, err := input.Messages()
@@ -104,8 +109,8 @@ func TestIntegration_LastDeliveryIsParkedAndRecorded(t *testing.T) {
 
 			info, err := input.Info(ctx)
 			require.NoError(t, err)
-			t.Logf("consumer after the advisory: delivered %d, ack floor %d, ack pending %d, redelivered %d",
-				info.Delivered.Stream, info.AckFloor.Stream, info.NumAckPending, info.NumRedelivered)
+			t.Logf("consumer after the advisory: delivered %d, ack floor %d, ack pending %d, redelivered %d, pending %d",
+				info.Delivered.Stream, info.AckFloor.Stream, info.NumAckPending, info.NumRedelivered, info.NumPending)
 			// NumRedelivered counts the server's per-sequence delivery counts, which keep the
 			// parked input's entry, so it is logged, not asserted.
 			assert.Zero(t, info.NumAckPending, "the parked input is no longer outstanding")

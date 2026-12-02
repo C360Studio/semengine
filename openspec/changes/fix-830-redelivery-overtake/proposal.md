@@ -17,7 +17,8 @@ never applied: every (predicate, source) set N carried and N+1 did not is lost, 
 - Each lane keeps, per entity, stream and generation, the sequences of inputs it sent back unapplied. Every path that
   sends one back adds to it: the three `Retry` returns of `applyIngest` (guard read, entity write, and the stamp
   failure after the write), an interrupted application, the pool's panic recovery, and a held input. The set never
-  evicts; it holds at most the inputs outstanding on the consumer, which the code states. It is marked
+  evicts. Its memory is the inputs outstanding on the consumer plus any entries whose input never returns (decision
+  3), which have no fixed bound and are cleared only by a restart; the code states this. It is marked
   `// shortcut:` for removal once an input is safe to apply in any order (#856).
 - Before the delivery helper runs, the lane checks the set in memory. An input above the lowest sequence kept is
   held: not applied, negatively acknowledged with a requested delay of the consumer's `AckWait` (30 s by default)

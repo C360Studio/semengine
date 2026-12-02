@@ -19,7 +19,9 @@ Gates per code task: `task verify` on a clean tree.
   are queued on the same lane; N+2 comes back before N+1. After all three are applied, the entity holds all three
   predicates and nothing was counted as a dropped redelivery.
 - [ ] 2.3 The lane keeps the sequences it sent back unapplied, as the modified Requirement states, in a set that never
-  evicts, its bound stated in code, marked `// shortcut:` with its removal condition (#856). Before the delivery
+  evicts, marked `// shortcut:` with its removal condition (#856). Its code comment states its memory: the inputs
+  outstanding on the consumer plus entries whose input never returns, which have no fixed bound and are cleared
+  only by a restart. Before the delivery
   helper, an input above the lowest kept is negatively acknowledged with a requested delay of the consumer's
   `AckWait` through `SettleDeliveryWithRetry` and `DelayedDeliveryRetry`, logged and counted; a sequence leaves on
   apply, redelivery drop, terminate, or a last delivery. One test per path that sends an input back: guard read
@@ -28,7 +30,8 @@ Gates per code task: `task verify` on a clean tree.
   another entity on the same lane that is applied without waiting.
 - [ ] 2.4 The graph-ingest README's guard paragraph and metrics table, and `docs/contract.md`'s file-stream row,
   state the in-process guarantee, the new counter, that a held input can be parked after `MaxDeliver` (3 by default)
-  without failing itself, the never-returning input as a limitation repaired by restart, and the restart limitation.
+  without failing itself, the never-returning input as a limitation repaired by restart (its entry is kept in memory,
+  with no fixed bound, until then), and the restart limitation.
 - [ ] 2.5 The restart limitation is filed as its own defect issue (#856), linked from the pull request body as a
   follow-up and from this change's modified "Recovery on a file stream is redelivery" Requirement before the archive.
 

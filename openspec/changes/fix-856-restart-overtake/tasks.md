@@ -5,7 +5,8 @@ Gates per code task: `task verify` on a clean tree.
 ## 1. Approve
 
 - [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`, with Open Questions 1
-  and 2 of `design.md` answered.
+  and 2 of `design.md` answered; Open Question 1 narrows an owner ruling, so the owner answers it, or a judge only
+  after the owner says a judge may.
   Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Change
@@ -19,8 +20,9 @@ Gates per code task: `task verify` on a clean tree.
 - [ ] 2.3 A covered input is applied late (`keyed_ingest.go:274-289`, `entity_writes.go:179-247`) as the ADDED
   Requirements state; the counter `semengine_graph_ingest_late_inputs_total` is registered on the injected registry.
   A late input checks the entity's presence before hierarchy inference and does not call `recordApplied`. Unit tests,
-  hierarchy inference on: exact redelivery keeps the revision, a late input on a deleted entity is dropped, counted
-  and writes no container, an equal-time set keeps the stored one, the message type is kept.
+  hierarchy inference on and off (a birth is refused whatever the presence read saw): exact redelivery keeps the
+  revision, a late input on a deleted entity is dropped, counted and writes no container, an equal-time set keeps the
+  stored one, the message type is kept.
 - [ ] 2.4 A generated check: any delivery order of generated inputs with distinct times per set leaves the same
   (predicate, source) sets as in-order application; seed and completed checks recorded.
 - [ ] 2.5 Order with #853, as Open Question 2 was answered. Under (a): the PR body adds `Closes #830`, the restart

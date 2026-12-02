@@ -88,6 +88,11 @@ type runState struct {
 	// runs, and again once Stop has joined it.
 	stopFolding context.CancelFunc
 	foldingDone chan struct{}
+	// stopRetrying ends the entity retrier's context, and retryingDone
+	// closes once its Run has returned; both are nil until it runs, and
+	// again once Stop has joined it.
+	stopRetrying context.CancelFunc
+	retryingDone chan struct{}
 	// timer is the cron timer, nil until the live set first has an enabled
 	// cron rule once the rules have started; timerDone closes once every
 	// tick callback it started has returned, nil until Stop first stops it.
@@ -128,6 +133,16 @@ func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor
 // endInput closes inputStopped, once.
 func (r *runState) endInput() {
 	r.stopInput.Do(func() { close(r.inputStopped) })
+}
+
+// inputHasStopped reports whether the processor has stopped taking input.
+func (r *runState) inputHasStopped() bool {
+	select {
+	case <-r.inputStopped:
+		return true
+	default:
+		return false
+	}
 }
 
 // addConsumer records a bound consumer and its input. One bound after the

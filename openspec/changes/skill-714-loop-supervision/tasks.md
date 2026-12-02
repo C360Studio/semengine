@@ -9,12 +9,12 @@ since role contracts change.
 
 ## 2. Change
 
-- [ ] 2.1 Write `.agents/skills/loop-supervision/SKILL.md` and its Claude adapter, and list it in `.agents/README.md`.
+- [x] 2.1 Write `.agents/skills/loop-supervision/SKILL.md` and its Claude adapter, and list it in `.agents/README.md`.
   Each worked example cites a file on `main`; nothing planned is described as present. Check: `TestAgentSetupParity`
   (`task test:unit`) and `task ateam:doctor`.
-- [ ] 2.2 Carry `orchestration-check` as the proposal's decisions say, with its Claude adapter and README entry.
+- [x] 2.2 Carry `orchestration-check` as the proposal's decisions say, with its Claude adapter and README entry.
   Check: as 2.1.
-- [ ] 2.3 The reviewer contract's "Rules and orchestration" section with the six-question line, its "rules carry
+- [x] 2.3 The reviewer contract's "Rules and orchestration" section with the six-question line, its "rules carry
   references" clause, and the developer contract's "Orchestration" section. Check: `task docs:check`.
 
 ## 3. Land

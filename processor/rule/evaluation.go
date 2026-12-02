@@ -9,6 +9,7 @@ import (
 	"time"
 
 	gtypes "github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/lifecycle"
 	"github.com/c360studio/semengine/processor/rule/expression"
 )
@@ -142,6 +143,16 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 		next.LastTransition, next.TransitionAt = string(transitionEntered), ev.now
 	case fireExit:
 		next.LastTransition, next.TransitionAt = string(transitionExited), ev.now
+		next.PendingDeadline = nil
+	}
+	if kind == fireEntry && r.deadline > 0 {
+		// The timer is armed before any entry action runs: a failed arm
+		// leaves nothing done, so the evaluation can be tried again whole.
+		pending := PendingDeadline{EntityRevision: ev.revision, Due: ev.now.Add(r.deadline)}
+		if err := e.armDeadline(ctx, r, ev.key, pending); err != nil {
+			return recorded{}, err
+		}
+		next.PendingDeadline = &pending
 	}
 	if kind == 0 {
 		return recorded{save: &next}, nil
@@ -167,6 +178,25 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 		return recorded{save: &kept, kind: kind, fired: fired}, nil
 	}
 	return recorded{save: &next, kind: kind, fired: fired}, nil
+}
+
+// armDeadline publishes the timer of r's pending deadline for key. A failure
+// is returned classified transient, the store's own class kept when it has
+// one, as a later try can succeed; an executor with no deadline publisher
+// refuses, classified invalid.
+func (e *actionExecutor) armDeadline(ctx context.Context, r *Rule, key string, pending PendingDeadline) error {
+	if e.deps.deadlines == nil {
+		return errs.WrapInvalid(fmt.Errorf("rule %q: entity %s: no deadline publisher to arm the deadline with",
+			r.def.ID, key), "actionExecutor", "armDeadline", "arm deadline")
+	}
+	if err := e.deps.deadlines.arm(ctx, r.def.ID, key, pending); err != nil {
+		err = fmt.Errorf("rule %q: entity %s: arm the deadline: %w", r.def.ID, key, err)
+		if errs.IsInvalid(err) || errs.IsTransient(err) {
+			return err
+		}
+		return errs.WrapTransient(err, "actionExecutor", "armDeadline", "arm deadline")
+	}
+	return nil
 }
 
 // recordSaveBudget bounds the save that follows an evaluation's actions.
@@ -258,7 +288,7 @@ func (r *Rule) transitionFieldValues(entity *gtypes.EntityState) map[string]stri
 		}
 	}
 	capture(r.def.Conditions)
-	for _, list := range [][]loadedAction{r.onEnter, r.onExit, r.whileTrue, r.onRecovery, r.actions} {
+	for _, list := range [][]loadedAction{r.onEnter, r.onExit, r.whileTrue, r.onRecovery, r.actions, r.onDeadline} {
 		for _, a := range list {
 			capture(a.When)
 		}
@@ -273,5 +303,9 @@ func cloneRecord(st MatchState) MatchState {
 	out.FieldValues = maps.Clone(st.FieldValues)
 	out.ActionIterations = maps.Clone(st.ActionIterations)
 	out.ReportedCaps = slices.Clone(st.ReportedCaps)
+	if st.PendingDeadline != nil {
+		pending := *st.PendingDeadline
+		out.PendingDeadline = &pending
+	}
 	return out
 }

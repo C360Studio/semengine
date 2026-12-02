@@ -192,7 +192,7 @@ func copyDefinition(def Definition, source string) (Definition, error) {
 	refuse := func(err error) (Definition, error) {
 		return Definition{}, errs.Classified(errs.ErrorInvalid, fmt.Errorf("rule %q (source %s): %w", def.ID, source, err))
 	}
-	for list, actions := range [][]Action{def.OnEnter, def.OnExit, def.WhileTrue, def.OnRecovery, def.Actions} {
+	for list, actions := range [][]Action{def.OnEnter, def.OnExit, def.WhileTrue, def.OnRecovery, def.Actions, def.OnDeadline} {
 		for position, a := range actions {
 			// An action with no body, or a body that does not decode, is left
 			// to json.Marshal and DecodeDefinition to refuse.
@@ -227,7 +227,7 @@ func cloneDefinition(def Definition) Definition {
 	if def.Metadata != nil {
 		def.Metadata = cloneJSONValue(def.Metadata).(map[string]any)
 	}
-	for _, list := range []*[]Action{&def.OnEnter, &def.OnExit, &def.WhileTrue, &def.OnRecovery, &def.Actions} {
+	for _, list := range []*[]Action{&def.OnEnter, &def.OnExit, &def.WhileTrue, &def.OnRecovery, &def.Actions, &def.OnDeadline} {
 		if *list == nil {
 			continue
 		}

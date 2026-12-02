@@ -73,6 +73,16 @@ type Definition struct {
 	// this field instead of OnEnter, OnExit and WhileTrue because they have
 	// no state transitions: every scheduled tick fires every action here.
 	Actions []Action `json:"actions,omitempty"`
+
+	// Deadline is how long an entity rule's condition must hold for an entity,
+	// from the entry the rule recorded, before OnDeadline runs: a Go duration
+	// from 1s to 720h. It is measured in wall-clock time, and leaving the
+	// condition before it ends cancels it.
+	Deadline string `json:"deadline,omitempty"`
+
+	// OnDeadline runs once when Deadline has passed since the recorded entry
+	// and the entity still matches. A rule has both fields or neither.
+	OnDeadline []Action `json:"on_deadline,omitempty"`
 }
 
 // EntityConfig selects the entities a rule watches.
@@ -122,7 +132,7 @@ func DecodeDefinition(data []byte, source string) (Definition, error) {
 	}
 	// An empty list or metadata object means what an absent one means, and a
 	// stored definition omits both, so both decode to nil.
-	for _, list := range []*[]Action{&def.OnEnter, &def.OnExit, &def.WhileTrue, &def.OnRecovery, &def.Actions} {
+	for _, list := range []*[]Action{&def.OnEnter, &def.OnExit, &def.WhileTrue, &def.OnRecovery, &def.Actions, &def.OnDeadline} {
 		if len(*list) == 0 {
 			*list = nil
 		}

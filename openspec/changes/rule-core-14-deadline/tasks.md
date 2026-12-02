@@ -17,8 +17,9 @@ Gates per code task: `task verify` on a clean tree. Units A and B (task groups 2
   itself (D5); and `on_deadline` with the exit's gates, any action `on_enter` may run (D6, D8)?" (`design.md` D1-D9).
   Check: the ruling's comment URL on PR #828.
   Done: the design judge answered Yes in round 3 at `54787779` (PR #828 comment 7330074675).
-- [ ] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
+- [x] 1.3 Start once 1.1 and 1.2 are done; merge `origin/main` first if it moved (for example #761). Check:
   `git log -1 origin/main`.
+  Done: `origin/main` is still `52985d86`, the branch's base; nothing to merge. #761 is still open.
 
 ## 2. Unit A: definition, load and the record step
 

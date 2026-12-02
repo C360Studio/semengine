@@ -4,9 +4,10 @@
 
 ### Requirement: A pack with an entity input starts its deadline input
 
-`Start` SHALL start the deadline input for each pack with an entity input, whether or not it has deadline rules. It
-SHALL ensure the `RULE_DEADLINES` stream with subjects `rule-deadline.>`, `AllowMsgSchedules`, one message per subject,
-a finite age and size limit, and discard-old.
+At Start, every pack with an entity input SHALL ensure `RULE_DEADLINES` with subjects `rule-deadline.>`, scheduling
+enabled, one message per subject, finite age and byte limits, and discard-old. It SHALL bind its durable consumer with
+explicit acknowledgements, deliver-all and a filter for that pack's due subjects, including when the pack has no
+deadline rules. Each delivery SHALL run on its entity's lane and settle by its JetStream outcome.
 
 #### Scenario: The stream and the consumer
 

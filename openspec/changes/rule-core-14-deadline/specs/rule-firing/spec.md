@@ -17,9 +17,9 @@ No timer SHALL be deleted to cancel a deadline.
 
 ### Requirement: A deadline runs once while the entry still holds
 
-When a timer fires, the processor SHALL run the rule's `on_deadline` list only if the stored record matches and its
-pending deadline matches both the firing's entity revision and its due time. It SHALL then save the record with the
-pending deadline cleared. Every other firing SHALL run nothing and be counted as stale.
+For a firing that passes the rule-processor eligibility and revision checks, the processor SHALL run the selected rule's
+`on_deadline` list and then save the record with its pending deadline cleared. A duplicate delivered after that save
+SHALL settle stale. A delivery waiting for entity catch-up SHALL leave the pending deadline intact.
 
 #### Scenario: The condition holds
 
@@ -50,8 +50,9 @@ pending deadline cleared. Every other firing SHALL run nothing and be counted as
 #### Scenario: Histories against a reference model
 
 - **WHEN** generated histories of writes, recoveries, firings and duplicate firings run
-- **THEN** `on_deadline` runs exactly when the reference model says the firing matches both values of the pending pair
-  and the record matches
+- **THEN** for an eligible rule and successful reads, the observed outcome agrees with the reference model: a missing or
+  nonmatching record or pending-pair mismatch is stale, an otherwise current firing waits while the entity revision is
+  ahead, and a caught-up current firing runs once
 - **AND** the test that verifies this is `TestDeadlineHistories`
 
 ### Requirement: The deadline list has the exit's gates

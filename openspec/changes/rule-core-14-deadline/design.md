@@ -148,10 +148,11 @@ Retention and clocks (judge ruling, PR #828 comment 7329936262):
 
 ## Testing
 
-Generated check: rapid histories of matching and non-matching writes, recoveries, firings and duplicate firings,
-driven through the record step and the firing decision against a reference model of the ruling. A firing runs
-`on_deadline` exactly when it matches both values of the pending pair and the record matches. Named witnesses run
-first, among them the same-due-time re-entry: the prior entry's firing, delivered first, leaves the new entry pending.
+Generated check: rapid histories of matching and non-matching writes, recoveries, firings and duplicate firings, driven
+through the record step and the firing decision against a reference model of the ruling. The model checks stale, waiting
+and fired outcomes separately. A matching pending pair can fire only after the entity path has caught up. Named
+witnesses run first, among them the same-due-time re-entry: the prior entry's firing, delivered first, leaves the new
+entry pending.
 Integration tests run against a real server:
 
 - arm then fire; an injected duplicate is dropped; a failed arm runs no `on_enter`;

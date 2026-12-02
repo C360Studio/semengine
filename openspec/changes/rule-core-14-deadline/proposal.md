@@ -35,7 +35,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - The timer is armed before the entry's `on_enter` actions run. If arming fails, no action runs and nothing is
   saved, and the entity is evaluated again like any other transient failure. Leaving the condition sends nothing (D3).
 - One `RULE_DEADLINES` stream on the server holds the pending timers, with a 31-day age limit, a 1 GiB size limit
-  shared by all packs, and one message per rule and entity. Each pack with an entity input starts its deadline reader
+  shared by all packs, and one message per subject. Each pack with an entity input starts its deadline reader
   at start, even with no deadline rule yet, so a deadline rule added later works. Start checks an existing stream's
   settings and fails, naming the setting, if they conflict (D4).
 - A firing is decided against one rule and runs on its entity's lane. If the entity has moved past the stored record,

@@ -42,5 +42,6 @@ Gates per code task: `task verify` on a clean tree.
   the dropped-for-good case from what is not promised; keep "a deadline added to a rule arms only later entries".
   Check: `task docs:check`.
   Done: section "When a rule becomes live again".
-- [ ] 3.2 Archive the change and sync `rule-processor` in one documents-only commit after the approving review record.
+- [x] 3.2 Archive the change and sync `rule-processor` in one documents-only commit after the approving review record.
   Check: `task spec:check`.
+  Done: archived after the approving record at `b02d323b`.

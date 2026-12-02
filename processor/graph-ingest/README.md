@@ -36,6 +36,20 @@ graph.mutation.> ───────┼─►│ graph-ingest ├──► ENT
   sequence SemStreams wrote, cannot be decoded, so the input is neither applied nor acknowledged: it is delivered
   again, each refusal is counted, and the key is logged once. Deleting the key repairs it, and the next delivery is
   applied as first seen.
+- **An input sent back is not overtaken:** an input sent back without being applied (a failed or interrupted
+  application, a panic, or a hold) holds the later inputs of its entity, stream and generation on its lane until it
+  is applied, dropped as a redelivery, terminated, or sent back on its last delivery. Each held input is sent back
+  with a requested redelivery delay of the consumer's `ack_wait`, logged, and counted in `inputs_held_total`.
+  Without this, a later input would apply first and stamp the applied-sequence record past the earlier one, which
+  would then be dropped as a redelivery. The order and time in which inputs come back are not promised. A held
+  input that reaches its last delivery (`max_deliver`, 3 by default) is parked and recorded in
+  `MAX_DELIVERY_EVENTS` like a failed one, although it never failed itself; an input whose own failure outlasts its
+  deliveries is parked too. The lane keeps this record in memory and never drops an entry, so its memory is the
+  inputs outstanding on the consumer plus any entries whose input never comes back. An input that never comes back
+  (the stream's limits removed it, or its last delivery never reached the process) holds every later input of its
+  entity, each then parked, and its entry stays in memory with no fixed bound, until the process restarts; restarting
+  is the repair. A restart forgets the record, so after one a later input delivered first is applied and the earlier
+  one is dropped as a redelivery.
 
 ## Configuration
 
@@ -178,6 +192,7 @@ runs two on one registry.
 | `semengine_graph_ingest_redeliveries_dropped_total` | counter | |
 | `semengine_graph_ingest_guard_record_refusals_total` | counter | |
 | `semengine_graph_ingest_unguarded_inputs_total` | counter | |
+| `semengine_graph_ingest_inputs_held_total` | counter | |
 | `semengine_graph_ingest_work_interrupted_total` | counter | `cause` |
 | `semengine_graph_ingest_cas_retries_total` | counter | |
 | `semengine_graph_ingest_stale_sets_total` | counter | |

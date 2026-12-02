@@ -23,7 +23,8 @@ import (
 
 // keyedIngestTestMsg is a delivery the unit tests hand processIngest. It records how it was settled
 // and counts the in-progress signals sent for it. Its metadata is a first delivery, as the server
-// reports one; with noMetadata it reports none, a delivery the settlement helper refuses.
+// reports one, or the delivery count in delivered; with noMetadata it reports none, a delivery the
+// settlement helper refuses.
 type keyedIngestTestMsg struct {
 	ack        atomic.Bool
 	nak        atomic.Bool
@@ -32,6 +33,12 @@ type keyedIngestTestMsg struct {
 	// inProgressErr is what InProgress returns.
 	inProgressErr error
 	noMetadata    bool
+	// delivered is the delivery count its metadata reports; zero reports a first delivery.
+	delivered uint64
+	// metadataPanics makes Metadata panic, as a fault in graph-ingest's own handling would.
+	metadataPanics bool
+	// nakDelay is the delay the last NakWithDelay asked for.
+	nakDelay atomic.Int64
 	// onAck, when set, runs as the message is acknowledged, and onInProgress as an
 	// in-progress signal is sent for it.
 	onAck        func()
@@ -41,10 +48,13 @@ type keyedIngestTestMsg struct {
 // entity-id-audit:classify intentional-malformed "bad" line=164 column=61 surface=go-field:EntityState.ID entity_id_invalid:arity malformed keyed-ingest state rejection fixture
 
 func (m *keyedIngestTestMsg) Metadata() (*jetstream.MsgMetadata, error) {
+	if m.metadataPanics {
+		panic("test: reading the delivery's metadata panics")
+	}
 	if m.noMetadata {
 		return nil, nil
 	}
-	return &jetstream.MsgMetadata{NumDelivered: 1}, nil
+	return &jetstream.MsgMetadata{NumDelivered: max(m.delivered, 1)}, nil
 }
 func (*keyedIngestTestMsg) Data() []byte         { return nil }
 func (*keyedIngestTestMsg) Headers() nats.Header { return nil }
@@ -57,9 +67,13 @@ func (m *keyedIngestTestMsg) Ack() error {
 	m.ack.Store(true)
 	return nil
 }
-func (*keyedIngestTestMsg) DoubleAck(context.Context) error    { return nil }
-func (m *keyedIngestTestMsg) Nak() error                       { m.nak.Store(true); return nil }
-func (m *keyedIngestTestMsg) NakWithDelay(time.Duration) error { m.nak.Store(true); return nil }
+func (*keyedIngestTestMsg) DoubleAck(context.Context) error { return nil }
+func (m *keyedIngestTestMsg) Nak() error                    { m.nak.Store(true); return nil }
+func (m *keyedIngestTestMsg) NakWithDelay(delay time.Duration) error {
+	m.nakDelay.Store(int64(delay))
+	m.nak.Store(true)
+	return nil
+}
 func (m *keyedIngestTestMsg) InProgress() error {
 	m.inProgress.Add(1)
 	if m.onInProgress != nil {

@@ -160,6 +160,7 @@ type Component struct {
 	redeliveriesDropped           prometheus.Counter     // SemStreams ADR-072 stale redeliveries dropped by the applied-sequence guard
 	guardRecordRefusals           prometheus.Counter     // inputs refused for an undecodable applied-sequence record
 	unguardedInputs               prometheus.Counter     // inputs applied as first seen with no applied-sequence bucket
+	inputsHeld                    prometheus.Counter     // inputs sent back to wait behind an earlier unapplied input of their entity
 	workInterrupted               *prometheus.CounterVec // inputs whose application was interrupted and left unsettled, by cause
 	casRetries                    prometheus.Counter     // SemStreams ADR-072 entity-merge CAS-conflict retries (contention observability)
 	staleSets                     prometheus.Counter     // stream-lane sets not applied as older

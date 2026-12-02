@@ -150,6 +150,17 @@ func newGuardRecordRefusalsMetric() prometheus.Counter {
 // newUnguardedInputsMetric builds the counter of stream inputs applied as first seen because
 // graph-ingest has no applied-sequence bucket, which only a component built without
 // Start can lack. Each such input counts once and is logged.
+// newInputsHeldMetric builds the counter of stream inputs sent back unapplied because an earlier
+// input of the same entity, stream and generation was sent back unapplied and has not come back.
+func newInputsHeldMetric() prometheus.Counter {
+	return prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "graph_ingest",
+		Name:      "inputs_held_total",
+		Help:      "Stream inputs sent back unapplied, with a requested delay, because an earlier input of the same entity, stream and generation was sent back unapplied and has not come back.",
+	})
+}
+
 func newUnguardedInputsMetric() prometheus.Counter {
 	return prometheus.NewCounter(prometheus.CounterOpts{
 		Namespace: "semengine",
@@ -265,6 +276,7 @@ func (c *Component) registerMetrics(registry *metric.MetricsRegistry) error {
 	c.redeliveriesDropped = newRedeliveriesDroppedMetric()
 	c.guardRecordRefusals = newGuardRecordRefusalsMetric()
 	c.unguardedInputs = newUnguardedInputsMetric()
+	c.inputsHeld = newInputsHeldMetric()
 	c.workInterrupted = newWorkInterruptedMetric()
 	c.casRetries = newCasRetriesMetric()
 	c.staleSets = newStaleSetsMetric()
@@ -316,6 +328,9 @@ func (c *Component) registerMetrics(registry *metric.MetricsRegistry) error {
 		return err
 	}
 	if c.unguardedInputs, err = metric.RegisterOrGet(registry, metricService, "unguarded_inputs_total", c.unguardedInputs); err != nil {
+		return err
+	}
+	if c.inputsHeld, err = metric.RegisterOrGet(registry, metricService, "inputs_held_total", c.inputsHeld); err != nil {
 		return err
 	}
 	if c.workInterrupted, err = metric.RegisterOrGet(registry, metricService, "work_interrupted_total", c.workInterrupted); err != nil {

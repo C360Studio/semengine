@@ -77,7 +77,7 @@ What happens to messages in flight depends on how your input reaches the engine.
 | Input path | After a broker or process restart | Your part |
 | --- | --- | --- |
 | NATS stream in memory | accepted messages that were not yet applied are lost; stored entities survive; the ingest component then reports unhealthy and stays so until its process restarts, unless the consumer is created again under the same name (see the graph-ingest README) | restart the process when `/readyz` fails (`/healthz` only says the listener answers), then re-publish from your source (semsource does this) |
-| NATS stream on disk | unacknowledged messages are delivered again; the final state is the same as if each was applied once | nothing |
+| NATS stream on disk | unacknowledged messages are delivered again, in an order the broker does not promise; a message delivered after a later message for the same entity was applied is dropped as a duplicate, and what it alone carried is lost | if one entity's messages carry different fields, re-send the entity's current state after a restart |
 | request/reply (no stream) | you have the reply, or a *commit unknown* | handle *commit unknown* as above |
 
 If a stream is deleted and recreated, re-sending your current data after the ingest component has started again
@@ -94,6 +94,13 @@ protection uses the generation read before the bind".
   (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The engine records each such
   **parked** message in the `MAX_DELIVERY_EVENTS` stream (kept on disk for 7 days). It reports each one as a record
   and as a metric, so a parked message is visible rather than silently gone.
+- While the ingest component runs, a message that went back to the broker unapplied (a failed or interrupted attempt)
+  is not overtaken: later messages for the same entity from the same stream wait for it, each sent back with a
+  request to deliver it again after the consumer's ack wait, and counted. The order and time in which they return
+  are not promised. A waiting message that reaches its last delivery is parked like a failed one, although it never
+  failed itself. If the message they wait for never comes back (the stream's limits removed it, or its last delivery
+  was lost on the way), every later message for that entity is parked until the ingest component's process restarts.
+  A restart forgets which messages wait, so it does not protect the order across a restart (see the table above).
 
 ### Rules and entity workflows
 

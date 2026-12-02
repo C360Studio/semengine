@@ -20,6 +20,7 @@ entity, stream and generation was applied is dropped as a redelivery. This is a 
 - **WHEN** inputs N and N+1 of entity E, from one stream and generation, are both unacknowledged and not applied when
   graph-ingest stops, and after it starts again N+1 is delivered and applied before N is delivered
 - **THEN** N is acknowledged without being applied and counted as a dropped redelivery
+- **AND** this is a known defect, tracked as #856
 
 ### Requirement: A redelivery within one generation is dropped
 

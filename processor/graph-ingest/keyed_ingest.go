@@ -99,6 +99,18 @@ func (r guardRecord) covers(work ingestWork) bool {
 type laneGuard struct {
 	seq      map[string]guardRecord
 	capacity int
+	// sentBack holds, for each entity, stream and generation, the sequences of the inputs this lane
+	// sent back without applying them; see heldBehind. Unlike seq it never evicts: a sequence
+	// dropped from it would let a later input of its entity apply first and stamp the record past
+	// it, so that when it came back it would be acknowledged as a redelivery without being applied.
+	// Its memory is the inputs outstanding on the consumer, plus the entries of inputs that never
+	// come back to this process (removed by the stream's limits, or parked on a last delivery this
+	// process never received); those have no fixed bound, and only a restart clears them.
+	//
+	// shortcut: kept in memory, so a restart forgets it and a later input can apply first after
+	// one (#856); remove it once an input is safe to apply in any order and the applied-sequence
+	// guard keeps only what nothing else protects.
+	sentBack map[sentBackKey]map[uint64]struct{}
 	// refused holds the keys whose durable record this lane refused as undecodable and logged,
 	// so a redelivery loop logs once per key. A key leaves when its record is next
 	// read absent or decodable, which is the repair. It is bounded like seq: past capacity one
@@ -107,7 +119,74 @@ type laneGuard struct {
 }
 
 func newLaneGuard(capacity int) *laneGuard {
-	return &laneGuard{seq: make(map[string]guardRecord), capacity: capacity, refused: make(map[string]struct{})}
+	return &laneGuard{
+		seq:      make(map[string]guardRecord),
+		capacity: capacity,
+		sentBack: make(map[sentBackKey]map[uint64]struct{}),
+		refused:  make(map[string]struct{}),
+	}
+}
+
+// sentBackKey names the inputs whose sequences one entry of laneGuard.sentBack keeps: those of one
+// entity from one stream generation.
+type sentBackKey struct {
+	guardKey   string
+	generation uint64
+}
+
+func sentBackKeyOf(work ingestWork) sentBackKey {
+	return sentBackKey{guardKey: guardKey(work.entityID, work.stream), generation: work.generation}
+}
+
+// heldBehind reports the lowest sequence of work's entity, stream and generation that this lane
+// sent back unapplied, when it is lower than work's own: work must then wait, or it would apply
+// first and stamp the applied-sequence record past an input that was never applied.
+func (g *laneGuard) heldBehind(work ingestWork) (uint64, bool) {
+	var lowest uint64
+	held := false
+	for seq := range g.sentBack[sentBackKeyOf(work)] {
+		if seq < work.seq && (!held || seq < lowest) {
+			lowest, held = seq, true
+		}
+	}
+	return lowest, held
+}
+
+// recordSentBack records work as sent back without being applied, unless that was its last
+// delivery: the server delivers such an input no more, so it must not hold the inputs behind it.
+func (g *laneGuard) recordSentBack(work ingestWork, lastDelivery bool) {
+	if lastDelivery {
+		g.forgetSentBack(work)
+		return
+	}
+	key := sentBackKeyOf(work)
+	if g.sentBack[key] == nil {
+		g.sentBack[key] = make(map[uint64]struct{})
+	}
+	g.sentBack[key][work.seq] = struct{}{}
+}
+
+// forgetSentBack removes work's sequence once it is settled for good: applied, dropped as a
+// redelivery, terminated, or sent back on its last delivery.
+func (g *laneGuard) forgetSentBack(work ingestWork) {
+	key := sentBackKeyOf(work)
+	delete(g.sentBack[key], work.seq)
+	if len(g.sentBack[key]) == 0 {
+		delete(g.sentBack, key)
+	}
+}
+
+// isLastDelivery reports whether work's delivery is the last its consumer allows. A delivery whose
+// metadata cannot be read is not known to be the last.
+func isLastDelivery(work ingestWork) bool {
+	if work.consumer.MaxDeliver <= 0 {
+		return false
+	}
+	metadata, err := work.msg.Metadata()
+	if err != nil || metadata == nil {
+		return false
+	}
+	return metadata.NumDelivered >= uint64(work.consumer.MaxDeliver)
 }
 
 // markRefused records key as refused and reports whether it was not recorded already.
@@ -208,6 +287,21 @@ func (c *Component) buildIngestPool(poolCtx context.Context) error {
 // heartbeat interval that the input is still in progress, and when it returns,
 // the helper settles the input once, by the decision the application returned.
 func (c *Component) processIngest(ctx context.Context, lane int, work ingestWork) error {
+	guard := c.ingestGuardMem[lane]
+	lastDelivery := false
+	defer func() {
+		// A panic in this function's own code is answered by the pool's OnPanic, which sends the
+		// input back: record it, so the inputs behind it wait.
+		if recovered := recover(); recovered != nil {
+			guard.recordSentBack(work, lastDelivery)
+			panic(recovered)
+		}
+	}()
+	lastDelivery = isLastDelivery(work)
+	if behind, held := guard.heldBehind(work); held {
+		return c.holdInput(guard, work, behind, lastDelivery)
+	}
+
 	// The application holds the input without its message: only the helper settles it.
 	input := work
 	input.msg = nil
@@ -225,6 +319,7 @@ func (c *Component) processIngest(ctx context.Context, lane int, work ingestWork
 		// again.
 		c.logger.Warn("graph-ingest: input not applied, its delivery policy was refused; redelivering",
 			slog.String("entity_id", work.entityID), slog.Any("error", err))
+		guard.recordSentBack(work, lastDelivery)
 		result := natsclient.SettleDelivery(work.msg, natsclient.DeliveryDecisionRetry, err)
 		if result.SettlementMethodFailed() {
 			c.logger.Error("Failed to Nak an input whose delivery policy was refused", slog.Any("error", result.Err()))
@@ -234,11 +329,52 @@ func (c *Component) processIngest(ctx context.Context, lane int, work ingestWork
 	result := natsclient.ConsumeDeliveryWithHeartbeat(ctx, work.msg, policy)
 	if result.OwnerStopRequired() {
 		c.recordInterruptedWork(work, result.Err())
+		guard.recordSentBack(work, lastDelivery)
 		return result.Err()
+	}
+	switch result.Decision() {
+	case natsclient.DeliveryDecisionAck, natsclient.DeliveryDecisionTerminate:
+		guard.forgetSentBack(work)
+	default:
+		guard.recordSentBack(work, lastDelivery)
 	}
 	if result.SettlementMethodFailed() {
 		c.logger.Error("Failed to settle ingest",
 			slog.String("entity_id", work.entityID), slog.Any("error", result.Err()))
+	}
+	return result.Err()
+}
+
+// errInputHeld is the cause an input is sent back with when it waits behind an earlier input of its
+// entity that was sent back unapplied.
+var errInputHeld = errors.New("input held behind an earlier input of its entity that is not yet applied")
+
+// holdInput sends work back unapplied because the input at sequence behind, of the same entity,
+// stream and generation, was sent back unapplied and has not come back: applying work first would
+// stamp the applied-sequence record past it. work is negatively acknowledged with a requested
+// redelivery delay of its consumer's acknowledgement wait, long enough for the input it waits for,
+// which comes back at once or, interrupted, once its own acknowledgement wait runs out. The delay
+// is a request: neither the order inputs come back in nor the time until work is applied is
+// promised. On its last delivery a held input is parked by the server and recorded as a
+// max-deliveries advisory, although it never failed itself. The hold is counted and logged.
+func (c *Component) holdInput(guard *laneGuard, work ingestWork, behind uint64, lastDelivery bool) error {
+	guard.recordSentBack(work, lastDelivery)
+	c.inputsHeld.Inc()
+	c.logger.Warn("graph-ingest: input held behind an earlier input of its entity that is not yet applied; sent back with a delay",
+		slog.String("entity_id", work.entityID),
+		slog.String("stream", work.stream),
+		slog.Uint64("seq", work.seq),
+		slog.Uint64("behind_seq", behind),
+		slog.Bool("last_delivery", lastDelivery))
+	// Start creates every consumer with a positive acknowledgement wait (ingestDeliveryTiming), so
+	// the delay is refused only for an input built some other way; it is then sent back at once.
+	retry, err := natsclient.DelayedDeliveryRetry(work.consumer.AckWait)
+	if err != nil {
+		retry = natsclient.ImmediateDeliveryRetry()
+	}
+	result := natsclient.SettleDeliveryWithRetry(work.msg, retry, natsclient.DeliveryDecisionRetry, errInputHeld)
+	if result.SettlementMethodFailed() {
+		c.logger.Error("Failed to Nak a held input", slog.String("entity_id", work.entityID), slog.Any("error", result.Err()))
 	}
 	return result.Err()
 }

@@ -110,7 +110,7 @@ func callChildren(ctx context.Context, mgr *Manager, opts ChildOptions) (got []C
 // List's slice rule, not from Children: start = max(Offset, 0) capped at
 // len(kept); end = len(kept) when Limit <= 0, else min(start+Limit, len(kept));
 // want kept[start:end], as a non-nil slice. The child reads made stay within
-// ADR-049's bound: Offset + Limit + dropped when Limit > 0, every link when it
+// the bound Children documents: Offset + Limit + dropped when Limit > 0, every link when it
 // is not.
 func TestChildrenPagesKeptChildrenWithinBoundedReads(t *testing.T) {
 	t.Parallel()

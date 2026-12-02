@@ -102,7 +102,7 @@ one, or restart the process.
 
 Component writes (`PutComponentToKV`, `DeleteComponentFromKV`) made after this step and before step 8 land in this
 boot. The component manager reads one snapshot of the effective configuration when step 8 builds it
-(`service/component_manager.go:203-209`), so a write made after step 8 is stored for the next boot only.
+(`NewComponentManager` in `service/component_manager.go`), so a write made after step 8 is stored for the next boot only.
 
 ### 4. Read the effective configuration
 
@@ -128,7 +128,7 @@ Three registrations, all in your `main` and all before step 8:
 
 - Components: build `component.NewRegistry()` and call each component package's `Register`. An enabled component whose
   factory you did not register makes the boot fail, and the error names every such component
-  (`service/component_manager.go:305`).
+  (`initialize` in `service/component_manager.go`).
 - Vocabulary: call `vocabulary.Register` for your own predicates (names and label predicates) before the components
   that read them are built. The text and name indexes read the label predicates once, when each component is
   constructed or started (`graph/entitytext/text.go:38-41`). A predicate registered later is not seen: name lookup and
@@ -198,8 +198,9 @@ Between step 8 and step 10:
   write to the `rules` keys ran while this process was starting, it fails and names two sequence numbers: restart the
   process to take a fresh snapshot (see [config/README.md](../config/README.md#key-families)). A stored rule the
   processor refuses fails it too, naming the rule. A failed `Start` rolls back what it began. After a successful one,
-  call `Stop` if a later boot step fails: `Stop` is what ends its worker. How `main` gets the `*rule.Processor` out of
-  the composition is the program's own concern; SemEngine does not hand one out.
+  call `Stop` if a later boot step fails: `Stop` is what ends its worker. `main` gets the `*rule.Processor` from the
+  composition with `service.ComponentsImplementing[*rule.Processor](manager)` after step 8; it returns each built
+  processor in start order.
 
   Reading the rules directly (`Processor.Rules`, `ApplyRules`) needs no config manager and no step of its own.
 

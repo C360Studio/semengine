@@ -118,6 +118,7 @@ shows how to read it.
 | Deadlines | [docs/deadlines.md](docs/deadlines.md) |
 | Configuration | [docs/configuration.md](docs/configuration.md) |
 | Operations | [docs/operations.md](docs/operations.md) |
+| Moving from SemStreams' rule processor | [MIGRATION.md](MIGRATION.md) |
 
 ## Files
 

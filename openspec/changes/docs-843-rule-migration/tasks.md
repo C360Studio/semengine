@@ -8,9 +8,9 @@ Gates per task: `task docs:check`.
 
 ## 2. Change
 
-- [ ] 2.1 Write `processor/rule/MIGRATION.md`: the rows the approved proposal lists, each with its replacement and a
+- [x] 2.1 Write `processor/rule/MIGRATION.md`: the rows the approved proposal lists, each with its replacement and a
   file and line on `main`, the silent breaks first. Check: `task docs:check`.
-- [ ] 2.2 Link the page from `processor/rule/README.md`. Check: `task docs:check`.
+- [x] 2.2 Link the page from `processor/rule/README.md`. Check: `task docs:check`.
 
 ## 3. Land
 

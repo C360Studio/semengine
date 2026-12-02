@@ -1,0 +1,102 @@
+# Consumer migration: `processor/rule`
+
+For developers of projects that ran SemStreams' rule processor and move to SemEngine's. It lists each change you make
+at your cutover and what replaces the old shape. The port breaks old shapes where that gives a better result. File and
+line references are to this repository. Nothing here was run against your code: it comes from reading the rule
+processor and its docs.
+
+## Changes that start without an error
+
+Read these first. Your configuration loads and the processor starts, but it does something other than what you had.
+Each one has a warning, a metric or both, named in its entry, so you can see it happen; nothing stops the boot.
+
+### Which organisations' entities a rule sees
+
+The configuration key `entity_watch_buckets` limited the entity watch to a key pattern. It is gone: the processor
+refuses it, naming the key (the strict decode at `processor/rule/config.go:111`). Deleting it is not the whole
+change. The entity input now watches every key of `ENTITY_STATES`, and there is no filter for the processor as a
+whole. Each rule's `entity.pattern` is the only thing that decides which entities that rule sees.
+
+An entity ID has six parts, and the first is the organisation. A pattern that starts with `*` matches every
+organisation's entities in the bucket:
+
+```text
+*.*.robotics.*.drone.*        # drones of every organisation
+acme.*.robotics.*.drone.*     # only acme's drones
+```
+
+If your old watch filter kept one organisation out, write that organisation as the first part of every entity rule's
+pattern. Removing the filter and narrowing a pattern are two edits; make both. A rule's pattern does not change what
+is watched, only what that rule evaluates; a write no enabled entity rule matches is passed over
+(`processor/rule/docs/entity-watching.md`).
+
+### The firing cap
+
+Each action may be attempted at most 3 times for one rule and one entity, unless it says otherwise
+(`defaultActionMaxIterations`, `processor/rule/action_id.go:15`). The count never resets: not when the entity leaves
+the rule's condition, not when it enters again, not on restart. Only an edit to the action, or deleting the rule's
+records for that entity, starts a count again.
+
+An action that must keep firing, such as a steering publish that runs on every match, sets `"max_iterations": 0`
+**on the action**:
+
+```json
+"on_enter": [{"type": "publish", "subject": "boids.steer", "max_iterations": 0}]
+```
+
+The rule has a `max_iterations` field too, and it is not a limit: an action's `when` reads it as
+`$state.max_iterations`, and setting it to 0 on the rule leaves every action at the default cap of 3
+(`processor/rule/docs/syntax.md`, the rule fields table).
+
+A skipped action is reported: `semengine_rule_action_capped_total` rises at every skip, a warning is logged at every
+skip naming the rule, the cap key, the entity, the count and the cap, and the first skip adds the statement
+`rule.action.capped` to the entity (`processor/rule/docs/state-tracking.md`, "The firing cap").
+
+### Messages a rule can read, and messages it keeps state for
+
+These are two separate requirements.
+
+- **Readable.** A rule reads a message payload only when the payload type implements `message.RuleReadable`
+  (`message/rule_readable.go:56`), which declares the fields a rule may read. Generic JSON (`core.json.v1`) declares
+  its whole data map. For a payload that declares none, no message rule's conditions hold, every rule counts it in
+  `semengine_rule_unreadable_payloads_total`, and each rule warns once for that payload type.
+- **Keyed.** A message is keyed by the entity it is about only when it is a `core.json.v1` payload whose `entity_id`
+  is a string holding an entity ID (`messageKey`, `processor/rule/message_path.go:70`). A typed payload is never
+  keyed, even when its rule-readable fields include an `entity_id`.
+
+What keying changes, in plain words: a keyed message is evaluated against the record the rule keeps for that entity.
+An unkeyed message is evaluated against a fresh record that is thrown away afterwards. So for an unkeyed message:
+
+- a cooldown never holds, and no firing cap binds, the default cap of 3 included;
+- `fire_every_n_events` above 1 never fires, because each count starts again;
+- a match runs `on_enter` every time and `on_exit` never, because no earlier match is remembered;
+- `$state` reads a fresh record;
+- a `lifecycle_transition`, `lifecycle_complete` or `lifecycle_fail` action is refused when it runs: there is no
+  entity to move.
+
+Each rule logs once, at Warn, that it evaluated an unkeyed message, and `semengine_rule_messages_total` counts every
+message under its `keyed` label.
+
+For now, publish any message whose rules need cooldowns, caps, `$state` or lifecycle actions as `core.json.v1` with a
+string `entity_id`, and keep it there when you register typed payloads for your other messages. A later release keys
+a typed payload that states its own entity, so it gets the same record as generic JSON; until then, converting such a
+message to a typed payload loses its record.
+
+### Metric names
+
+Every rule metric is named `semengine_rule_*` (namespace `semengine`, `processor/rule/metrics.go:74`), where SemStreams
+used the prefix `semstreams_`. Nothing renames the old series: dashboards and alerts on the old names go empty. The
+full list is in `processor/rule/docs/operations.md`.
+
+## Changes the processor refuses
+
+These stop the build, the boot or the rule load with a message naming what to change.
+
+| In SemStreams | In SemEngine |
+| --- | --- |
+| The `publish_agent` action type, deny and approve verdicts and `VerdictAuditor` built in; `ActionTypePublishAgent`, `NewActionExecutorFull` | Not built in. A product adds its own action types as `rule.ActionHandler`s (`processor/rule/action.go:196`), given to `rule.RegisterWith(registry, rule.Extensions{Handlers: ...})` (`processor/rule/register.go:45`); `rule.NewHandlers` (`action.go:236`) builds the same set for a product's own use. A handler denies by returning a `*rule.DenyVerdict` (`processor/rule/deny.go:17`), which the caller finds with `errors.As`. A rule naming a type the set does not hold is refused at load (`processor/rule/load.go:439`). See `processor/rule/docs/actions.md`, "A product's action type" |
+| `svcDeps.LifecycleManager` / `component.Dependencies.LifecycleManager`, `SetLifecycleManager` | `Extensions.LifecycleManager` (`processor/rule/register.go:20`), given to `RegisterWith`. The manager must exist before you register the processor: its rules are checked against it when the processor is built, and a rule with a lifecycle action is refused when there is none |
+| `rule.HotReloadTarget`; runtime-config methods on the processor | `Processor.Rules` and `Processor.ApplyRules` (`processor/rule/apply.go:76,111`) read and replace the live rule set, whole or not at all. To apply rules stored in the configuration bucket, `ConfigManager.Start(ctx, []*rule.Processor{p})` (`processor/rule/config_manager.go:115`) takes exactly one processor. See `processor/rule/docs/examples.md` |
+| `component.Registry.GetFactory` / `RegisterFactory` to reach the processor | `service.ComponentsImplementing[*rule.Processor](manager)` (`service/rule_pack_bind.go:33`) returns the processors the component manager built, after `ConfigureFromServices` |
+| `entity_watch_buckets` | Refused, naming the key; delete it, then check your patterns (above) |
+| A rule file with an unknown key, or with a condition that can never be filled, loads | Refused at load, naming the key, or the condition at `conditions[<i>]` (`processor/rule/definition.go:120`; `processor/rule/docs/syntax.md`). A condition can never be filled when a rule with no pattern reads `$entity.`, or a rule with a pattern reads `$message.` |

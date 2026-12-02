@@ -75,6 +75,38 @@ input differs from in-order application is a declared limitation, not a promise.
   then N is delivered
 - **THEN** N is applied late and P is stored, which in-order application would not have kept; this is declared
 
+### Requirement: Settlement order
+
+graph-ingest SHALL acknowledge an input only after its outcome is committed: for a new input, its effect and its
+applied-sequence record; for a late input, its late write, with no record write; an input equal to the record needs no
+write. It SHALL tell the transport that an input is still in progress while its application outlasts the
+acknowledgement wait; the signal starts when the application starts. An input waiting in its lane for half the
+acknowledgement wait or more MAY be delivered again.
+
+#### Scenario: Durable record fails
+
+- **WHEN** the entity write succeeds and the write of its applied-sequence record fails
+- **THEN** the input is not acknowledged and is delivered again
+
+#### Scenario: Long apply
+
+- **WHEN** an input's application starts before half the consumer's acknowledgement wait has passed since delivery,
+  and takes longer than the consumer's acknowledgement wait
+- **THEN** the input is not delivered again while it is still being applied
+
+#### Scenario: A long wait before the application starts
+
+- **WHEN** an input waits in its lane for half the acknowledgement wait or longer before its application starts, and is
+  delivered again
+- **THEN** the second copy is dropped as a redelivery when the first is still the newest input applied to its entity
+- **AND** when a newer input of the entity was applied in between, the second copy is applied late, adding only what
+  is strictly newer, by statement time, than what is stored
+
+#### Scenario: A late input is acknowledged without a record write
+
+- **WHEN** an input below the applied-sequence record is applied late
+- **THEN** it is acknowledged once its late write commits, and the record stays at the newest applied input
+
 ### Requirement: A recreated or restored stream can be mistaken for a redelivery
 
 Replay protection SHALL NOT be relied on to tell stream generations apart. An input from a stream that was deleted and

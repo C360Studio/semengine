@@ -170,13 +170,14 @@ func startSettlementIngest(ctx context.Context, t *testing.T, client *natsclient
 }
 
 // startSettlementHelper starts the helper name against url, with env added to its environment, and waits until it
-// reports graph-ingest started.
-func startSettlementHelper(ctx context.Context, t *testing.T, url, name string, env ...string) *prochost.Process {
+// reports graph-ingest started, within bound (none when bound is zero; see awaitSettlement).
+func startSettlementHelper(ctx context.Context, t *testing.T, url, name string, bound time.Duration,
+	env ...string) *prochost.Process {
 	t.Helper()
 	ready := filepath.Join(t.TempDir(), "ready")
 	p, err := prochost.Start(t, name, append([]string{helperNATSURL + "=" + url, helperReady + "=" + ready}, env...)...)
 	require.NoError(t, err)
-	awaitSettlement(ctx, t, p, "graph-ingest started in helper "+name, settlementStartBound,
+	awaitSettlement(ctx, t, p, "graph-ingest started in helper "+name, bound,
 		func(context.Context) (bool, error) {
 			_, err := os.Stat(ready)
 			return err == nil, nil
@@ -185,8 +186,9 @@ func startSettlementHelper(ctx context.Context, t *testing.T, url, name string, 
 	return p
 }
 
-// awaitSettlement polls observe within bound until done accepts what it saw. With helper set, it stops at once and
-// fails the test if the helper exits first: a helper that has exited cannot bring the condition about.
+// awaitSettlement polls observe within bound until done accepts what it saw. A zero bound adds no deadline of its own:
+// the wait ends with ctx, so go test -timeout is the only deadline. With helper set, it stops at once and fails the
+// test if the helper exits first: a helper that has exited cannot bring the condition about.
 func awaitSettlement[T any](ctx context.Context, t *testing.T, helper *prochost.Process, what string,
 	bound time.Duration, observe func(context.Context) (T, error), done func(T) bool) T {
 	t.Helper()
@@ -194,8 +196,12 @@ func awaitSettlement[T any](ctx context.Context, t *testing.T, helper *prochost.
 		value  T
 		exited bool
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, bound)
-	defer cancel()
+	waitCtx := ctx
+	if bound > 0 {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, bound)
+		defer cancel()
+	}
 	seen, err := probe.Await(waitCtx, func(ctx context.Context) (observation, error) {
 		if helper != nil && !helper.Alive() {
 			return observation{exited: true}, nil
@@ -293,7 +299,7 @@ func TestIntegration_Settlement_ProcessKilledBetweenApplyAndAck(t *testing.T) {
 	_, err = natsfixture.CreateStream(ctx, js, jetstream.FileStorage, entityStream.name, entityStream.subjects...)
 	require.NoError(t, err)
 
-	first := startSettlementHelper(ctx, t, url, settlementHeld)
+	first := startSettlementHelper(ctx, t, url, settlementHeld, settlementStartBound)
 	entities, err := js.KeyValue(ctx, graph.BucketEntityStates)
 	require.NoError(t, err)
 	guardRecords, err := js.KeyValue(ctx, graph.BucketGraphIngestAppliedSeq)
@@ -323,7 +329,7 @@ func TestIntegration_Settlement_ProcessKilledBetweenApplyAndAck(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, syscall.SIGKILL, status.Signal, "the first helper must have ended by the kill")
 
-	second := startSettlementHelper(ctx, t, url, settlementPlain)
+	second := startSettlementHelper(ctx, t, url, settlementPlain, settlementStartBound)
 	delivery = awaitSettlement(ctx, t, second, "the redelivery's acknowledgement", settlementRedeliveryBound,
 		func(ctx context.Context) (ingestDelivery, error) { return ingestConsumer(ctx, js) },
 		func(d ingestDelivery) bool { return d.AckFloor >= seq && d.AckPending == 0 })
@@ -342,8 +348,8 @@ func TestIntegration_Settlement_ProcessKilledBetweenApplyAndAck(t *testing.T) {
 // after the ack wait, so N+1 applies first and N is applied late: the entity holds both inputs' statements, the
 // applied-sequence record stays at N+1, and the second process counted one late input and no dropped redelivery.
 func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 180*time.Second)
-	defer cancelOperation()
+	// Every wait below ends only with the test's context: go test -timeout is its one deadline.
+	ctx := t.Context()
 	const (
 		entityID = "c360.test.wire.settlement.overtake.001"
 		guardKey = "c360.test.wire.settlement.overtake.001/ENTITY" // entity ID, "/", stream name
@@ -363,7 +369,7 @@ func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T)
 	_, err = natsfixture.CreateStream(ctx, js, jetstream.FileStorage, entityStream.name, entityStream.subjects...)
 	require.NoError(t, err)
 
-	first := startSettlementHelper(ctx, t, url, overtakeHeld)
+	first := startSettlementHelper(ctx, t, url, overtakeHeld, 0)
 	entities, err := js.KeyValue(ctx, graph.BucketEntityStates)
 	require.NoError(t, err)
 	guardRecords, err := js.KeyValue(ctx, graph.BucketGraphIngestAppliedSeq)
@@ -373,7 +379,7 @@ func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T)
 	})
 
 	// The container's birth commits before "entity created" is logged, where the first helper holds N for good.
-	awaitSettlement(ctx, t, first, "the first container's birth", settlementApplyBound,
+	awaitSettlement(ctx, t, first, "the first container's birth", 0,
 		func(ctx context.Context) (jetstream.KeyValueEntry, error) { return entities.Get(ctx, typeContainer) },
 		func(entry jetstream.KeyValueEntry) bool { return entry != nil })
 	_, err = entities.Get(ctx, entityID)
@@ -385,9 +391,7 @@ func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T)
 
 	require.True(t, first.Alive(), "the first helper must still be running when the test kills it")
 	require.NoError(t, first.Kill())
-	waitCtx, cancelWait := context.WithTimeout(ctx, settlementStartBound)
-	status, err := first.Wait(waitCtx)
-	cancelWait()
+	status, err := first.Wait(ctx)
 	require.NoError(t, err)
 	require.Equal(t, syscall.SIGKILL, status.Signal, "the first helper must have ended by the kill")
 
@@ -396,10 +400,10 @@ func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T)
 		Confidence: 1.0,
 	})
 	countersPath := filepath.Join(t.TempDir(), "counters.json")
-	second := startSettlementHelper(ctx, t, url, overtakePlain, helperCounters+"="+countersPath)
+	second := startSettlementHelper(ctx, t, url, overtakePlain, 0, helperCounters+"="+countersPath)
 
 	// N+1 overtakes N: the entity's first write is N+1's. Were N delivered first, this would find N's statement.
-	born := awaitSettlement(ctx, t, second, "the entity's first write", settlementApplyBound,
+	born := awaitSettlement(ctx, t, second, "the entity's first write", 0,
 		func(ctx context.Context) (jetstream.KeyValueEntry, error) { return entities.Get(ctx, entityID) },
 		func(entry jetstream.KeyValueEntry) bool { return entry != nil })
 	var bornState graph.EntityState
@@ -408,7 +412,7 @@ func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T)
 	require.Empty(t, objectsOf(bornState, olderPred),
 		"N must come back after N+1 applied; it came back first, so the overtake did not happen")
 
-	awaitSettlement(ctx, t, second, "N's late application and acknowledgement", settlementRedeliveryBound,
+	awaitSettlement(ctx, t, second, "N's late application and acknowledgement", 0,
 		func(ctx context.Context) (ingestDelivery, error) { return ingestConsumer(ctx, js) },
 		func(d ingestDelivery) bool { return d.AckFloor >= seqN1 && d.AckPending == 0 })
 	final := graphState(ctx, t, entities)[entityID]
@@ -420,10 +424,9 @@ func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T)
 	require.True(t, ok, "the applied-sequence record must decode")
 	require.Equal(t, seqN1, stored.seq, "a late input must not move the applied-sequence record")
 
+	require.True(t, second.Alive(), "the second helper must still be running when the test stops it")
 	require.NoError(t, second.Signal(syscall.SIGTERM))
-	waitCtx, cancelWait = context.WithTimeout(ctx, settlementStartBound)
-	status, err = second.Wait(waitCtx)
-	cancelWait()
+	status, err = second.Wait(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 0, status.Code, "the second helper must write its counters and exit cleanly")
 	data, err := os.ReadFile(countersPath)

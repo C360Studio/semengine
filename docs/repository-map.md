@@ -128,7 +128,7 @@ There is no `/tickets` state and no handoff document; each question has one home
 
 ## Releases and milestones
 
-Milestones gate serial releases: `v0.1.0-alpha.7` (in-flight fusion merged search), `v0.1.0-alpha.8` (hardening,
-consumer boot contract, and Tier-1 qualification), `v0.1.0-alpha.9` (rule core and deadline timers), `v0.1.0-alpha.10`
-(remaining spatial, temporal, maxdelivery and CLI substrate), plus `tier-2` and `backlog`. GitHub is authoritative;
-re-read it before acting.
+Each pre-release tag has its own milestone, sized by the rules in `.agents/protocol.md` ("What gates a release").
+`v0.1.0-alpha.9` (rule core and deadline timers) is tagged. Open: `v0.1.0-alpha.10` (fixes for the defects and stale
+docs the first consumers of alpha.9 meet), `v0.1.0-alpha.11` (remaining spatial, temporal, maxdelivery and CLI
+substrate), plus `tier-2` and `backlog`. GitHub is authoritative; re-read it before acting.

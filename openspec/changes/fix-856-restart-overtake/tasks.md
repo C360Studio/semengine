@@ -15,7 +15,7 @@ Gates per code task: `task verify` on a clean tree.
 - [x] 2.2 Tests first, seen to fail on today's code: the restart test and its in-process twin of `design.md` "Proving
   tests" 1 and 2, beside `TestIntegration_Settlement_ProcessKilledBetweenApplyAndAck`
   (`processor/graph-ingest/settlement_integration_test.go:220`); each asserts `late_inputs_total` rose by one.
-- [ ] 2.3 An input equal to the record is dropped; one below it is applied late (`keyed_ingest.go:274-289`,
+- [x] 2.3 An input equal to the record is dropped; one below it is applied late (`keyed_ingest.go:274-289`,
   `entity_writes.go:179-247`) as the ADDED Requirements state; `semengine_graph_ingest_late_inputs_total` is
   registered on the injected registry. A late input checks the entity's presence before hierarchy inference and does
   not call `recordApplied`. Unit tests, hierarchy inference on and off (a birth is refused whatever the presence read

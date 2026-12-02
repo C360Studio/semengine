@@ -464,26 +464,10 @@ func (c *Component) mergeEntityOnLane(ctx context.Context, entity *graph.EntityS
 	// pre-committed content is contract-valid and identical to what a later
 	// legitimate birth of the same ID would create. References to absent entities
 	// are valid graph facts and remain observable as unresolved references.
-	if err := validateEntityID(entity.ID); err != nil {
+	at, err := c.checkLaneWrite(ctx, entity, importLane)
+	if err != nil {
 		return err
 	}
-	// The write chokepoint's own authority gate (ADR-102): the fact lane has
-	// already run it in prepareFactProjection AND returned, so reaching a
-	// rejection here means a DIRECT caller, which is why the recording is the
-	// direct lane's and cannot double-count the fact lane's.
-	if err := c.authorizeSubject(entity.ID, importLane); err != nil {
-		return c.recordDirectAuthorityRejection(err)
-	}
-	if err := requireOwnStatements(entity.Triples); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return errs.Wrap(err, "Component", "mergeEntityOnLane", "context cancelled")
-	}
-	// Read over the arrival's statements, stamped from the envelope, and any explicit profile
-	// extractEntityFromMessage stamped with this same time: every statement graph-ingest derives
-	// for this write carries it.
-	at := triggeringTime(entity)
 
 	// Hierarchy is added at birth only: the CAS callback's create branch applies the
 	// membership statements, so a merge never appends them again. The read
@@ -497,7 +481,7 @@ func (c *Component) mergeEntityOnLane(ctx context.Context, entity *graph.EntityS
 	var hierarchyTriples []message.Triple
 	readFound := false
 	if c.hierarchyInference != nil {
-		_, err := c.entityBucket.Get(ctx, entity.ID)
+		_, err = c.entityBucket.Get(ctx, entity.ID)
 		switch {
 		case err == nil:
 			// An update: no hierarchy.
@@ -517,7 +501,7 @@ func (c *Component) mergeEntityOnLane(ctx context.Context, entity *graph.EntityS
 		}
 	}
 
-	revision, err := c.replaceEntity(ctx, entity, hierarchyTriples, readFound, at)
+	revision, err := c.replaceEntity(ctx, entity, hierarchyTriples, readFound, false, at)
 	if err != nil {
 		c.lifecycle.CountError()
 		return errs.Wrap(err, "Component", "mergeEntityOnLane", "CAS update")
@@ -536,6 +520,62 @@ func (c *Component) mergeEntityOnLane(ctx context.Context, entity *graph.EntityS
 		slog.String("entity_id", entity.ID),
 		slog.Int("triples_in", len(entity.Triples)))
 
+	return nil
+}
+
+// checkLaneWrite is the stream lane's check of an entity before its first KV read: its ID, the
+// write chokepoint's own authority gate (ADR-102) and the statement-metadata rule. It returns the
+// time every statement graph-ingest derives for the write carries.
+func (c *Component) checkLaneWrite(ctx context.Context, entity *graph.EntityState, importLane bool) (time.Time, error) {
+	if err := validateEntityID(entity.ID); err != nil {
+		return time.Time{}, err
+	}
+	// The fact lane has already run the authority gate in prepareFactProjection AND returned, so
+	// reaching a rejection here means a DIRECT caller, which is why the recording is the direct
+	// lane's and cannot double-count the fact lane's.
+	if err := c.authorizeSubject(entity.ID, importLane); err != nil {
+		return time.Time{}, c.recordDirectAuthorityRejection(err)
+	}
+	if err := requireOwnStatements(entity.Triples); err != nil {
+		return time.Time{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, errs.Wrap(err, "Component", "checkLaneWrite", "context cancelled")
+	}
+	// Read over the arrival's statements, stamped from the envelope, and any explicit profile
+	// extractEntityFromMessage stamped with this same time: every statement graph-ingest derives
+	// for this write carries it.
+	return triggeringTime(entity), nil
+}
+
+// ingestLateEntity applies an input below its entity's applied-sequence record, delivered after a
+// newer input of the entity applied (applyIngest; graph-entity-writes, "A late stream input fills
+// only what newer inputs left"). applyIngest has run prepareFactProjection. It never creates the
+// entity, so it runs no hierarchy inference: the compare-and-set's read is the presence check, and
+// an absent entity returns errLateEntityAbsent with nothing written and no error counted. A present
+// entity is merged as replaceEntity states for a late input.
+func (c *Component) ingestLateEntity(ctx context.Context, entity *graph.EntityState, importLane bool) error {
+	if err := validateTriplePredicates(entity.Triples); err != nil {
+		return err
+	}
+	at, err := c.checkLaneWrite(ctx, entity, importLane)
+	if err != nil {
+		return err
+	}
+	revision, err := c.replaceEntity(ctx, entity, nil, false, true, at)
+	if errors.Is(err, errLateEntityAbsent) {
+		return err
+	}
+	if err != nil {
+		c.lifecycle.CountError()
+		c.logger.Error("Failed to merge entity",
+			slog.String("entity_id", entity.ID),
+			slog.Any("error", err))
+		return errs.Wrap(err, "Component", "ingestLateEntity", "CAS update")
+	}
+	if revision != 0 {
+		c.entitiesUpdated.Inc()
+	}
 	return nil
 }
 

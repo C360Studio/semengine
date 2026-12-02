@@ -358,7 +358,8 @@ func (c *Component) oldestOutstandingAt(outstanding uint64) time.Time {
 
 // recordApplied stamps the JetStream timestamp of a message whose graph write is
 // durable. Called once the write and its guard record are durable, on the applied
-// path only: an input left for redelivery, or a stale redelivery, has applied nothing.
+// path only: an input left for redelivery, or a dropped redelivery, has applied nothing, and an
+// input applied late is older than the newest applied.
 func (c *Component) recordApplied(deliveredAt time.Time) {
 	if deliveredAt.IsZero() {
 		return

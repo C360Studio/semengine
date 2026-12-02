@@ -1,6 +1,7 @@
 # Proposal: fix-832-exhausted-entity-retry
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:b41d0837fcf2
 
 Track: `design`. Changes `rule-processor` only: three Requirements modified, one added. Closes #832.
 

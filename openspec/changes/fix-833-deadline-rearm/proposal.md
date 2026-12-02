@@ -28,8 +28,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - Pending deadlines are recovered rather than only documented as lost: switching a deadline rule back on brings back
   the deadlines of entities that still match (D1).
 - A rule switched back on, or a pack starting, checks that rule's saved records in the background and arms again the
-  timers of those still pending. The rule-set switch itself still does no reading or writing, and nothing else about
-  a reload changes (D2).
+  timers of those still pending. The check changes no saved record and runs no action; the rule-set switch itself
+  still does no reading or writing, and nothing else about a reload changes (D2; judge ruling on PR #852).
 - This check also runs at every start, for every deadline rule, because a rule switched off before a restart and on
   after it lost its timers the same way. A start does one listing and one record read for each record a deadline rule
   has (D3).

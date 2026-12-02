@@ -22,7 +22,7 @@ edit, a removal or a re-add; an action whose cap key changed SHALL start a new c
 When an enabled entity rule with a deadline becomes live, at `Start` or by an apply, the processor SHALL, in the
 background and on each entity's lane, read the rule's records and publish again the timer of each matching record with
 a pending deadline: the record's own revision and due time, scheduled at the due time or one second from now,
-whichever is later. The firing SHALL then be decided as any other.
+whichever is later. The sweep SHALL evaluate no rule and write no record, and SHALL run no action.
 
 #### Scenario: Re-enabled after a dropped firing
 
@@ -46,7 +46,8 @@ whichever is later. The firing SHALL then be decided as any other.
 #### Scenario: A pending timer swept again
 
 - **WHEN** a pack starts while a pending deadline's timer is still in the future
-- **THEN** `on_deadline` runs once, at its due time
+- **THEN** `on_deadline` runs once, at its due time, from the normal firing path, and the record is unchanged until
+  that firing saves it
 - **AND** the test that verifies this is `TestDeadlineSweepPending`
 
 ### Requirement: A failed re-arm is retried, then declared

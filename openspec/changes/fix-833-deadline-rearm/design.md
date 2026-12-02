@@ -50,6 +50,13 @@ undelivered firing there. (b) **Not acknowledging** such firings: they count aga
 acknowledgements (`input.go:20-26`) and would stall every deadline of the pack. (c) **Reading records inside
 `ApplyRules`**: it would make the apply do I/O and block the caller.
 
+The reload requirement is amended for this alone (judge ruling, PR #852 comment 7348136708): an apply writes and
+deletes no record, fires no exits and replays no entities, and reads records only through this sweep, after the switch;
+the synchronous switch stays I/O-free. The sweep only restores the delivery of a pending pair already recorded. It
+evaluates no rule, creates no entry, writes no record, resets no cooldown or firing cap and runs no action; the normal
+firing path decides the firing, runs `on_deadline` and saves the cleared pair, with its stale and catch-up checks
+unchanged.
+
 **D3. The sweep runs at every `Start` too.** A rule disabled before a restart and enabled after it lost its firings
 the same way, and `Start` cannot tell. `startRules` starts a sweep for every enabled deadline rule. *Cost (declared):*
 one key listing per deadline rule and one record read per record it has, per start; records include entities that no
@@ -92,7 +99,5 @@ None. Firings dropped before this change are recovered at the first start after 
 
 ## Open Questions
 
-- **Q1 (owner or judge).** The sweep reads `RULE_STATE` after an apply, which "Saved records outlive a reload" rules
-  out as written. Options: (a) amend it to "An apply SHALL write and delete no record, fire no exits and replay no
-  entities; it reads records only through the deadline re-arm sweep" (recommended); (b) keep it and choose D1's
-  rejected docs-only direction.
+None open. Q1 (may the sweep read records after an apply?) was ruled (a) by the judge on PR #852 (comment
+7348136708) and is folded into D2. D1 and D3-D5 carry recommendations for the proposal ruling.

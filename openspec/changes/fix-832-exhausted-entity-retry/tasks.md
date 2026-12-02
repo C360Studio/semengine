@@ -31,7 +31,9 @@ Gates per code task: `task verify` on a clean tree.
   rules it owed instead of owing every rule, so a rule that attempted its action is not run again for the same
   snapshot. Premise: `entity_input.go:397` waited with every rule owed. Check: `TestRetryReadKeepsOwedRules` fails with
   the old line and passes with the fix (`notes/2.3.md`); `task verify` on a clean tree.
-  Done: see `notes/2.3.md` for the runs and the generated-versus-examples decision.
+  Done: the runs and the generated-versus-examples decision are in `notes/2.3.md`; after merging `origin/main`
+  (`779f1c1a`, no file in common), `task verify` on a clean tree at `e22a3599` passed every step but `ateam:doctor`,
+  again only on the hook-latency ceiling (`107516 us`, load 6.80 on 12 cores), issue #803.
 
 ## 3. Docs and review
 

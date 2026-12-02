@@ -41,6 +41,9 @@ Gates per code task: `task verify` on a clean tree.
   the waiting update, its Health and envelope reading, and the five-second pass. Check: `task docs:check`.
   Done: both docs describe the waiting update, its Health and envelope reading, the five-second pass and the held key;
   `task docs:check` passed.
-- [ ] 3.2 The Codex review approves the head; the record is on PR #851. Check: the record's URL.
-- [ ] 3.3 Archive: `openspec archive fix-832-exhausted-entity-retry` and spec sync, in one commit touching only
+- [x] 3.2 The Codex review approves the head; the record is on PR #851. Check: the record's URL.
+  Done: APPROVE at `c426b7a4` by codex (gpt-6-astra, high), after round 1's REQUEST CHANGES (task 2.3):
+  <https://github.com/C360Studio/semengine/pull/851#issuecomment-7352371033>
+- [x] 3.3 Archive: `openspec archive fix-832-exhausted-entity-retry` and spec sync, in one commit touching only
   documents. Check: `task spec:check`.
+  Done: archived and synced in one documents-only commit; `task spec:check` passed.

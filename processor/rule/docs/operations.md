@@ -211,8 +211,8 @@ Both change only when a new rule set is accepted, so the status answers the same
 Health and data flow are the component shell's. Data flow counts every message the processor reads, and its bytes,
 and every entity it reads; each message or entity update not fully handled counts one error. Health is degraded,
 naming the input, once the processor has stopped taking input (see above), until it is restarted, and, with an entity
-input, while the watch is lost, an entity is damaged or the state of `ENTITY_STATES` cannot be read (see
-[entity-watching.md](entity-watching.md#health)).
+input, while the watch is lost, an entity is damaged, the state of `ENTITY_STATES` cannot be read, or an entity
+update waits after its attempts ran out (see [entity-watching.md](entity-watching.md#health)).
 
 ## Reading a record
 
@@ -269,6 +269,7 @@ where there is one, and the reason.
 | `Start` fails waiting for `ENTITY_STATES` | graph-ingest has not created the bucket. Start graph-ingest first, or raise `startup_attempts` |
 | Health names a damaged entity | Its stored value does not decode, so its rules are skipped. Write a valid value or delete the entity |
 | The `rule.<pack_id>` envelope never reports `bootstrap_complete` | An entity update still holds its turn (an action that does not return), or the processor stopped taking input. Check Health and the Error lines |
+| Health names `unresolved failures: exhausted` | Entity updates wait after a transient failure (a NATS outage, the lifecycle store, the deadline stream) ran out of attempts; they are tried every five seconds. Read the Error lines for the failure and repair it, or restart the pack |
 | The boot stops naming an input port | The port's kind, subject count, name, `ack_policy` or `max_ack_pending` cannot be read from; the message says which. See [configuration.md](configuration.md#inputs) |
 | The boot stops naming the payload registry | The processor has an input and the component was given no payload registry to decode messages |
 | `Start` fails naming a stream | A `jetstream` input's stream did not appear. Create it, or start what creates it first |

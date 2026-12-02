@@ -24,18 +24,59 @@ graph.mutation.> ───────┼─►│ graph-ingest ├──► ENT
 - **Entity writes:** create, merge, reconcile and delete entities.
 - **Triple mutations:** append triples to an entity, and replace one source's triples of named predicates (reconcile).
 - **Hierarchy inference:** optionally creates container entities from the 6-part entity ID structure.
-- **At-least-once delivery:** JetStream consumption with explicit acknowledgment; a redelivery the applied-sequence
-  guard has already seen is dropped and counted. The guard keeps, for each entity and stream, the stream's generation
-  and the last sequence applied from it in `GRAPH_INGEST_APPLIED_SEQ`, as sixteen bytes. The generation is the
-  stream's creation time on the server, which `Start` reads before it binds the stream's consumer; every input that
-  consumer delivers carries it. An input from a generation other than the stored one is not dropped because of the
-  stored sequence. In some cases an input from a stream that was deleted and created again, or restored, still carries
-  the stored generation, and is then dropped and counted as a redelivery when its sequence is not newer; the
-  [`graph-ingest-recovery` spec](../../openspec/specs/graph-ingest-recovery/spec.md) lists those cases under "Replay
-  protection uses the generation read before the bind". A stored value of any other length, including the eight-byte
-  sequence SemStreams wrote, cannot be decoded, so the input is neither applied nor acknowledged: it is delivered
-  again, each refusal is counted, and the key is logged once. Deleting the key repairs it, and the next delivery is
-  applied as first seen.
+- **At-least-once delivery:** JetStream consumption with explicit acknowledgment. For each entity and stream, the
+  applied-sequence record in `GRAPH_INGEST_APPLIED_SEQ` keeps the stream's generation and the sequence of the newest
+  input applied from it, as sixteen bytes, written after the entity write and before the acknowledgment. The
+  generation is the stream's creation time on the server, which `Start` reads before it binds the stream's consumer;
+  every input that consumer delivers carries it. An input from another generation is applied in order, whatever its
+  sequence. An input from the stored generation is judged by its sequence: above the record's, it is applied in order
+  and moves the record; equal to it, it is the newest applied input delivered again, and is acknowledged without
+  reading the entity and counted in `redeliveries_dropped_total`; below it, it is applied late (next section). In some
+  cases an input from a stream that was deleted and created again, or restored, still carries the stored generation,
+  and is then judged by its sequence; the
+  [`graph-ingest-recovery` spec](../../openspec/specs/graph-ingest-recovery/spec.md) lists those cases under "A
+  recreated or restored stream can be mistaken for a redelivery". A stored value of any other length, including the
+  eight-byte sequence SemStreams wrote, cannot be decoded, so the input is neither applied nor acknowledged: it is
+  delivered again, each refusal is counted, and the key is logged once. Deleting the key repairs it, and the next
+  delivery is applied as first seen.
+
+### Inputs applied late
+
+An input below its entity's record arrives after a newer input of the same entity applied. Two things cause it. A
+process that stops while holding an input unacknowledged: the broker delivers that input again only after the ack
+wait, while an input published after the stop comes at once, so the newer one applies first
+(`TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart` shows this on the pinned server; the server does not
+promise an order). And an input that failed and was sent back while a newer one of its entity applied.
+
+Such an input is not dropped, so the statements it carries that no newer input replaced are not lost. It is counted in
+`late_inputs_total` and applied this way:
+
+- Each (predicate, source) set it carries replaces the stored set of the same predicate and source only when its
+  latest statement time is strictly newer. A set at the same time as the stored one leaves the stored set and is not
+  counted; an older one is left out and counted in `stale_sets_total`, as for any input.
+- It never changes the entity's message type or storage reference; those belong to the newest input applied.
+- It never creates the entity or a hierarchy container. If the entity is absent, deleted after the newer input
+  applied, the input is dropped and counted in `redeliveries_dropped_total`.
+- It moves neither the record nor the readiness view's time, so the newest input's redelivery is still dropped.
+
+**For producers: after a restart, statement time decides, not arrival.** In order, an update at the same statement
+time as the stored set replaces it; applied late, it does not. Give each update of a predicate from a source a newer
+statement time than the one before.
+
+Where applying late differs from applying in order, the difference is declared, not fixed:
+
+- **Equal times:** two inputs that set a predicate from a source at the same statement time can end with the older
+  one's statements, if it applied first and the newer one came back late.
+- **A mutation with an older time:** a late input replaces statements a mutation wrote under the same predicate and
+  source when the mutation's statements are older than the input's.
+- **A fact returns:** a statement deleted with its entity, when a newer input created the entity again, or cleared
+  by a reconcile, is stored again when an older input carrying it is applied late.
+- **A storage reference:** when the newer input carried none, the entity keeps its earlier reference, not the late
+  input's.
+- **Birth stamps:** the indexing profile and the hierarchy statements' time come from the first input applied, which
+  may be the newer one; the message type is the newest input's that had no older set.
+- **An unprofiled entity:** a late input none of whose sets applies still stamps the indexing profile, as any message
+  does.
 
 ## Configuration
 
@@ -178,6 +219,7 @@ runs two on one registry.
 | `semengine_graph_ingest_processing_duration_seconds` | histogram | |
 | `semengine_graph_ingest_ingest_lag_seconds` | histogram | |
 | `semengine_graph_ingest_redeliveries_dropped_total` | counter | |
+| `semengine_graph_ingest_late_inputs_total` | counter | |
 | `semengine_graph_ingest_guard_record_refusals_total` | counter | |
 | `semengine_graph_ingest_unguarded_inputs_total` | counter | |
 | `semengine_graph_ingest_work_interrupted_total` | counter | `cause` |

@@ -33,8 +33,8 @@ type exactEntityReader interface {
 	ReadExactEntity(context.Context, string) (*graph.ExactEntity, error)
 }
 
-// Manager is the schema-and-discipline layer over ENTITY_STATES
-// (ADR-049). Workflow types register at startup via Manager.Register;
+// Manager is the schema-and-discipline layer over ENTITY_STATES,
+// with no bucket of its own. Workflow types register at startup via Manager.Register;
 // state changes route through graph-ingest via revision-fenced reconcile;
 // reads project triples into the registered
 // Schema struct.
@@ -291,7 +291,7 @@ func (m *Manager) getWithRevision(ctx context.Context, workflow, entityID string
 	return target, revision, nil
 }
 
-// GetRaw is the debug escape hatch (ADR-049 P1): returns the full
+// GetRaw is the debug escape hatch: returns the full
 // graph.EntityState for the given entityID without projection or
 // workflow-scoping. Operator dashboards use this to render
 // arbitrary triples on a lifecycle entity for debug purposes.
@@ -305,7 +305,7 @@ func (m *Manager) GetRaw(ctx context.Context, entityID string) (*graph.EntitySta
 }
 
 // Create attaches lifecycle to the entity at initial.EntityID() —
-// the "add lifecycle dimension" semantics per ADR-049. The
+// it adds the lifecycle dimension to an entity. The
 // entity MAY already exist with non-lifecycle triples (e.g. a
 // processor stamping `mission.control.command` before any lifecycle action
 // fires); Create coexists with those triples without clobbering.
@@ -391,8 +391,7 @@ func (m *Manager) createWithRegistration(ctx context.Context, reg *registration,
 	//     below: ErrAlreadyExists only when it shows a phase triple)
 	//
 	// Each path writes under its own condition, so two concurrent
-	// Creates cannot both succeed and double-stamp the phase triple
-	// (ADR-049).
+	// Creates cannot both succeed and double-stamp the phase triple.
 	now := time.Now()
 	state, rev, err := m.getEntity(ctx, entityID)
 	switch {
@@ -512,7 +511,8 @@ const updateRetries = 5
 // newPhase. Validates against the registered Transitions table and
 // emits the phase change + audit triples atomically through
 // graph-ingest with CAS-on-condition via ExpectedRevision. On CAS
-// conflict, re-reads + re-validates + re-emits up to updateRetries.
+// conflict, re-reads + re-validates + re-emits up to updateRetries
+// attempts in all.
 func (m *Manager) Transition(ctx context.Context, workflow, entityID, newPhase string, source TransitionSource, note string) error {
 	return m.TransitionWith(ctx, workflow, entityID, newPhase, source, note, nil)
 }
@@ -523,6 +523,11 @@ func (m *Manager) Transition(ctx context.Context, workflow, entityID, newPhase s
 // phase change. The mutator runs AFTER transitions-table validation
 // but BEFORE the phase delta is built; failures from the mutator
 // abort the whole transition.
+//
+// The mutator can run more than once: after a revision conflict the
+// entity is read again and the mutator runs again on the fresh
+// projection. It must only set fields from its inputs, with no side
+// effects.
 //
 // The mutator's mutations are diffed against the projection-extracted
 // values and reconciled alongside the phase change in one selected group.
@@ -659,7 +664,7 @@ func (m *Manager) transitionWithOutcome(
 // whose projected value changed. Skips the phase field (Transition
 // emits it explicitly) and read-only fields (ID, audit, reference).
 //
-// Zero-value semantics (ADR-049): when a predicate is
+// Zero-value semantics: when a predicate is
 // MISSING from the original triples AND the mutator leaves the field
 // at its zero value, no delta is emitted — emitting `field=0` to fill
 // a missing predicate is noise, not a meaningful state change. When
@@ -860,11 +865,11 @@ func (m *Manager) Fail(ctx context.Context, workflow, entityID, reason string) e
 // emits no delete (scopes the reclaim to a known workflow and refuses a delete
 // for a foreign entity).
 //
-// RECLAIM ≠ INDEX GC: Despawn removes the entity from ENTITY_STATES but does
-// NOT clean derived indexes (PREDICATE/NAME/ALIAS/CONTEXT/spatial/embedding) —
-// that is ADR-068 work. Until that clean-up exists, a despawned entity may
-// leave stale index rows. Despawn introduces no new leak (it centralizes the same
-// entity.delete consumers already call); it does not fix the existing one.
+// RECLAIM ≠ INDEX GC: Despawn removes the entity from ENTITY_STATES and
+// returns. It neither cleans derived indexes (PREDICATE/NAME/ALIAS/CONTEXT/
+// spatial/embedding) nor waits for them: each index's owner removes the
+// entity's rows when it sees the deletion (graph-index's follower does so for
+// its indexes), so an index read just after Despawn returns can still find it.
 func (m *Manager) Despawn(ctx context.Context, workflow, entityID string) error {
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {
@@ -904,7 +909,8 @@ func (m *Manager) Despawn(ctx context.Context, workflow, entityID string) error 
 // after a committed transition, so newer state causes revision_mismatch rather
 // than being silently reclaimed.
 //
-// Like Despawn, reclaim is NOT index GC (ADR-068).
+// Like Despawn, reclaim neither cleans derived indexes nor waits for their
+// owners to.
 func (m *Manager) DespawnWith(ctx context.Context, workflow, entityID string, source TransitionSource, note string) error {
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {

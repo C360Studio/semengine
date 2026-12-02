@@ -38,9 +38,10 @@ import (
 //
 //   - create (createEntity): mutation create; in-process create (hierarchy containers).
 //   - replace (replaceEntity): the stream lane. A birth when the key is absent (refused when the
-//     lane's read before the hierarchy inference found the key), else
+//     lane's read before the hierarchy inference found the key, and for a late input), else
 //     graph.ReplaceBySource: each (predicate, source) set the arrival carries replaces the stored
-//     set of the same key, unless it is older, under the KV revision.
+//     set of the same key, unless it is older, or, for a late input, not newer, under the KV
+//     revision.
 //   - conditional replace (reconcileCandidate, then replaceEntityAtRevision): mutation reconcile,
 //     at the caller's expected revision.
 //   - append (appendEntityTriples): mutation append, its one lane; there is no
@@ -153,7 +154,15 @@ func (c *Component) createEntity(ctx context.Context, entityID string, encoded [
 // or the write gate refuses for a statement kept from it (encodeMerge), writes nothing and is
 // recorded at the revision read. It returns the revision it committed, or 0 when it
 // wrote nothing.
-func (c *Component) replaceEntity(ctx context.Context, entity *graph.EntityState, hierarchyTriples []message.Triple, readFound bool, at time.Time) (uint64, error) {
+//
+// With late set, entity is an input below its entity's applied-sequence record, delivered after a
+// newer input applied (graph-entity-writes, "A late stream input fills only what newer inputs
+// left"). It never births: finding the key absent, on any run of the callback, writes nothing and
+// returns errLateEntityAbsent. A set whose latest Timestamp equals the stored set's is left out
+// before the replace and not counted: the stored set may be the newer input's, and the times
+// cannot tell. A late input never sets the message type or storage reference, which belong to the
+// newest input applied.
+func (c *Component) replaceEntity(ctx context.Context, entity *graph.EntityState, hierarchyTriples []message.Triple, readFound, late bool, at time.Time) (uint64, error) {
 	// stale is the last attempt's sets not applied as older: the one that committed or declined.
 	// It is assigned on each run of the callback, never accumulated, so a lost compare-and-set
 	// does not count its sets twice.
@@ -177,6 +186,9 @@ func (c *Component) replaceEntity(ctx context.Context, entity *graph.EntityState
 		// Apply hierarchy triples (deterministic-per-ID so safe to apply once on create),
 		// then store each statement once.
 		if read == 0 {
+			if late {
+				return nil, errLateEntityAbsent
+			}
 			if readFound {
 				// Not retried by the bucket (a callback error ends the call): the redelivery's
 				// read runs the inference before the birth.
@@ -230,17 +242,20 @@ func (c *Component) replaceEntity(ctx context.Context, entity *graph.EntityState
 		// ReplaceBySource returns a new slice whenever newer is non-empty, and existing's own
 		// otherwise, so reconcileIndexingProfile's in-place filter below never writes into the
 		// arrival's statements.
+		if late {
+			newer = withoutEqualTimeSets(existing.Triples, newer)
+		}
 		replaced := graph.ReplaceBySource(existing.Triples, newer)
 		stale = replaced.Stale
 		// No set applies: the arrival's only statements were the profile, dropped above, or every
-		// set is older. It changes nothing on a profiled entity, so the write is declined
-		// (graph-entity-writes spec, "Every set is older"). A rewrite would bump the revision and re-fire the
+		// set is older (for a late input, not newer). It changes nothing on a profiled entity, so
+		// the write is declined (graph-entity-writes spec, "Every set is older"). A rewrite would bump the revision and re-fire the
 		// ENTITY_STATES watchers for nothing. Each older set is still counted below.
 		if profiled && (len(newer) == 0 || everySetStale(newer, stale)) {
 			return nil, natsclient.ErrKVSkipWrite
 		}
 		existing.Triples = replaced.Triples
-		if len(stale) == 0 {
+		if len(stale) == 0 && !late {
 			existing.MessageType = entity.MessageType
 			if entity.StorageRef != nil {
 				existing.StorageRef = entity.StorageRef
@@ -258,6 +273,10 @@ func (c *Component) replaceEntity(ctx context.Context, entity *graph.EntityState
 		}
 		return data, nil
 	})
+	if errors.Is(err, errLateEntityAbsent) {
+		// Nothing was written and the read was clean: no bookkeeping is owed.
+		return 0, errLateEntityAbsent
+	}
 	if err != nil {
 		c.writeFailed(ctx, entity.ID)
 		return revision, err
@@ -279,6 +298,37 @@ func (c *Component) replaceEntity(ctx context.Context, entity *graph.EntityState
 	}
 	c.committed(ctx, entity.ID, revision)
 	return revision, nil
+}
+
+// errLateEntityAbsent is replaceEntity's answer to a late input whose entity is absent: the
+// entity was deleted after a newer input applied, and a late input never creates it. The stream
+// lane drops the input and counts it as a dropped redelivery.
+var errLateEntityAbsent = errors.New("entity absent; an input older than the newest applied does not create it")
+
+// withoutEqualTimeSets is arrival without each (subject, predicate, source) set whose latest
+// Timestamp equals the latest Timestamp of stored's set of the same key, in arrival order.
+func withoutEqualTimeSets(stored, arrival []message.Triple) []message.Triple {
+	type key struct{ subject, predicate, source string }
+	latest := func(statements []message.Triple) map[key]time.Time {
+		at := make(map[key]time.Time)
+		for _, t := range statements {
+			k := key{t.Subject, t.Predicate, t.Source}
+			if cur, ok := at[k]; !ok || t.Timestamp.After(cur) {
+				at[k] = t.Timestamp
+			}
+		}
+		return at
+	}
+	storedLatest, arrivalLatest := latest(stored), latest(arrival)
+	kept := make([]message.Triple, 0, len(arrival))
+	for _, t := range arrival {
+		k := key{t.Subject, t.Predicate, t.Source}
+		if at, ok := storedLatest[k]; ok && at.Equal(arrivalLatest[k]) {
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return kept
 }
 
 // everySetStale reports whether arrival carries at least one statement and each belongs to a

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// droneTransitions is the worked-example table from ADR-047 / doc.go.
+// droneTransitions is the worked-example table from doc.go.
 // Reused across tests so a single canonical fixture validates the
 // surface; if the example diverges from what code accepts the test
 // suite catches it.
@@ -23,7 +23,7 @@ var droneTransitions = Transitions{
 
 func TestTransitions_Validate_AcceptsCanonicalExample(t *testing.T) {
 	if err := droneTransitions.Validate(); err != nil {
-		t.Fatalf("ADR-047 worked example must validate, got %v", err)
+		t.Fatalf("doc.go worked example must validate, got %v", err)
 	}
 }
 

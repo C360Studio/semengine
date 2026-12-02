@@ -151,44 +151,44 @@ func TestGuardKey(t *testing.T) {
 		guardKey("c360.ops.robotics.gcs.drone.001", "SENSOR"))
 }
 
-// --- ingestGuardStale: in-memory tier + nil-durable (no NATS) ---
+// --- ingestGuardJudge: in-memory tier + nil-durable (no NATS) ---
 
-func TestIngestGuardStale_MemoryTierAndFirstSeen(t *testing.T) {
+func TestIngestGuardJudge_MemoryTierAndFirstSeen(t *testing.T) {
 	c := createTestComponent(t) // no durable tier in this unit test: ingestGuardBucket is nil
 	c.ingestGuardMem = []*laneGuard{newLaneGuard(16)}
 	ctx := context.Background()
 	work := ingestWork{entityID: "c360.a.b.c.d.001", stream: "SENSOR", seq: 5}
 
-	// First-seen (tier-1 miss + nil durable) → not stale.
-	stale, err := c.ingestGuardStale(ctx, 0, work)
+	// First-seen (tier-1 miss + nil durable) → new.
+	verdict, err := c.ingestGuardJudge(ctx, 0, work)
 	require.NoError(t, err)
-	assert.False(t, stale, "an unseen (entity,stream) is not stale")
+	assert.Equal(t, inputNew, verdict, "an unseen (entity,stream) is new")
 
 	// Stamp the in-memory tier at seq 5, then re-check.
 	c.ingestGuardMem[0].set(guardKey(work.entityID, work.stream), guardRecord{seq: 5})
 
 	older := work
 	older.seq = 3
-	stale, err = c.ingestGuardStale(ctx, 0, older)
+	verdict, err = c.ingestGuardJudge(ctx, 0, older)
 	require.NoError(t, err)
-	assert.True(t, stale, "a lower sequence than last-applied is a stale redelivery")
+	assert.Equal(t, inputLate, verdict, "a lower sequence than last-applied is applied late")
 
 	same := work
 	same.seq = 5
-	stale, err = c.ingestGuardStale(ctx, 0, same)
+	verdict, err = c.ingestGuardJudge(ctx, 0, same)
 	require.NoError(t, err)
-	assert.True(t, stale, "an equal sequence (redelivery of the applied message) is stale")
+	assert.Equal(t, inputApplied, verdict, "an equal sequence is the applied input delivered again")
 
 	newer := work
 	newer.seq = 6
-	stale, err = c.ingestGuardStale(ctx, 0, newer)
+	verdict, err = c.ingestGuardJudge(ctx, 0, newer)
 	require.NoError(t, err)
-	assert.False(t, stale, "a higher sequence is a fresh update, not stale")
+	assert.Equal(t, inputNew, verdict, "a higher sequence is a fresh update")
 }
 
 // A different stream for the same entity must NOT be judged against another
 // stream's sequence (independent per-stream sequence spaces).
-func TestIngestGuardStale_PerStreamIndependence(t *testing.T) {
+func TestIngestGuardJudge_PerStreamIndependence(t *testing.T) {
 	c := createTestComponent(t)
 	c.ingestGuardMem = []*laneGuard{newLaneGuard(16)}
 	ctx := context.Background()
@@ -197,11 +197,11 @@ func TestIngestGuardStale_PerStreamIndependence(t *testing.T) {
 	// Stream A applied a high sequence.
 	c.ingestGuardMem[0].set(guardKey(entity, "STREAM_A"), guardRecord{seq: 1000})
 
-	// A low sequence from stream B is a DIFFERENT key → not stale.
+	// A low sequence from stream B is a DIFFERENT key → new.
 	fromB := ingestWork{entityID: entity, stream: "STREAM_B", seq: 5}
-	stale, err := c.ingestGuardStale(ctx, 0, fromB)
+	verdict, err := c.ingestGuardJudge(ctx, 0, fromB)
 	require.NoError(t, err)
-	assert.False(t, stale, "a low seq from stream B is not silenced by stream A's high seq")
+	assert.Equal(t, inputNew, verdict, "a low seq from stream B is not judged by stream A's high seq")
 }
 
 func TestProcessIngest_InvalidGraphableTerminatesBeforeGuardIO(t *testing.T) {
@@ -427,7 +427,7 @@ func settledAs(msg *keyedIngestTestMsg) string {
 // TestProcessIngest_DecisionsSettleAsBefore holds graph-ingest-recovery, "Settlement order": an
 // input's application returns a decision, and the delivery helper settles it once, each branch as
 // processIngest decides it. An applied input has aged the readiness view by the time it is
-// acknowledged; a stale redelivery, and an input left for redelivery, do not age it. The branches
+// acknowledged; a dropped redelivery, and an input left for redelivery, do not age it. The branches
 // that terminate, and resident poison, are held by the tests above.
 func TestProcessIngest_DecisionsSettleAsBefore(t *testing.T) {
 	const entityID = "acme.ops.test.system.widget.decision"
@@ -442,7 +442,7 @@ func TestProcessIngest_DecisionsSettleAsBefore(t *testing.T) {
 	}{
 		{name: "applied", want: "ack", aged: true},
 		{
-			name: "stale redelivery",
+			name: "redelivery of the applied input",
 			arrange: func(c *Component, _, _ *mockKVBucket) {
 				c.ingestGuardMem[0].set(guardKey(entityID, "ENTITY"), guardRecord{seq: 2})
 			},
@@ -512,7 +512,7 @@ func TestProcessIngest_DecisionsSettleAsBefore(t *testing.T) {
 				t.Errorf("readiness view aged from %v by an input that was not applied, want no age", aged)
 			}
 			if got := testutil.ToFloat64(c.redeliveriesDropped) - droppedBefore; got != tt.dropped {
-				t.Errorf("stale redeliveries dropped = %v, want %v", got, tt.dropped)
+				t.Errorf("redeliveries dropped = %v, want %v", got, tt.dropped)
 			}
 		})
 	}

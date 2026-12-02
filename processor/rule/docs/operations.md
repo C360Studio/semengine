@@ -134,8 +134,10 @@ global registry. With no registry it registers nothing, and the collectors still
 | `semengine_rule_cron_next_tick_timestamp_seconds` | gauge | `pack_id`, `rule_id` | A running cron rule's next scheduled tick, in Unix seconds; removed by `Stop` |
 | `semengine_rule_deadlines_total` | counter | `pack_id`, `status` | Deadline timers by what became of them: `armed`, `fired`, `stale` and `waiting`; see [deadlines.md](deadlines.md#metrics) |
 
-Two processors on one registry share the collectors: each pack's series is told apart by `pack_id`. The action
-counters belong to the action executor, which `Start` builds on the same registry.
+Two processors on one registry share the collectors. Each pack's series is told apart by `pack_id` on every collector
+that carries it. Three do not: `semengine_rule_action_capped_total`, `semengine_rule_action_failures_total` and
+`semengine_rule_events_published_total` add up every pack on the registry, so a series with the same labels counts
+across packs. The action counters belong to the action executor, which `Start` builds on the same registry.
 
 The two `events_published_total` series exist from the start, so a scrape reads 0 rather than no answer.
 

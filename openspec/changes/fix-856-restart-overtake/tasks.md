@@ -12,7 +12,7 @@ Gates per code task: `task verify` on a clean tree.
 - [x] 2.1 Probe at the pinned nats.go v1.55.0 with nats-server v2.15.3 and the pinned image: after the consuming
   process goes away holding input 1 unsettled, input 2, which it never received, is delivered first. Recorded in
   `notes/probe.md`; the last-delivery probe is carried in `notes/park-probe.md`.
-- [ ] 2.2 Tests first, seen to fail on today's code: the restart test and its in-process twin of `design.md` "Proving
+- [x] 2.2 Tests first, seen to fail on today's code: the restart test and its in-process twin of `design.md` "Proving
   tests" 1 and 2, beside `TestIntegration_Settlement_ProcessKilledBetweenApplyAndAck`
   (`processor/graph-ingest/settlement_integration_test.go:220`); each asserts `late_inputs_total` rose by one.
 - [ ] 2.3 An input equal to the record is dropped; one below it is applied late (`keyed_ingest.go:274-289`,

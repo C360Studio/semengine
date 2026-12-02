@@ -1,6 +1,7 @@
 # Proposal: fix-842-consumer-docs
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:e4fae3a5e5ef
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the change corrects
 documents and doc comments that are stale or false at `v0.1.0-alpha.9`. Closes #842.

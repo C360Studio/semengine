@@ -253,6 +253,15 @@ func (cm *Manager) bucket() (jetstream.KeyValue, error) {
 	return cm.kv, nil
 }
 
+// Started reports whether a Start has succeeded. It stays true after Stop, and is
+// false before Start and after a Start that refused. Until a Start succeeds, the
+// configuration GetConfig returns holds the declared platform.id rather than the
+// identity Start establishes, so nothing should stamp authority from it.
+func (cm *Manager) Started() bool {
+	_, err := cm.bucket()
+	return err == nil
+}
+
 // GetConfig returns the current configuration
 func (cm *Manager) GetConfig() *SafeConfig {
 	return cm.config

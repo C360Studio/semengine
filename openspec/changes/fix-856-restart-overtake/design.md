@@ -105,11 +105,12 @@ is run again.
 
 ## Open Questions
 
-1. D1-A narrows an owner ruling (#98) for late inputs. Accept it (A), keep the ruling and pay a rewrite per exact
-   redelivery (B), or per-set stamps (C)? Recommended: A. Because it narrows an owner ruling, whether a judge may rule
-   this under hold-my-beer is the owner's call.
-2. What happens to #853's wait? (a) Recommended: **#853 stops before its code and this change closes #830 too**;
-   apply-late fixes the in-process case the same way, with no parked inputs and no unbounded set. (b) #853 lands as
-   judged; this change removes the wait in a second pull request. (c) Keep the wait. (a) changes another lane's plan
-   and the milestone order: the coordinator's and the owner's (or a judge's) call.
-3. Accept the declared limits in Risks? Recommended: yes.
+1. D1-A narrows an owner ruling (#98) for late inputs. **Answered by the owner** (2026-12-02, relayed on PR #857
+   comment 7350049275): "Accept narrowing for late inputs (recommended)". A late input's equal-time set keeps the
+   stored one; the ruling stands for every other input.
+2. What happens to #853's wait? (a) #853 stops before its code and this change closes #830 too; (b) #853 lands as
+   judged and this change removes the wait; (c) keep the wait. **Answered by the owner, conditionally** (same
+   comment): "(a) after a Fable read of #857 (recommended)". If the Fable read backs applying late inputs, (a) holds:
+   this pull request also closes #830 and takes #853's still-valid pieces (the restart and contract docs, and any
+   probe evidence it needs); if not, #853 resumes as judged and this change follows (b) or (c) at the judge's ruling.
+3. Accept the declared limits in Risks? Recommended: yes. Open: for the Fable read, then the proposal judge.

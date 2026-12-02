@@ -37,16 +37,15 @@ Approving accepts the recommended option of each decision unless you name anothe
   (predicate, source) set with the stream position that wrote it, which is exact for equal times but adds stored
   state that every write and read carries.
 - **This narrows your ruling that equal statement times apply in arrival order (#98)**, for late inputs only: a late
-  input's equal-time set keeps the stored one, so an exact redelivery writes nothing. Keeping the ruling whole instead
-  rewrites the entity on every exact redelivery, waking every follower. Whether a judge may rule this is yours.
+  input's equal-time set keeps the stored one, so an exact redelivery writes nothing. Answered by you: accepted.
 - **Declared limits instead of more machinery** (`design.md` "Risks"): ties among older inputs, a later mutation with
   an older time, a fact deleted and its entity re-created before the older input returns, birth-time stamps that
   follow the first input applied.
 - **A new count for inputs applied late** (recommended), with the dropped-redelivery count kept for inputs still
   dropped, over counting late inputs as dropped redeliveries, which they no longer are.
-- **The wait #853 adds becomes removable**: once this change lands, a failed input that returns after a newer one is
-  applied late, so the wait no longer prevents a loss. Whether it is removed in this change, later, or never built is
-  Open Question 2 of `design.md`.
+- **The wait #853 adds becomes removable**: a failed input that returns after a newer one is applied late, so the
+  wait no longer prevents a loss. Answered by you: if a Fable read of this change backs applying late, #853 stops
+  before its code and this change closes #830 too (Open Question 2 of `design.md`).
 
 ## Impact
 

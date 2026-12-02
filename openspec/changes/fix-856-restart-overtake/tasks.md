@@ -4,9 +4,9 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 1. Approve
 
-- [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`, with Open Questions 1
-  and 2 of `design.md` answered; Open Question 1 narrows an owner ruling, so the owner answers it, or a judge only
-  after the owner says a judge may.
+- [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`, after the Fable read
+  of this change, which decides Open Question 2 as the owner answered it and reads Open Question 3 (Open Question 1
+  answered by the owner).
   Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Change
@@ -26,7 +26,8 @@ Gates per code task: `task verify` on a clean tree.
 - [ ] 2.4 A generated check: any delivery order of generated inputs with distinct times per set leaves the same
   (predicate, source) sets as in-order application; seed and completed checks recorded.
 - [ ] 2.5 Order with #853, as Open Question 2 was answered. Under (a): the PR body adds `Closes #830`, the restart
-  test's in-process twin (a retryable failure of N while N+1 applies) is added to 2.2, and this change's deltas stay
+  test's in-process twin (a retryable failure of N while N+1 applies) is added to 2.2, #853's still-valid restart and
+  contract docs and any probe evidence it needs are carried here, and this change's deltas stay
   against today's Requirements. Under (b) or (c): this branch merges `origin/main` after #853 merges, the deltas are
   rewritten against #853's archived Requirements, and under (b) the wait is removed with its tests adjusted.
 - [ ] 2.6 The graph-ingest README's guard paragraph and metrics table, and `docs/contract.md`'s disk-stream row, state

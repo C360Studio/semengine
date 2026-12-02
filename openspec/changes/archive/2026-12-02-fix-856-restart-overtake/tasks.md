@@ -30,4 +30,4 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 3. Land
 
-- [ ] 3.1 Archive the change as the PR's last content commit. Check: `task spec:check`.
+- [x] 3.1 Archive the change as the PR's last content commit. Check: `task spec:check`.

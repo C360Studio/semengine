@@ -954,7 +954,7 @@ func (r *runState) stuck() []string {
 	if r == nil {
 		return nil
 	}
-	states := []string{r.haltReason()}
+	states := []string{r.haltReason(), r.sweepStuck()}
 	if r.entity != nil {
 		states = append(states, r.entity.follower.Stuck()...)
 	}

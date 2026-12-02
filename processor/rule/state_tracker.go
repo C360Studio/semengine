@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/c360studio/semengine/natsclient"
@@ -152,6 +153,33 @@ func (st *StateTracker) stateKey(ruleID, entityKey string) (string, error) {
 		return "", fmt.Errorf("rule state key %q: %w", key, err)
 	}
 	return key, nil
+}
+
+// ruleKeys returns the entity keys of ruleID's records, refusing a pack or
+// rule ID that is not one literal key token. A failed listing is classified
+// transient unless the store classified it.
+func (st *StateTracker) ruleKeys(ctx context.Context, ruleID string) ([]string, error) {
+	if err := st.checkPack(); err != nil {
+		return nil, errs.WrapInvalid(err, "StateTracker", "ruleKeys", "pack ID")
+	}
+	if err := natsclient.ValidateKVLiteralToken(ruleID); err != nil {
+		return nil, errs.WrapInvalid(fmt.Errorf("rule state rule ID %q: %w", ruleID, err), "StateTracker",
+			"ruleKeys", "rule ID")
+	}
+	prefix := st.packID + "." + ruleID + "."
+	keys, err := st.kv.KeysByFilter(ctx, prefix+">")
+	if err != nil {
+		err = fmt.Errorf("list rule state for rule %s: %w", ruleID, err)
+		if errs.IsInvalid(err) || errs.IsTransient(err) {
+			return nil, err
+		}
+		return nil, errs.WrapTransient(err, "StateTracker", "ruleKeys", "list keys")
+	}
+	entities := make([]string, 0, len(keys))
+	for _, key := range keys {
+		entities = append(entities, strings.TrimPrefix(key, prefix))
+	}
+	return entities, nil
 }
 
 // Get reads the record for ruleID and entityKey, or returns ErrStateNotFound.

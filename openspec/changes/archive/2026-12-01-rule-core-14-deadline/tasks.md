@@ -60,6 +60,9 @@ Gates per code task: `task verify` on a clean tree. Units A and B (task groups 2
   Check: `task docs:check`.
   Done: `docs/deadlines.md` added; syntax, state tracking, entity watching, operations, `doc.go` and README updated;
   `task docs:check` passed.
-- [ ] 4.2 The Codex review approves the head; the record is on PR #828. Check: the record's URL.
-- [ ] 4.3 Archive: `openspec archive rule-core-14-deadline` and spec sync, in one commit touching only documents.
+- [x] 4.2 The Codex review approves the head; the record is on PR #828. Check: the record's URL.
+  Done: APPROVE at `c54bc75e`, covering both units:
+  <https://github.com/C360Studio/semengine/pull/828#issuecomment-7332772470>
+- [x] 4.3 Archive: `openspec archive rule-core-14-deadline` and spec sync, in one commit touching only documents.
   Check: `task spec:check`.
+  Done: archived and synced in one documents-only commit; `task spec:check` passed.

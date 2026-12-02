@@ -24,7 +24,7 @@ Gates per code task: `task verify` on a clean tree.
 - [x] 2.4 A generated check through the lane and the real record: generated inputs with distinct times per set,
   delivered in a generated order with repeated deliveries, leave the same (predicate, source) sets as in-order
   application; seed and completed checks recorded.
-- [ ] 2.5 The graph-ingest README's guard paragraph and metrics table, and `docs/contract.md`'s disk-stream row, state
+- [x] 2.5 The graph-ingest README's guard paragraph and metrics table, and `docs/contract.md`'s disk-stream row, state
   late application, the new counter and the declared limits in `design.md` "Risks"; the README tells producers that
   after a restart statement time decides, not arrival, so each update needs a newer time.
 

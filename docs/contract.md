@@ -77,8 +77,15 @@ What happens to messages in flight depends on how your input reaches the engine.
 | Input path | After a broker or process restart | Your part |
 | --- | --- | --- |
 | NATS stream in memory | accepted messages that were not yet applied are lost; stored entities survive; the ingest component then reports unhealthy and stays so until its process restarts, unless the consumer is created again under the same name (see the graph-ingest README) | restart the process when `/readyz` fails (`/healthz` only says the listener answers), then re-publish from your source (semsource does this) |
-| NATS stream on disk | unacknowledged messages are delivered again; the final state is the same as if each was applied once | nothing |
+| NATS stream on disk | unacknowledged messages are delivered again, sometimes after newer messages of the same entity; each is applied once, and one applied late adds only what is newer, by statement time, than what is stored | nothing |
 | request/reply (no stream) | you have the reply, or a *commit unknown* | handle *commit unknown* as above |
+
+On a disk stream, statement time decides after a restart, not arrival: give each update of a predicate from a source a
+newer statement time than the one before. A message applied late differs from in-order application in a few declared
+cases: two updates at the same statement time can end with the older one's statements; a statement deleted with its
+entity or cleared by a reconcile can return; a mutation's statements older than the message's are replaced; the
+entity keeps its earlier storage reference when the newer message carried none. The
+[graph-ingest README](../processor/graph-ingest/README.md#inputs-applied-late) lists them all.
 
 If a stream is deleted and recreated, re-sending your current data after the ingest component has started again
 applies it; sequence numbers the old stream already used do not cause it to be skipped. There are a few exceptions:

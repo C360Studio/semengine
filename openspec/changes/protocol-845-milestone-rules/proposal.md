@@ -1,6 +1,6 @@
 # Proposal: protocol-845-milestone-rules
 
-Approved-by:
+Approved-by: owner, 2026-12-02 in Enjoy, proposal at `68fe3a22` approved as proposed; recorded on #845 (comment 7346557697)
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the change is the
 shared protocol's text on what gates a release, one rule row, and one paragraph of the repository map. Closes #845.

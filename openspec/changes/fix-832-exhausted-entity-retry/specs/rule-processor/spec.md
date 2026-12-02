@@ -2,37 +2,23 @@
 
 ## ADDED Requirements
 
-### Requirement: An update whose retries ran out waits and is evaluated again
+### Requirement: An update whose retries ran out waits
 
-An entity update whose read, rule evaluation or record cleanup failed after its last try SHALL NOT be completed. It
-SHALL wait and be evaluated again every five seconds, only its failed rules or every rule after a failed read, until it
-completes, a later entry of its key completes, or input stops; a later entry of a key whose delete waits SHALL wait
-behind it. While any update waits, the pack SHALL report each as an
-unresolved `exhausted` failure to the follower.
+An entity update whose read, rule evaluation or record cleanup failed after its last try SHALL NOT be completed: it
+SHALL wait, and the pack SHALL report each waiting key as an unresolved `exhausted` failure to the follower. A later
+entry of the key SHALL end a waiting put; a later entry of a key whose delete waits SHALL wait behind that delete.
 
 #### Scenario: A read that fails through an outage
 
 - **WHEN** every read of an entity fails until the failure clears, with no new write of the entity
-- **THEN** while it fails Health is degraded naming one unresolved failure and the revision is not indexed; once it
-  clears the rule's `on_enter` runs once, the revision is indexed and Health is healthy
+- **THEN** while it fails Health and the envelope are degraded with one unresolved failure and the revision is not
+  indexed; once it clears the rule's `on_enter` runs once, the revision is indexed and both are healthy
 - **AND** the test that verifies this is `TestExhaustedReadEvaluatedAgain`
-
-#### Scenario: One rule of a bootstrap update runs out
-
-- **WHEN** two rules hold saved matches at bootstrap and the second's lifecycle lookup fails until the failure clears
-- **THEN** each rule's recovery list runs exactly once
-- **AND** the test that verifies this is `TestExhaustedRuleEvaluatedAgain`
-
-#### Scenario: A delete runs out
-
-- **WHEN** a saved match's entity is deleted and its rule's lifecycle lookup fails until the failure clears
-- **THEN** `on_exit` runs once afterwards and no record of the pack remains for the entity
-- **AND** the test that verifies this is `TestExhaustedDeleteEvaluatedAgain`
 
 #### Scenario: A later write ends the wait
 
 - **WHEN** an update waits and a later write of the same entity is evaluated
-- **THEN** the waiting update is not evaluated again and Health is healthy
+- **THEN** the waiting update runs nothing more and Health and the envelope are healthy
 - **AND** the test that verifies this is `TestLaterWriteEndsTheWait`
 
 #### Scenario: A recreate behind a waiting delete
@@ -40,9 +26,70 @@ unresolved `exhausted` failure to the follower.
 - **WHEN** a saved match's entity is deleted while its rule's lifecycle lookup fails, and is then recreated
 - **THEN** the recreated entity enters only after the failure clears, once the delete's `on_exit` ran and its records
   were removed
-- **AND** the test that verifies this is `TestRecreateWaitsForWaitingDelete`
+- **AND** the tests that verify this are `TestExhaustedDeleteEvaluatedAgain` and `TestCleanupOnlyRetry`
+
+### Requirement: Waiting updates get a retry every five seconds
+
+Every five seconds the processor SHALL submit each waiting update to its key's lane, waiting for the lane's capacity,
+so a busy lane delays the retry. A retry SHALL run nothing when its update was completed or superseded after it was
+queued; one that fails again SHALL wait for a later pass. No retry SHALL start once input has stopped, and `Stop` SHALL
+return only after the retry driver has.
+
+#### Scenario: A busy lane, a later write, then a stop
+
+- **WHEN** a retry is queued behind a held lane, a later write of its entity arrives, and `Stop` begins
+- **THEN** the queued retry runs nothing, no action runs twice, `Stop` returns, and the next start evaluates what was
+  left once
+- **AND** the test that verifies this is `TestRetryBehindBusyLaneAndStop`
+
+### Requirement: A retry repeats only what is owed
+
+A retry SHALL evaluate only the rules whose evaluation ran out, or every rule after a failed read of the entity. A
+delete whose exits ran and whose record cleanup failed SHALL retry only the cleanup and SHALL evaluate no rule again.
+
+#### Scenario: One rule of a bootstrap update runs out
+
+- **WHEN** two rules hold saved matches at bootstrap and the second's lifecycle lookup fails until the failure clears
+- **THEN** each rule's recovery list runs exactly once, and `bootstrap_complete` is reported only after
+- **AND** the test that verifies this is `TestExhaustedRuleEvaluatedAgain`
+
+#### Scenario: A cleanup-only retry
+
+- **WHEN** a deleted entity's exits ran and saved, its record cleanup fails, the entity is recreated, and the cleanup
+  later succeeds
+- **THEN** no exit runs twice, the recreated entity enters once after the cleanup, and its new record survives
+- **AND** the test that verifies this is `TestCleanupOnlyRetry`
 
 ## MODIFIED Requirements
+
+### Requirement: Bootstrap recovery follows its key
+
+The processor SHALL hold to this: A pending bootstrap recovery follows the key, per rule, to the first evaluable value
+of the same incarnation, or ends at its tombstone. A rule whose recovery ran out keeps owing it on the key's later
+values; a rule whose recovery ran SHALL NOT run it again. Keep that replay work outstanding until every owed recovery
+ran or ended.
+
+#### Scenario: A superseded replay put
+
+- **WHEN** a replayed put is superseded by a newer read before its recovery runs
+- **THEN** the recovery runs on the first evaluable value of the same incarnation, or ends at its tombstone, and
+  bootstrap completion waits for it
+- **AND** the test that verifies this is `TestPutDeleteRecreateOrder`
+
+#### Scenario: A later write while a recovery is owed
+
+- **WHEN** at bootstrap one rule's recovery runs and another's runs out, and a still-matching write arrives before the
+  failure clears
+- **THEN** once it clears the second rule's recovery runs once in place of its `while_true`, the first rule's
+  recovery does not run again, and `bootstrap_complete` is reported only after
+- **AND** the test that verifies this is `TestOwedRecoveryFollowsLaterWrite`
+
+#### Scenario: A tombstone while a recovery is owed
+
+- **WHEN** at bootstrap a rule's recovery runs out and the entity is then deleted
+- **THEN** the rule's `on_exit` runs once, its recovery never runs, no record remains, and `bootstrap_complete` is
+  reported
+- **AND** the test that verifies this is `TestOwedRecoveryEndsAtTombstone`
 
 ### Requirement: Every entity entry is completed once
 

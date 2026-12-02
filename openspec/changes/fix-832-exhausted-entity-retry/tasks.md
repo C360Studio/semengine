@@ -10,15 +10,17 @@ Gates per code task: `task verify` on a clean tree.
 
 ## 2. Tests and implementation
 
-- [ ] 2.1 Tests first, each seen to fail on the base: `TestExhaustedReadEvaluatedAgain`,
-  `TestExhaustedRuleEvaluatedAgain`, `TestExhaustedDeleteEvaluatedAgain`, `TestLaterWriteEndsTheWait`,
-  `TestRecreateWaitsForWaitingDelete`; the waiting
-  outcome in `TestFailedReadKeepsDamage` and `TestDeadlineArmFailure`. Premises: `entity_input.go:316-381` (where an
-  update is completed after its tries ran out), `evaluation.go:93-96` (a saved revision is not evaluated again).
-  Check: each failed against the base (`notes/2.1.md`), then passes.
-- [ ] 2.2 The waiting map, the retry coalescer started in `follow` and joined in `stopEntityInput`, the waiting count
-  reported to the follower, the narrowed retry job, and the delete-cleanup wait (`design.md` D1-D6). Check: 2.1 passes;
-  `task verify` on a clean tree.
+- [ ] 2.1 Tests first, each seen to fail on the base, each reading Health and the envelope with actions and records:
+  `TestExhaustedReadEvaluatedAgain`, `TestExhaustedRuleEvaluatedAgain`, `TestOwedRecoveryFollowsLaterWrite`,
+  `TestOwedRecoveryEndsAtTombstone`, `TestExhaustedDeleteEvaluatedAgain`, `TestCleanupOnlyRetry` (its fault injection
+  probed first), `TestLaterWriteEndsTheWait`, `TestRetryBehindBusyLaneAndStop`; the waiting outcome in
+  `TestFailedReadKeepsDamage` and `TestDeadlineArmFailure`. Premises: `entity_input.go:316-381` (where an update is
+  completed after its tries ran out), `entity_input.go:80-85` (recovery owed per key), `evaluation.go:92-96` (a saved
+  revision is not evaluated again, except a recovery). Check: each failed against the base (`notes/2.1.md`), then
+  passes.
+- [ ] 2.2 The waiting map with evaluation owed or cleanup owed and a sequence number, recovery owed per rule, the
+  retry coalescer started in `follow` and joined in `stopEntityInput`, the waiting count reported to the follower, the
+  held entry behind a waiting delete (`design.md` D1-D6). Check: 2.1 passes; `task verify` on a clean tree.
 
 ## 3. Docs and review
 

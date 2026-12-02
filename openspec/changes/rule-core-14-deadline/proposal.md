@@ -7,7 +7,7 @@ Closes #703. Addresses #9.
 
 ## Why
 
-A rule can react when an entity enters or leaves a condition, but it cannot react when an entity stays in one. semteams
+A rule can run `while_true` on a later matching evaluation. It has no wall-clock trigger for a held condition. semteams
 leaves a run parked in `awaiting_approval` forever when nobody answers a clarification. Its rules README defers the
 timeout to the engine, and its issue 298 rules out writing its own ticker. semboids counts a "lingered" grace period by
 hand. The owner ruled that deadlines use NATS one-shot scheduled messages, and that a firing is re-checked against the
@@ -17,8 +17,7 @@ stored state, never cancelled by deleting a timer (#703, 2026-11-21 ruling; comm
 
 An entity rule may carry `deadline: "10m"` and an `on_deadline` action list. When the rule records an entity's entry,
 the processor publishes one scheduled message, naming the entry, that falls due at the entry time plus the deadline.
-Leaving the condition, or entering again, makes the pending message stale without deleting it. When the message
-arrives, the processor runs `on_deadline` once if the stored record still holds that entry and has not already fired.
+Leaving or re-entering makes the old message stale. A current firing runs the list after entity evaluation catches up.
 The stream, its consumer and one pending-deadline value in the stored record are the only new state.
 
 ## Decisions you are making by approving
@@ -28,10 +27,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - A judge rules on the design before any code, as allowed by the owner's 2026-11-29 ruling.
 - Only entity rules can carry a deadline. A deadline runs from 1 second to 30 days, needs an `on_deadline` list, and
   is refused with a cooldown or an every-N count, because both of those can leave an entry unrecorded (D1).
-- The record stores one pending deadline: the entity revision that entered and the exact due time, both also
-  carried by the timer. An entry sets it, and leaving the condition clears it. Running `on_deadline` also clears it,
-  so a second copy of the same firing is dropped. A firing must match both values, so two entries that happen to
-  share a due time cannot be confused (D2).
+- The record and timer carry the entering entity revision and exact due time. A firing must match both, so an old
+  firing cannot act on a later entry with the same due time. Entry sets the pair and exit clears it (D2).
 - The timer is armed before the entry's `on_enter` actions run. If arming fails, no action runs and nothing is
   saved, and the entity is evaluated again like any other transient failure. Leaving the condition sends nothing (D3).
 - One `RULE_DEADLINES` stream on the server holds the pending timers, with a 31-day age limit, a 1 GiB size limit
@@ -43,8 +40,8 @@ Approving accepts the recommended option of each decision unless you name anothe
   It is dropped as stale if the rule, the entity or the record has gone, or if the pending deadline differs (D5).
 - A restart keeps a pending deadline while its timer is still in the stream. Nothing is promised once the age or size
   limit has removed it, and no timing is promised across differing clocks (Risks).
-- `on_deadline` gets no cooldown and no every-N count, but each action's cap and `when` still apply. The firing
-  saves its record behind a revision check and is settled like a message (D6).
+- Each action's cap and `when` apply without cooldown or every-N. After the actions, a revision-checked save clears
+  the pair. Later duplicates are stale. A crash before the save can repeat action effects on redelivery (D6).
 - After a hot reload, a firing is checked against the live rules. Changing a deadline's length leaves pending timers
   at their old due time, and adding a deadline to a rule does not arm entities that already match (D7).
 - `on_deadline` may run any action that `on_enter` may. The engine never re-runs work on a timer by itself, which

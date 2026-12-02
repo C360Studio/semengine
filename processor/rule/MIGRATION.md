@@ -25,8 +25,10 @@ organisation's entities in the bucket:
 acme.*.robotics.*.drone.*     # only acme's drones
 ```
 
-If your old watch filter kept one organisation out, write that organisation as the first part of every entity rule's
-pattern. Removing the filter and narrowing a pattern are two edits; make both. A rule's pattern does not change what
+If your old watch filter limited the input to one organisation, write the organisation it allowed as the first part
+of every entity rule's pattern: a filter that let only `acme` through becomes `acme.*.robotics.*.drone.*`, never
+`*.*.robotics.*.drone.*`. A pattern selects; it cannot leave one organisation out and keep the rest. Removing the
+filter and narrowing a pattern are two edits; make both. A rule's pattern does not change what
 is watched, only what that rule evaluates; a write no enabled entity rule matches is passed over
 (`processor/rule/docs/entity-watching.md`).
 
@@ -34,14 +36,18 @@ is watched, only what that rule evaluates; a write no enabled entity rule matche
 
 Each action may be attempted at most 3 times for one rule and one entity, unless it says otherwise
 (`defaultActionMaxIterations`, `processor/rule/action_id.go:15`). The count never resets: not when the entity leaves
-the rule's condition, not when it enters again, not on restart. Only an edit to the action, or deleting the rule's
-records for that entity, starts a count again.
+the rule's condition, not when it enters again, not on restart. The count is kept under the action's cap key, and only
+a new cap key, or deleting the rule's records for that entity, starts it again. An action with an `id` uses that `id`
+as its cap key, so editing its body keeps its count; an action without one is keyed by a hash of the rule ID, the type
+and the whole body, so any edit to it starts a fresh count (`capKey`, `processor/rule/action_id.go:27`).
 
 An action that must keep firing, such as a steering publish that runs on every match, sets `"max_iterations": 0`
-**on the action**:
+**on the action**. For an entity that keeps matching, the first match runs `on_enter` and each later one runs
+`while_true`, so an action meant for every match goes in both lists, each without a cap:
 
 ```json
-"on_enter": [{"type": "publish", "subject": "boids.steer", "max_iterations": 0}]
+"on_enter":   [{"type": "publish", "subject": "boids.steer", "max_iterations": 0}],
+"while_true": [{"type": "publish", "subject": "boids.steer", "max_iterations": 0}]
 ```
 
 The rule has a `max_iterations` field too, and it is not a limit: an action's `when` reads it as

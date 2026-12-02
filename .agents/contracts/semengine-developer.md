@@ -339,6 +339,20 @@ to register every OpenAPI `SchemaRef` type is the first bullet below.
   both errors and keeps what is left for a later `Stop`, proven by the component's own test (`lifecycle-suite` spec,
   "Failed start whose own cleanup fails"; `TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop`).
 
+### Orchestration
+
+Carried with the rule processor from SemStreams' developer contract at the pin (§ Orchestration). Review only.
+
+- There is no separate workflow engine. Rules start work, components do it, and `pkg/lifecycle` keeps the declared
+  phase of a named entity; each piece of state has one owner
+  ([orchestration-check](../skills/orchestration-check/SKILL.md)).
+- Rules carry references, never bulky content. A judgement about content belongs in a component that writes a
+  structured result.
+- Give an action a rule can fire again and again a firing cap and say what happens when it trips; check a new
+  substitution namespace against the existing `$` token patterns; check reference tokens against the production
+  stamper. Work that repeats or retries until a goal answers the six questions of
+  [loop-supervision](../skills/loop-supervision/SKILL.md).
+
 ## Test and operational fidelity
 
 The reasoning behind these rules, and the mutation procedure step by step, is in `docs/testing.md`.

@@ -20,8 +20,9 @@ owner's ruling of 2026-12-02 on #845; these are the choices the ruling leaves op
 - **Who may add to an open release milestone.** Recommended: the owner, or a judge in hold-my-beer mode, as the
   coordinator contract already says for any question of milestone scope. Other option: the claiming developer.
 - **`AGENTS.md` gets one row and loses a clause.** The file is 48 bytes under its 24,000-byte limit. Recommended:
-  shorten its "Milestones" line under "Where state lives", which describes the closed setup and slice milestones, to
-  make room. Other option: no row, protocol text only.
+  shorten its "Milestones" line under "Where state lives", which describes the closed setup and slice milestones, and
+  drop "(under 24,000 bytes)" from its first paragraph, which the size rule's own row already states. Other option:
+  no row, protocol text only.
 
 ## Why
 
@@ -34,8 +35,8 @@ with 33; 18 were created after the tag before it, and 3 were harness upgrades. T
 - `.agents/protocol.md`, "What gates a release": one milestone per pre-release tag, and the four rules: one
   consumer-visible capability, scope fixed when it opens, no harness upgrades, a whole-repository review at each tag.
   The sentence about setup and slice milestones, all closed, goes.
-- `AGENTS.md` and `.agents/rules-index.md`: one `review` row in "Workflow, review, and merge gates"; the "Milestones"
-  line under "Where state lives" is shortened.
+- `AGENTS.md` and `.agents/rules-index.md`: one `review` row in "Workflow, review, and merge gates"; in `AGENTS.md`
+  the "Milestones" line under "Where state lives" is shortened and the size clause leaves the first paragraph.
 - `docs/repository-map.md`, "Releases and milestones": the open milestones as they are now.
 
 ## Impact

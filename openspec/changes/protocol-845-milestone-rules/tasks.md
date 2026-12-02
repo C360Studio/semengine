@@ -9,10 +9,10 @@ Gates per task: `task docs:check`, `task ateam:doctor` and `task spec:check`; th
 
 ## 2. Change
 
-- [ ] 2.1 Rewrite "What gates a release" in `.agents/protocol.md` with the four rules. Check: `task docs:check`.
-- [ ] 2.2 Add the row to `AGENTS.md` and `.agents/rules-index.md` and shorten the "Milestones" line. Check:
+- [x] 2.1 Rewrite "What gates a release" in `.agents/protocol.md` with the four rules. Check: `task docs:check`.
+- [x] 2.2 Add the row to `AGENTS.md` and `.agents/rules-index.md` and shorten the "Milestones" line. Check:
   `task ateam:doctor` (size limit, row parity).
-- [ ] 2.3 Bring "Releases and milestones" in `docs/repository-map.md` up to date. Check: `task docs:check`.
+- [x] 2.3 Bring "Releases and milestones" in `docs/repository-map.md` up to date. Check: `task docs:check`.
 
 ## 3. Land
 

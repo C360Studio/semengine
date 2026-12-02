@@ -256,10 +256,14 @@ func (m *ConfigManager) bound(ctx context.Context, method string) (*Processor, e
 }
 
 // SaveRule stores def under `rules.<id>`. It refuses a nil ctx, a call before
-// Start, an id other than def.ID, and a rule the processor's Load refuses with
-// its handler set, naming the rule, before writing anything. Success means
-// stored; the processor's switch follows through the watch, and a candidate
-// it refuses as a whole is logged.
+// Start, an id other than def.ID, and a rule the processor's set check
+// refuses (its Load with the handler set, an enabled rule no input feeds, a
+// projection obligation the bindings do not cover), naming the rule, before
+// writing anything. The rule is checked alone: every condition of the set
+// check is a condition on one rule, so a rule that passes alone passes in any
+// stored set, and a broken stored rule never blocks saving another. Success
+// means stored; the processor's switch follows through the watch, and a
+// candidate it refuses as a whole is logged.
 func (m *ConfigManager) SaveRule(ctx context.Context, id string, def Definition) error {
 	p, err := m.bound(ctx, "SaveRule")
 	if err != nil {
@@ -274,7 +278,7 @@ func (m *ConfigManager) SaveRule(ctx context.Context, id string, def Definition)
 	if err != nil {
 		return errs.WrapInvalid(err, configManagerName, "SaveRule", "check the rule")
 	}
-	if _, err := Load(copied, source, p.handlers); err != nil {
+	if _, err := p.checkSet([]sourcedDefinition{{def: copied, source: source}}); err != nil {
 		return errs.WrapInvalid(err, configManagerName, "SaveRule", "check the rule")
 	}
 	data, err := json.Marshal(copied)

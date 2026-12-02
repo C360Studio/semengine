@@ -353,7 +353,7 @@ Ports, the entity watch, `enable_graph_integration`, `pack_id` and the projectio
 - **What is refused beyond that.** An enabled entity rule when the processor has no entity input; an enabled message
   rule when it has no message input; and a `reconcile_predicates` action the pack's projection contracts, fixed at
   construction, do not cover. Contracts are not derived again, and removing the last rule that used one does not
-  remove it., and an action built as a Go literal instead of by decoding JSON.
+  remove it. An action built as a Go literal instead of by decoding JSON is refused too.
 - **Work in flight keeps its rules.** A message's evaluation, an entity update and a cron tick each take the live set
   once, when the processor accepts them, and finish with it. A change never makes one delivery run actions from two
   sets, and it does not wait for work in progress.
@@ -383,6 +383,9 @@ Ports, the entity watch, `enable_graph_integration`, `pack_id` and the projectio
   only when a set is accepted.
 - A set the `ConfigManager` refuses is logged at Error, naming the cause and the stored rule at fault, and the last
   accepted set stays active. The next stored change tries the whole current set again.
+- `SaveRule` refuses, before writing, a rule this check would refuse on its own: one `Load` refuses, an enabled rule
+  no input feeds, or a `reconcile_predicates` action the projection contracts do not cover. It checks the rule alone,
+  so another stored rule that is already broken does not block the save.
 - `SaveRule` returning nil says the rule is stored, not that the processor now runs it. The metric, the log or
   `Rules` tell the outcome. There is no per-change receipt.
 

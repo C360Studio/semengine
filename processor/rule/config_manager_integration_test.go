@@ -293,6 +293,25 @@ func TestSaveRuleChecksTheDefinition(t *testing.T) {
 	require.ErrorIs(t, err, errs.ErrKeyNotFound)
 }
 
+// Requirement: rule-config/"Writes validate the submitted rule", scenario "A
+// rule no input of the pack feeds". A rule Load accepts but the set check
+// refuses would fail the next Start once stored, so SaveRule refuses it,
+// naming the rule, and the bucket stays without it.
+func TestSaveRuleRefusesARuleNoInputFeeds(t *testing.T) {
+	rig := newRig(t)
+	p := rig.build(t, testPackID, []map[string]any{streamPort("in", "rule.input.a", nil)}, nil, scriptRule("a", "a", ""))
+	m := newRuleConfig(t, rig.client)
+	require.NoError(t, m.Start(t.Context(), []*Processor{p}))
+	applied, refused := reloads(p, reloadApplied), reloads(p, reloadRefused)
+
+	err := m.SaveRule(t.Context(), "e", decoded(t, entityRule("e", true))[0])
+	requireRefusal(t, err, `rule "e"`, "no entity input feeds it")
+	_, err = m.KeyFamily().Get(t.Context(), "e")
+	require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "a refused rule is not written")
+	assert.Equal(t, applied, reloads(p, reloadApplied), "a refused save counts no activation")
+	assert.Equal(t, refused, reloads(p, reloadRefused), "a refused save counts no activation")
+}
+
 // configOwner is a rule config manager bound to p, nil for a selection Start
 // refuses, for the lifecycle suite.
 type configOwner struct {

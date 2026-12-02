@@ -152,7 +152,9 @@ component is refused at construction.
 ## Dependencies
 
 - **Upstream:** none; graph-ingest is the entry point.
-- **Downstream:** components that watch `ENTITY_STATES`. None is ported to SemEngine yet.
+- **Downstream:** components that watch `ENTITY_STATES`: graph-index, graph-lexical, graph-embedding and
+  graph-clustering, which build their indexes from it; the rule processor, for a pack with an entity input; and the
+  websocket output, whose default input is a watch of it.
 
 ## Metrics
 

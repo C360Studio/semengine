@@ -10,8 +10,8 @@
 // zero-value discard policy, neither of which anyone chose.
 //
 // It follows the prefix refusal that already came to this seam, and for the same
-// reason: the seam is reachable from operator configuration — processor/gated-dag
-// exposes its dispatch stream as config JSON — so a guard that lived only in
+// reason: the seam is reachable from operator configuration — a component may
+// take a stream's name from its config JSON — so a guard that lived only in
 // `config` would leave the operator-reachable path open.
 //
 // # What this seam can and cannot require

@@ -13,8 +13,9 @@ There are two ways to change the set:
 - **Stored:** a `rule.ConfigManager` keeps rules in the configuration bucket under `rules.<id>` and applies them to the
   processor as they change. A restart applies the stored rules again.
 
-The snippets assume `p` is that `*rule.Processor`. How a program reaches the instance its component registry built is
-up to its composition; the component manager does not hand it out.
+The snippets assume `p` is that `*rule.Processor`. A program reaches the instance its component manager built with
+`service.ComponentsImplementing[*rule.Processor](manager)`, called after `ConfigureFromServices`; it returns each built
+processor in start order.
 
 ## Directly: switch a rule off
 

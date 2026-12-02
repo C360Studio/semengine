@@ -151,8 +151,8 @@ func (c *Client) EnsureStream(ctx context.Context, cfg jetstream.StreamConfig) (
 	}
 	// Fail closed on a KV/ObjectStore backing-stream name before anything else,
 	// so the refusal does not depend on connection state. This seam is
-	// operator-reachable — processor/gated-dag exposes dispatch_stream as config
-	// JSON and passes it straight through with a MaxAge — and while get-or-create
+	// operator-reachable — a component may take a stream name from its config
+	// JSON and pass it straight through with a MaxAge — and while get-or-create
 	// cannot restamp a LIVE bucket, on a fresh deployment it would name-squat the
 	// bucket's reserved stream with a foreign TTL and the wrong subjects, which
 	// the bucket's later catalog acquisition then collides with.

@@ -13,7 +13,7 @@ import "time"
 // methods; the harness only reads what it needs to operate
 // (identity, current phase, terminal-detection).
 //
-// Per ADR-049 the harness lives over ENTITY_STATES — there is no
+// The harness lives over ENTITY_STATES — there is no
 // private KV bucket. State changes emit through graph-ingest via
 // the standard write path; the Participant is materialized via
 // reflection-driven projection from the entity's triples (see

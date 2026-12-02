@@ -95,21 +95,13 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 		return recorded{}, nil
 	}
 
-	ec := &ExecutionContext{EntityID: ev.key, Entity: ev.entity, MessageData: ev.message, Lifecycle: e.deps.lifecycle,
-		attempted: ev.attempted}
-	fields := expression.StateFields{}
-	for field, value := range prev.FieldValues {
-		fields["$prev."+field] = value
+	ec, fields, err := e.entityContext(ctx, r, ev.key, prev, ev.entity, ev.attempted)
+	if err != nil {
+		return recorded{}, err
 	}
-	ec.conditionFields = fields
+	ec.MessageData = ev.message
 	matching := false
 	if !ev.deleted {
-		if ev.entity != nil {
-			if err := ec.populateLifecycleStateFields(ctx, fields); err != nil && !notParticipant(err) {
-				return recorded{}, fmt.Errorf("rule %q: entity %s: lifecycle lookup: %w", r.def.ID, ev.key, err)
-			}
-		}
-		var err error
 		if matching, err = r.match(ctx, ec); err != nil {
 			return recorded{}, err
 		}
@@ -178,6 +170,28 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 		return recorded{save: &kept, kind: kind, fired: fired}, nil
 	}
 	return recorded{save: &next, kind: kind, fired: fired}, nil
+}
+
+// entityContext is the context r's conditions and actions read for key: the
+// entity, nil on the message path and for a delete, the lifecycle manager,
+// and condition fields holding prev's saved values as $prev.* and, for an
+// entity, its lifecycle fields. A lifecycle lookup that fails other than for
+// an entity the manager does not know or manage is returned.
+func (e *actionExecutor) entityContext(ctx context.Context, r *Rule, key string, prev MatchState,
+	entity *gtypes.EntityState, attempted *bool,
+) (*ExecutionContext, expression.StateFields, error) {
+	ec := &ExecutionContext{EntityID: key, Entity: entity, Lifecycle: e.deps.lifecycle, attempted: attempted}
+	fields := expression.StateFields{}
+	for field, value := range prev.FieldValues {
+		fields["$prev."+field] = value
+	}
+	ec.conditionFields = fields
+	if entity != nil {
+		if err := ec.populateLifecycleStateFields(ctx, fields); err != nil && !notParticipant(err) {
+			return nil, nil, fmt.Errorf("rule %q: entity %s: lifecycle lookup: %w", r.def.ID, key, err)
+		}
+	}
+	return ec, fields, nil
 }
 
 // armDeadline publishes the timer of r's pending deadline for key. A failure

@@ -398,6 +398,10 @@ func (p *Processor) start(ctx context.Context) error {
 	if p.lifecycleManager != nil {
 		deps.lifecycle = p.lifecycleManager
 	}
+	if p.entityPort != "" {
+		deps.deadlines = &natsDeadlines{client: p.client, packID: p.packID,
+			armed: p.metrics.deadlines.WithLabelValues(p.packID, deadlineArmed)}
+	}
 	executor, err := newActionExecutor(p.handlers, deps)
 	if err != nil {
 		return errs.Wrap(err, processorName, "Start", "action executor")

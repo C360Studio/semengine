@@ -126,7 +126,12 @@
 // and evaluates every enabled rule whose entity pattern matches each entity
 // written or deleted, over the entity read when its rules run;
 // docs/entity-watching.md describes it. An enabled entity rule with no such
-// input is refused. An enabled cron rule needs no input: the processor starts
+// input is refused. An entity rule with a deadline runs its on_deadline list
+// once its condition has held for an entity that long: an entry publishes a
+// NATS scheduled message to the RULE_DEADLINES stream before its actions run
+// and records the entity revision and due time, and the firing runs the list
+// only when the rule's record still holds that pending deadline;
+// docs/deadlines.md describes it. An enabled cron rule needs no input: the processor starts
 // one in-memory timer at Start, with an entry per enabled cron rule, and
 // stops it first in Stop. Each tick runs the rule's actions through the same
 // firing step as any rule, then saves the rule's one record in RULE_STATE,

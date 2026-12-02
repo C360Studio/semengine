@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -170,6 +171,63 @@ func TestDeadlineRecordStep(t *testing.T) {
 		assert.Nil(t, rec.PendingDeadline)
 	})
 
+	t.Run("a retried entry replaces the pair; the first try's firing is stale", func(t *testing.T) {
+		// A save that fails after the arm leaves the timer armed and no
+		// record. The retry evaluates the same revision later and arms
+		// again: the pair differs only in its due time, and the first try's
+		// firing must not run on_deadline before the recorded entry's
+		// deadline.
+		h, armer := newDeadlineHarness(t)
+		r := h.load(t, lingerRule)
+		first := atLevel(t, 3, 5)
+		got, err := h.executor.recordStep(t.Context(), r, nil, first)
+		require.NoError(t, err)
+		require.NotNil(t, got.save, "the try had a record to save; the test drops it, as a failed save does")
+
+		retry := first
+		retry.now = first.now.Add(time.Minute)
+		h.mustEvaluate(t, r, retry)
+		armed := armer.take()
+		require.Len(t, armed, 2, "the try and the retry each armed a timer")
+		rec, ok := h.record(t, r, first.key)
+		require.True(t, ok)
+
+		earlier := deadlineFiring{RuleID: "linger", EntityID: first.key, EntityRevision: 5, Due: armed[0].pending.Due}
+		recorded := deadlineFiring{RuleID: "linger", EntityID: first.key, EntityRevision: 5, Due: armed[1].pending.Due}
+		assert.Equal(t, outcomeStale, deadlineVerdict(r, &rec, earlier, 5), "the first try's firing is stale")
+		assert.Equal(t, outcomeFire, deadlineVerdict(r, &rec, recorded, 5), "the recorded entry's firing fires")
+		assert.Equal(t, outcomeStale, deadlineVerdict(r, &rec, recorded, 0),
+			"a firing for an entity that is gone is stale, its delete evaluated or not")
+	})
+
+	t.Run("a capped deadline action is skipped and FiredAt is unchanged", func(t *testing.T) {
+		h, _ := newDeadlineHarness(t)
+		r := h.load(t, lingerRule)
+		runDue := func(now time.Time) {
+			t.Helper()
+			rec, ok := h.record(t, r, droneID(t))
+			require.True(t, ok)
+			var attempted bool
+			entity := entityWith(rec.EntityKey, message.Triple{Predicate: conditionPredicate, Object: 3})
+			next, _, err := h.executor.runDeadline(t.Context(), r, rec, entity, now, &attempted)
+			require.NoError(t, err)
+			assert.Nil(t, next.PendingDeadline, "running on_deadline clears the pending deadline")
+			assert.True(t, rec.FiredAt.Equal(next.FiredAt), "on_deadline leaves FiredAt as the entry set it")
+			h.put(t, next)
+		}
+
+		h.mustEvaluate(t, r, atLevel(t, 3, 5))
+		h.steps.take()
+		runDue(at(time.Hour))
+		assert.Equal(t, []string{"late"}, h.steps.take(), "the first deadline runs the capped action")
+
+		h.mustEvaluate(t, r, atLevel(t, 1, 6))
+		h.mustEvaluate(t, r, atLevel(t, 3, 7))
+		assert.Equal(t, []string{"exit", "enter"}, h.steps.take())
+		runDue(at(2 * time.Hour))
+		assert.Empty(t, h.steps.take(), "the next deadline skips the action at its cap")
+	})
+
 	t.Run("a record copy shares no pending deadline", func(t *testing.T) {
 		rec := MatchState{PendingDeadline: &PendingDeadline{EntityRevision: 3, Due: at(time.Minute)}}
 		copied := cloneRecord(rec)
@@ -177,4 +235,29 @@ func TestDeadlineRecordStep(t *testing.T) {
 		assert.Equal(t, uint64(3), rec.PendingDeadline.EntityRevision)
 	})
 
+}
+
+// A firing's body is the decoder's whole input from the stream: it is
+// refused unless it is exactly one object of the declared keys, each present.
+func TestDeadlineFiringDecode(t *testing.T) {
+	const valid = `{"rule_id": "linger", "entity_id": "c360.platform1.robotics.mav1.drone.001", "entity_revision": 7,
+	  "due": "2026-11-29T12:10:00.5Z"}`
+	f, err := decodeDeadlineFiring([]byte(valid))
+	require.NoError(t, err)
+	assert.Equal(t, deadlineFiring{RuleID: "linger", EntityID: "c360.platform1.robotics.mav1.drone.001",
+		EntityRevision: 7, Due: at(10*time.Minute + 500*time.Millisecond)}, f)
+
+	for name, body := range map[string]string{
+		"an undeclared key":   `{"rule_id": "linger", "entity_id": "e", "entity_revision": 7, "due": "2026-11-29T12:10:00Z", "x": 1}`,
+		"data after":          valid + ` {}`,
+		"no rule":             `{"entity_id": "e", "entity_revision": 7, "due": "2026-11-29T12:10:00Z"}`,
+		"no entity":           `{"rule_id": "linger", "entity_revision": 7, "due": "2026-11-29T12:10:00Z"}`,
+		"no revision":         `{"rule_id": "linger", "entity_id": "e", "due": "2026-11-29T12:10:00Z"}`,
+		"no due time":         `{"rule_id": "linger", "entity_id": "e", "entity_revision": 7}`,
+		"not an object":       `"linger"`,
+		"a negative revision": `{"rule_id": "linger", "entity_id": "e", "entity_revision": -1, "due": "2026-11-29T12:10:00Z"}`,
+	} {
+		_, err := decodeDeadlineFiring([]byte(body))
+		assert.Error(t, err, name)
+	}
 }

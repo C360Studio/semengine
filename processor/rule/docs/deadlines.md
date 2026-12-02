@@ -68,8 +68,9 @@ it or gives it back its deadline, the processor runs a **re-arm sweep** of that 
 1. It lists the rule's records, then hands each entity to its lane, so it never runs at the same time as that entity's
    evaluation.
 2. For each record that matches, holds a pending deadline and is inside the rule's pattern, it publishes the timer
-   again with the record's own entity revision and due time. A due time still ahead keeps it; one already past is
-   scheduled one second from now. A timer still pending is replaced by the same one.
+   again with the record's own entity revision and due time, scheduled at that due time or one second from now,
+   whichever is later (`TestArmTime`, `TestDeadlineRearmScheduleFloor`). An entry's timer is still scheduled at its
+   due time. A timer still pending is replaced by the same one.
 3. The firing is then decided like any other: it fires if the entity still matches and the rule has caught up with it.
 
 The sweep only republishes timers: it evaluates no rule, writes no record, and runs no action. The rule-set switch

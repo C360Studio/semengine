@@ -78,13 +78,14 @@ type sweepFakes struct {
 	listGate, submitGate, readGate chan struct{}
 	submitPausedAt                 string
 
-	mu     sync.Mutex
-	lists  map[string]int
-	reads  map[string]int
-	armed  []string
-	jobs   int
-	ended  int
-	inList bool
+	mu        sync.Mutex
+	lists     map[string]int
+	reads     map[string]int
+	armed     []string
+	notBefore []time.Time
+	jobs      int
+	ended     int
+	inList    bool
 }
 
 func newSweepFakes() *sweepFakes {
@@ -132,10 +133,11 @@ func (f *sweepFakes) deps(run *runState) sweepDeps {
 		}
 		return f.records[key], f.readErr[key]
 	}
-	d.arm = func(_ context.Context, r *Rule, key string, _ PendingDeadline) error {
+	d.arm = func(_ context.Context, r *Rule, key string, _ PendingDeadline, notBefore time.Time) error {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.armed = append(f.armed, r.def.ID+"/"+key)
+		f.notBefore = append(f.notBefore, notBefore)
 		return nil
 	}
 	submit := d.submit
@@ -216,7 +218,7 @@ func TestDeadlineSweepFailure(t *testing.T) {
 
 			armed, _, _ := f.snapshot()
 			assert.Equal(t, []string{"linger/" + sweepKey("b")}, armed, "the next record is re-armed")
-			assert.Equal(t, sweepAttempts, f.reads[sweepKey("a")], "at most three attempts in total")
+			assert.Equal(t, 3, f.reads[sweepKey("a")], "at most three attempts in total")
 			assert.InDelta(t, 1, sweepFailures(p, reasonExhausted), 0, "counted once")
 			assert.Contains(t, logs.String(), "key="+sweepKey("a"))
 			assert.Contains(t, logs.String(), "rule_id=linger")
@@ -238,7 +240,7 @@ func TestDeadlineSweepFailure(t *testing.T) {
 
 			armed, _, _ := f.snapshot()
 			assert.Equal(t, []string{"second/" + sweepKey("a")}, armed, "the other rule is still swept")
-			assert.Equal(t, sweepAttempts, f.lists["first"])
+			assert.Equal(t, 3, f.lists["first"], "at most three attempts in total")
 			assert.InDelta(t, 1, sweepFailures(p, reasonExhausted), 0, "counted once")
 			assert.Contains(t, logs.String(), "rule_id=first")
 			assert.Contains(t, logs.String(), "list the rule's records")
@@ -267,6 +269,7 @@ func TestDeadlineSweepFailure(t *testing.T) {
 func TestDeadlineSweepSelects(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		captureSweepLogs(t)
+		start := time.Now() // the bubble's clock, which stands still until the test waits
 		f := newSweepFakes()
 		f.keys["linger"] = []string{sweepKey("a"), sweepKey("b"), sweepKey("c"), "c360.platform1.robotics.mav1.rover.d"}
 		f.records[sweepKey("a")] = pendingRecord()
@@ -277,6 +280,8 @@ func TestDeadlineSweepSelects(t *testing.T) {
 		synctest.Wait()
 		armed, _, _ := f.snapshot()
 		assert.Equal(t, []string{"linger/" + sweepKey("a")}, armed)
+		assert.Equal(t, []time.Time{start.Add(time.Second)}, f.notBefore,
+			"a re-armed timer falls due no sooner than a second after the sweep publishes it")
 
 		// An apply that keeps linger live sweeps nothing; one that adds
 		// late sweeps late alone.

@@ -3,6 +3,7 @@
 package rule
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -132,4 +133,33 @@ func TestDeadlineSweepPending(t *testing.T) {
 	rec, err := rig.states(t).Get(t.Context(), "linger", id)
 	require.NoError(t, err)
 	assert.Nil(t, rec.PendingDeadline, "the normal firing path cleared the pending deadline")
+}
+
+// Requirement: rule-processor/"A deadline rule that becomes live re-arms its
+// pending deadlines": a re-armed timer is scheduled at its due time or one
+// second from now, whichever is later. A pending pair due 100 ms ahead is
+// re-armed through the publisher the sweep uses, and the schedule the server
+// stored is read back.
+func TestDeadlineRearmScheduleFloor(t *testing.T) {
+	rig := newEntityRig(t)
+	p := rig.start(t, deadlineEntityRule("linger", lingerDeadline)) // the deadline stream exists
+	id := drone("d9")
+	publisher := &natsDeadlines{client: rig.client, packID: testPackID,
+		armed: p.metrics.deadlines.WithLabelValues(testPackID, deadlineArmed)}
+	before := time.Now()
+	pending := PendingDeadline{EntityRevision: 1, Due: before.Add(100 * time.Millisecond)}
+	require.NoError(t, publisher.arm(t.Context(), "linger", id, pending, before.Add(time.Second)))
+
+	arm, _, err := deadlineSubjects(testPackID, "linger", id)
+	require.NoError(t, err)
+	// Read well inside the second the floor guarantees, so the timer is
+	// still stored on its arm subject.
+	msg, err := rig.deadlineStreamHandle(t).GetLastMsgForSubject(t.Context(), arm)
+	require.NoError(t, err)
+	at, err := time.Parse(time.RFC3339, strings.TrimPrefix(msg.Header.Get(jetstream.ScheduleHeader), "@at "))
+	require.NoError(t, err)
+	assert.False(t, at.Before(before.Add(time.Second)), "scheduled at %s, sooner than a second after %s", at, before)
+	firing, err := decodeDeadlineFiring(msg.Data)
+	require.NoError(t, err)
+	assert.True(t, firing.Due.Equal(pending.Due), "the body keeps the pending due time")
 }

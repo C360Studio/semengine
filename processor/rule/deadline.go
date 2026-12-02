@@ -159,6 +159,19 @@ func scheduleTime(due time.Time) time.Time {
 	return at
 }
 
+// armTime is the time a timer due at due is sent to the server with: due
+// rounded up to a whole second, or notBefore rounded up when that is later.
+// An entry passes no notBefore; the re-arm sweep passes a second from now, so
+// a re-armed deadline fires no sooner than that. The timer's body keeps due,
+// which its firing must match.
+func armTime(due, notBefore time.Time) time.Time {
+	at := scheduleTime(due)
+	if floor := scheduleTime(notBefore); !notBefore.IsZero() && floor.After(at) {
+		return floor
+	}
+	return at
+}
+
 // natsDeadlines publishes a pack's deadline timers as NATS one-shot
 // scheduled messages on the deadline stream.
 type natsDeadlines struct {
@@ -168,10 +181,12 @@ type natsDeadlines struct {
 }
 
 // arm publishes the timer of ruleID's pending deadline for entityID and
-// waits for the stream's acknowledgement, scheduled at the due time, or a
-// second from now when the due time has passed. A timer published again for
-// the same rule and entity replaces the pending one.
-func (d *natsDeadlines) arm(ctx context.Context, ruleID, entityID string, pending PendingDeadline) error {
+// waits for the stream's acknowledgement, scheduled at armTime(pending.Due,
+// notBefore). A timer published again for the same rule and entity replaces
+// the pending one.
+func (d *natsDeadlines) arm(ctx context.Context, ruleID, entityID string, pending PendingDeadline,
+	notBefore time.Time,
+) error {
 	arm, due, err := deadlineSubjects(d.packID, ruleID, entityID)
 	if err != nil {
 		return errs.WrapInvalid(err, processorName, "arm", "deadline subject")
@@ -185,14 +200,8 @@ func (d *natsDeadlines) arm(ctx context.Context, ruleID, entityID string, pendin
 	if err != nil {
 		return errs.WrapTransient(err, processorName, "arm", "JetStream context")
 	}
-	at := scheduleTime(pending.Due)
-	if now := time.Now(); !pending.Due.After(now) {
-		// An overdue deadline, re-armed by the sweep, fires a second from
-		// now; the body keeps its due time, which the firing must match.
-		at = scheduleTime(now.Add(time.Second))
-	}
 	if _, err := js.PublishMsg(ctx, &nats.Msg{Subject: arm, Data: body},
-		jetstream.WithScheduleAt(at), jetstream.WithScheduleTarget(due)); err != nil {
+		jetstream.WithScheduleAt(armTime(pending.Due, notBefore)), jetstream.WithScheduleTarget(due)); err != nil {
 		return errs.WrapTransient(err, processorName, "arm", "publish the deadline timer on "+arm)
 	}
 	d.armed.Inc()

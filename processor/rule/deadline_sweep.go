@@ -48,8 +48,9 @@ type sweepDeps struct {
 	list func(ctx context.Context, ruleID string) ([]string, error)
 	// read returns the rule's record for key, or nil when it has none.
 	read func(ctx context.Context, ruleID, key string) (*MatchState, error)
-	// arm publishes the timer of the pending deadline again.
-	arm func(ctx context.Context, r *Rule, key string, pending PendingDeadline) error
+	// arm publishes the timer of the pending deadline again, falling due no
+	// earlier than notBefore.
+	arm func(ctx context.Context, r *Rule, key string, pending PendingDeadline, notBefore time.Time) error
 	// submit hands job to key's lane, waiting while the lane is full.
 	submit func(ctx context.Context, key string, job laneJob) error
 	// wait waits before attempt+1, reporting false when the sweep stops.
@@ -236,7 +237,10 @@ func (s *deadlineSweeper) rearm(ctx context.Context, r *Rule, key string) sweepE
 		return sweepSkipped
 	}
 	pending := *rec.PendingDeadline
-	if err := s.attempt(ctx, func() error { return s.deps.arm(ctx, r, key, pending) }); err != nil {
+	// A re-armed timer fires no sooner than a second from now, whether its
+	// due time has passed or is just ahead; its body keeps the due time.
+	rearm := func() error { return s.deps.arm(ctx, r, key, pending, time.Now().Add(time.Second)) }
+	if err := s.attempt(ctx, rearm); err != nil {
 		return s.failed(ctx, r.def.ID, key, fmt.Errorf("re-arm the pending deadline: %w", err))
 	}
 	return sweepRearmed

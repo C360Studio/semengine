@@ -57,7 +57,9 @@ var entityVerb = QueryVerb{
 // EntityRequest, batch an EntityBatchRequest, prefix and prefixIDs a PrefixQueryRequest,
 // and predicate a PredicateRequest. prefix answers the full entities of a page; prefixIDs
 // answers only their IDs and reads no stored value, so a damaged entity is listed where
-// prefix refuses the page.
+// prefix refuses the page. appliedSequence takes an AppliedSequenceRequest and answers whether
+// graph-ingest has applied a caller's input, or a newer one of the same entity on the same stream,
+// in the stream's current generation.
 // Each entry declares its reply: graph-ingest's are bare, and graph-index's are a
 // QueryResponse whose Data is the entry's Reply, as are the derived-index verbs'
 // (search, similar, bounds, range), of which only search and similar have a responder in
@@ -79,6 +81,8 @@ func QueryVerbs() []QueryVerb {
 			Reply: reflect.TypeFor[PrefixQueryResponse]()},
 		{Name: "prefixIDs", Subject: "graph.ingest.query.prefixIDs", Responder: ResponderGraphIngest,
 			Reply: reflect.TypeFor[PrefixIDsResponse]()},
+		{Name: "appliedSequence", Subject: "graph.ingest.query.appliedSequence", Responder: ResponderGraphIngest,
+			Reply: reflect.TypeFor[AppliedSequenceResponse]()},
 		{Name: "outgoing", Subject: "graph.index.query.outgoing", Responder: ResponderGraphIndex,
 			Enveloped: true, Reply: reflect.TypeFor[OutgoingRelationshipsData]()},
 		{Name: "incoming", Subject: "graph.index.query.incoming", Responder: ResponderGraphIndex,

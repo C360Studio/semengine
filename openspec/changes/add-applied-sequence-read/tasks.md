@@ -8,13 +8,13 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 1. Declare the verb
 
-- [ ] 1.1 Tests first, each seen to fail: `TestQueryVerbsDeclareEachRespondersVerbs` holds the `appliedSequence` row
+- [x] 1.1 Tests first, each seen to fail: `TestQueryVerbsDeclareEachRespondersVerbs` holds the `appliedSequence` row
   (bare, `graph.AppliedSequenceResponse`); `TestAppliedSequenceReached` checks, with literal records, absent,
   other generation, below, equal, above, and a current generation that differs. Examples suffice: the answer is
   one equality and one ordering, and the table holds each boundary on both sides. Premises:
   `graph/query_verbs_test.go:16-30`, `processor/graph-ingest/keyed_ingest.go:51-111`. Check: each failed against the
   base, then passes.
-- [ ] 1.2 The row in `graph.QueryVerbs()` and its doc comment; `graph.AppliedSequenceRequest` and
+- [x] 1.2 The row in `graph.QueryVerbs()` and its doc comment; `graph.AppliedSequenceRequest` and
   `graph.AppliedSequenceResponse`. Premises: `graph/query_verbs.go:55-81`, `graph/exact_entity.go:22-25`,
   `graph/query_prefix_types.go:85-93`. Check: 1.1 passes; `task verify`.
 

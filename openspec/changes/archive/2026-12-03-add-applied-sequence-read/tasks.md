@@ -38,6 +38,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
   limit and its refusals. Premises:
   `processor/graph-ingest/README.md:22-42,146-170`, `graph/README.md:44-59`,
   `.agents/skills/query-pattern/SKILL.md`. Check: `task docs:check`.
-- [ ] 3.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 3.3 Archive: `openspec archive add-applied-sequence-read` and spec sync, in one documents-only commit. Check:
+- [x] 3.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL
+  (<https://github.com/C360Studio/semengine/pull/866#issuecomment-7386188691>).
+- [x] 3.3 Archive: `openspec archive add-applied-sequence-read` and spec sync, in one documents-only commit. Check:
   `task spec:check`.

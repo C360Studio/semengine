@@ -15,5 +15,5 @@ Each step ends when `task verify` passes on a clean tree at its commit, with ate
 
 ## 2. Archive
 
-- [ ] 2.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
+- [x] 2.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
   one documents-only commit. Accept: `task spec:check`.

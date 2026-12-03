@@ -33,7 +33,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 3. Docs, review, archive
 
-- [ ] 3.1 graph-ingest README's verb table and delivery bullet, `graph/README.md`'s verb lists, and the
+- [x] 3.1 graph-ingest README's verb table and delivery bullet, `graph/README.md`'s verb lists, and the
   `query-pattern` skill's table, step 4 and "Reading your own write" describe the verb, its answer, its one-stream
   limit and its refusals. Premises:
   `processor/graph-ingest/README.md:22-42,146-170`, `graph/README.md:44-59`,

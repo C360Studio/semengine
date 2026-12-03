@@ -25,7 +25,7 @@ SemEngine pins ateam v0.4.10. v0.4.13 was released on 2026-12-03 (issue #864), a
 ("let's update to latest ateam and try the prepare skill it brings"). It brings the `prepare` skill, which readies
 milestones and issues for a coordinator run, and three releases of review, judge and coordinator fixes.
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:5f5bc6771bd5
 
 ## What Changes
 

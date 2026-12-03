@@ -88,12 +88,10 @@ func consumeLoopClosed(t *testing.T, c *Component) <-chan struct{} {
 // that has ended, not a race with one that is ending.
 func awaitLoopEnded(ctx context.Context, t *testing.T, closed <-chan struct{}) {
 	t.Helper()
-	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	select {
 	case <-closed:
-	case <-waitCtx.Done():
-		t.Fatalf("the consume loop did not end after the deletion: %v", waitCtx.Err())
+	case <-ctx.Done():
+		t.Fatalf("the consume loop did not end after the deletion: %v", ctx.Err())
 	}
 }
 

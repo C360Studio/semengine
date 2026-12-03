@@ -1,6 +1,6 @@
 # Proposal: add-applied-sequence-read
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-03) sha256:fca6c73c5f16
 
 Track: `design`. Changes `graph-transport-boundary`. Closes #863. Milestone `v0.1.0-alpha.11`.
 

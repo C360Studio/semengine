@@ -4,8 +4,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.1 The owner approves the proposal (Enjoy conversation, 2026-12-03, at `sha256:fca6c73c5f16`).
 
 ## 1. Declare the verb
 

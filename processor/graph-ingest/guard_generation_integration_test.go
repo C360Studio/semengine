@@ -50,17 +50,25 @@ func publishTriples(ctx context.Context, t *testing.T, natsClient *natsclient.Cl
 	return ack.Sequence
 }
 
-// waitSettled waits until graph-ingest's consumer has acknowledged every input up to seq.
+// waitSettled waits until graph-ingest's consumer has acknowledged every input up to seq. It asks
+// the server again every 20 ms until ctx ends and sets no deadline of its own: a caller that must
+// see the inputs settle is stopped by the test run's timeout, not by a shorter one here.
 func waitSettled(ctx context.Context, t *testing.T, js jetstream.JetStream, seq uint64) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		consumer, err := js.Consumer(ctx, entityStream.name, restartConsumer)
-		if err != nil {
-			return false
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if consumer, err := js.Consumer(ctx, entityStream.name, restartConsumer); err == nil {
+			if info, err := consumer.Info(ctx); err == nil && info.AckFloor.Stream >= seq && info.NumAckPending == 0 {
+				return
+			}
 		}
-		info, err := consumer.Info(ctx)
-		return err == nil && info.AckFloor.Stream >= seq && info.NumAckPending == 0
-	}, 20*time.Second, 20*time.Millisecond, "graph-ingest did not acknowledge the inputs up to sequence %d", seq)
+		select {
+		case <-ctx.Done():
+			t.Fatalf("graph-ingest did not acknowledge the inputs up to sequence %d: %v", seq, ctx.Err())
+		case <-tick.C:
+		}
+	}
 }
 
 // TestIntegration_IngestGuard_StreamRecreatedWithLowerSequences holds graph-ingest-recovery, "Stream

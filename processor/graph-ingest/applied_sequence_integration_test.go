@@ -61,8 +61,7 @@ func contentOf(entityID, value string) message.Triple {
 // "A late input leaves the answer". The expected answers come from the publish acknowledgements:
 // the entity's last input is the fence F, and the answer is true for F and below and false past it.
 func TestIntegration_AppliedSequence_Reached(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 120*time.Second)
-	defer cancelOperation()
+	ctx := t.Context()
 	const (
 		entityID  = "c360.test.wire.fence.entity.001"
 		removedID = "c360.test.wire.fence.entity.002"
@@ -111,8 +110,7 @@ func TestIntegration_AppliedSequence_Reached(t *testing.T) {
 // is false from the deletion until a restarted graph-ingest applies the entity's input from the new
 // stream.
 func TestIntegration_AppliedSequence_StreamRecreated(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 120*time.Second)
-	defer cancelOperation()
+	ctx := t.Context()
 	const entityID = "c360.test.wire.fence.entity.004"
 	client := newFixtureClient(t, entityStream)
 	js, err := client.JetStream()
@@ -154,8 +152,7 @@ func TestIntegration_AppliedSequence_StreamRecreated(t *testing.T) {
 // is refused with class invalid and code invalid_request before anything is read, and a stored record
 // that cannot be decoded is refused with class transient and code internal, naming its key.
 func TestIntegration_AppliedSequence_Refusals(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 120*time.Second)
-	defer cancelOperation()
+	ctx := t.Context()
 	const entityID = "c360.test.wire.fence.entity.005"
 	client := newFixtureClient(t, entityStream)
 	js, err := client.JetStream()

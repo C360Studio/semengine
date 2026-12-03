@@ -23,7 +23,7 @@ bare, its request a `graph.AppliedSequenceRequest` (entity ID, stream name, stre
   connection is answered
 - **AND** the test that verifies this is `TestGraphIngestServesExactlyTheDeclaredVerbs`
 
-### Requirement: An applied-sequence answer is reached only in the stream's current generation
+### Requirement: Reached holds only in the stream's current generation
 
 The reply's `reached` SHALL be true only when the entity's applied-sequence record for the named stream holds the
 generation the server reports for that stream while the request is answered, and a sequence at or above the requested

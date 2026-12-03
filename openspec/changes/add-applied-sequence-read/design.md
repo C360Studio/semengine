@@ -25,9 +25,10 @@ Issue #863. Base `c32ffeb7`. Paths are `processor/graph-ingest/` unless named.
   fence input F, or a newer input, applied in the current generation. Not-found and errors keep it pending. It polls
   every 250 ms per pending boid.
 - **Soundness of the release.** One entity's inputs are applied in order on one lane, and the record moves only after
-  the entity write commits. So a record at or past F means every earlier input of that entity was applied first, or
-  will reach the lane later and take the late path, which never creates an absent entity (recovery spec, "An input
-  older than the newest applied is applied late").
+  the entity write commits. So a record at or past F means every earlier input of that entity on that stream was
+  applied first, or will reach the lane later and take the late path, which never creates an absent entity (recovery
+  spec, "An input older than the newest applied is applied late"). The record is per stream: an input of the entity
+  on another stream is judged against that stream's record, so a caller publishing to several streams fences each.
 
 ## Goals / Non-Goals
 
@@ -49,7 +50,10 @@ subject read from `graph.QueryVerbs()`, never a literal (`TestReservedSubjectsDe
 
 **D2. The answer.** (a) **Recommended: a comparison.** `reached` is true only when the record exists, its generation
 equals the current one (D3), and its sequence is at or above the request's. Otherwise false, a missing record
-included. Cost: the caller sees no numbers. Forecloses nothing: numbers can be added as fields later. (b) The raw
+included. The nearest existing shape, `min_revision` with its `revision_not_reached` refusal
+(`graph/mutation_responses.go:124-131`), is not reused: it compares an `ENTITY_STATES` revision, and this is a stream
+sequence only graph-ingest can judge. Cost: the caller sees no numbers. Forecloses nothing: numbers can be added as
+fields later. (b) The raw
 record, `(found, generation, sequence)`: the caller must know its publish's generation, which `PubAck` lacks, and
 must interpret "not found" itself, which is the hazard #863 names. (c) Both: more surface, no caller for the numbers.
 Constraint on #835: since absence answers false, removing a record can only turn true into false, which never
@@ -57,9 +61,12 @@ licenses a delete. #835 still owns its own risk (a late input applied as first s
 Adopter seam: false and any refusal both mean wait. Doing nothing therefore never deletes.
 
 **D3. "Current generation".** (a) **Recommended: ask the server on each request** for the stream's creation time, by
-the same read `waitForStream` makes (`consume.go:183-200`), and require the record's generation to equal it. A
-publish precedes its request, so if the stream still has the record's generation when the request is answered, the
-publish landed in it. Order between the two reads does not matter. Cost: one stream-info request per call. (b)
+the same read `waitForStream` makes (`consume.go:183-200`), and require the record's generation to equal it. True
+then means: the entity's inputs on this stream, in its current generation, were applied up to a sequence at or above
+the request's. A caller's input from an earlier generation went with that stream (restore excepted, below). After a
+recreation the answer stays false until graph-ingest restarts: a running graph-ingest has lost its binding, or, when
+the stream came back while it was disconnected, still stamps the old generation. That delays a delete and never
+licenses one. Cost: one stream-info request per call. (b)
 Compare with the generation graph-ingest bound at `Start`: no extra call, but after the stream is deleted and created
 again while graph-ingest runs (a memory stream across a broker restart, #15's case) an old record answers true for a
 fence in the new stream. The new stream's earlier inputs are then applied in order after the next restart and
@@ -73,9 +80,12 @@ forward-table tests (`processor/graph-query/query_integration_test.go:37-58`) an
 later.
 
 Refusals use existing codes: invalid `invalid_request` (malformed request or ID, zero sequence, a stream graph-ingest
-did not bind in this `Start`); fatal `graph_state_reset_required` (a record graph-ingest cannot decode, as
-`query.go:777`); transient `internal` (a failed record or stream read). The answer reads the durable record, never a
-lane's cache.
+did not bind in this `Start`); transient `internal` (a failed record or stream read, or a record that cannot be
+decoded, the detail naming its key). `graph_state_reset_required` is not used: it means unreadable `ENTITY_STATES`
+(`graph/state_contract.go:11-14`), and this repair is deleting one key. The handler reads the durable record and
+decodes it with `decodeGuardRecord` only; it never calls the lane's judge or refusal helpers, which change lane
+state and count refused inputs (`keyed_ingest.go:131-143,512-523`). The request field is `entity_id`, not
+`graph.EntityRequest`'s `id`, because the request carries two other fields that need telling apart.
 
 ## Risks / Trade-offs
 

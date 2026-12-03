@@ -21,8 +21,9 @@ graph-ingest answers one more request verb, `appliedSequence`, declared in the v
 publish. The reply is one boolean, `reached`. It is true only when the entity's stored record is in the generation
 the server reports for that stream at the time of the request and holds that sequence or a later one. Every other
 case answers false, a missing record included, so the answer never licenses a delete by saying "nothing recorded".
-Malformed requests, a stream graph-ingest does not consume, an unreadable record and failed reads are refused with
-the existing codes. Nothing new is stored. graph-query does not forward the verb.
+The answer speaks only for that entity's inputs on that stream. Malformed requests, a stream graph-ingest does not
+consume, an unreadable record and failed reads are refused with the existing codes. Nothing new is stored.
+graph-query does not forward the verb.
 
 ## Decisions you are making by approving
 
@@ -34,8 +35,8 @@ Approving accepts the recommended option of each decision unless you name anothe
   generation?", not the raw stored numbers. A missing record always answers no. Any later work that removes old
   records may only ever turn a yes into a no (D2).
 - To decide "current generation", graph-ingest asks the server for the stream's creation time on every request. A
-  stream that was deleted and created again answers no until graph-ingest has applied new input from it. This costs
-  one extra server call per request (D3).
+  stream that was deleted and created again answers no until graph-ingest restarts and applies new input from it.
+  This costs one extra server call per request (D3).
 - Only graph-ingest answers it. The query front door does not forward it, because its only caller runs beside
   graph-ingest (D4).
 

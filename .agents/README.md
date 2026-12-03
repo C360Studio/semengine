@@ -114,11 +114,11 @@ domain-grouped rule summary in `AGENTS.md`.
 Canonical skills live in `skills/`. Read the relevant `SKILL.md` fully; the platform adapters add discovery
 metadata and argument handling, not another rule set. Repository protocol and role contracts remain authoritative.
 
-- ateam's seven canonical skills, written by `ateam init` at the pin (v0.4.10): [pickup](skills/pickup/SKILL.md),
+- ateam's eight canonical skills, written by `ateam init` at the pin (v0.4.13): [pickup](skills/pickup/SKILL.md),
   [handoff](skills/handoff/SKILL.md), [preflight](skills/preflight/SKILL.md), [ponytail](skills/ponytail/SKILL.md),
-  [review-pr](skills/review-pr/SKILL.md), [design](skills/design/SKILL.md) and [coordinate](skills/coordinate/SKILL.md).
-  Claude commands `/<name>`. `preflight` keeps SemEngine's gate table and evidence rules; the other six are ateam's
-  text, unedited.
+  [review-pr](skills/review-pr/SKILL.md), [design](skills/design/SKILL.md), [coordinate](skills/coordinate/SKILL.md)
+  and [prepare](skills/prepare/SKILL.md). Claude commands `/<name>`. `preflight` keeps SemEngine's gate table and
+  evidence rules; the other seven are ateam's text, unedited.
 - [semengine-status](skills/semengine-status/SKILL.md): report Slice 04A package port status, audit milestone/issue
   hygiene, and sync the GitHub Project tracker. Claude command `/semengine-status`.
 

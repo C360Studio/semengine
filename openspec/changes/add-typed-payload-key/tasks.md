@@ -5,7 +5,6 @@ One PR. Gates per code task: `task verify` on a clean tree.
 ## 0. Approval
 
 - [ ] 0.1 The proposal and design are approved: the owner gave the approval to a hold-my-beer judge (coordinator, 2026-12-06).
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The interface and the key
 

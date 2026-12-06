@@ -1,6 +1,7 @@
 # Proposal: add-typed-payload-key
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:589bfd9bdb17
 
 Track: `design` (new exported surface: one payload interface). Changes `rule-processor`. Closes #837. Milestone
 `v0.1.0-alpha.12`.

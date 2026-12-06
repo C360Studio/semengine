@@ -30,9 +30,9 @@ to build) before the code.
   163-189`, `internal/resource/watcher.go:66-85`, `processor/graph-lexical/config.go:73-93`,
   `processor/graph-embedding/config.go:78-107`. Check: `task verify`.
 - [x] 2.4 `follower.ServeQueries`. Tests in `graph/follower/follower_integration_test.go`:
-  `TestServeQueriesServesTheDeclaredVerbs`, `TestServeQueriesRefusesAMissingHandler` and
+  `TestServeQueriesServesTheDeclaredVerbs` and `TestServeQueriesRefusesAMissingHandler`, and in `serve_test.go`
   `TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure` (spec delta scenarios; the last proves a subscribe failure
-  part way returns the error with every handle already made, so cleanup drains them). The
+  part way returns the error with every handle already made, so cleanup drains them; `notes/2.3-2.4.md`). The
   package comment and the ledger `graph/follower` contract name the three new functions and the wait default.
   Premises: `processor/graph-lexical/query.go:27-51`, `natsclient/request.go:232-245`, `graph/query_verbs.go:75`,
   `docs/admission-ledger.yaml:3710`. Check: `task verify`.

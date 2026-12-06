@@ -8,9 +8,9 @@ Gates per task: `task docs:check`, `task ateam:doctor` and `task spec:check`; th
 
 ## 2. Change
 
-- [ ] 2.1 Add semmachina to the consumer list in `AGENTS.md` and shorten the `task --list` sentence. Check:
+- [x] 2.1 Add semmachina to the consumer list in `AGENTS.md` and shorten the `task --list` sentence. Check:
   `task ateam:doctor` (size limit, row parity).
-- [ ] 2.2 Give semmachina its row in `docs/inventory-scope.md`, add the sentence to "Starter set", and take it out
+- [x] 2.2 Give semmachina its row in `docs/inventory-scope.md`, add the sentence to "Starter set", and take it out
   of the "post-MVP or not returning" row. Check: `task docs:check`.
 
 ## 3. Land

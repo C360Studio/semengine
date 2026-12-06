@@ -16,8 +16,8 @@ admitted by owner mandate at a named tier with a named qualifying workload, and 
 membership (epic #8, Q14). Everything outside both halves is a consumer adapter. SemEngine owns primitives and
 contracts, never a consumer's domain semantics.
 
-It is built by extracting admitted packages from SemStreams at the frozen pin `8b99efe9` (epic #7). Starter
-consumers: semsource, semconnect, semteams, semboids; semembed, seminstruct are support services.
+It is built by extracting admitted packages from SemStreams at the frozen pin `8b99efe9` (epic #7). Consumers:
+semsource, semconnect, semteams, semboids, semmachina; semembed, seminstruct are support services.
 Before any inventory read `docs/inventory-scope.md` (which repositories to read, for what question); before scoping
 work read `docs/setup-plan.md` (the approved plan) and `docs/repository-map.md` (what exists today).
 The Go code is the test harness under `internal/harness` and the first ported packages (`pkg/`, `internal/resource`,
@@ -25,7 +25,7 @@ The Go code is the test harness under `internal/harness` and the first ported pa
 
 ## Commands
 
-`task --list` shows every command with its rationale.
+`task --list` shows every command and why.
 
 ```bash
 task doctor       # tool versions, Docker reachable

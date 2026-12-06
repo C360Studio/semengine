@@ -1,6 +1,7 @@
 # Proposal: feat-875-declare-catalog-buckets
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:2c95f0f0e385
 
 Track: `design` (adds two `component-registration` Requirements). Closes #875. Milestone `v0.1.0-alpha.13`.
 

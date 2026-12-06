@@ -1,0 +1,37 @@
+# Tasks: feat-875-declare-catalog-buckets
+
+One PR. Gates per code task: `task verify` on a clean tree.
+
+## 0. Approval
+
+- [ ] 0.1 The proposal and design are approved.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. Owners declare their buckets
+
+- [ ] 1.1 Tests first, each seen to fail: per owner, `TestDeclarePortsOwnedBuckets` (default configuration, and
+  `ports` with inputs only: exactly the listed `kv-write` outputs; `OutputPorts` of the built component matches) and
+  `TestConfigRefusesOutputs` (any `ports.outputs` refused naming the remedy, through `DeclarePorts` and the factory);
+  existing config tests that build outputs are rewritten to the new rule. Premises:
+  `processor/graph-index/config.go:59-104`, `processor/graph-ingest/config.go:33-60`,
+  `processor/graph-clustering/config.go:67-73`, `processor/graph-embedding/config.go:54-59`. Check: each new case
+  fails against the base, then passes.
+- [ ] 1.2 Each owner builds its `kv-write` outputs in code beside its `EnsureCatalogBucket` calls and returns them from
+  `resolveConfig`; graph-index and graph-ingest refuse `ports.outputs` and drop outputs from `DefaultConfig`;
+  graph-clustering's and graph-embedding's refusal text names the buckets they declare. Premises:
+  `processor/graph-index/component.go:97-150`, `processor/graph-index/index.go:52-81`,
+  `processor/graph-ingest/component.go:205-240,619,648`, `processor/graph-clustering/component.go:72-100,209`,
+  `processor/graph-embedding/component.go:114-160,442,446`. Check: 1.1 passes; `task verify`.
+- [ ] 1.3 `TestOwnedBucketWriters` in `composition`: two graph-clustering declarations give an error-severity finding
+  naming `COMMUNITY_INDEX`; one each of graph-ingest, graph-index, graph-clustering, graph-embedding and graph-lexical
+  gives no error-severity finding. Premises: `composition/analyze.go:62-75`, `internal/flowgraph/flowgraph.go:631-637`.
+  Check: the first case fails against the base; `task verify`.
+
+## 2. Docs, review, archive
+
+- [ ] 2.1 The four packages' READMEs and `MIGRATION.md` where one exists, `config/example_config.json`,
+  `component/README.md`, the catalog comment at `graph/kvcatalog/kvcatalog.go:167-168`, and the admission ledger's
+  four component contracts describe the rule. Check: `task docs:check`; `task verify`.
+- [ ] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 2.3 Archive: `openspec archive feat-875-declare-catalog-buckets`, specs synced, in one documents-only commit.
+  Check: `task spec:check`.

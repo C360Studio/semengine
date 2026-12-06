@@ -14,8 +14,10 @@ to build) before the code.
 
 - [ ] 2.1 `component.DecodeConfig` and `TestDecodeConfig`: an undefined key named; `{"Port":7}` naming `Port` and
   `port`; data after the object; a wrong type; nil and non-pointer targets invalid without panic; empty input leaves the
-  target; every refusal `errs.IsInvalid`. README § Decoding a configuration says when to use it and when
-  `SafeUnmarshal`; the ledger `component` contract gains it. Premises: `component/port_codec.go:215-227`,
+  target; every refusal `errs.IsInvalid`; one boundary case, a key in another letter case inside a slice element, is
+  not refused as a case mismatch. The doc comment and README § Decoding a configuration state the boundary (no case
+  check inside slices or arrays, promoted embedded fields, or custom-decoded values such as `ports`) and when to use
+  `SafeUnmarshal` instead; the ledger `component` contract gains it. Premises: `component/port_codec.go:215-227`,
   `component/validation.go:174-221`, `internal/keycase/keycase.go:26-29`, `service/service_configs.go:136-151`,
   `component/README.md:285-299`, `docs/admission-ledger.yaml:2490`. Check: `task verify`.
 - [ ] 2.2 `graph.DecodeQueryRequest` and `TestDecodeQueryRequest`: unknown key, malformed JSON and trailing data each
@@ -28,7 +30,9 @@ to build) before the code.
   163-189`, `internal/resource/watcher.go:66-85`, `processor/graph-lexical/config.go:73-93`,
   `processor/graph-embedding/config.go:78-107`. Check: `task verify`.
 - [ ] 2.4 `follower.ServeQueries`. Tests in `graph/follower/follower_integration_test.go`:
-  `TestServeQueriesServesTheDeclaredVerbs` and `TestServeQueriesRefusesAMissingHandler` (spec delta scenarios). The
+  `TestServeQueriesServesTheDeclaredVerbs`, `TestServeQueriesRefusesAMissingHandler` and
+  `TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure` (spec delta scenarios; the last proves a subscribe failure
+  part way returns the error with every handle already made, so cleanup drains them). The
   package comment and the ledger `graph/follower` contract name the three new functions and the wait default.
   Premises: `processor/graph-lexical/query.go:27-51`, `natsclient/request.go:232-245`, `graph/query_verbs.go:75`,
   `docs/admission-ledger.yaml:3710`. Check: `task verify`.

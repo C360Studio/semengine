@@ -54,6 +54,12 @@ record listing the subjects.
   subject of that responder gets no responder
 - **AND** the test that verifies this is `TestServeQueriesRefusesAMissingHandler`
 
+#### Scenario: A subscribe fails part way
+
+- **WHEN** a subscription fails after earlier subjects of the responder were subscribed
+- **THEN** `ServeQueries` returns that error together with every subscription already made
+- **AND** the test that verifies this is `TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure`
+
 ### Requirement: The follower's input port has one definition
 
 `follower.InputPort` SHALL return the input definition named `entity_watch`, a kv-watch of every `ENTITY_STATES` key

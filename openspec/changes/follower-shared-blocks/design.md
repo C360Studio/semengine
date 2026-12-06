@@ -52,12 +52,17 @@ subscribe failure returns every subscription made with the error. About 35 lines
 **(natsclient)** the transport learns graph's verb table, against natsclient's pass-through rule. **(nothing)** #869
 and #870 add copies six and seven. Seam: pass the responder and handler map; write
 `c.subscriptions, err = follower.ServeQueries(...)`. Doing nothing on the subscribe-failure path, by returning before
-storing, leaves subscriptions cleanup never drains: found by review only (Open Question 1).
+storing, leaves subscriptions cleanup never drains: found by review only (Open Question 1). The implementation keeps
+the partial-success handles on a subscribe failure, proven by its own test (task 2.4).
 
-**D2. Config decode.** **(DecodeConfig, recommended)** `component.DecodeConfig(raw, target) error` on `decodeStrict`
-plus `keycase.Check`: nil or non-pointer target, a key in another letter case (naming both spellings), an undefined
-key, a wrong type and data after the object are refused, invalid class; empty `raw` leaves the target; no security
-check (the registry ran it) and no `Validate` (the caller runs it after defaults). **(without letter case)** smaller,
+**D2. Config decode.** **(DecodeConfig, recommended)** `component.DecodeConfig(raw, target) error` reuses
+`decodeStrict` and the existing `keycase.Check` traversal. It refuses case-only field matches on the ordinary struct
+fields, pointers and map values that traversal checks. It does not add case checking within slices or arrays, promoted
+embedded fields, or custom-decoded representations, including keys inside `ports`; those keep their existing decoder
+behaviour. Unknown-field and type refusals follow `decodeStrict` and any custom decoder; a nil or non-pointer target
+is refused; all refusals are invalid class; empty `raw` leaves the target. It performs neither the factory security
+check (the registry ran it) nor value validation (the caller runs `Validate` after defaults); keycase and the decoder
+are not extended. **(without letter case)** smaller,
 keeps `"Workers"` accepted. **(change SafeUnmarshal)** reorders rule's and websocket's decode. **(nothing)** eight
 copies stay. Seam: decode, apply defaults, validate. A copied `json.Decoder` still decodes strictly but misses case.
 
@@ -92,7 +97,8 @@ rule, graph-query, graph-ingest, graph-gateway, objectstore. **(all)** about fou
 - graph-index and graph-embedding config files conflict with #879; this branch merges `main` after #879 and re-reads.
 - A consumer configuration with two `ENTITY_STATES` watches, or a negative startup value, fails after upgrade
   (sister repositories not read). An external `follower.Open` with zero now waits 15 s, not 5 s.
-- `ports` keys in another letter case stay accepted (`keycase.go:26-28`): declared, not fixed here.
+- A key in another letter case inside a slice or array, a promoted embedded field or a custom-decoded value (`ports`
+  included) stays accepted (`keycase.go:26-28`): a declared limit of D2, stated in the doc comment and README.
 
 ## Migration Plan
 

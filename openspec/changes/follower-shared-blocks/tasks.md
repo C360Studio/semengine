@@ -12,7 +12,7 @@ to build) before the code.
 
 ## 2. Shared pieces
 
-- [ ] 2.1 `component.DecodeConfig` and `TestDecodeConfig`: an undefined key named; `{"Port":7}` naming `Port` and
+- [x] 2.1 `component.DecodeConfig` and `TestDecodeConfig`: an undefined key named; `{"Port":7}` naming `Port` and
   `port`; data after the object; a wrong type; nil and non-pointer targets invalid without panic; empty input leaves the
   target; every refusal `errs.IsInvalid`; one boundary case, a key in another letter case inside a slice element, is
   not refused as a case mismatch. The doc comment and README § Decoding a configuration state the boundary (no case
@@ -20,16 +20,16 @@ to build) before the code.
   `SafeUnmarshal` instead; the ledger `component` contract gains it. Premises: `component/port_codec.go:215-227`,
   `component/validation.go:174-221`, `internal/keycase/keycase.go:26-29`, `service/service_configs.go:136-151`,
   `component/README.md:285-299`, `docs/admission-ledger.yaml:2490`. Check: `task verify`.
-- [ ] 2.2 `graph.DecodeQueryRequest` and `TestDecodeQueryRequest`: unknown key, malformed JSON and trailing data each
+- [x] 2.2 `graph.DecodeQueryRequest` and `TestDecodeQueryRequest`: unknown key, malformed JSON and trailing data each
   class invalid, code `invalid_request`, naming what was refused; the ledger `graph` contract gains it. Premises:
   `processor/graph-lexical/query.go:137-153`, `graph/exact_entity.go:72`, `graph/mutation_responses.go:41`,
   `docs/admission-ledger.yaml:2132`. Check: `task verify`.
-- [ ] 2.3 `follower.InputPort`, `follower.CheckInputs`, the wait default and negative refusal. Tests: `TestCheckInputs`
+- [x] 2.3 `follower.InputPort`, `follower.CheckInputs`, the wait default and negative refusal. Tests: `TestCheckInputs`
   (the cases of the spec delta, `admit` accepting a store read), `TestStartupWaitDefaults`, and
   `TestOpenRefusesMissingInputs` gaining a negative attempts and interval. Premises: `graph/follower/follower.go:76-88,
   163-189`, `internal/resource/watcher.go:66-85`, `processor/graph-lexical/config.go:73-93`,
   `processor/graph-embedding/config.go:78-107`. Check: `task verify`.
-- [ ] 2.4 `follower.ServeQueries`. Tests in `graph/follower/follower_integration_test.go`:
+- [x] 2.4 `follower.ServeQueries`. Tests in `graph/follower/follower_integration_test.go`:
   `TestServeQueriesServesTheDeclaredVerbs`, `TestServeQueriesRefusesAMissingHandler` and
   `TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure` (spec delta scenarios; the last proves a subscribe failure
   part way returns the error with every handle already made, so cleanup drains them). The
@@ -39,7 +39,7 @@ to build) before the code.
 
 ## 3. Adopters
 
-- [ ] 3.1 graph-lexical onto all five pieces; its default startup lines go. Test first:
+- [x] 3.1 graph-lexical onto all five pieces; its default startup lines go. Test first:
   `TestConfigRefusesKeyInAnotherCase`. Kept passing: `TestConfigRefusesUnknownKey`,
   `TestConfigRefusesDataAfterTheObject`, `TestConfigRefusesPortsItDoesNotRead`,
   `TestGraphLexicalServesExactlyTheDeclaredVerbs`. Premises: `processor/graph-lexical/query.go:19-51,137-153`,

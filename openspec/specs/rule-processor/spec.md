@@ -3,9 +3,7 @@
 ## Purpose
 The rule processor is the component that holds one rule pack: how it is registered and configured, which rules
 it accepts at construction, what it acquires at `Start` and releases at `Stop`, and the metrics and status it reports.
-
 ## Requirements
-
 ### Requirement: The rule processor is registered by one call
 
 `rule.Register(registry)` and `rule.RegisterWith(registry, rule.Extensions{Handlers, LifecycleManager})` SHALL each
@@ -105,10 +103,11 @@ no contracts, a second call, and a call after `Start`.
 
 ### Requirement: Metrics are on the injected registry, per pack
 
-The processor SHALL register `semengine_rule_active_rules{pack_id}` (enabled rules, set at `Start`, removed at `Stop`)
-and `semengine_rule_events_published_total{event_type}` (`action_publish` per publish action sent, `rule_event` per
-rule-event notification sent) through `metric.RegisterOrGet` on the registry it is given, and none without one. It
-SHALL hand that registry to the executor and register nothing under the executor's keys.
+The processor SHALL register `semengine_rule_active_rules{pack_id}` (enabled rules, set at `Start` and each applied set,
+removed at `Stop`), `semengine_rule_reloads_total{pack_id,outcome}` and `semengine_rule_events_published_total{event_type}`
+(`action_publish` per publish action sent, `rule_event` per rule event sent) through `metric.RegisterOrGet` on the
+registry it is given, and none without one. It SHALL hand that registry to the executor and register nothing under the
+executor's keys.
 
 #### Scenario: Two packs, one registry
 
@@ -116,17 +115,30 @@ SHALL hand that registry to the executor and register nothing under the executor
 - **THEN** both start, the registry holds one active-rules series per pack, and the executor's two counters once each
 - **AND** the test that verifies this is `TestMetricsTwoPacksOneRegistry`
 
+#### Scenario: Reloads are counted
+
+- **WHEN** a running processor is given one set it accepts and one it refuses
+- **THEN** its reloads counter reads one `applied` and one `refused`, and active rules match the accepted set
+- **AND** each `ApplyRules` call and each config-manager candidate, one refused before the apply included, counts once
+- **AND** the tests that verify this are `TestReloadMetrics` and `TestConfigManagerRefusedInitialSet`
+
 ### Requirement: Status reports the loaded rules
 
-`DebugStatus` SHALL return the number of rules loaded and the number enabled, both fixed at construction, and SHALL
-never wait on `Start` or `Stop`.
+`DebugStatus` SHALL return the number of rules in the live set and the number enabled, and SHALL never wait on `Start`,
+`Stop` or an apply.
 
 #### Scenario: Status across the lifecycle
 
-- **WHEN** `DebugStatus` is called before `Start`, after `Start` and after `Stop` on a processor built with two
-  disabled rules
+- **WHEN** `DebugStatus` is called before `Start`, after `Start` and after `Stop` on a processor built with two disabled
+  rules
 - **THEN** each call reports two rules loaded and none enabled
 - **AND** the test that verifies this is `TestDebugStatus`
+
+#### Scenario: Status after an apply
+
+- **WHEN** a set with three rules, one enabled, is applied
+- **THEN** `DebugStatus` reports three loaded and one enabled
+- **AND** the test that verifies this is `TestReloadMetrics`
 
 ### Requirement: Only what an input can feed is accepted
 
@@ -558,9 +570,10 @@ superseded. Its job must not apply the newer value ahead of an intervening tombs
 
 ### Requirement: Bootstrap recovery follows its key
 
-The processor SHALL hold to this: A pending bootstrap recovery follows the key to the first evaluable value of the
-same incarnation, or ends at its tombstone. Keep that replay work outstanding until either outcome or a declared
-terminal failure.
+The processor SHALL hold to this: A pending bootstrap recovery follows the key, per rule, to the first evaluable value
+of the same incarnation, or ends at its tombstone. A rule whose recovery ran out keeps owing it on the key's later
+values; a rule whose recovery ran SHALL NOT run it again. Keep that replay work outstanding until every owed recovery
+ran or ended.
 
 #### Scenario: A superseded replay put
 
@@ -568,6 +581,21 @@ terminal failure.
 - **THEN** the recovery runs on the first evaluable value of the same incarnation, or ends at its tombstone, and
   bootstrap completion waits for it
 - **AND** the test that verifies this is `TestPutDeleteRecreateOrder`
+
+#### Scenario: A later write while a recovery is owed
+
+- **WHEN** at bootstrap one rule's recovery runs and another's runs out, and a still-matching write arrives before the
+  failure clears
+- **THEN** once it clears the second rule's recovery runs once in place of its `while_true`, the first rule's
+  recovery does not run again, and `bootstrap_complete` is reported only after
+- **AND** the test that verifies this is `TestOwedRecoveryFollowsLaterWrite`
+
+#### Scenario: A tombstone while a recovery is owed
+
+- **WHEN** at bootstrap a rule's recovery runs out and the entity is then deleted
+- **THEN** the rule's `on_exit` runs once, its recovery never runs, no record remains, and `bootstrap_complete` is
+  reported
+- **AND** the test that verifies this is `TestOwedRecoveryEndsAtTombstone`
 
 ### Requirement: A delete applies before a recreated entity
 
@@ -585,8 +613,8 @@ key-scoped completion may cover several folded revisions after the work they rep
 
 Each delivered entry SHALL be completed exactly once: at delivery when its key is refused, or no enabled entity rule
 matches it and it is a put or the pack has no message input; else after its work, whatever the outcome. It SHALL be left
-incomplete only when input has stopped or the key is still folded at `Stop`. The processor SHALL report no unresolved
-failures to the follower.
+incomplete only when input has stopped, the key is still folded at `Stop`, or the update waits after its retries ran
+out. The processor SHALL report waiting updates, and no other failure, as unresolved to the follower.
 
 #### Scenario: Unmatched entries and replay
 
@@ -609,9 +637,9 @@ replay; that is not promised.
 ### Requirement: A transient failure is retried alone
 
 A rule whose evaluation failed transiently with no action attempted SHALL be evaluated again alone on the same
-snapshot: at most three attempts, one then two seconds apart, then counted
-`exhausted`. No retry SHALL start once input has stopped. A rule that attempted an action SHALL NOT be evaluated
-again for that snapshot. A failure not classified transient SHALL NOT be retried.
+snapshot: at most three attempts, one then two seconds apart, then counted `exhausted` once and left waiting. No retry
+SHALL start once input has stopped. A rule that attempted an action SHALL NOT be evaluated again for that snapshot. A
+failure not classified transient SHALL NOT be retried.
 
 #### Scenario: Two rules, one transient lookup
 
@@ -686,8 +714,8 @@ reason, while any holds.
 
 ### Requirement: A failed read keeps known damage
 
-The processor SHALL hold to this: Completing a terminal read failure advances the delivery watermark while preserving
-known damage. Clear damage only on evidence of a higher valid decoded value or a higher delivered tombstone.
+The processor SHALL hold to this: A read whose tries ran out leaves the revision waiting while preserving known damage.
+Clear damage only on evidence of a higher valid decoded value or a higher delivered tombstone.
 
 #### Scenario: Damage, then an exhausted read
 
@@ -899,3 +927,352 @@ actions, that the fenced save cannot undo a second copy's actions, and so such a
 
 - **WHEN** a reader opens `processor/rule/docs/configuration.md`
 - **THEN** it states the one-copy limit for cron rules and why
+
+### Requirement: A rule set is applied whole or not at all
+
+`ApplyRules` SHALL check the whole set with construction's `Load`, feed validation and existing duplicate-ID check,
+using the handler set built at construction, and SHALL refuse, naming the rule and its source and changing nothing: a
+rule `Load` refuses, an ID used twice, and an enabled entity or expression rule with no matching input. Otherwise it
+SHALL publish the complete accepted set once; a refusal SHALL leave rules, timer entries and status intact.
+
+#### Scenario: A refused set changes nothing
+
+- **WHEN** a running processor is given a set whose second rule has an unknown action type
+- **THEN** `ApplyRules` fails naming the rule, and `Rules` and the rules evaluated are the previous set
+- **AND** the test that verifies this is `TestApplyRules`
+
+#### Scenario: An entity rule with no entity input
+
+- **WHEN** a processor with no entity input is given a set holding an enabled rule with an `entity.pattern`
+- **THEN** `ApplyRules` fails naming the rule and saying no entity input feeds it
+- **AND** the test that verifies this is `TestApplyRules`
+
+### Requirement: Projection bindings stay as at boot
+
+`ApplyRules` SHALL refuse, naming the rule, a projection obligation the bindings fixed at boot do not cover. Removing
+a binding's last use SHALL not unbind it.
+
+#### Scenario: An uncovered projection obligation
+
+- **WHEN** a processor whose boot bindings cover contract `c1` is given a set with a reconcile action on contract `c2`
+- **THEN** `ApplyRules` fails naming the rule, and nothing changes
+- **AND** the test that verifies this is `TestApplyRules`
+
+### Requirement: Rules is a copy, and apply follows the lifecycle
+
+`Rules` SHALL return a caller-owned copy of the live set in order; changing a returned definition or one previously
+given to `ApplyRules`, a nested action body included, SHALL not change live behaviour. `ApplyRules` SHALL do no I/O,
+SHALL be accepted before `Start` and while running, and SHALL be refused once shutdown has closed admission. A set
+applied before `Start` is the set `Start` starts with.
+
+#### Scenario: An apply before Start
+
+- **WHEN** a set adding an enabled message rule is applied before `Start`, and a matching message arrives after it
+- **THEN** `Rules` returns the new set and the message runs the added rule's actions
+- **AND** the test that verifies this is `TestApplyBeforeStart`
+
+#### Scenario: A changed copy
+
+- **WHEN** a caller changes an action body in a definition `Rules` returned, and in one it gave to `ApplyRules`
+- **THEN** the live rule's actions run unchanged
+- **AND** the test that verifies this is `TestApplyRulesCopies`
+
+#### Scenario: An apply after Stop
+
+- **WHEN** `ApplyRules` is called after `Stop` has returned
+- **THEN** it is refused and `Rules` is unchanged
+- **AND** the test that verifies this is `TestApplyAfterStopRefused`
+
+### Requirement: Work in flight keeps its rule set
+
+Each message, entity update and cron tick SHALL capture its selected rules once, when it is admitted, and use them to
+the end, through the existing keyed execution paths: a message when its evaluation begins, an entity update when its job
+is queued, a tick when it is admitted. A rule disabled or removed SHALL be given to no later delivery. A rule added or
+enabled SHALL be evaluated from the next delivery on, with no replay of entities that did not change.
+
+#### Scenario: An apply during an evaluation
+
+- **WHEN** a set changing rule `a`'s condition is applied while a message held inside `a`'s action is being evaluated
+- **THEN** the held message finishes under the old `a`, and the next message is evaluated under the new `a`
+- **AND** the test that verifies this is `TestApplyDuringEvaluation`
+
+### Requirement: Saved records outlive a reload
+
+An apply SHALL write and delete no `RULE_STATE` record, fire no exits and replay no entities; it SHALL read records
+only through the deadline re-arm sweep ("A deadline rule that becomes live re-arms its pending deadlines"), which runs
+after the switch. A rule's records, a cron rule's schedule record included, SHALL be used again under its ID after an
+edit, a removal or a re-add; an action whose cap key changed SHALL start a new count.
+
+#### Scenario: Remove and re-add
+
+- **WHEN** an entity rule that has fired for an entity is removed, then added again
+- **THEN** its cooldown from the earlier firing still holds for that entity
+- **AND** the test that verifies this is `TestReloadKeepsRecords`
+
+### Requirement: A hot-added cron rule starts ticking
+
+The first enabled cron rule applied to a running pack SHALL start ticking even if the pack started with none, on the
+existing timer and keyed pool. An unchanged schedule SHALL be kept. A successful `Stop` SHALL join admitted work and
+leave no timer or next-tick series.
+
+#### Scenario: The first hot-added cron rule
+
+- **WHEN** a running pack started with no cron rule is given a set adding enabled cron rule `a`
+- **THEN** `a` ticks on its schedule through the normal admission path
+- **AND** the test that verifies this is `TestApplyFirstCronRule`
+
+### Requirement: Cron ticks across a switch
+
+A tick admitted before a switch SHALL finish under its starting rule; after the switch an obsolete callback SHALL admit
+no work and recreate no removed next-tick series. While a tick for an ID is queued or running, another tick for that
+ID SHALL be skipped, across an edit or a remove and re-add too.
+
+#### Scenario: Replacement while an old tick is held
+
+- **WHEN** `a`'s schedule is changed while its tick is held, and its next tick comes before the held one ends
+- **THEN** the held tick finishes under the old `a`, the next tick is skipped as overlapping, later ticks follow the
+  new schedule, and removing `a` leaves no next-tick series
+- **AND** the test that verifies this is `TestApplyCronReplaceWhileHeld`
+
+### Requirement: A pack with an entity input starts its deadline input
+
+At Start, every pack with an entity input SHALL ensure `RULE_DEADLINES` with subjects `rule-deadline.>`, scheduling
+enabled, one message per subject, finite age and byte limits, and discard-old. It SHALL bind its durable consumer with
+explicit acknowledgements, deliver-all and a filter for that pack's due subjects, including when the pack has no
+deadline rules. Each delivery SHALL run on its entity's lane and settle by its JetStream outcome.
+
+#### Scenario: The stream and the consumer
+
+- **WHEN** a pack with an entity input starts on a server with no `RULE_DEADLINES` stream
+- **THEN** the live stream has schedules allowed, one message per subject and finite bounds, the pack's consumer
+  delivers all and is filtered on its own pack's firings, and a short schedule fires within retention
+- **AND** the test that verifies this is `TestDeadlineStream`
+
+#### Scenario: The first deadline rule arrives by apply
+
+- **WHEN** a pack with an entity input starts with no deadline rules, then applies a rule with a deadline, and an
+  entity enters it
+- **THEN** that entry's deadline fires
+- **AND** the test that verifies this is `TestDeadlineFirstRuleApplied`
+
+### Requirement: The live deadline stream is verified at Start
+
+`Start` SHALL verify that the live `RULE_DEADLINES` stream supports the declared subjects, scheduling and retention
+settings before accepting work, and SHALL fail, naming the conflicting setting, if an existing stream cannot meet that
+contract.
+
+#### Scenario: A conflicting existing stream
+
+- **WHEN** a `RULE_DEADLINES` stream already exists without `AllowMsgSchedules`
+- **THEN** `Start` fails naming that setting
+- **AND** the test that verifies this is `TestDeadlineStream`
+
+### Requirement: A firing waits for the entity path
+
+A firing SHALL be decided from one selected rule per delivery. A confirmed absent entity or record, an ineligible
+rule, a nonmatching record or a different pending pair SHALL settle it stale, and a failed read SHALL follow normal
+error settlement. An otherwise current firing whose entity revision is ahead of the record SHALL run no action, count
+waiting, release the lane and return delayed redelivery after the existing five-second delay.
+
+#### Scenario: Catch-up with a still-matching write
+
+- **WHEN** a firing is delivered while the entity holds a newer revision the entity path has not evaluated, and that
+  revision still matches
+- **THEN** the firing waits, and its redelivery after catch-up runs `on_deadline` once
+- **AND** the test that verifies this is `TestDeadlineCatchUp`
+
+#### Scenario: Catch-up with an exit
+
+- **WHEN** a firing is delivered while the entity holds a newer revision the entity path has not evaluated, and that
+  revision exits
+- **THEN** the firing waits, and its redelivery after catch-up is stale
+- **AND** the test that verifies this is `TestDeadlineCatchUp`
+
+#### Scenario: An exit made while the pack was down
+
+- **WHEN** an entity leaves the condition while the pack is stopped, and its deadline falls due before the pack starts
+  again
+- **THEN** `on_deadline` does not run
+- **AND** the test that verifies this is `TestDeadlineRestart`
+
+#### Scenario: No change while the pack was down
+
+- **WHEN** a deadline falls due while the pack is stopped and the entity still matches when it starts again
+- **THEN** `on_deadline` runs once
+- **AND** the test that verifies this is `TestDeadlineRestart`
+
+### Requirement: Deadlines are counted
+
+`semengine_rule_deadlines_total`, labelled by pack and status, SHALL count each armed timer, each `on_deadline` run,
+each stale firing and each wait.
+
+#### Scenario: A stale firing is counted
+
+- **WHEN** a firing finds its entity no longer matching
+- **THEN** the counter's `stale` series rises by one and nothing is logged
+- **AND** the test that verifies this is `TestDeadlineReentry`
+
+### Requirement: An update whose retries ran out waits
+
+An entity update whose read, rule evaluation or record cleanup failed after its last try SHALL NOT be completed: it
+SHALL wait, and the pack SHALL report each waiting key as an unresolved `exhausted` failure to the follower. A later
+entry of the key SHALL end a waiting put; a later entry of a key whose delete waits SHALL wait behind that delete.
+
+#### Scenario: A read that fails through an outage
+
+- **WHEN** every read of an entity fails until the failure clears, with no new write of the entity
+- **THEN** while it fails Health and the envelope are degraded with one unresolved failure and the revision is not
+  indexed; once it clears the rule's `on_enter` runs once, the revision is indexed and both are healthy
+- **AND** the test that verifies this is `TestExhaustedReadEvaluatedAgain`
+
+#### Scenario: A later write ends the wait
+
+- **WHEN** an update waits and a later write of the same entity is evaluated
+- **THEN** the waiting update runs nothing more and Health and the envelope are healthy
+- **AND** the test that verifies this is `TestLaterWriteEndsTheWait`
+
+#### Scenario: A recreate behind a waiting delete
+
+- **WHEN** a saved match's entity is deleted while its rule's lifecycle lookup fails, and is then recreated
+- **THEN** the recreated entity enters only after the failure clears, once the delete's `on_exit` ran and its records
+  were removed
+- **AND** the tests that verify this are `TestExhaustedDeleteEvaluatedAgain` and `TestCleanupOnlyRetry`
+
+### Requirement: Waiting updates get a retry every five seconds
+
+Every five seconds the processor SHALL submit each waiting update to its key's lane, waiting for the lane's capacity,
+so a busy lane delays the retry. A retry SHALL run nothing when its update was completed or superseded after it was
+queued; one that fails again SHALL wait for a later pass. No retry SHALL start once input has stopped, and `Stop` SHALL
+return only after the retry driver has.
+
+#### Scenario: A busy lane, a later write, then a stop
+
+- **WHEN** a retry is queued behind a held lane, a later write of its entity arrives, and `Stop` begins
+- **THEN** the queued retry runs nothing, no action runs twice, `Stop` returns, and the next start evaluates what was
+  left once
+- **AND** the test that verifies this is `TestRetryBehindBusyLaneAndStop`
+
+### Requirement: A retry repeats only what is owed
+
+A retry SHALL evaluate only the rules whose evaluation ran out, or every rule after a failed read of the entity. A
+delete whose exits ran and whose record cleanup failed SHALL retry only the cleanup and SHALL evaluate no rule again.
+
+#### Scenario: One rule of a bootstrap update runs out
+
+- **WHEN** two rules hold saved matches at bootstrap and the second's lifecycle lookup fails until the failure clears
+- **THEN** each rule's recovery list runs exactly once, and `bootstrap_complete` is reported only after
+- **AND** the test that verifies this is `TestExhaustedRuleEvaluatedAgain`
+
+#### Scenario: A cleanup-only retry
+
+- **WHEN** a deleted entity's exits ran, its record cleanup fails with its records kept, the entity is recreated, and
+  the cleanup later succeeds
+- **THEN** no exit runs twice, the recreated entity enters once after the cleanup, and its new record survives
+- **AND** the test that verifies this is `TestCleanupOnlyRetry`
+
+#### Scenario: A retry's read runs out
+
+- **WHEN** one rule attempted its action but its save was refused, another rule's tries ran out, and a later retry's
+  reads of the entity all fail
+- **THEN** the update still owes only the second rule, and once the failures clear the first rule's action does not
+  run again for the same snapshot
+- **AND** the test that verifies this is `TestRetryReadKeepsOwedRules`
+
+### Requirement: A deadline rule that becomes live re-arms its pending deadlines
+
+When an enabled entity rule with a deadline becomes live, at `Start` or by an apply, the processor SHALL, in the
+background and on each entity's lane, read the rule's records and publish again the timer of each matching record with
+a pending deadline: the record's own revision and due time, scheduled at the due time or one second from now,
+whichever is later. The sweep SHALL evaluate no rule and write no record, and SHALL run no action.
+
+#### Scenario: Re-enabled after a dropped firing
+
+- **WHEN** an entity enters a rule with a deadline, the rule is disabled by an apply, the timer falls due and is
+  settled stale, and the rule is enabled again while the entity still matches
+- **THEN** `on_deadline` runs once for that entity
+- **AND** the test that verifies this is `TestDeadlineReenabled`
+
+#### Scenario: Re-enabled after the entity left
+
+- **WHEN** the same happens but the entity left the condition before the rule was enabled again
+- **THEN** nothing runs
+- **AND** the test that verifies this is `TestDeadlineReenabled`
+
+#### Scenario: Re-enabled across a restart
+
+- **WHEN** the rule is disabled, its timer falls due and is settled stale, and the pack restarts with the rule enabled
+- **THEN** `on_deadline` runs once for that entity
+- **AND** the test that verifies this is `TestDeadlineRestartReenabled`
+
+#### Scenario: A pending timer swept again
+
+- **WHEN** a pack starts while a pending deadline's timer is still in the future
+- **THEN** `on_deadline` runs once, at its due time, from the normal firing path, and the record is unchanged until
+  that firing saves it
+- **AND** the test that verifies this is `TestDeadlineSweepPending`
+
+### Requirement: A failed re-arm is retried, then declared
+
+Each listing, record read and timer publish of the re-arm sweep SHALL get at most three attempts in total. An
+exhausted read or publish SHALL be logged naming the rule and entity and counted once, and the sweep SHALL go on with
+the next record. An exhausted listing SHALL be logged naming the rule and counted once, and SHALL end that rule's sweep
+only.
+
+#### Scenario: A record that cannot be read
+
+- **WHEN** a record's read fails transiently on all three attempts during the sweep
+- **THEN** the failure is logged naming the rule and entity and counted once, and the next record is re-armed
+- **AND** the test that verifies this is `TestDeadlineSweepFailure`
+
+#### Scenario: A rule whose records cannot be listed
+
+- **WHEN** listing one rule's records fails transiently on all three attempts, and a second rule is to be swept
+- **THEN** the failure is logged naming the first rule and counted once, and the second rule's records are re-armed
+- **AND** the test that verifies this is `TestDeadlineSweepFailure`
+
+### Requirement: The re-arm sweep stops when input stops
+
+The sweep SHALL run as one `Run(ctx)` worker per run, refusing a nil context. Its context SHALL end when the processor
+stops taking input, before `Stop` waits for delivery helpers, and SHALL reach every listing, lane submission, read,
+publish and retry wait. `Stop` SHALL return only after the worker and every job it submitted have ended, bounded by
+`Stop`'s context alone. No apply SHALL request a sweep once `Stop` has begun.
+
+#### Scenario: Stopped mid-sweep
+
+- **WHEN** `Stop` is called while the sweep is listing, waiting to submit to a full lane, or waiting to retry
+- **THEN** the worker returns its context's error, each job it submitted returns without I/O before the lanes shut,
+  and no goroutine it started is left running
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+#### Scenario: A nil context
+
+- **WHEN** the worker's `Run` is given a nil context
+- **THEN** it returns an error and starts nothing
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+#### Scenario: An apply after Stop began
+
+- **WHEN** an apply enabling a deadline rule arrives after `Stop` has begun
+- **THEN** it is refused and no sweep is requested
+- **AND** the test that verifies this is `TestDeadlineSweeperStop`
+
+### Requirement: A stalled re-arm sweep degrades Health
+
+While a rule's re-arm sweep is in progress and has made no progress for one minute (no listing returned, key submitted,
+record job completed or retry started), `Health` SHALL report the processor degraded, naming the rule, its step and its
+listed, submitted and completed counts, and SHALL clear at the next progress. The sweep SHALL count as finished only
+when every submitted record job has completed. Nothing SHALL be cancelled or retried because of it.
+
+#### Scenario: Submission held behind a full lane
+
+- **WHEN** the sweep's submission is held for more than a minute while the pack runs
+- **THEN** `Health` names the rule and the `submitting` step, and once the submission goes through the state clears
+- **AND** the test that verifies this is `TestDeadlineSweeperStall`
+
+#### Scenario: Record jobs held after the last submission
+
+- **WHEN** every key has been submitted but a record job is held for more than a minute
+- **THEN** `Health` names the rule and `waiting for records`, with more submitted than completed, and the sweep's
+  finished line is logged only after that job completes
+- **AND** the test that verifies this is `TestDeadlineSweeperStall`
+

@@ -3018,8 +3018,20 @@
     first in instance-name order, where the pin's choice depended on map order. Streams (#362): the pin's stream_migration_overrides requirement
     (pin openspec/specs/stream-provisioning/spec.md:331-370) is dropped; validation returns a list of
     ArchivalStreamStatus where the pin returned a report with exceptions, and takes no clock. Retained: wildcard matching unlike NATS, runtime writes that do not decode are logged and
-    skipped, unprobed nats.go comments; the letter-case check lives in internal/keycase, shared with service
-  proving_tests: config/*_test.go, config/*_integration_test.go
+    skipped, unprobed nats.go comments; the letter-case check lives in internal/keycase, shared with service. Added by
+    rule-core-12-hot-reload (the config-manager spec): KeyFamily.WaitInitial(ctx) returns nil once the family's
+    initial entries have reached its handler complete, and an error otherwise, naming both sequences when a family
+    write ran while the process started (a restart takes a fresh snapshot), or when the watch ends, the sequence
+    read fails or the Manager stops first; an empty family completes. The Manager reads the family's last stream
+    sequence before opening its watch and again at the watch's end-of-snapshot marker, and the set is complete only
+    when the two are equal and nothing removes a message without a write on this bucket (no age or TTL limit). A
+    failed first read fails Start. KeyFamilyEntry.Initial keeps its meaning. Not covered: removing messages outside
+    the key-value API (stream purge or rmm), an operator act the docs name. The pin has no such wait. The probe
+    (P13-P17, notes/probe-boot-cut.md of the change) measured nats.go v1.55.0 and the pinned server image
+  proving_tests: >-
+    config/*_test.go, config/*_integration_test.go; PR 12: key_family_wait_test.go (TestKeyFamilyWaitInitialWatchLost,
+    TestKeyFamilyWaitInitialHonoursItsContext) and key_family_wait_integration_test.go
+    (TestKeyFamilyWaitInitialBacklogWitness, TestKeyFamilyWaitInitialStableFamily, TestKeyFamilyWaitInitialEmpty)
   owner: "setup-04a-03-boot-config-manager developer"
   disposition: adapt
 - source_path: config/stream_bounds.go
@@ -5390,7 +5402,10 @@
     docs/entity-watching.md from PR 10, rewritten from entity_watcher.go, readiness.go and message_handler.go's
     evaluateRulesForEntityState onto graph/follower; cron.go from PR 11, rewritten from cron_scheduler.go,
     schedule_tracker.go, cron_rule.go, cron_substitution.go and cron_metrics.go onto the processor's keyed pool and
-    RULE_STATE, with the cron sections of docs/configuration.md and docs/operations.md). PRs 5-12 add state and lifecycle
+    RULE_STATE, with the cron sections of docs/configuration.md and docs/operations.md; apply.go, config_manager.go
+    and docs/examples.md from PR 12, rewritten from kv_config_integration.go, runtime_config.go, config_validation.go
+    and processor.go's LoadedRuleDefinitions, with the hot-reload sections of docs/configuration.md and
+    docs/operations.md). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5580,7 +5595,25 @@
     missed, logs and counts them and never runs them; any other failed read or decode fails Start naming the rule.
     Metrics added: semengine_rule_cron_ticks_total{pack_id,rule_id,status},
     semengine_rule_cron_failures_total{pack_id,reason}, semengine_rule_cron_missed_ticks_total{pack_id,rule_id} and
-    semengine_rule_cron_next_tick_timestamp_seconds{pack_id,rule_id}
+    semengine_rule_cron_next_tick_timestamp_seconds{pack_id,rule_id}. Added by rule-core-12-hot-reload (the
+    rule-processor, config-manager and rule-config specs): Processor.Rules returns a copy of the live definitions in
+    order, disabled ones included; Processor.ApplyRules(defs) makes defs the live set whole or refuses it and changes
+    nothing (rules, timer entries, status and the active-rules gauge stay), before Start and while running, and not
+    once Stop has begun. It checks the set as construction does (each rule's Load, a repeated ID, an enabled rule no
+    input feeds) and against the projection bindings fixed at construction: an uncovered reconcile obligation is
+    refused, a binding's last use going away does not unbind it. A message's evaluation, an entity update and a cron
+    tick take the live set once when admitted. An apply reads, writes and deletes no RULE_STATE record, fires no exit
+    and replays no entity; records follow the rule ID. The first enabled cron rule applied to a running pack starts
+    the timer, an unchanged schedule keeps its entry, a tick of a rule ID queued or running skips another of that ID
+    across an edit or a remove and re-add, and an obsolete callback admits nothing. semengine_rule_reloads_total
+    {pack_id,outcome} counts each attempted activation, applied or refused, once. ConfigManager
+    (NewConfigManager(logger), KeyFamily, Start(ctx, processors), Stop, SaveRule, DeleteRule, GetRule, ListRules)
+    applies the rules stored under rules.<id> to exactly one processor, on internal/lifecycleguard: Start waits for
+    KeyFamily.WaitInitial, applies the file and inline rules overlaid by the stored ones (stored-only IDs appended in
+    ID order, nothing written at boot) before the processor starts, and refuses an initial set the processor refuses,
+    naming the member; its worker applies each later change from the delivered values, with no read of the bucket,
+    logs a refused candidate and keeps the last accepted set, and runs on a context only Stop ends. SaveRule loads
+    the rule with the processor's handler set before writing and refuses an id other than def.ID
   dependencies_and_side_effects: >-
     natsclient (key validators; KVStore for StateTracker; the KV writer), metric (the firing counters), graph/kvcatalog (CheckGenericWrite),
     pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
@@ -5608,7 +5641,9 @@
     github.com/robfig/cron/v3 v3.0.1 (MIT, no transitive module) as the timer; Start starts it last, after the inputs,
     and Stop stops it first and waits for its tick callbacks, which run on goroutines the library starts; each tick
     reads and writes one RULE_STATE record, the write under context.WithoutCancel bounded to 3 s, and the startup
-    report reads one record per enabled cron rule; four more collectors on the component's registry
+    report reads one record per enabled cron rule; four more collectors on the component's registry. From PR 12:
+    config (KeyFamily, WaitInitial) and internal/lifecycleguard for the ConfigManager, whose one worker goroutine is
+    joined by Stop; ApplyRules does no I/O; one more collector on the component's registry
   known_risks: >-
     not carried, by ruling: Factory, Dependencies, Schema and the registry functions, interfaces.go,
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
@@ -5744,7 +5779,27 @@
     not prevented: every running copy of a pack with cron rules has its own timer and runs every action, so such a
     pack runs as one copy; a process that dies between a tick's actions and its save loses that save, so the next
     start counts the tick as missed and a cooldown may not hold once; the missed count is an estimate that sums
-    startup observations; an unprefixed schedule follows the host's zone
+    startup observations; an unprefixed schedule follows the host's zone. PR 12 (rule-core-12-hot-reload), carried:
+    inventory.md of the change; not carried from the pin: the map[string]any methods and the round trip (F8),
+    HotReloadTarget (F13, one implementer), ApplyConfigUpdate's live change of enable_graph_integration and watch
+    buckets (F7), GetRuntimeConfig's buffer, cooldown and is_running fields (F9), the exported ReconcileCount (F10),
+    the 250 ms debounce (F11), seeding the rules family from the files with Create (F5; the files are the baseline
+    and nothing is written at boot), the per-rule apply that left half a set live (F1), and the deletion of a cron
+    rule's schedule record on removal or retype (F12; records follow the rule ID). Changed from the pin: the apply
+    is the whole set or nothing (F1); the run context is the ConfigManager's own, ended only by Stop (F2); the
+    lifecycle is internal/lifecycleguard (F3); the manager binds exactly one pack and refuses any other selection
+    (F4; shortcut: one hot-reloading pack per deployment, key by pack when a product runs two); the initial set comes
+    from KeyFamily.WaitInitial, which fails startup rather than start from a snapshot a concurrent write may have
+    changed, where the pin listed the family and a key overwritten during the listing could be left out, removing a
+    live rule until the next change (F6). Ruled departure from the issue and from ADR-094's per-revision
+    contract: no activation receipt, per-revision outcome, activation bucket or dependent status read; the direct
+    result, the manager's log and the reloads counter are the outcome (Q4). Declared, not prevented: SaveRule or
+    DeleteRule returning nil says the change is stored, not that it was accepted; a stored rule that boots and later
+    meets a changed handler set fails the next boot; a rules write while the process starts fails the boot and a
+    restart takes a fresh snapshot; removing messages from the configuration stream outside the key-value API is not
+    detected. Consumers not yet qualified: semboids' move from its rule-control binding to Rules and ApplyRules, and
+    semteams' target discovery and boot ordering for stored rules. The probe of the boot check (P13-P17) measured
+    nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -5832,12 +5887,19 @@
     TestStopFinishesHeldCronFire, TestRestartWithoutCronRules, TestCronBootReadFails, TestCronMetrics,
     TestConstructionAdmitsCronOnlyPack, TestMessageDeliverySkipsCronRules,
     TestRuleProcessorLifecycleSuiteWithCronRule); notes/2.1.md, 3.1.md and 3.3.md of change rule-core-11-cron record
-    failing-first output, mutation checks and the choices the design left open
+    failing-first output, mutation checks and the choices the design left open; PR 12: apply_test.go and
+    apply_integration_test.go (TestApplyRules, TestApplyRulesCopies, TestApplyDuringEvaluation, TestApplyBeforeStart,
+    TestApplyAfterStopRefused, TestReloadKeepsRecords, TestHotAddedEntityRule, TestReloadMetrics,
+    TestApplyFirstCronRule, TestApplyCronReplaceWhileHeld), config_manager_test.go and
+    config_manager_integration_test.go (TestConfigManagerAppliesStoredRules, TestConfigManagerRefusedInitialSet,
+    TestConfigManagerRefusesAmbiguousSelection, TestConfigManagerLiveChange, TestConfigManagerInvalidMemberRetried,
+    TestSaveRuleChecksTheDefinition, TestConfigManagerLifecycleSuite); notes/2.1.md and 3.1.md of change
+    rule-core-12-hot-reload record failing-first output, and probe-boot-cut.md the boot check's measurements
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;
     rule-core-08-processor developer; rule-core-09-message-input developer; rule-core-10-entity-input developer;
-    rule-core-11-cron developer
+    rule-core-11-cron developer; rule-core-12-hot-reload developer
   disposition: adapt
 
 # Change rule-core-08-processor (PR #812, epic #9): the rule processor's three guides, PR 8 of the rule-core split plan.

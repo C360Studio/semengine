@@ -147,6 +147,16 @@
 // decodes a family's values. A prefix the Manager uses itself (services,
 // components, platform, nats, model_registry, platform_identity) is refused.
 //
+// KeyFamily.WaitInitial returns nil once the handler has received the family's
+// complete initial set, deletes included, with no write to the family in
+// between. It reads the family's last stream sequence before the watch opens
+// and again after its initial entries, and fails when they differ: a write to
+// the family ran while the process started, the error names both sequences,
+// and a restart takes a fresh snapshot. It fails too when the watch ends or
+// the Manager stops first, or when its context ends. An empty family
+// completes. Not covered: messages removed from the bucket's stream outside
+// the key-value API (nats stream purge, rmm), an operator act.
+//
 // # Streams
 //
 // StreamsManager.EnsureStreams creates or repairs the JetStream streams a

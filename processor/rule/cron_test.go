@@ -12,6 +12,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	cronlib "github.com/robfig/cron/v3"
+
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -277,16 +279,22 @@ func TestCronTimerTicksOnSchedule(t *testing.T) {
 		f := newFiring(t, HandlerConfig{})
 		r := f.load(t, `{"id": "pulse", "type": "cron", "schedule": "0 * * * *",
 		  "actions": [{"type": "test_step", "label": "a"}]}`)
+		metrics, err := newProcessorMetrics(nil)
+		require.NoError(t, err)
+		runCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		run, err := newRunState(runCtx, cancel, &Processor{packID: testPackID, metrics: metrics}, nil, nil, nil, nil)
+		require.NoError(t, err)
 		ticks := make(chan time.Time, 8)
-		timer := newCronTimer([]*Rule{r}, func(e *cronEntry) {
-			if e.rule == r {
-				ticks <- time.Now()
-			}
-		})
 		started := time.Now()
-		timer.Start()
+		run.startCron(runCtx, func(_ context.Context, tick *Rule, at time.Time) {
+			if tick == r {
+				ticks <- at
+			}
+		}, []*Rule{r}, started)
 		<-time.After(3*time.Hour + time.Minute) // the bubble's fake clock
-		<-timer.Stop().Done()
+		<-run.stopTimer()
+		require.NoError(t, run.pool.Shutdown(t.Context())) // every tick's work has returned
 		close(ticks)
 
 		var at []time.Time
@@ -326,14 +334,13 @@ func TestCronTickAdmission(t *testing.T) {
 
 		var calls atomic.Int32
 		entered, release := make(chan struct{}), make(chan struct{})
-		work := func(context.Context, *cronEntry, time.Time) {
+		work := func(context.Context, *Rule, time.Time) {
 			if calls.Add(1) == 1 {
 				close(entered)
 				<-release
 			}
 		}
-		timer := newCronTimer([]*Rule{r}, func(e *cronEntry) { run.admitTick(runCtx, e, work) })
-		timer.Start()
+		run.startCron(runCtx, work, []*Rule{r}, time.Now())
 		status := func(s string) float64 {
 			return testutil.ToFloat64(metrics.cronTicks.WithLabelValues(testPackID, "pulse", s))
 		}
@@ -351,7 +358,7 @@ func TestCronTickAdmission(t *testing.T) {
 		assert.Equal(t, 1.0, status(cronStatusInflightSkipped))
 
 		close(release)
-		<-timer.Stop().Done()
+		<-run.stopTimer()
 		require.NoError(t, run.pool.Shutdown(t.Context()))
 		assert.Equal(t, int32(1), calls.Load(), "the work was called once")
 	})
@@ -376,12 +383,13 @@ func TestCronDrainJoinsTimerCallback(t *testing.T) {
 		require.NoError(t, err)
 		entered, release := make(chan struct{}), make(chan struct{})
 		var once atomic.Bool
-		run.timer = newCronTimer([]*Rule{rule}, func(*cronEntry) {
+		run.timer = cronlib.New()
+		run.timer.Schedule(rule.schedule, cronlib.FuncJob(func() {
 			if once.CompareAndSwap(false, true) {
 				close(entered)
 				<-release
 			}
-		})
+		}))
 		run.timer.Start()
 		<-entered
 

@@ -46,7 +46,9 @@ in step with them. A pattern has six positions, each a literal segment or `*` (s
 an entity no enabled entity rule matches is passed over at once.
 
 The watch is fixed when the processor starts. A pack whose entity rules are all disabled still watches the bucket, so
-enabling one later needs no change to the watch.
+enabling one later needs no change to the watch. The same holds for a rule applied while the processor runs (see
+[examples.md](examples.md)): it is evaluated for entities written from then on, and entities already stored are not
+replayed for it.
 
 Three keys apply to the entity input only, and are refused without one:
 
@@ -89,18 +91,36 @@ recovery still runs once.
 
 ## Retries
 
-Nothing redelivers an entity update, so the processor retries what can still succeed, inside the update's own turn:
+Nothing redelivers an entity update, so the processor retries what can still succeed, first inside the update's own turn:
 
 - A failed read of the entity, other than finding it gone, is tried again before any rule runs.
 - A rule whose evaluation failed with an error classified transient, before any action was attempted (a lifecycle
   lookup during a server restart, for example), is evaluated again on its own, over the same value. The other rules
   are not run again.
 
-Each gets at most three attempts, one second and then two seconds apart; a failure after that is logged at Error and
-counted `exhausted`. A rule that attempted an action is never evaluated again for that update, even when saving its
-record failed, because actions are not undone. A failure that is not transient (a value that cannot be decoded, an
-invalid rule, a record another writer changed) is not retried. A retry holds the entity's queue for up to about three
-seconds, and the messages and entities queued behind it wait.
+Each gets at most three attempts, one second and then two seconds apart. A rule that attempted an action is never
+evaluated again for that update, even when saving its record failed, because actions are not undone. A failure that is
+not transient (a value that cannot be decoded, an invalid rule, a record another writer changed) is not retried. A retry
+holds the entity's queue for up to about three seconds, and the messages and entities queued behind it wait.
+
+When the three attempts all fail, the update **waits**: it is not marked done, it frees the entity's queue, and it is
+logged at Error and counted `exhausted` once. Every five seconds each waiting update is queued again on its entity's
+queue, behind whatever is already there, so a busy processor retries it later than that; each turn makes the three
+attempts again, and a failure on a later turn is logged at Debug only. A turn evaluates only what the update still
+owes: the rules that failed, or every rule when the entity itself could not be read. A waiting update ends when it
+succeeds, when a later write or delete of the same entity is handled (its turn then does the work over the current
+value, and a turn already queued for the waiting update does nothing), or when the processor stops; the next start's
+replay then evaluates it, as for any update not finished. There is no limit on the turns: a failure that never clears
+keeps the update waiting until the dependency is repaired or the pack is restarted.
+
+A delete waits the same way, keeping the entity's records so the rule's `on_exit` can still read them. When a delete's
+exits ran but deleting the entity's records failed, only that deletion is tried again, never the exits. While a delete
+of an entity waits, the later writes of that entity wait behind it, so a recreated entity never reads the deleted
+one's records: a delete whose failure never clears holds that one entity until it is repaired.
+
+After a restart, a rule whose recovery failed keeps owing it: it recovers on the entity's next value it can evaluate,
+even when a newer write arrives first, and the rules that already recovered do not recover again. The replay is not
+finished until every owed recovery has run, or the entity was deleted.
 
 No retry starts once the processor has stopped taking input or `Stop` has begun. The failure is counted `exhausted`,
 nothing is saved for it, and the update stays unfinished, so the next start's replay evaluates it again. A delete cut
@@ -131,8 +151,11 @@ for while that value is current: a write already replaced by the time its turn c
 
 Each pack with an entity input publishes its readiness to the `GRAPH_STATUS` bucket under the key `rule.<pack_id>`,
 so two packs never overwrite each other. The envelope reports `bootstrap_complete` once every entity in the replay has
-been dealt with: evaluated, passed over, or failed and counted. Failures are counted where they happen and never held
-back as unresolved, so `bootstrap_complete` means "replayed and dealt with", not "every rule succeeded". While the
+been dealt with: evaluated, passed over, or failed and counted. A failure that is not transient is counted where it
+happens and not held back, so `bootstrap_complete` means "replayed and dealt with", not "every rule succeeded"; an
+update waiting after its attempts ran out (see [Retries](#retries)) is not dealt with yet, and holds it back. Each
+waiting update is reported in the envelope as an unresolved failure, reason `exhausted`, which keeps the envelope
+degraded while any waits. While the
 pack is behind, the envelope turns degraded after 30 seconds with no update finished, as when an action holds an
 entity's queue that long. When the processor stops taking input, the watch and the heartbeat that rewrites the envelope
 stop with it: the envelope keeps its last state and goes stale, and `Health` names the stop.
@@ -155,7 +178,9 @@ Health is degraded, naming the cause, while any of these holds:
 - the watch was lost (`ENTITY_STATES feed lost; restart the process`); only a restart brings it back;
 - one or more entities are damaged (below);
 - the state of `ENTITY_STATES` could not be read (`ENTITY_STATES status read failed`), as during a NATS outage, until
-  a read succeeds again.
+  a read succeeds again;
+- one or more entity updates wait after their attempts ran out (`N unresolved failures: exhausted N`, see
+  [Retries](#retries)), until each completes.
 
 ## Damaged entities
 
@@ -170,6 +195,13 @@ A rule whose action writes the entity it watches (through `add_triple`, for exam
 of the entity, like any other. A `while_true` list that writes its own entity runs again on each write until its firing
 cap stops it; the default cap is three. An action that sets `max_iterations: 0` has no cap and loops on its own writes,
 as any rule loop does; give such an action a condition that stops matching.
+
+## Deadlines
+
+An entity rule with a `deadline` runs `on_deadline` once its condition has held for an entity that long. A pack with an
+entity input starts a second input for it at `Start`, a durable consumer of the `RULE_DEADLINES` stream, whether or not
+a rule has a deadline yet. [deadlines.md](deadlines.md) describes the timer, what a firing comes to and what is
+promised.
 
 ## Run one copy of a pack
 
@@ -188,11 +220,11 @@ deployment must.
 
 | Message | Level | When |
 | --- | --- | --- |
-| `rule processor: entity update not fully handled; no entity write is delivered again` | Error | A rule, read or delete failed for an entity update, with its reason |
+| `rule processor: entity update not fully handled; no entity write is delivered again` | Error | A rule, read or delete failed for an entity update, with its reason; for a transient failure that ran out of attempts, once, as the update starts to wait |
+| `rule processor: entity update still fails; it waits to be evaluated again` | Debug | A waiting update's later turn failed again |
 | `rule processor: stored entity is damaged; its rules are not evaluated until a valid write or a delete` | Error | The first report of a damaged entity |
 | `rule processor: the ENTITY_STATES watch did not stop cleanly` | Warn | `Stop` stopped the watch and nats.go reported an error |
 
 ## Not available
 
 - Changing which entities a pack watches while it runs: the watch is fixed at `Start`.
-- Cron rules, and reloading rules while the processor runs.

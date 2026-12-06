@@ -320,8 +320,8 @@ Carried with `message`, `payloadregistry` and graph-ingest from SemStreams' revi
 
 ### Graph and state ownership
 
-Carried with graph-ingest and the rule substitution code from SemStreams' reviewer contract at the pin (§ Graph and
-state ownership). Its rule on what rules carry returns with the rule processor.
+Carried with graph-ingest and the rule processor from SemStreams' reviewer contract at the pin (§ Graph and state
+ownership).
 
 - Only graph-ingest writes domain entities to `ENTITY_STATES`. Operational state belongs in a bucket its owner
   declares (`graph/kvcatalog` for a bucket whose ownership or retention the framework guarantees).
@@ -329,6 +329,9 @@ state ownership). Its rule on what rules carry returns with the rule processor.
   pick the first value or the last.
 - A rule's `$entity.triple.*` and other reference substitutions are checked against the production stamper. An
   unresolved token may warn without failing.
+- Rules carry references, not bulky content. Content belongs in a durable store, and a judgement about it belongs in
+  a component that writes the result as structured facts ([orchestration-check](../skills/orchestration-check/SKILL.md)).
+  Review only.
 - State carried in a `context` value (`context.WithValue`, `ctx.Value`) is `BLOCKING` (owner ruling, #91 comment
   6124130342). The sole exception is natsclient's trace context (`ContextWithTrace`, `TraceContextFromContext`),
   which crosses consumer handler code (#605); any other value added to it, or a second context key, is `BLOCKING`.
@@ -356,6 +359,22 @@ is the first bullet below.
   `internal/lifecycleguard`) is a finding. One whose failed `Start` can fail to clean up needs its own test that
   `Start` reports both errors and that a later `Stop` releases what was left (`lifecycle-suite` spec, "Failed start
   whose own cleanup fails").
+
+### Rules and orchestration
+
+Carried with the rule processor from SemStreams' reviewer contract at the pin (§ Rules and orchestration). Its rule on
+predicate values a model writes is not carried: this module carries no agent action. Every rule here is review only.
+
+- There is no separate workflow engine. Rules start work, components do it, and `pkg/lifecycle` keeps the declared
+  phase of a named entity; each piece of state has one owner. Logic or state in the wrong part is a finding
+  ([orchestration-check](../skills/orchestration-check/SKILL.md)).
+- An action a rule can fire again and again for one entity runs under its firing cap. An action with
+  `max_iterations` 0 (no cap) states why it ends; a loop whose cap can trip says what happens then: a rule matching
+  `rule.action.capped`, a deadline, or a stall the design names as intended.
+- A new substitution namespace comes with a check that its tokens collide with no existing `$` token
+  (`expression.SubstitutionPrefixes()`; `rule-substitution` spec, "A token ends where its name ends").
+- A design that adds work that repeats or retries until a goal (a retry driver, an agent or task loop, a workflow with
+  attempts, a polling loop) answers the six questions of [loop-supervision](../skills/loop-supervision/SKILL.md).
 
 ### Test fidelity
 

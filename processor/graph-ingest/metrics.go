@@ -117,9 +117,9 @@ func newIngestLagMetric() prometheus.Histogram {
 }
 
 // newRedeliveriesDroppedMetric builds the counter of messages
-// dropped by the keyed-ingest redelivery guard (SemStreams ADR-072): a delayed
-// redelivery whose stream sequence is not newer than the last already applied
-// to that entity from the same stream. A small steady number under overload is
+// dropped by the keyed-ingest redelivery guard (SemStreams ADR-072): a redelivery of
+// the input last applied to that entity from the same stream, or an older input
+// whose entity is absent, which is never created by it. A small steady number under overload is
 // healthy; a large one means MaxAckPending/AckWait are undersized for the lane
 // throughput. The keyed pool counts no drops of its own: graph-ingest submits
 // with dispatch.KeyedPool.SubmitBlocking, which waits for room in the lane, and
@@ -129,9 +129,24 @@ func newRedeliveriesDroppedMetric() prometheus.Counter {
 		Namespace: "semengine",
 		Subsystem: "graph_ingest",
 		Name:      "redeliveries_dropped_total",
-		Help:      "Stale redeliveries dropped by the applied-sequence guard: a message whose stream sequence is not newer than the last one applied to that entity from the same recorded stream generation.",
+		Help:      "Redeliveries dropped by the applied-sequence guard: a message whose stream sequence equals the last one applied to that entity from the same recorded stream generation, or an older one whose entity is absent.",
 	})
 	return redeliveriesDroppedCounter
+}
+
+// newLateInputsMetric builds the counter of stream inputs applied late: an input whose stream
+// sequence is below the last one applied to its entity from the same recorded stream generation,
+// delivered after a newer input applied. That happens after a restart, to an input the stopped
+// process held unsettled, and within one process, to an input that failed and was sent back. Each
+// (predicate, source) set it carries applies only where it is newer than the stored set. A late
+// input whose entity is absent is dropped and counted in redeliveries_dropped_total instead.
+func newLateInputsMetric() prometheus.Counter {
+	return prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "graph_ingest",
+		Name:      "late_inputs_total",
+		Help:      "Stream inputs applied late: older than the newest input applied to their entity from the same recorded stream generation; each statement set applies only where it is newer than the stored set.",
+	})
 }
 
 // newGuardRecordRefusalsMetric builds the counter of stream inputs refused because the stored
@@ -263,6 +278,7 @@ func (c *Component) registerMetrics(registry *metric.MetricsRegistry) error {
 	c.processingDuration = newProcessingDurationMetric()
 	c.ingestLag = newIngestLagMetric()
 	c.redeliveriesDropped = newRedeliveriesDroppedMetric()
+	c.lateInputs = newLateInputsMetric()
 	c.guardRecordRefusals = newGuardRecordRefusalsMetric()
 	c.unguardedInputs = newUnguardedInputsMetric()
 	c.workInterrupted = newWorkInterruptedMetric()
@@ -310,6 +326,9 @@ func (c *Component) registerMetrics(registry *metric.MetricsRegistry) error {
 		return err
 	}
 	if c.redeliveriesDropped, err = metric.RegisterOrGet(registry, metricService, "redeliveries_dropped_total", c.redeliveriesDropped); err != nil {
+		return err
+	}
+	if c.lateInputs, err = metric.RegisterOrGet(registry, metricService, "late_inputs_total", c.lateInputs); err != nil {
 		return err
 	}
 	if c.guardRecordRefusals, err = metric.RegisterOrGet(registry, metricService, "guard_record_refusals_total", c.guardRecordRefusals); err != nil {

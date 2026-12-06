@@ -275,7 +275,7 @@ func writeFile(t *testing.T, name, content string) string {
 func ruleIDs(p *Processor) ([]string, int) {
 	var ids []string
 	enabled := 0
-	for _, r := range p.rules {
+	for _, r := range p.set.Load().rules {
 		ids = append(ids, r.def.ID)
 		if r.def.Enabled {
 			enabled++

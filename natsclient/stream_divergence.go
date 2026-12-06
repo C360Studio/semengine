@@ -73,10 +73,8 @@ func (d StreamFieldDivergence) String() string {
 //
 // It is exported so a caller CAN do more than have it logged — treating a subject
 // divergence as fatal, say, since a stream that does not capture the caller's
-// subject makes every publish fail. Nothing in this repository does yet: gated-dag
-// makes exactly that check, but through its own wildcard-aware subjectCovered
-// rather than this set comparison. The framework reports; an owner that needs to
-// act has the values to act on.
+// subject makes every publish fail. Nothing in this repository does yet. The
+// framework reports; an owner that needs to act has the values to act on.
 func DiffDeclaredStream(declared, observed jetstream.StreamConfig) []StreamFieldDivergence {
 	var out []StreamFieldDivergence
 	add := func(field, want, got string) {

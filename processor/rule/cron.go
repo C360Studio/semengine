@@ -38,49 +38,111 @@ const (
 // a failed save and a panic are counted under reasonSave and reasonPanic.
 const reasonRead = "read"
 
-// cronEntry is one enabled cron rule on the timer. busy is set while a tick
-// of the rule is queued or running on its lane, so a tick that comes
-// meanwhile is skipped.
+// cronEntry is one enabled cron rule's entry on the timer. rule is the rule
+// a tick admitted from the entry runs, replaced when an apply keeps the
+// entry's schedule; removed is set once an apply has taken the entry off the
+// timer, after which a callback of it admits nothing. runState.mu guards
+// both. busy is the rule ID's in-flight flag (runState.busy).
 type cronEntry struct {
-	rule *Rule
-	busy atomic.Bool
+	id      cronlib.EntryID
+	rule    *Rule
+	removed bool
+	busy    *atomic.Bool
 }
 
-// newCronTimer builds the timer for rules, one entry each, from the schedule
-// Load parsed, whose every tick calls admit with the rule's entry. It runs in
-// the processor's local zone, which a schedule's zone prefix overrides. It is
-// not started.
+// startCron starts the rules' cron schedule: from now on every tick of an
+// entry is admitted under runCtx with work as its work (admitTick), and rules,
+// the live set's enabled cron rules, become the timer's entries (setCron).
 //
 // Each tick's admit runs on a goroutine of its own, and the timer does not
 // skip a tick while the last one's admit or work runs, so admitTick does
 // (TestCronTickAdmission). The context Stop returns ends once every admit
-// the timer started has returned; drain waits on it before the lanes shut
-// down (TestCronDrainJoinsTimerCallback).
-func newCronTimer(rules []*Rule, admit func(*cronEntry)) *cronlib.Cron {
-	timer := cronlib.New()
-	for _, r := range rules {
-		e := &cronEntry{rule: r}
-		timer.Schedule(r.schedule, cronlib.FuncJob(func() { admit(e) }))
-	}
-	return timer
+// the timer started has returned, a removed entry's included; drain waits on
+// it before the lanes shut down (TestCronDrainJoinsTimerCallback).
+func (r *runState) startCron(runCtx context.Context, work func(context.Context, *Rule, time.Time), rules []*Rule,
+	now time.Time,
+) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.admit = func(e *cronEntry) { r.admitTick(runCtx, e, work) }
+	r.cron, r.busy = map[string]*cronEntry{}, map[string]*atomic.Bool{}
+	r.setCronLocked(rules, now)
 }
 
-// startTimer builds the timer for rules, sets each rule's next-tick series
-// and starts it, every tick admitted under runCtx. With no rule it starts
-// nothing.
-func (r *runState) startTimer(runCtx context.Context, rules []*Rule) {
-	if len(rules) == 0 {
-		return
-	}
-	timer := newCronTimer(rules, func(e *cronEntry) { r.admitTick(runCtx, e, r.runTick) })
-	now := time.Now()
-	for _, rule := range rules {
-		r.setNextTick(rule, now)
+// cronStarted says whether startCron has run; false for a nil run state.
+func (r *runState) cronStarted() bool {
+	if r == nil {
+		return false
 	}
 	r.mu.Lock()
-	r.timer = timer
-	r.mu.Unlock()
-	timer.Start()
+	defer r.mu.Unlock()
+	return r.admit != nil
+}
+
+// setCron makes rules, the live set's enabled cron rules, the timer's
+// entries, as of now. It is called only after startCron, and never once Stop
+// has begun.
+func (r *runState) setCron(rules []*Rule, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.setCronLocked(rules, now)
+}
+
+// setCronLocked is setCron with r.mu held. A rule whose ID has an entry with
+// the same schedule keeps it, the entry running the new rule from its next
+// admitted tick. Any other entry is removed from the timer and marked
+// removed, and its series removed unless its ID stays. A rule with no entry
+// gets one and its next-tick series; the first one starts the timer. The
+// timer's Schedule and Remove hand the change to its loop, which never waits
+// on r.mu, so they are called with it held.
+func (r *runState) setCronLocked(rules []*Rule, now time.Time) {
+	wanted := make(map[string]*Rule, len(rules))
+	for _, rule := range rules {
+		wanted[rule.def.ID] = rule
+	}
+	for id, e := range r.cron {
+		next, kept := wanted[id]
+		if kept && next.def.Schedule == e.rule.def.Schedule {
+			e.rule = next
+			continue
+		}
+		r.timer.Remove(e.id)
+		e.removed = true
+		delete(r.cron, id)
+		if !kept {
+			r.p.metrics.cronNextTick.DeleteLabelValues(r.p.packID, id)
+		}
+	}
+	for _, rule := range rules {
+		id := rule.def.ID
+		if _, ok := r.cron[id]; ok {
+			continue
+		}
+		if r.timer == nil {
+			r.timer = cronlib.New()
+			r.timer.Start()
+		}
+		busy := r.busy[id]
+		if busy == nil {
+			busy = new(atomic.Bool)
+			r.busy[id] = busy
+		}
+		e := &cronEntry{rule: rule, busy: busy}
+		admit := r.admit
+		e.id = r.timer.Schedule(rule.schedule, cronlib.FuncJob(func() { admit(e) }))
+		r.cron[id] = e
+		r.setNextTick(rule, now)
+	}
+}
+
+// removeNextTicks removes the next-tick series of every entry; Stop calls it
+// once the timer has stopped and its callbacks have returned.
+func (r *runState) removeNextTicks() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id := range r.cron {
+		r.p.metrics.cronNextTick.DeleteLabelValues(r.p.packID, id)
+	}
 }
 
 // stopTimer stops the timer, the first time, so it admits no further tick,
@@ -109,17 +171,27 @@ func (r *runState) setNextTick(rule *Rule, now time.Time) {
 	r.p.metrics.cronNextTick.WithLabelValues(r.p.packID, rule.def.ID).Set(float64(rule.schedule.Next(now).Unix()))
 }
 
-// admitTick is the timer's callback for one tick of e's rule. It admits the
-// tick in one order: once the processor has stopped taking input it runs
-// nothing and counts it halted; while the rule's previous tick is queued or
+// admitTick is the timer's callback for one tick of e. A callback of an
+// entry an apply has removed admits nothing and counts nothing, and sets no
+// series. Otherwise it takes e's rule, sets its next-tick series and admits
+// the tick in one order: once the processor has stopped taking input it runs
+// nothing and counts it halted; while a tick of the rule ID is queued or
 // running it runs nothing, warns and counts it inflight_skipped; otherwise it
-// submits work, with the tick's time, to the lane `schedule:<rule ID>` and
-// keeps the rule busy until work returns. A submit waits while the lane's
-// queue is full.
-func (r *runState) admitTick(runCtx context.Context, e *cronEntry, work func(context.Context, *cronEntry, time.Time)) {
-	p, id := r.p, e.rule.def.ID
+// submits work, with the rule and the tick's time, to the lane
+// `schedule:<rule ID>` and keeps the ID busy until work returns. A submit
+// waits while the lane's queue is full.
+func (r *runState) admitTick(runCtx context.Context, e *cronEntry, work func(context.Context, *Rule, time.Time)) {
+	p := r.p
 	at := time.Now()
-	r.setNextTick(e.rule, at)
+	r.mu.Lock()
+	if e.removed {
+		r.mu.Unlock()
+		return
+	}
+	rule := e.rule
+	r.setNextTick(rule, at)
+	r.mu.Unlock()
+	id := rule.def.ID
 	if r.haltReason() != "" {
 		p.metrics.cronTicks.WithLabelValues(p.packID, id, cronStatusHalted).Inc()
 		return
@@ -133,7 +205,7 @@ func (r *runState) admitTick(runCtx context.Context, e *cronEntry, work func(con
 	}
 	job := func(ctx context.Context) {
 		defer e.busy.Store(false)
-		work(ctx, e, at)
+		work(ctx, rule, at)
 	}
 	if err := r.pool.SubmitBlocking(runCtx, "schedule:"+id, job); err != nil {
 		// Stop stops the timer and waits for its callbacks before the pool
@@ -147,7 +219,7 @@ func (r *runState) admitTick(runCtx context.Context, e *cronEntry, work func(con
 	}
 }
 
-// runTick is one admitted tick of e's rule at at, on its lane, under ctx,
+// runTick is one admitted tick of rule at at, on its lane, under ctx,
 // the run context. It reads the rule's record, absent before its first tick;
 // a read that fails otherwise is counted and runs nothing. It then runs the
 // tick (cronStep) and saves the record once, only if it is unchanged since
@@ -157,8 +229,7 @@ func (r *runState) admitTick(runCtx context.Context, e *cronEntry, work func(con
 // context's end does not cut short, within recordSaveBudget. A panic in the
 // tick, a product action's included, is recovered, logged and counted, and
 // nothing is saved.
-func (r *runState) runTick(ctx context.Context, e *cronEntry, at time.Time) {
-	rule := e.rule
+func (r *runState) runTick(ctx context.Context, rule *Rule, at time.Time) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			r.declareCron(rule.def.ID, reasonPanic, fmt.Errorf("the tick at %s panicked: %v", at.Format(time.RFC3339Nano), recovered))
@@ -236,14 +307,14 @@ func tickStatus(fired fireResult) string {
 
 // reportMissedTicks is the startup report of missed ticks, under Start's
 // context, before the timer starts: one report time for the pack, then each
-// enabled cron rule's record read and reported (reportMissed). A missing
+// of rules' records read and reported (reportMissed). A missing
 // record is a first start. Any other failed read or decode is counted and
 // fails Start naming the rule. Once ctx has ended, before a read, after one
 // or after the last rule's report, its error does, so a cancelled Start never
 // goes on to start the timer.
-func (p *Processor) reportMissedTicks(ctx context.Context, states *StateTracker) error {
+func (p *Processor) reportMissedTicks(ctx context.Context, states *StateTracker, rules []*Rule) error {
 	reportTime := time.Now()
-	for _, r := range p.cronRules {
+	for _, r := range rules {
 		if err := ctx.Err(); err != nil {
 			return errs.WrapTransient(err, processorName, "Start", "context ended during startup")
 		}

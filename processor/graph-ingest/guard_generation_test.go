@@ -41,13 +41,15 @@ func gatheredCounter(t *testing.T, registry *metric.MetricsRegistry, name string
 }
 
 // generationWork is an input for id from the ENTITY stream's generation at seq, setting the
-// entity's test.state.value to value.
-func generationWork(id string, generation, seq uint64, value string, msg *keyedIngestTestMsg) ingestWork {
+// entity's test.state.value to value at fixtureTime plus at seconds: a redelivery carries its
+// input's time.
+func generationWork(id string, generation, seq uint64, value string, at int, msg *keyedIngestTestMsg) ingestWork {
 	entity := &graph.EntityState{
 		ID:          id,
 		MessageType: testEntityType(),
 		Triples: withTestMetadata(message.Triple{
-			Subject: id, Predicate: "test.state.value", Object: value, Timestamp: time.Now(), Confidence: 1.0,
+			Subject: id, Predicate: "test.state.value", Object: value,
+			Timestamp: fixtureTime.Add(time.Duration(at) * time.Second), Confidence: 1.0,
 		}),
 	}
 	return ingestWork{entity: entity, msg: msg, consumer: testConsumer, heartbeat: testHeartbeat, entityID: id, stream: "ENTITY", generation: generation, seq: seq}
@@ -86,12 +88,13 @@ func deliver(t *testing.T, c *Component, work ingestWork) string {
 	return "mixed"
 }
 
-// TestGuardRecordIsPerGeneration holds the scenario "Redelivery within one generation" and the rule
-// that a newer generation is never suppressed by an older one's sequence. Within one generation an
-// input whose sequence is not newer than the last applied is acknowledged and changes nothing, read
-// from the lane's cache and, after another entity evicts it, from the stored record. An input from
-// the next generation at a lower sequence is applied, and a redelivery within that generation is
-// then dropped in turn.
+// TestGuardRecordIsPerGeneration holds graph-ingest-recovery, "An input older than the newest
+// applied is applied late", and the rule that a newer generation is never judged by an older one's
+// sequence. Within one generation the input that last moved the record, delivered again, is
+// acknowledged and changes nothing, judged from the lane's cache and, after another entity evicts
+// it, from the stored record; an older input is applied late, and its set, older than the stored
+// one, changes nothing either. An input from the next generation at a lower sequence is applied in
+// order, and a redelivery within that generation is then dropped in turn, whatever it carries.
 func TestGuardRecordIsPerGeneration(t *testing.T) {
 	registry := metric.NewMetricsRegistry()
 	c, _ := createTestComponentWithMockKVBucket(t, withAuthority("acme", "ops"), withMetricsRegistry(registry))
@@ -103,11 +106,14 @@ func TestGuardRecordIsPerGeneration(t *testing.T) {
 	dropped := func() float64 {
 		return gatheredCounter(t, registry, "semengine_graph_ingest_redeliveries_dropped_total")
 	}
+	late := func() float64 {
+		return gatheredCounter(t, registry, "semengine_graph_ingest_late_inputs_total")
+	}
 
-	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 4, "v4", &keyedIngestTestMsg{})); got != "ack" {
+	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 4, "v4", 1, &keyedIngestTestMsg{})); got != "ack" {
 		t.Fatalf("seq 4 settled %s, want ack", got)
 	}
-	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 5, "v5", &keyedIngestTestMsg{})); got != "ack" {
+	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 5, "v5", 2, &keyedIngestTestMsg{})); got != "ack" {
 		t.Fatalf("seq 5 settled %s, want ack", got)
 	}
 	value, revision := storedValue(t, c, generationEntity)
@@ -115,9 +121,9 @@ func TestGuardRecordIsPerGeneration(t *testing.T) {
 		t.Fatalf("value after seq 5 = %v, want v5", value)
 	}
 
-	// Redelivery of seq 4 within the generation, judged from the lane's cache.
-	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 4, "v4", &keyedIngestTestMsg{})); got != "ack" {
-		t.Errorf("redelivered seq 4 settled %s, want ack", got)
+	// Redelivery of seq 5 within the generation, judged from the lane's cache.
+	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 5, "v5", 2, &keyedIngestTestMsg{})); got != "ack" {
+		t.Errorf("redelivered seq 5 settled %s, want ack", got)
 	}
 	if v, r := storedValue(t, c, generationEntity); v != "v5" || r != revision {
 		t.Errorf("after the redelivery from the cache: value %v at revision %d, want v5 at %d", v, r, revision)
@@ -125,12 +131,22 @@ func TestGuardRecordIsPerGeneration(t *testing.T) {
 	if got := dropped(); got != 1 {
 		t.Errorf("redeliveries dropped = %v, want 1", got)
 	}
+	// Seq 4 delivered again is older than the newest applied: applied late, its older set left out.
+	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 4, "v4", 1, &keyedIngestTestMsg{})); got != "ack" {
+		t.Errorf("redelivered seq 4 settled %s, want ack", got)
+	}
+	if v, r := storedValue(t, c, generationEntity); v != "v5" || r != revision {
+		t.Errorf("after seq 4 applied late: value %v at revision %d, want v5 at %d", v, r, revision)
+	}
+	if got, gotLate := dropped(), late(); got != 1 || gotLate != 1 {
+		t.Errorf("after seq 4: redeliveries dropped = %v, late inputs = %v, want 1 and 1", got, gotLate)
+	}
 
 	// Another entity takes the cache's one entry, so the next judgement reads the stored record.
-	if got := deliver(t, c, generationWork(generationOther, generationFirst, 6, "other", &keyedIngestTestMsg{})); got != "ack" {
+	if got := deliver(t, c, generationWork(generationOther, generationFirst, 6, "other", 3, &keyedIngestTestMsg{})); got != "ack" {
 		t.Fatalf("other entity settled %s, want ack", got)
 	}
-	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 5, "v5", &keyedIngestTestMsg{})); got != "ack" {
+	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 5, "v5", 2, &keyedIngestTestMsg{})); got != "ack" {
 		t.Errorf("redelivered seq 5 settled %s, want ack", got)
 	}
 	if v, r := storedValue(t, c, generationEntity); v != "v5" || r != revision {
@@ -141,22 +157,23 @@ func TestGuardRecordIsPerGeneration(t *testing.T) {
 	}
 
 	// The stream is recreated: its next generation restarts at sequence 1.
-	if got := deliver(t, c, generationWork(generationEntity, generationSecond, 1, "current", &keyedIngestTestMsg{})); got != "ack" {
+	if got := deliver(t, c, generationWork(generationEntity, generationSecond, 1, "current", 4, &keyedIngestTestMsg{})); got != "ack" {
 		t.Errorf("seq 1 of the next generation settled %s, want ack", got)
 	}
 	value, revision = storedValue(t, c, generationEntity)
 	if value != "current" {
 		t.Errorf("value after seq 1 of the next generation = %v, want current", value)
 	}
-	if got := dropped(); got != 2 {
-		t.Errorf("redeliveries dropped after the next generation's input = %v, want 2", got)
+	if got, gotLate := dropped(), late(); got != 2 || gotLate != 1 {
+		t.Errorf("after the next generation's input: redeliveries dropped = %v, late inputs = %v, want 2 and 1", got, gotLate)
 	}
 
-	// Within the next generation the guard holds again, from the stored record.
-	if got := deliver(t, c, generationWork(generationOther, generationSecond, 2, "other", &keyedIngestTestMsg{})); got != "ack" {
+	// Within the next generation the guard holds again, from the stored record: the input that
+	// moved it is dropped without being read, so even a newer statement time changes nothing.
+	if got := deliver(t, c, generationWork(generationOther, generationSecond, 2, "other", 5, &keyedIngestTestMsg{})); got != "ack" {
 		t.Fatalf("other entity in the next generation settled %s, want ack", got)
 	}
-	if got := deliver(t, c, generationWork(generationEntity, generationSecond, 1, "stale", &keyedIngestTestMsg{})); got != "ack" {
+	if got := deliver(t, c, generationWork(generationEntity, generationSecond, 1, "stale", 6, &keyedIngestTestMsg{})); got != "ack" {
 		t.Errorf("redelivered seq 1 of the next generation settled %s, want ack", got)
 	}
 	if v, r := storedValue(t, c, generationEntity); v != "current" || r != revision {
@@ -183,7 +200,7 @@ func TestNoGuardBucketLogsAndCountsFirstSeenInputs(t *testing.T) {
 	const counter = "semengine_graph_ingest_unguarded_inputs_total"
 
 	for _, id := range []string{generationEntity, generationOther} {
-		if got := deliver(t, c, generationWork(id, generationFirst, 1, "v1", &keyedIngestTestMsg{})); got != "ack" {
+		if got := deliver(t, c, generationWork(id, generationFirst, 1, "v1", 1, &keyedIngestTestMsg{})); got != "ack" {
 			t.Errorf("%s settled %s, want ack", id, got)
 		}
 		if v, _ := storedValue(t, c, id); v != "v1" {
@@ -202,7 +219,7 @@ func TestNoGuardBucketLogsAndCountsFirstSeenInputs(t *testing.T) {
 		}
 	}
 
-	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 1, "v1", &keyedIngestTestMsg{})); got != "ack" {
+	if got := deliver(t, c, generationWork(generationEntity, generationFirst, 1, "v1", 1, &keyedIngestTestMsg{})); got != "ack" {
 		t.Errorf("redelivery settled %s, want ack", got)
 	}
 	if got := gatheredCounter(t, registry, counter); got != 2 {

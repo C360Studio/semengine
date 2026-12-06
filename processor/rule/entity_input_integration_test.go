@@ -149,8 +149,9 @@ func TestReadinessPerPack(t *testing.T) {
 // Requirement: rule-processor/"Stop finishes every accepted message before the
 // run context ends", the lifecycle suite with an entity input: each owner
 // follows ENTITY_STATES with an enabled entity rule and folds live writes. A
-// started owner holds the follower and the coalescer and its watch is on the
-// stream; a Stop that returns nil has stopped the watch and released both.
+// started owner holds the follower, the coalescer and the deadline consumer
+// and its watch is on the stream; a Stop that returns nil has stopped the
+// watch and released them.
 func TestRuleProcessorLifecycleSuiteWithEntityInput(t *testing.T) {
 	url := shared.Reset(t)
 	client := natsfixture.Open(t, url, openClient)
@@ -173,8 +174,9 @@ func TestRuleProcessorLifecycleSuiteWithEntityInput(t *testing.T) {
 		started := held(p)
 		assert.Contains(t, started, "entity follower "+readiness.RuleKey(testPackID))
 		assert.Contains(t, started, "entity coalescer")
-		assert.Len(t, started, 5, "an executor, the rule state, the message path, the entity follower and the coalescer: %v",
-			started)
+		assert.Contains(t, started, "consumer "+consumerName(testPackID, deadlineInput))
+		assert.Len(t, started, 6, "an executor, the rule state, the message path, the deadline consumer, the entity "+
+			"follower and the coalescer: %v", started)
 		awaitStreamConsumers(t, client, entityStatesStream, 1)
 		health := p.Health()
 		assert.True(t, health.Healthy, "Health = %+v", health)

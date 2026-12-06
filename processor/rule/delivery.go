@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nats-io/nats.go/jetstream"
 	cronlib "github.com/robfig/cron/v3"
@@ -87,11 +88,32 @@ type runState struct {
 	// runs, and again once Stop has joined it.
 	stopFolding context.CancelFunc
 	foldingDone chan struct{}
-	// timer is the cron timer, nil until Start starts it and for a pack
-	// with no enabled cron rule; timerDone closes once every tick callback
-	// it started has returned, nil until Stop first stops it.
+	// sweeper re-arms the pending deadlines of rules that become live;
+	// stopSweep ends its context and sweepDone closes once its Run has
+	// returned. All three are nil with no entity input and until Start
+	// starts the rules.
+	sweeper   *deadlineSweeper
+	stopSweep context.CancelFunc
+	sweepDone chan struct{}
+	// stopRetrying ends the entity retrier's context, and retryingDone
+	// closes once its Run has returned; both are nil until it runs, and
+	// again once Stop has joined it.
+	stopRetrying context.CancelFunc
+	retryingDone chan struct{}
+	// timer is the cron timer, nil until the live set first has an enabled
+	// cron rule once the rules have started; timerDone closes once every
+	// tick callback it started has returned, nil until Stop first stops it.
 	timer     *cronlib.Cron
 	timerDone <-chan struct{}
+	// admit is each timer entry's callback, set once Start starts the rules
+	// (startCron); nil before. cron is the timer's entry for each enabled
+	// cron rule of the live set, by rule ID. busy is each rule ID's
+	// in-flight flag, shared by every entry the ID has had, so the overlap
+	// skip holds across an edit or a removal and re-add; it keeps one flag
+	// per ID ever scheduled.
+	admit func(*cronEntry)
+	cron  map[string]*cronEntry
+	busy  map[string]*atomic.Bool
 }
 
 // newRunState builds the keyed pool on runCtx, whose cancel it keeps.
@@ -115,9 +137,25 @@ func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor
 	return r, nil
 }
 
-// endInput closes inputStopped, once.
+// endInput closes inputStopped, once, and ends the re-arm sweep's context.
 func (r *runState) endInput() {
 	r.stopInput.Do(func() { close(r.inputStopped) })
+	r.mu.Lock()
+	stop := r.stopSweep
+	r.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+// inputHasStopped reports whether the processor has stopped taking input.
+func (r *runState) inputHasStopped() bool {
+	select {
+	case <-r.inputStopped:
+		return true
+	default:
+		return false
+	}
 }
 
 // addConsumer records a bound consumer and its input. One bound after the
@@ -285,7 +323,8 @@ func (p *Processor) countMessage(port string, in inbound) {
 	p.metrics.messages.WithLabelValues(p.packID, port, strconv.FormatBool(in.key != "")).Inc()
 }
 
-// drain stops the cron timer and every input taking messages and lets each
+// drain stops the cron timer, every input taking messages and the re-arm
+// sweep, which it joins before anything else, and lets each
 // admitted cron tick, accepted message and entity update finish its rules,
 // actions, saves and settlement under the live run context, with no entity
 // retry waiting on: the timer stops first, so it admits no tick, then the
@@ -299,6 +338,9 @@ func (p *Processor) countMessage(port string, in inbound) {
 func (r *runState) drain(ctx context.Context) error {
 	timerDone := r.stopTimer()
 	r.endInput()
+	if err := r.joinSweeper(ctx); err != nil {
+		return err
+	}
 	if err := r.stopEntityInput(ctx); err != nil {
 		return err
 	}

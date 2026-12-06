@@ -64,7 +64,7 @@ func packOf(t *testing.T, packID string) string {
 // Start built.
 func publishOnce(t *testing.T, p *Processor) {
 	t.Helper()
-	r := p.rules[1]
+	r := p.set.Load().rules[1]
 	require.Equal(t, "announce", r.def.ID)
 	require.NoError(t, p.executor.run(t.Context(), r.def.ID, r.onEnter[0], &ExecutionContext{EntityID: droneID(t)}))
 }
@@ -137,7 +137,8 @@ func TestNoGlobalRegistration(t *testing.T) {
 // Requirement: rule-processor/"Status reports the loaded rules", scenario
 // "Status across the lifecycle". The status the component manager's debug
 // route reads (component.DebugStatusProvider, encoded as JSON) reports two
-// rules loaded and none enabled before Start, after Start and after Stop.
+// rules loaded and none enabled before Start, after Start, after an apply of
+// the same set and after Stop.
 func TestDebugStatus(t *testing.T) {
 	client := natsfixture.Open(t, shared.Reset(t), openClient)
 	p := onServer(t, client, Register, disabledPack(t))
@@ -154,6 +155,8 @@ func TestDebugStatus(t *testing.T) {
 	assert.JSONEq(t, want, status(), "before Start")
 	require.NoError(t, p.Start(t.Context()))
 	assert.JSONEq(t, want, status(), "after Start")
+	require.NoError(t, p.ApplyRules(p.Rules()))
+	assert.JSONEq(t, want, status(), "after an apply of the same set")
 	require.NoError(t, p.Stop(t.Context()))
 	assert.JSONEq(t, want, status(), "after Stop")
 }

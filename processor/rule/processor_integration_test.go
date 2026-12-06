@@ -288,7 +288,7 @@ func TestSetPredicateReconciler(t *testing.T) {
 
 	requireRefusal(t, p.SetPredicateReconciler(second), testPackID, "started")
 
-	r := p.rules[0]
+	r := p.set.Load().rules[0]
 	require.NoError(t, p.executor.run(t.Context(), r.def.ID, r.onEnter[0],
 		&ExecutionContext{EntityID: droneID(t), State: &MatchState{RuleID: r.def.ID, Iteration: 1}}))
 	assert.Len(t, first.requests, 1)
@@ -339,7 +339,7 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	}))
 	require.NoError(t, p.Start(t.Context()))
 	publish := func(i int) error {
-		r := p.rules[i]
+		r := p.set.Load().rules[i]
 		return p.executor.run(t.Context(), r.def.ID, r.onEnter[0], &ExecutionContext{EntityID: droneID(t)})
 	}
 
@@ -362,10 +362,10 @@ func TestPublisherRoutesByPort(t *testing.T) {
 	// goes out as a core message.
 	for _, i := range []int{2, 4, 5, 6, 7} {
 		err := publish(i)
-		require.Error(t, err, p.rules[i].def.ID)
-		assert.True(t, errs.IsTransient(err), "%s: a failed publish is transient: %v", p.rules[i].def.ID, err)
+		require.Error(t, err, p.set.Load().rules[i].def.ID)
+		assert.True(t, errs.IsTransient(err), "%s: a failed publish is transient: %v", p.set.Load().rules[i].def.ID, err)
 		assert.ErrorIs(t, err, jetstream.ErrNoStreamResponse, "%s: sent to a stream, not as a core message",
-			p.rules[i].def.ID)
+			p.set.Load().rules[i].def.ID)
 	}
 	assert.Equal(t, float64(1), sent(), "a failed publish is not counted")
 	require.NoError(t, publish(3))
@@ -406,8 +406,8 @@ func TestRulesFilesReadOnce(t *testing.T) {
 	require.NoError(t, p.Start(t.Context()))
 	ids, _ := ruleIDs(p)
 	require.Equal(t, []string{"snapshot"}, ids)
-	require.Len(t, p.rules[0].onEnter, 1)
-	require.Equal(t, ActionTypePublish, p.rules[0].onEnter[0].Type)
+	require.Len(t, p.set.Load().rules[0].onEnter, 1)
+	require.Equal(t, ActionTypePublish, p.set.Load().rules[0].onEnter[0].Type)
 
 	_, err := build(t, raw)
 	requireRefusal(t, err, path+"[0]", "no_such_type")

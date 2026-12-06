@@ -30,6 +30,8 @@ type Definition struct {
     FireEveryNEvents int                              // fire on every Nth match, per entity; 0 and 1 mean every match
     Schedule         string                           // cron rules: a 5-field expression or @hourly and the like
     Actions          []Action                         // cron rules: the actions each tick fires
+    Deadline         string                           // entity rules: a Go duration from "1s" to "720h" after an entry
+    OnDeadline       []Action                         // entity rules: when the deadline passes and the entry still holds
 }
 
 type EntityConfig struct {
@@ -90,6 +92,7 @@ declared key spelt with another case (`"ID"` for `"id"`) or a key repeated in an
 | `max_iterations` | int | `0` | The value an action's `when` reads as `$state.max_iterations`; not a limit |
 | `fire_every_n_events` | int | `0` | Fire the actions on every Nth match, counted per entity and kept; never negative |
 | `schedule`, `actions` | string, array | refused (cron) | Cron rules only: the schedule, and the actions each tick runs |
+| `deadline`, `on_deadline` | string, array | no deadline | Entity rules only, both or neither: run `on_deadline` once the condition has held this long; see [deadlines.md](deadlines.md) |
 
 A cron rule is fired by a timer on its `schedule`, runs `actions` on each tick, and needs no entity or message.
 A cron rule with no `schedule` or no `actions`, with a field a tick never reads (`conditions`, the transition lists,
@@ -263,4 +266,7 @@ the position (such as `on_enter[1].when[0]`) and the cause:
   `on_recovery`;
 - an action of a type not in the handler set, or one its handler refuses;
 - a cron rule with no `schedule` that the parser accepts, or no action, or a field or `when` a tick cannot use, and an
-  expression rule with a `schedule` or `actions`.
+  expression rule with a `schedule` or `actions`;
+- a `deadline` without `on_deadline` or the reverse, a `deadline` that is not a duration from `1s` to `720h`, and a
+  deadline on a cron rule, on a rule with no `entity.pattern`, or with a `cooldown` above zero or a
+  `fire_every_n_events` above 1.

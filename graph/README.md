@@ -19,8 +19,9 @@ transport"; `TestGraphImportsNoTransport`).
 - **The single-value reads.** A predicate may hold statements from several sources. `EntityState.GetTriple` and
   `EntityState.GetPropertyValue` pick the same statement every time: the latest `Timestamp`; on equal timestamps, the
   `Source` that sorts first; on equal sources, the first stored. A reader that wants another choice reads `Triples`.
-- **The reserved sources.** `SourceIndexingProfile`, `SourceHierarchy` and `SourceLifecycle` are the names
-  graph-ingest and `pkg/lifecycle` write their own statements under; `IsReservedSource` recognises them.
+- **The reserved sources.** `SourceIndexingProfile`, `SourceHierarchy`, `SourceLifecycle` and `SourceRule` are the
+  names graph-ingest, `pkg/lifecycle` and the rule processor write their own statements under; `IsReservedSource`
+  recognises them.
 - **The state contract.** `MarshalEntityState` is the validating encoder for stored entities and
   `UnmarshalEntityState` the validating decoder. `StateContractError` carries the "graph state reset required" failure
   across a request and its reply, and `IsStateContractError` recognises it. Entity-ID prefixes and the predicate token
@@ -50,7 +51,9 @@ transport"; `TestGraphImportsNoTransport`).
   `revision_not_reached` (`ErrorCodeRevisionNotReached`), the revision it reached in the detail, and does not wait. The
   bare verbs ignore the field.
 - **The verb table.** `QueryVerbs` declares the request/reply verbs, each with its subject and responder:
-  graph-ingest's `entity`, `batch`, `prefix` and `prefixIDs` on `graph.ingest.query.*`, and graph-index's eight verbs (`outgoing`,
+  graph-ingest's `entity`, `batch`, `prefix`, `prefixIDs` and `appliedSequence` on `graph.ingest.query.*` (the last
+  answers whether a caller's input is applied, `AppliedSequenceRequest` and `AppliedSequenceResponse`; see
+  `processor/graph-ingest/README.md`), and graph-index's eight verbs (`outgoing`,
   `incoming`, `alias`, `predicate`, `predicateList`, `predicateStats`, `predicateCompound`, `byName`) on
   `graph.index.query.*`, the four verbs of the embedding, spatial and temporal responders (`search` and `similar` on
   `graph.embedding.query.*`, `bounds` on `graph.spatial.query.*`, `range` on `graph.temporal.query.*`), graph-lexical's
@@ -190,8 +193,8 @@ This provides maximum flexibility while maintaining semantic clarity.
 
 ## What is elsewhere
 
-- `graph/kvcatalog`: the bucket catalog, its acquisition, the owned-bucket retention check and the write-guard pair
-  (`IsFrameworkOwnedBucket`, `FrameworkOwnedWriteRefusal`) the rule engine reads once the rule engine is ported.
+- `graph/kvcatalog`: the bucket catalog, its acquisition, the owned-bucket retention check and the write guard
+  `CheckGenericWrite`, which the rule engine's `update_kv` calls before it writes a bucket.
 - `natsclient`: `IsKVTombstone`, which reports whether a KV watch entry is a delete or a purge.
 - `graph/readiness`: the readiness computation and the GRAPH_STATUS publisher.
 - `graph/inference`: hierarchy inference (its hierarchy slice).

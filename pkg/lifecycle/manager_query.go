@@ -44,9 +44,8 @@ import (
 //
 // Complexity is O(N log N) per call (the key sort) where N is the bucket
 // size, with one entity read per matching key; consumers
-// hitting the cliff (~10K active instances) trigger the v2
-// secondary-index work documented in ADR-049's deferred section.
-// The API stays stable across that migration.
+// hitting the cliff (~10K active instances) need a secondary index,
+// which does not exist yet; adding one would not change this API.
 func (m *Manager) List(ctx context.Context, workflow string, opts ListOptions) ([]Participant, error) {
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {
@@ -355,8 +354,8 @@ func (m *Manager) History(ctx context.Context, workflow, entityID string) ([]Tra
 // Offset and Limit count the children kept, with List's rule: Offset <= 0
 // starts at the first, Limit <= 0 means no limit, and a page shorter than
 // Limit is the last. Children stops reading once Offset+Limit children are
-// kept, so a page costs at most Offset + Limit + (children left out) reads
-// (ADR-049); with no Limit it reads every link. The result is never nil.
+// kept, so a page costs at most Offset + Limit + (children left out) reads;
+// with no Limit it reads every link. The result is never nil.
 func (m *Manager) Children(ctx context.Context, parentEntityID string, opts ChildOptions) ([]ChildResult, error) {
 	parentState, _, err := m.getEntity(ctx, parentEntityID)
 	if err != nil {

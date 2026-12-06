@@ -11,10 +11,9 @@ It decides whether a rule's conditions hold for an entity, its stored state and 
 ### Requirement: A regex pattern is compiled before evaluation
 
 `Compile` SHALL compile each `regex` pattern in a condition slice and keep it on that element. It SHALL refuse a
-non-string value, a pattern holding one of `SubstitutionPrefixes()` (`$now`, `$entity.`, `$related.`, `$state.`,
-`$schedule.`, `$caller.`, `$message.`), a pattern over 500 characters, and one `regexp` rejects; each refusal is
-classified invalid and names index and field. Evaluation SHALL never compile, and refuses a regex condition not
-compiled from its current value.
+non-string value, a pattern holding one of `SubstitutionPrefixes()` (`$now`, `$entity.`, `$state.`, `$schedule.`,
+`$message.`), a pattern over 500 characters, and one `regexp` rejects; each refusal is classified invalid and names
+index and field. Evaluation SHALL never compile, and refuses a regex condition not compiled from its current value.
 
 #### Scenario: A literal pattern matches as the standard library does
 
@@ -28,7 +27,8 @@ compiled from its current value.
 
 #### Scenario: Other dollar signs are literal
 
-- **WHEN** `Compile` receives `[$]now`, `[$a-z]+`, `^\$USD`, or an end-anchored pattern such as `^[a-z]+$`
+- **WHEN** `Compile` receives `[$]now`, `[$a-z]+`, `^\$USD`, `$caller.id`, `$related.id`, or an end-anchored
+  pattern such as `^[a-z]+$`
 - **THEN** it compiles without error
 
 #### Scenario: An uncompiled or edited regex condition is refused at evaluation
@@ -97,3 +97,19 @@ refuse a `$entity.lifecycle.*` field unless the caller resolved lifecycle state.
 
 - **WHEN** `EnsureStatelessResolvable` receives a condition on `$state.iteration`
 - **THEN** it returns an `*EvaluationError` naming the field
+
+### Requirement: An absent required field is told apart
+
+When a condition marked `required` reads a field the entity, the state or the message does not hold, the evaluator's
+`*EvaluationError` SHALL wrap `ErrRequiredFieldMissing`, so a caller tells this case apart with `errors.Is`. No other
+evaluation error SHALL wrap it.
+
+#### Scenario: A required message field is absent
+
+- **WHEN** a required `$message.x` condition is evaluated on message fields without `x`
+- **THEN** the error is an `*EvaluationError` and `errors.Is(err, ErrRequiredFieldMissing)` holds
+
+#### Scenario: An operator failure is not a missing field
+
+- **WHEN** a required `length_eq "abc"` condition is evaluated on a field holding a list
+- **THEN** the error does not satisfy `errors.Is(err, ErrRequiredFieldMissing)`

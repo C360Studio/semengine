@@ -202,6 +202,17 @@ below the revision it last applied for that key.
 - **WHEN** a key is written twice and both revisions are delivered
 - **THEN** each entry's `Value` is the bytes written at its revision (`TestEntryCarriesDeliveredValue`)
 
+### Requirement: A keys-only follower delivers no values
+
+A plug-in that sets the `Config` keys-only field SHALL receive every entry with `Value` nil and `Bytes` 0, while `Key`,
+`Revision` and `Deleted` stay as they are without it, and SHALL read the entity itself.
+
+#### Scenario: Keys only
+
+- **WHEN** the keys-only field is set, and a key is written, deleted and purged
+- **THEN** each entry has `Value` nil and `Bytes` 0, the delete and the purge arrive with `Deleted` true, revisions
+  ascend, and the initial build completes (`TestKeysOnlyEntriesCarryNoValue`)
+
 ### Requirement: The follower checks delivery order
 
 Delivery order is what the watch delivers: nats.go does not promise ascending revisions across keys. The follower
@@ -310,3 +321,27 @@ each with its reason, the number not named, and the repair: write a valid value 
 
 - **WHEN** 11 entities are recorded
 - **THEN** `Stuck` names 11, the first 10 IDs with reasons, 1 more, and the repair (`TestStuckNamesDamagedEntities`)
+
+### Requirement: An entry says whether it came from the replay
+
+Each `Entry` SHALL carry `Replay bool`, true when the watch delivered it before the end-of-replay marker and false
+after, with or without the keys-only field. Plug-ins that do not read it SHALL see no other change.
+
+#### Scenario: Replay then live
+
+- **WHEN** two keys are stored, the follower runs, the end-of-replay marker is observed consumed, and a third key is
+  then written
+- **THEN** the two stored keys' entries have `Replay` true and the third's false, for a follower with values and for
+  a keys-only follower
+- **AND** the test that verifies this is `TestEntryMarksReplay`
+
+### Requirement: A completion can keep recorded damage
+
+`Follower.CompleteUnread(key, revision)` SHALL advance the watermark for `revision` and count the completion without
+clearing damage recorded for `key`; `Complete` keeps clearing damage below the completed revision.
+
+#### Scenario: An unread completion
+
+- **WHEN** `key` is reported damaged at revision 10 and `CompleteUnread(key, 11)` is called
+- **THEN** the watermark covers revision 11 and `Stuck` still names `key`; a later `Complete(key, 12)` clears it
+- **AND** the test that verifies this is `TestCompleteUnreadKeepsDamage`

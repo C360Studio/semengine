@@ -170,6 +170,9 @@ func configureRulePackRefusal(t *testing.T, failing *rulePackBinder) (*rulePackB
 		testComponent{name: "a-healthy-rules", instance: healthy},
 		testComponent{name: "z-failing-rules", instance: failing},
 	)
+	// Construction reads each pack ID once to refuse a duplicate; count only the reads this call
+	// makes.
+	healthy.bindings, failing.bindings = 0, 0
 	err := ConfigureRulePackMutations(manager)
 	require.Error(t, err)
 	requireNoRulePackInjection(t, healthy, failing)
@@ -215,22 +218,6 @@ func TestConfigureRulePackMutationsRefusesBeforeAnyInjection(t *testing.T) {
 	})
 }
 
-// TestConfigureRulePackMutationsRefusesADuplicatePackID: two packs in one composition may not share
-// a pack ID; the refusal names it and neither pack is handed a client.
-func TestConfigureRulePackMutationsRefusesADuplicatePackID(t *testing.T) {
-	first := &rulePackBinder{packID: "shared", contracts: []projection.Contract{rulePackBindContract(t, "first-contract")}}
-	second := &rulePackBinder{packID: "shared", contracts: []projection.Contract{rulePackBindContract(t, "second-contract")}}
-	manager := newRulePackBindManager(t,
-		testComponent{name: "first-rules", instance: first},
-		testComponent{name: "second-rules", instance: second},
-	)
-
-	err := ConfigureRulePackMutations(manager)
-	require.ErrorContains(t, err, "duplicate")
-	require.ErrorContains(t, err, `"shared"`)
-	requireNoRulePackInjection(t, first, second)
-}
-
 // TestConfigureRulePackMutationsRequiresNATSForContracts: a pack with contracts needs the service
 // manager's NATS client and is refused, naming the pack, by the check before injection (the
 // message is the check's, not the mutation client's "NATS client is required"). A pack without
@@ -267,9 +254,12 @@ func TestConfigureRulePackMutationsSkipsAPackWithoutContracts(t *testing.T) {
 		testComponent{name: "bare-rules", instance: bare},
 	)
 
+	// Construction reads each pack ID once to refuse a duplicate; count only the reads this call
+	// makes.
+	bindingsBefore := bare.bindings
 	require.NoError(t, ConfigureRulePackMutations(manager))
 	require.Equal(t, 1, bare.preflights)
-	require.Equal(t, 1, bare.bindings)
+	require.Equal(t, 1, bare.bindings-bindingsBefore)
 	requireNoRulePackInjection(t, bare)
 	require.Len(t, alpha.reconcilers, 1)
 }

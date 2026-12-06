@@ -724,16 +724,15 @@ parse, re-join or carry it, and no message, envelope or metadata SHALL hold a co
 - **WHEN** a non-test file of a fixture module declares, outside the excepted packages, an exported struct field
   `Org` or `Platform` of type `string` on a named struct (the shape of `graph/inference.HierarchyConfig` and
   `graph/llm.EntityParts` at the pin), on an anonymous struct, or on a struct in an internal or a `main` package;
-  or a field `Platform` of type `types.PlatformMeta` on a struct other than the three the exception names
+  or a field `Platform` of type `types.PlatformMeta` on a struct other than the two the exception names
 - **THEN** the contract test fails naming each field with its file, line and struct type
 
 #### Scenario: The owners, the carrier and the caller's claim pass
 
 - **WHEN** a fixture module declares `Org` and `Platform` fields in its `pkg/types`, `pkg/platform` and `config`
   packages; a type `PlatformMeta` in its top-level `types` package with fields `Org` and `Platform`; the carrier
-  field `Platform` of that type on `component.Dependencies`, `service.Dependencies` and
-  `processor/rule.Dependencies`; a field `Org` on `processor/rule.CallerContext`; and unexported fields `org` and
-  `platform` of type `string` anywhere
+  field `Platform` of that type on `component.Dependencies` and `service.Dependencies`; a field `Org` on
+  `processor/rule.CallerContext`; and unexported fields `org` and `platform` of type `string` anywhere
 - **THEN** the contract test reports nothing for any of them
 
 #### Scenario: A test file is not checked
@@ -816,14 +815,19 @@ not `pkg/types`, and not Go's `go/types`).
 ### Requirement: The caller's claim and the carrier may declare Org and Platform
 
 `processor/rule.CallerContext.Org` (a caller's organization claim, which is not the deployment authority) SHALL be
-excepted, and so SHALL the carrier `deps.Platform`, by exact field: `component.Dependencies.Platform`,
-`service.Dependencies.Platform` and `processor/rule.Dependencies.Platform`.
+excepted, and so SHALL the carrier `deps.Platform`, by exact field: `component.Dependencies.Platform` and
+`service.Dependencies.Platform`. `processor/rule` declares no `Dependencies` type, so it has no carrier exception.
 
 #### Scenario: The carrier fields
 
-- **WHEN** a fixture module declares `Platform` of type `types.PlatformMeta` on `component.Dependencies`,
-  `service.Dependencies` and `processor/rule.Dependencies`, and `Org` on `processor/rule.CallerContext`
+- **WHEN** a fixture module declares `Platform` of type `types.PlatformMeta` on `component.Dependencies` and
+  `service.Dependencies`, and `Org` on `processor/rule.CallerContext`
 - **THEN** the contract test reports nothing for them
+
+#### Scenario: A rule-engine Dependencies field is not excepted
+
+- **WHEN** a fixture module declares `Platform` of type `types.PlatformMeta` on `processor/rule.Dependencies`
+- **THEN** the contract test fails naming the file, line, struct type and field
 
 ### Requirement: A field's type is not an exception
 
@@ -1037,7 +1041,7 @@ reason holds are review only.
 
 The `internal/harness/contract` guard SHALL fail, naming file and method, when a production file references (call or
 method value) a policy entry point (`ConsumeInternalStreamWithConfig`, `ConsumeStreamWithConfig`,
-`ConsumeStreamWithConfigContexts`, `GetConsumerConfig`) outside `processor/graph-ingest/consume.go`, a direct creation
+`ConsumeStreamWithConfigContexts`, `GetConsumerConfig`) outside its allowlist, a direct creation
 (`CreateOrUpdateConsumer`, `CreateConsumer`, `OrderedConsumer`) outside `natsclient/stream.go`, or both
 `GetConsumerConfig` and `ConsumeInternalStreamWithConfig`.
 
@@ -1064,11 +1068,17 @@ method value) a policy entry point (`ConsumeInternalStreamWithConfig`, `ConsumeS
 - **THEN** the guard does not read it, because production files are the `.go` files that
   `git ls-files --cached --others --exclude-standard` lists and that are not `_test.go`
 
+#### Scenario: The allowlisted files
+
+- **WHEN** `processor/graph-ingest/consume.go`, `storage/objectstore/component.go` or `processor/rule/input.go` calls
+  `GetConsumerConfig` and a policy entry point
+- **THEN** the guard passes, and the same calls in any other production file fail it
+
 ### Requirement: ateam doctor gates verify
 
 `scripts/verify.sh` SHALL run `task ateam:doctor` first, and `task ateam:doctor` SHALL run `scripts/ateam doctor
 --check` with the session variables (`ATEAM_SESSION_ID`, `CLAUDE_SESSION_ID`, `CODEX_SESSION_ID`, `GEMINI_SESSION_ID`)
-unset so it never takes the writer lease. The ateam release is pinned as `v0.4.5` in `.github/workflows/ci.yml`,
+unset so it never takes the writer lease. The ateam release is pinned as `v0.4.13` in `.github/workflows/ci.yml`,
 `merge-check.yml`, `Taskfile.yml`, and `.agents/ateam.json`, compared by `scripts/doctor.sh` and `TestAteamPinParity`.
 
 #### Scenario: Doctor violation fails verify

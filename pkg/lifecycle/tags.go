@@ -118,8 +118,7 @@ func (sm *structMeta) OperatorWritableJSONNames() []string {
 // OperatorWritablePredicates returns the predicates that the operator
 // API may patch via UpdateFromOperator. Sorted for deterministic
 // output. Predicate-keyed lookup is what the operator-patch enforcement
-// path uses today (post ADR-049 — patches map to triples, not blob
-// fields).
+// path uses, because patches map to triples, not blob fields.
 func (sm *structMeta) OperatorWritablePredicates() []string {
 	preds := make([]string, 0, len(sm.FieldsByPredicate))
 	for predicate, meta := range sm.FieldsByPredicate {

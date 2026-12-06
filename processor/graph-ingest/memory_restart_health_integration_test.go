@@ -17,13 +17,20 @@ import (
 	"github.com/c360studio/semengine/natsclient"
 )
 
-// restartKeepingURL restarts f and requires its URL unchanged, since graph-ingest's client
-// reconnects only to the URL it was given.
-func restartKeepingURL(ctx context.Context, t *testing.T, f *natsfixture.Fixture) {
+// restartBehindRelay restarts f with relay cut, and restores relay once Restart has returned,
+// so graph-ingest's client reconnects only to the restarted broker. While the container is
+// stopped its host port is free, and another process on the machine can bind it on one
+// loopback address; Docker's bind on the start sits beside that one, so a client redialling
+// the port during the restart could connect to that process and stay there. Behind the relay
+// the client dials only the relay's port, which this test holds throughout. The relay
+// forwards to the broker's URL, so the URL must be unchanged.
+func restartBehindRelay(ctx context.Context, t *testing.T, f *natsfixture.Fixture, relay *brokerRelay) {
 	t.Helper()
 	before := f.URL()
+	relay.Cut()
 	require.NoError(t, f.Restart(ctx))
-	require.Equal(t, before, f.URL(), "the broker's URL changed across Restart, so graph-ingest's client cannot reconnect to it")
+	require.Equal(t, before, f.URL(), "the broker's URL changed across Restart, so the relay no longer forwards to it")
+	relay.Restore()
 }
 
 // awaitStreamVisible waits until graph-ingest's own client can look up the ENTITY stream:
@@ -58,14 +65,14 @@ func TestIntegration_MemoryStreamLostAtBrokerRestartStaysUnhealthy(t *testing.T)
 	_, err := natsfixture.CreateStream(ctx, f.JetStream(), jetstream.MemoryStorage, entityStream.name, entityStream.subjects...)
 	require.NoError(t, err)
 	// A client that reconnects keeps graph-ingest running across Restart, as a production
-	// client does. Restart's doc says a caller stops what it built on the URL first; this
-	// test departs from that on purpose, and restartKeepingURL fails it loudly if Docker
-	// remaps the port.
-	client := natsfixture.Open(t, f.URL(), openReconnectingClient)
+	// client does. It is built on the relay's URL, not the broker's, so nothing is built on
+	// the broker's URL across Restart.
+	relay := newBrokerRelay(t, f.URL())
+	client := natsfixture.Open(t, relay.URL(), openReconnectingClient)
 	owner := startIngestOn(ctx, t, client)
 	defer owner.finish(ctx, t)
 
-	restartKeepingURL(ctx, t, f)
+	restartBehindRelay(ctx, t, f, relay)
 	_, err = natsfixture.CreateStream(ctx, f.JetStream(), jetstream.MemoryStorage, entityStream.name, entityStream.subjects...)
 	require.NoError(t, err)
 	awaitStreamVisible(ctx, t, client)

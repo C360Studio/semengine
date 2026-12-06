@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -126,14 +128,12 @@ func clientJetStream(t *testing.T, client *natsclient.Client) jetstream.JetStrea
 	return js
 }
 
-// awaitHealth waits, up to 30 seconds, for done to accept the Component's Health. The input check
-// that writes what Health reads runs every five seconds on its own goroutine; the wait orders the
+// awaitHealth waits under ctx for done to accept the Component's Health. The input check that
+// writes what Health reads runs every five seconds on its own goroutine; the wait orders the
 // assertion after that write.
 func awaitHealth(ctx context.Context, t *testing.T, c *Component, done func(component.HealthStatus) bool) (component.HealthStatus, error) {
 	t.Helper()
-	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	return probe.Await(waitCtx, func(context.Context) (component.HealthStatus, error) {
+	return probe.Await(ctx, func(context.Context) (component.HealthStatus, error) {
 		return c.Health(), nil
 	}, done)
 }
@@ -299,7 +299,9 @@ func TestSecondComponentRefusedAtStart(t *testing.T) {
 // durable consumer is deleted, which ends the consume loop, and Health becomes unhealthy naming the
 // input and the restart that recovers it.
 func TestLostJetStreamInputReportsUnhealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	js := clientJetStream(t, client)
@@ -314,9 +316,7 @@ func TestLostJetStreamInputReportsUnhealthy(t *testing.T) {
 	// lands before the loop's first pull reaches the server leaves the loop pulling, and only the
 	// lookup reads the loss. The test waits for that pull, so the scenario is a running input
 	// losing its consumer.
-	pullCtx, cancelPull := context.WithTimeout(ctx, 10*time.Second)
-	defer cancelPull()
-	if _, err := probe.Await(pullCtx, func(ctx context.Context) (int, error) {
+	if _, err := probe.Await(ctx, func(ctx context.Context) (int, error) {
 		consumer, err := js.Consumer(ctx, inputStream, inputConsumer)
 		if err != nil {
 			return 0, err
@@ -351,7 +351,10 @@ func TestLostJetStreamInputReportsUnhealthy(t *testing.T) {
 // created again, Health is unhealthy naming the consumer, before and after a message is published
 // to it, while the loop still runs.
 func TestMemoryInputLostAtBrokerRestartStaysUnhealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	// An hour, not t.Context() alone: under a context with no deadline nats.go gives each
+	// JetStream call its own five-second timeout, so a slow broker would fail stream creation.
+	// go test -timeout ends the test long before the hour does.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	// Own server: restarts the server mid-test.
@@ -378,12 +381,18 @@ func TestMemoryInputLostAtBrokerRestartStaysUnhealthy(t *testing.T) {
 	createInputStream(ctx, t, f.JetStream(), jetstream.MemoryStorage)
 	// The Component's own client sees the stream again, so the check's next lookup reaches the
 	// broker and fails on the consumer, not on the connection.
+	// Each new lookup error is written to stderr as it happens, so a wait that go test -timeout
+	// ends still shows which step failed: no connection, a timed-out request, or a stream the broker
+	// does not have. The timeout panics without returning here, and t.Log output is lost without -v.
 	js := clientJetStream(t, client)
-	visibleCtx, cancelVisible := context.WithTimeout(ctx, 20*time.Second)
-	defer cancelVisible()
-	if _, err := probe.Await(visibleCtx, func(ctx context.Context) (bool, error) {
+	var lastLookup string
+	if _, err := probe.Await(ctx, func(ctx context.Context) (bool, error) {
 		_, err := js.Stream(ctx, inputStream)
-		return err == nil, nil
+		if err != nil && err.Error() != lastLookup {
+			lastLookup = err.Error()
+			fmt.Fprintf(os.Stderr, "%s: lookup of %s after the restart: %v\n", t.Name(), inputStream, err)
+		}
+		return err == nil, err
 	}, func(found bool) bool { return found }); err != nil {
 		t.Fatalf("the Component's client must reach %s after the restart: %v", inputStream, err)
 	}

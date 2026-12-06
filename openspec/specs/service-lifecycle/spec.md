@@ -8,9 +8,7 @@ and stop them, and the helpers they share. This capability states what `BaseServ
 server promises its caller (`MaybeStartPProf` then `Shutdown`), and what `WireGraphRuntime` does before it builds
 the graph mutation client (the catalog-retention backstop, pin ADR-068 D1). The service and component managers and
 the services arrive in later pull requests of the port and extend this capability or add their own.
-
 ## Requirements
-
 ### Requirement: BaseService's Start bounds Start and Stop is the only stop
 
 `service.BaseService.Start(ctx)` SHALL refuse a nil context, a context that has already ended, a second Start and a
@@ -461,7 +459,9 @@ configuration after construction SHALL not change the composed set.
 ### Requirement: A component that cannot be built refuses construction
 
 When any configured component cannot be built, construction SHALL be refused, naming every component that failed;
-enabled `rule-processor` instances that fail SHALL be refused together, sorted by instance.
+enabled `rule-processor` instances that fail SHALL be refused together, sorted by instance. When two enabled components
+that implement `ProjectionBinder` report the same pack ID, construction SHALL be refused, naming the pack ID and both
+instances, whether or not either declares projection contracts.
 
 #### Scenario: A component cannot be built
 
@@ -474,6 +474,13 @@ enabled `rule-processor` instances that fail SHALL be refused together, sorted b
 - **WHEN** two enabled `rule-processor` instances fail to build
 - **THEN** construction is refused with both named, sorted by instance
 - **AND** the test that verifies this is `TestComponentManagerInitializeAggregatesEnabledRulePackFailuresDeterministically`
+
+#### Scenario: Two rule packs share a pack ID
+
+- **WHEN** two enabled `rule-processor` instances declaring no projection contracts share one `pack_id`, and
+  `ConfigureRulePackMutations` is never called
+- **THEN** construction is refused naming the pack ID and both instances
+- **AND** the test that verifies this is `TestComponentManagerRefusesADuplicateRulePackID`
 
 ### Requirement: An error finding in the boot composition refuses construction
 
@@ -533,8 +540,9 @@ publishing SHALL go on. A failed `Start` SHALL launch no publisher.
 
 `ConfigureRulePackMutations(m)` SHALL refuse a nil manager and SHALL run every binder's
 `PreflightProjectionMutations` before it injects anything, so that one failure injects nothing. It SHALL validate each
-pack ID, refuse a duplicate, copy and validate each pack's contracts, refuse contracts without a NATS client, and then
-inject one `projection.PredicateReconciler` per pack that has contracts.
+pack ID, copy and validate each pack's contracts, refuse contracts without a NATS client, and then inject one
+`projection.PredicateReconciler` per pack that has contracts. A duplicate pack ID never reaches it: construction
+refuses one.
 
 #### Scenario: A preflight fails
 
@@ -1440,11 +1448,17 @@ test's failure for a temporary module whose `service` package reaches such a pat
 
 ### Requirement: A platform the configuration manager did not set is refused
 
-`NewComponentManager` SHALL refuse a `deps.Platform` that has either field set and whose pair (`Org`, `Platform`)
-differs from the (`platform.org`, `platform.id`) of the configuration `deps.Manager` holds. A pair with one field
-empty differs. The refusal SHALL be classified invalid, SHALL name both pairs, and SHALL come before any component
-factory runs. `ConfigureFromServices` SHALL return it and compose nothing. A `deps.Platform` with both fields empty
-SHALL NOT be refused for this reason.
+`NewComponentManager` SHALL refuse a `deps.Platform` with either field set that differs from the (`platform.org`,
+`platform.id`) of the configuration `deps.Manager` holds, or that is given while `deps.Manager` has no successful
+`Start`. Each refusal SHALL be classified invalid and come before any component factory runs; `ConfigureFromServices`
+SHALL return it and compose nothing. A `deps.Platform` with both fields empty SHALL NOT be refused for either reason.
+
+#### Scenario: The configuration manager has not started
+
+- **WHEN** `deps.Manager` was never started, and `deps.Platform` names the pair its configuration declares
+- **THEN** `NewComponentManager` returns an invalid error naming `config.Manager.Start`, since until then the
+  configuration holds the declared platform ID, and no component factory has run
+- **AND** the test that verifies this is `TestComponentManagerRefusesAPlatformBeforeTheConfigManagerStarts`
 
 #### Scenario: The declared platform ID is passed after a mint
 
@@ -1477,3 +1491,4 @@ SHALL NOT be refused for this reason.
 - **THEN** the component manager is not refused for this reason; a component that needs a platform refuses it when
   it is built
 - **AND** the test that verifies this is `TestComponentManagerRefusesAPlatformOtherThanTheEstablishedOne`
+

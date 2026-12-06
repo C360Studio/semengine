@@ -46,10 +46,10 @@ or runtime mechanics; they do not replace this project-specific role.
    evidence for conservative task-truth updates.
 6. Complete the implementation review the [shared protocol](../protocol.md) requires: another agent's for a code
    pull request ("Cross-agent review"), and for a documents-only one SemEngine's reviewer and any cross-agent round
-   the owner asks for. Resolve findings and obtain any required re-review before archiving. Then
-   archive the change as the landing PR's final content commit (`openspec archive <id>`) and require a narrow final
-   reviewer check of the archive/spec sync before integration. A correction after archive re-enters reconciliation
-   and final review; no later content commit bypasses that check. The merge is the CI-green proof. Never write or
+   the owner asks for. Resolve findings and obtain any required re-review before archiving. Once the latest review
+   record approves, archive the change (`openspec archive <id>` + spec sync) as the landing PR's last commit, one
+   commit touching only documents, which needs no new record; then arm auto-merge. A code commit after the archive
+   needs a new record. The merge is the CI-green proof. Never write or
    leave a task that asserts a post-merge fact ("CI green", "merge-ready") or waits on a step after the archive
    commit: it cannot be ticked before the archive and strands the change unarchived. Tasks assert branch-checkable
    facts: the PR number, the recorded reviewer verdict, the commands run with results.
@@ -338,6 +338,20 @@ to register every OpenAPI `SchemaRef` type is the first bullet below.
   in `internal/lifecycleguard`, never in a copy of its own. When its failed `Start` cannot clean up, `Start` reports
   both errors and keeps what is left for a later `Stop`, proven by the component's own test (`lifecycle-suite` spec,
   "Failed start whose own cleanup fails"; `TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop`).
+
+### Orchestration
+
+Carried with the rule processor from SemStreams' developer contract at the pin (§ Orchestration). Review only.
+
+- There is no separate workflow engine. Rules start work, components do it, and `pkg/lifecycle` keeps the declared
+  phase of a named entity; each piece of state has one owner
+  ([orchestration-check](../skills/orchestration-check/SKILL.md)).
+- Rules carry references, never bulky content. A judgement about content belongs in a component that writes a
+  structured result.
+- Give an action a rule can fire again and again a firing cap and say what happens when it trips; check a new
+  substitution namespace against the existing `$` token patterns; check reference tokens against the production
+  stamper. Work that repeats or retries until a goal answers the six questions of
+  [loop-supervision](../skills/loop-supervision/SKILL.md).
 
 ## Test and operational fidelity
 

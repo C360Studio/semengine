@@ -194,17 +194,17 @@ func TestSingleValueReadPicksLatestAcrossSources(t *testing.T) {
 
 // Requirement: graph-entity-writes/Statement metadata is required
 func TestIsReservedSourceNamesAll(t *testing.T) {
-	for _, name := range []string{"graph-ingest-indexing-profile", "graph-ingest-hierarchy", "semengine-lifecycle"} {
+	for _, name := range []string{"graph-ingest-indexing-profile", "graph-ingest-hierarchy", "semengine-lifecycle", "rule_engine"} {
 		if !graph.IsReservedSource(name) {
 			t.Errorf("IsReservedSource(%q) = false, want true", name)
 		}
 	}
 	if graph.SourceIndexingProfile != "graph-ingest-indexing-profile" || graph.SourceHierarchy !=
-		"graph-ingest-hierarchy" || graph.SourceLifecycle != "semengine-lifecycle" {
-		t.Errorf("reserved source constants = %q, %q, %q", graph.SourceIndexingProfile, graph.SourceHierarchy,
-			graph.SourceLifecycle)
+		"graph-ingest-hierarchy" || graph.SourceLifecycle != "semengine-lifecycle" || graph.SourceRule != "rule_engine" {
+		t.Errorf("reserved source constants = %q, %q, %q, %q", graph.SourceIndexingProfile, graph.SourceHierarchy,
+			graph.SourceLifecycle, graph.SourceRule)
 	}
-	for _, name := range []string{"", "graph-ingest", "semengine-lifecycle ", "Graph-Ingest-Hierarchy", "sensor"} {
+	for _, name := range []string{"", "graph-ingest", "semengine-lifecycle ", "Graph-Ingest-Hierarchy", "sensor", "rule-engine", "Rule_Engine"} {
 		if graph.IsReservedSource(name) {
 			t.Errorf("IsReservedSource(%q) = true, want false", name)
 		}

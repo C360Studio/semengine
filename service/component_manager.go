@@ -174,9 +174,11 @@ func (r *componentRecord) managed() *component.ManagedComponent {
 // deps.Platform must be the pair deps.Manager holds: build it from
 // GetConfig().Get().Platform after the configuration manager's Start, which
 // may replace the declared platform.id with a minted one. A deps.Platform with
-// either field set that differs from that pair is refused, classified invalid
-// and naming both pairs, before any component factory runs. A wholly empty
-// deps.Platform is not refused here; a component that needs one refuses it.
+// either field set is refused, classified invalid and before any component
+// factory runs, when deps.Manager has not started (naming
+// config.Manager.Start) or when it differs from that pair (naming both pairs).
+// A wholly empty deps.Platform is not refused here; a component that needs one
+// refuses it.
 func NewComponentManager(rawConfig json.RawMessage, deps *Dependencies) (Service, error) {
 	var cfg ComponentManagerConfig
 	if err := decodeStrictServiceJSON(rawConfig, &cfg); err != nil {
@@ -188,6 +190,16 @@ func NewComponentManager(rawConfig json.RawMessage, deps *Dependencies) (Service
 	}
 	if deps.ComponentRegistry == nil {
 		return nil, fmt.Errorf("component-manager requires a component registry")
+	}
+
+	// Before the configuration manager's Start, its configuration holds the
+	// declared platform ID, so a platform compared against it would pass and
+	// every component would stamp the declared stem as its authority.
+	if deps.Platform != (types.PlatformMeta{}) && !deps.Manager.Started() {
+		return nil, errs.WrapInvalid(
+			errors.New("deps.Platform is set but the configuration manager has not started; "+
+				"call config.Manager.Start before composing, and build deps.Platform from GetConfig().Get().Platform"),
+			"ComponentManager", "NewComponentManager", "platform check")
 	}
 
 	// Runtime construction reads one snapshot of the configuration. Later
@@ -315,6 +327,9 @@ func (cm *ComponentManager) initialize() error {
 	if len(failures) > 0 {
 		return errors.Join(failures...)
 	}
+	if err := checkUniqueRulePackIDs(records); err != nil {
+		return err
+	}
 
 	// The fixed start order: store providers by name, then the rest by name.
 	slices.SortFunc(records, func(a, b *componentRecord) int {
@@ -343,6 +358,28 @@ func (cm *ComponentManager) initialize() error {
 	}
 
 	cm.registry.SealComposition()
+	return nil
+}
+
+// checkUniqueRulePackIDs refuses two rule packs with one pack ID: they would
+// share rule-state records (cooldowns, firing counts, caps) and the
+// active-rules series, whether or not either declares projection contracts.
+// records are in instance-name order, so the refusal names the same pair on
+// every run.
+func checkUniqueRulePackIDs(records []*componentRecord) error {
+	instanceByPack := make(map[string]string)
+	for _, record := range records {
+		binder, ok := record.component.(ProjectionBinder)
+		if !ok {
+			continue
+		}
+		packID, _ := binder.ProjectionBindings()
+		if first, duplicate := instanceByPack[packID]; duplicate {
+			return fmt.Errorf("duplicate enabled rule pack_id %q: rule processor components %q and %q",
+				packID, first, record.name)
+		}
+		instanceByPack[packID] = record.name
+	}
 	return nil
 }
 

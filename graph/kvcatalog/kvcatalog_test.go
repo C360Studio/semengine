@@ -87,7 +87,7 @@ func TestKVCatalogReturnsACopy(t *testing.T) {
 	spec, ok := SpecFor(graph.BucketEntityStates)
 	require.True(t, ok)
 	assert.Equal(t, "graph-ingest", spec.Owner)
-	assert.True(t, IsFrameworkOwnedBucket(graph.BucketEntityStates))
+	assert.Error(t, CheckGenericWrite(graph.BucketEntityStates))
 	for _, s := range catalog {
 		assert.NotEqual(t, "a product's edit", s.Owner, "%s: the next caller sees the edit", s.Name)
 	}
@@ -103,7 +103,7 @@ func TestKVCatalog_EveryRowValidates(t *testing.T) {
 		assert.False(t, seen[spec.Name], "catalog row %q must be declared exactly once", spec.Name)
 		seen[spec.Name] = true
 	}
-	assert.Len(t, seen, 17, "the catalog carries the 17 retained framework-guaranteed buckets")
+	assert.Len(t, seen, 19, "the catalog carries the 19 framework-guaranteed buckets")
 }
 
 // TestKVCatalog_DeclaredPolicies pins the per-bucket policy decisions (history
@@ -120,8 +120,24 @@ func TestKVCatalog_DeclaredPolicies(t *testing.T) {
 	assert.Equal(t, natsclient.ClassAuthoritative, spec(graph.BucketEntityStates).Class)
 	assert.Equal(t, "graph-ingest", spec(graph.BucketEntityStates).Owner)
 
+	// graph-index's record of the rows it wrote is derived state graph-index owns, one version
+	// per entity.
+	records := spec(graph.BucketGraphIndexRecords)
+	assert.Equal(t, natsclient.ClassDerived, records.Class)
+	assert.Equal(t, "graph-index", records.Owner)
+	assert.Equal(t, uint8(1), records.History)
+
 	// GRAPH_STATUS keeps its readiness replay depth.
 	assert.Equal(t, uint8(3), spec(graph.BucketGraphStatus).History)
+
+	// The rule processor's state is operational state only it writes and the
+	// rule processor creates; one version per record, since a record is read
+	// and saved whole.
+	ruleState := spec(graph.BucketRuleState)
+	assert.Equal(t, "rule processor", ruleState.Owner)
+	assert.Equal(t, natsclient.ClassOperational, ruleState.Class)
+	assert.Equal(t, natsclient.PostureOwnerCreates, ruleState.Posture)
+	assert.Equal(t, uint8(1), ruleState.History)
 
 	// The shared runtime configuration bucket is catalogued for BOTH guarantees.
 	// Owner-only by owner ruling: once identity correctness state shares a bucket,
@@ -155,33 +171,85 @@ func TestKVCatalog_DeclaredPolicies(t *testing.T) {
 	}
 }
 
-// TestIsFrameworkOwnedBucket_ProductionView pins the production derived view:
-// every catalog row is owner-only.
-func TestIsFrameworkOwnedBucket_ProductionView(t *testing.T) {
-	for _, name := range []string{
-		graph.BucketEntityStates, graph.BucketPredicateIndex, graph.BucketIncomingIndex, graph.BucketOutgoingIndex,
-		graph.BucketAliasIndex, graph.BucketNameIndex, graph.BucketSpatialIndex,
-		graph.BucketTemporalIndex, graph.BucketTemporalIndexReverse,
-		graph.BucketEmbeddingIndex, graph.BucketEmbeddingDedup, graph.BucketCommunityIndex,
-		graph.BucketCommunitySummaries,
-		graph.BucketGraphIngestAppliedSeq, graph.BucketGraphStatus, graph.BucketStorageReport,
-		// The configuration bucket family is in the guard set (ADR-104): a
-		// generic update_kv into platform_identity forges an authority the next
-		// boot adopts. Members are per deployment.
-		graph.BucketSemEngineConfig + "_acme_dep",
-	} {
-		assert.True(t, IsFrameworkOwnedBucket(name), "%s must be framework-owned", name)
+// Requirement: rule-actions/"A KV write never reaches a catalogued framework
+// bucket". Each bucket is written out as a literal string, not read from the
+// table, so the test fails when a row is renamed, dropped or added without a
+// line here: the last check counts the table's rows against this list.
+func TestCheckGenericWrite(t *testing.T) {
+	const graphRemedy = "use the graph mutation APIs"
+	refused := []struct {
+		bucket, owner, remedy string
+	}{
+		{"ENTITY_STATES", "graph-ingest", graphRemedy},
+		{"GRAPH_INGEST_APPLIED_SEQ", "graph-ingest", "its writes belong to graph-ingest"},
+		{"OUTGOING_INDEX", "graph-index", graphRemedy},
+		{"INCOMING_INDEX", "graph-index", graphRemedy},
+		{"ALIAS_INDEX", "graph-index", graphRemedy},
+		{"PREDICATE_INDEX", "graph-index", graphRemedy},
+		{"NAME_INDEX", "graph-index", graphRemedy},
+		{"GRAPH_INDEX_RECORDS", "graph-index", graphRemedy},
+		{"SPATIAL_INDEX", "graph-index-spatial", graphRemedy},
+		{"TEMPORAL_INDEX", "graph-index-temporal", graphRemedy},
+		{"TEMPORAL_INDEX_REVERSE", "graph-index-temporal", graphRemedy},
+		{"EMBEDDING_INDEX", "graph-embedding", graphRemedy},
+		{"EMBEDDING_DEDUP", "graph-embedding", graphRemedy},
+		{"COMMUNITY_INDEX", "graph-clustering", graphRemedy},
+		{"COMMUNITY_SUMMARIES", "graph-clustering", graphRemedy},
+		// A forged readiness envelope or storage report row would mislead
+		// every reader of the operational plane.
+		{"GRAPH_STATUS", "readiness producers", "its writes belong to graph-index/graph-embedding/graph-ingest/rule"},
+		{"STORAGE_REPORT", "storage inventory collector", "its writes belong to storage inventory collector"},
+		// A rule that rewrote this bucket could reset its own cap or cooldown.
+		{"RULE_STATE", "rule processor", "its writes belong to rule processor"},
+		// A member of the configuration family holds the create-once platform
+		// identity record: a generic write could forge the authority the next
+		// boot adopts. It is no graph state, so no graph remedy is offered.
+		{"semengine_config_acme_dep", "config.Manager", "its writes belong to config.Manager"},
 	}
-	assert.False(t, IsFrameworkOwnedBucket("CONTEXT_INDEX"),
-		"the retired provenance-only bucket must not remain in the generic write guard")
-	assert.False(t, IsFrameworkOwnedBucket("STRUCTURAL_INDEX"),
-		"the retired structural persistence bucket must not remain in the generic write guard")
-	// Anomaly detection is not part of SemEngine (owner ruling), so nothing
-	// writes ANOMALY_INDEX and the catalog does not guard it.
-	assert.False(t, IsFrameworkOwnedBucket("ANOMALY_INDEX"),
-		"the never-ported anomaly bucket must not remain in the generic write guard")
-	assert.False(t, IsFrameworkOwnedBucket("AGENT_LOOPS"),
-		"application buckets are outside the catalog by rule")
+	for _, tc := range refused {
+		t.Run("refuses "+tc.bucket, func(t *testing.T) {
+			err := CheckGenericWrite(tc.bucket)
+			require.Error(t, err)
+			assert.True(t, errs.IsInvalid(err), "classified invalid: %v", err)
+			assert.ErrorContains(t, err, `framework-owned bucket "`+tc.bucket+`"`)
+			assert.ErrorContains(t, err, tc.owner)
+			assert.ErrorContains(t, err, tc.remedy)
+			if tc.remedy != graphRemedy {
+				assert.NotContains(t, err.Error(), "graph mutation", "no graph remedy for operational state")
+			}
+		})
+	}
+
+	for _, member := range []string{"semengine_config_c360_semengine-e2e-structural", "semengine_config_a_b_c", "semengine_config_x"} {
+		err := CheckGenericWrite(member)
+		assert.True(t, errs.IsInvalid(err), "every member of the configuration family is refused: %s: %v", member, err)
+	}
+
+	for _, outside := range []string{
+		// The bare prefix and its near misses name no member.
+		"semengine_config", "semengine_config_", "semengine_configx", "semengine_configuration",
+		// Product buckets are outside the catalog by rule.
+		"APP_PLAN_STATES", "AGENT_LOOPS",
+		// Buckets no SemEngine code writes are not guarded.
+		"CONTEXT_INDEX", "STRUCTURAL_INDEX", "ANOMALY_INDEX", "EMBEDDINGS_CACHE", "ENTITY_SUFFIX_INDEX",
+	} {
+		assert.NoError(t, CheckGenericWrite(outside), "%q is not a framework bucket", outside)
+	}
+
+	// Every row of the table is in the list above, the configuration family by
+	// its member.
+	listed := make(map[string]bool, len(refused))
+	for _, tc := range refused {
+		listed[tc.bucket] = true
+	}
+	for _, spec := range KVCatalog() {
+		name := spec.Name
+		if name == "semengine_config" {
+			name = "semengine_config_acme_dep"
+		}
+		assert.True(t, listed[name], "catalog row %s has no line in this test", spec.Name)
+	}
+	assert.Len(t, KVCatalog(), len(refused))
 }
 
 // TestSpecFor_UnknownNameResolvesFalse is the resolution contract: a name
@@ -215,7 +283,7 @@ func TestConfigBucketFamilyResolvesEveryMember(t *testing.T) {
 		assert.Equal(t, member, got.Name, "the descriptor must carry the member's concrete name")
 		assert.Equal(t, natsclient.RetentionNoLifecycleStrict, got.Retention.Kind)
 		assert.Equal(t, uint8(5), got.History)
-		assert.True(t, IsFrameworkOwnedBucket(member), "%s must stay owner-only", member)
+		assert.Error(t, CheckGenericWrite(member), "%s must stay owner-only", member)
 		assert.Contains(t, OwnerOf(member), "config.Manager")
 	}
 	for _, outside := range []string{
@@ -226,7 +294,7 @@ func TestConfigBucketFamilyResolvesEveryMember(t *testing.T) {
 	} {
 		_, ok := SpecFor(outside)
 		assert.False(t, ok, "%q must not resolve to the configuration family", outside)
-		assert.False(t, IsFrameworkOwnedBucket(outside), "%q must not be framework-owned", outside)
+		assert.NoError(t, CheckGenericWrite(outside), "%q must not be framework-owned", outside)
 	}
 }
 

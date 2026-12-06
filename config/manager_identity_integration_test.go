@@ -748,3 +748,27 @@ func TestRefusedStartDisarmsEveryExportedWriter(t *testing.T) {
 	require.Equal(t, before, bucketEntries(t, ctx, tc, local.bucketName),
 		"a refused Start must leave the foreign bucket byte-for-byte unchanged")
 }
+
+// TestStartedReportsASuccessfulStart: Started is false before Start and after a
+// first Start that refused, and true once a Start succeeded, including after its
+// Stop. A component manager reads it to refuse a platform built before Start,
+// when the configuration still holds the declared platform ID.
+func TestStartedReportsASuccessfulStart(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := t.Context()
+
+	refused, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, nil)
+	require.NoError(t, err)
+	require.False(t, refused.Started(), "a manager never started reports started")
+	seedIdentityRecord(t, ctx, refused, platformIdentityRecord{Org: "foreignorg", Stem: "foreign-app", ID: "foreign-app-0a1b2c"})
+	require.Error(t, refused.Start(ctx), "a foreign record must refuse Start")
+	require.False(t, refused.Started(), "a manager whose first Start refused reports started")
+
+	started, err := NewConfigManager(identityTestConfig("acme", "other"), tc, nil)
+	require.NoError(t, err)
+	require.False(t, started.Started(), "a manager never started reports started")
+	require.NoError(t, started.Start(ctx))
+	require.True(t, started.Started(), "a manager whose Start succeeded does not report started")
+	stopManager(t, started)
+	require.True(t, started.Started(), "a manager stopped after a successful Start does not report started")
+}

@@ -10,6 +10,7 @@
       "codex:gpt-6-astra",
       "codex:gpt-6-sol",
       "codex:gpt-6.1-sol",
+      "codex:gpt-6.2-astra",
       "gemini:gemini-4-carbon",
       "gemini:pro"
     ],
@@ -48,5 +49,6 @@
     }
   },
   "cross_provider": true,
-  "review_launch": "agent"
+  "review_launch": "agent",
+  "hold_my_beer": true
 }

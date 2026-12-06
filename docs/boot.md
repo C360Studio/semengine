@@ -30,9 +30,9 @@ Terms used here:
 | 6 | Register components, vocabulary and payload types | none |
 | 7 | `service.RegisterAll(services)` | none |
 | 8 | `manager.ConfigureFromServices(effective.Services, deps)` | effective, with `deps.Platform` from it |
-| 9 | Optional and conditional calls | none |
+| 9 | Optional and conditional calls, including the rule config manager's `Start` | none |
 | 10 | `manager.StartAll(ctx)` | none |
-| 11 | Teardown: `StopAll`, then the configuration manager's `Stop`, then the client's `Close` | none |
+| 11 | Teardown: the rule config manager's `Stop` if used, `StopAll`, then the configuration manager's `Stop`, then the client's `Close` | none |
 
 Use the effective configuration for every step from 4 on. The file configuration is still the stem and the file's
 services after `Start`, so a step that reads it runs on something the deployment did not adopt.
@@ -60,15 +60,17 @@ callback (`natsclient/options.go:50-62`); the callback only signals, and your `m
 
 **Set `max_pending: 536870912` (512 MiB) in the NATS server's configuration.** nats-server's default is 64 MiB, and a
 warm restart over a stored graph needs more. At boot every graph reader that keeps a copy of a whole bucket (the
-graph-index, graph-lexical, graph-clustering and graph-embedding followers, the websocket output's view,
-graph-query's community view, graph-ingest's boot sweep and graph-embedding's index watches) replays that bucket at
-once over the one connection. The server lets each replay run up to about one flow-control window ahead of the
-reader. When the bytes waiting on a connection pass `max_pending`, the server closes it as a slow consumer and logs
-`Slow Consumer Detected: MaxPending of 67108864 Exceeded`. A component whose `Start` runs while the connection is
-down fails with `not connected to NATS`, and so does the boot. The bytes waiting grow with the number of readers, not
-with the size of the store. On nats-server 2.15.0 ten readers replaying at once peaked at about 344 MB, at both
-230 MB and 460 MB stored; that is a measurement, not a promise of nats-server's. `TestSmoke_WarmRestartOverALargeStore`
-restarts the stack over 132 MB with this setting. Revisit the number when a release adds a whole-bucket reader.
+graph-index, graph-lexical, graph-clustering and graph-embedding followers, the websocket output's view, graph-query's
+community view, graph-ingest's boot sweep and graph-embedding's index watches) replays that bucket at once over the one
+connection. A rule pack with an entity input replays `ENTITY_STATES` too, keys only, then reads each entity it watches
+as its rules run; the measurement and the test below do not include one. The server lets each replay run up to about one
+flow-control window ahead of the reader. When the bytes waiting on a connection pass `max_pending`, the server closes it
+as a slow consumer and logs `Slow Consumer Detected: MaxPending of 67108864 Exceeded`. A component whose `Start` runs
+while the connection is down fails with `not connected to NATS`, and so does the boot. The bytes waiting grow with the
+number of readers, not with the size of the store. On nats-server 2.15.0 ten readers replaying at once peaked at about
+344 MB, at both 230 MB and 460 MB stored; that is a measurement, not a promise of nats-server's.
+`TestSmoke_WarmRestartOverALargeStore` restarts the stack over 132 MB with this setting. Revisit the number when a
+release adds a whole-bucket reader.
 
 ### 3. Start the configuration manager
 
@@ -82,7 +84,17 @@ named from the declared `platform.org` and stem, and decides which copy wins:
   a warning. The full table is in
   [config/README.md](../config/README.md#the-configuration-manager).
 
-Start comes before step 4 because the effective platform ID exists only after it. Install the `Stop` call before you
+A program that stores rules in the configuration bucket and applies them to a running rule processor (see step 9)
+builds a `rule.ConfigManager` first, with `rule.NewConfigManager(logger)`, and passes its key family here:
+`config.NewConfigManager(cfg, client, logger, config.WithKeyFamily(rules.KeyFamily()))`. The family has to be
+registered before `Start`, because `Start` opens the watch of each registered family. Without it, step 9's call
+waits for a set that never arrives.
+
+Start comes before step 4 because the effective platform ID exists only after it. Before `Start`, `GetConfig()`
+still holds the declared stem, so a `deps.Platform` built then would pass for the deployment's own and every entity
+would be written under the stem; the next correctly ordered boot mints the suffix, and everything written so far
+belongs to another authority. Step 8 therefore refuses a `deps.Platform` with either field set until `Start` has
+succeeded. Install the `Stop` call before you
 call `Start`, so a failed start can still clean up.
 
 `Start` runs once. A `config.Manager` and a `service.Manager` each start once per process; to start again, build a new
@@ -90,7 +102,7 @@ one, or restart the process.
 
 Component writes (`PutComponentToKV`, `DeleteComponentFromKV`) made after this step and before step 8 land in this
 boot. The component manager reads one snapshot of the effective configuration when step 8 builds it
-(`service/component_manager.go:186-189`), so a write made after step 8 is stored for the next boot only.
+(`NewComponentManager` in `service/component_manager.go`), so a write made after step 8 is stored for the next boot only.
 
 ### 4. Read the effective configuration
 
@@ -116,7 +128,7 @@ Three registrations, all in your `main` and all before step 8:
 
 - Components: build `component.NewRegistry()` and call each component package's `Register`. An enabled component whose
   factory you did not register makes the boot fail, and the error names every such component
-  (`service/component_manager.go:261-262`).
+  (`initialize` in `service/component_manager.go`).
 - Vocabulary: call `vocabulary.Register` for your own predicates (names and label predicates) before the components
   that read them are built. The text and name indexes read the label predicates once, when each component is
   constructed or started (`graph/entitytext/text.go:38-41`). A predicate registered later is not seen: name lookup and
@@ -157,6 +169,9 @@ Two values here are easy to take from the wrong copy:
   empty is not refused here; a component that needs one, such as graph-ingest, refuses it when it is built
   (`processor/graph-ingest/component.go:280`). The refusal is in `service/component_manager.go`, in
   `checkPlatform`.
+- Step 3's `Start` must have succeeded first. A `deps.Platform` with either field set over a configuration manager
+  that has not started (`config.Manager.Started` is false) is refused with an invalid error naming
+  `config.Manager.Start`, and no component is built.
 - `effective.Services`, not `cfg.Services`. The component manager reads the effective components, so passing the
   file's services runs the file's services next to the effective components. Nothing checks this for you.
 
@@ -176,6 +191,18 @@ Between step 8 and step 10:
 - `manager.UseHTTPMiddleware(...)`: before `StartAll` (`service/service_manager_http.go:44`).
 - `service.ConfigureRulePackMutations(manager)`: after `ConfigureFromServices` and before `StartAll`; without it, no
   rule-pack component receives its mutation client (`service/rule_pack_bind.go:76-79`).
+- `rules.Start(ctx, []*rule.Processor{p})`, only for a program that registered the rule config manager's key family at
+  step 3: after the configuration manager's `Start` (step 3) and `ConfigureFromServices` (step 8, which builds the rule
+  processor `p`), and before `StartAll`, so the processor has the stored rules before its own `Start`. It waits under
+  `ctx` for the stored rules to be read completely, applies them and returns. It takes exactly one processor. If a
+  write to the `rules` keys ran while this process was starting, it fails and names two sequence numbers: restart the
+  process to take a fresh snapshot (see [config/README.md](../config/README.md#key-families)). A stored rule the
+  processor refuses fails it too, naming the rule. A failed `Start` rolls back what it began. After a successful one,
+  call `Stop` if a later boot step fails: `Stop` is what ends its worker. `main` gets the `*rule.Processor` from the
+  composition with `service.ComponentsImplementing[*rule.Processor](manager)` after step 8; it returns each built
+  processor in start order.
+
+  Reading the rules directly (`Processor.Rules`, `ApplyRules`) needs no config manager and no step of its own.
 
 ### 10. Start
 
@@ -186,9 +213,13 @@ failed, `StopAll` runs it again (`service/service_manager.go:330-338`). A second
 
 ### 11. Tear down in reverse
 
-Stop the services (`manager.StopAll`), then the configuration manager (`mgr.Stop`), then close the client
-(`client.Close`). Deferring each cleanup as soon as its object exists gives this order; for the configuration
-manager that is right after `NewConfigManager`, before `Start`. Give each a context that has not
+Stop the rule config manager (`rules.Stop`) if you started one, then the services (`manager.StopAll`), then the
+configuration manager (`mgr.Stop`), then close the client (`client.Close`). The rule config manager stops first so no
+stored change reaches a processor that is shutting down; a change that arrives after the processor's `Stop` has begun
+is refused in any case. Deferring each cleanup as soon as its object exists gives this order; for the configuration
+manager that is right after `NewConfigManager`, before `Start`. The rule config manager is the exception: `StopAll` is
+deferred only after `StartAll` succeeds, so a plain `defer rules.Stop` would run after it. Stop the rule config manager
+in the same deferred function, first, as the sketch below does. Give each a context that has not
 ended; `Stop` needs one even when the run context is done.
 
 ## A short sketch, in the same order
@@ -245,6 +276,32 @@ if err := manager.StartAll(ctx); err != nil { // 10
 defer stopServices(manager) // 11, first
 ```
 
+A program that stores rules adds three lines to the sketch: `rules, err := rule.NewConfigManager(logger)` and
+`config.WithKeyFamily(rules.KeyFamily())` in step 3, and a call in step 9. The call, and teardown that stops it before
+the services, look like this:
+
+```go
+// 9, after ConfigureFromServices has built p, the *rule.Processor, and before StartAll
+if err := rules.Start(ctx, []*rule.Processor{p}); err != nil {
+    return err // a failed Start rolled back what it began
+}
+if err := manager.StartAll(ctx); err != nil { // 10
+    stopRules(rules) // 11: before the services
+    stopServices(manager)
+    return err
+}
+defer func() { // 11: the rule config manager first, then the services
+    stopRules(rules)
+    stopServices(manager)
+}()
+```
+
+`stopRules` stands for `rules.Stop` with a context that has not ended, like the others. If `StartAll` fails, or any
+later boot step you add after `rules.Start` fails, call it before returning: `rules.Start` has already started its
+worker. The pending consumer changes (semteams' target discovery and boot ordering)
+are described in
+[processor/rule/docs/examples.md](../processor/rule/docs/examples.md#not-yet-qualified-by-the-products-that-use-it).
+
 `closeClient`, `stopManager` and `stopServices` stand for a call with a context that has not ended; the smoke test
 calls them `stop`.
 
@@ -258,6 +315,10 @@ calls them `stop`.
 | Step 6, product payload type missing | each message is counted and logged as refused | run time, per message |
 | Step 6, vocabulary registered late | name lookup and text search miss your names | nowhere |
 | Step 8, `deps.Platform` from the file | `ConfigureFromServices` fails, naming both pairs | boot error |
+| Step 3 skipped, or run after step 8 | `ConfigureFromServices` fails, naming `config.Manager.Start` | boot error |
 | Step 8, `cfg.Services` instead of effective | the file's services run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
+| Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |
+| Step 9, a write to the `rules` keys while the process starts | `rules.Start` fails, naming two sequences | boot error |
+| Step 11, rule config manager stopped after the services | a stored change can reach a stopping processor and is refused | nowhere |
 | Step 8, default ports in use twice | the second process fails to bind | boot error |

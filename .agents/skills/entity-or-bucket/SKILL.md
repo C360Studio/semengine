@@ -61,8 +61,13 @@ where SemEngine has the consumer declare it
 ([ADR-088](../../../docs/adr/088-readiness-is-per-producer-aggregation-is-the-consumers.md)). A fact with no strong
 bucket ground that something must react to belongs in the graph.
 
-How rules read facts (the pin's rule processor reads only `ENTITY_STATES` and messages) returns with the rule
-processor in change 6.
+How rules react to a fact decides its placement too. The rule processor reads only two things: entities in
+`ENTITY_STATES`, through its entity input, and messages on its message inputs
+(`processor/rule/docs/entity-watching.md`). A fact a rule must react to as it changes belongs in the graph, as a triple
+on an entity the rule's `entity.pattern` matches: the rule sees each write and delete of it. A fact kept in a bucket of
+its own reaches a rule only if its owner also publishes a message about it, and no rule can read the bucket's current
+value. A rule's own `update_kv` action writes such a bucket but never reads it, and it refuses `RULE_STATE` and every
+other bucket the framework owns.
 
 ## Before you propose a new bucket
 

@@ -15,9 +15,9 @@ developer's account.
 
 On a code pull request (any changed file that is not a Markdown file or under `openspec/`, or that is a role adapter
 under `.claude/agents/`, a canonical contract under `.agents/contracts/`, or the reviewer's skill under
-`.agents/skills/review-pr/`) the reviewer of record belongs to an agent
-that wrote none of the commits under review; a fix that changes documents only, and the archive/spec sync, take any
-agent's reviewer (owner, 2026-10-03; #225). The
+`.agents/skills/review-pr/` or `.claude/skills/review-pr/`) the reviewer of record belongs to an agent
+that wrote none of the commits under review; a fix that changes documents only takes any agent's reviewer (owner,
+2026-10-03; #225), and the archive commit after the approving record needs none. The
 [shared protocol](../protocol.md), "Cross-agent review", says which pull requests, what the owner ruled, and how the
 review is asked for and answered on the pull request. A review record there names the commit it read, what it ran and
 what it could not run. Its evidence comes from the tree and its own runs, never from the implementer's account, and the
@@ -196,14 +196,12 @@ when each "stays" has a supported basis.
   exceptions are in the developer contract, "Comments and docs". Lines the change does not touch are not a finding.
 - Confirm checked tasks are fully complete as worded. Split mixed tasks instead of treating partial evidence as done.
 - A task that asserts a post-merge fact ("CI green", "merged", "merge-ready"), or that waits on a step after the
-  archive commit (the archive check, undraft, the final CI run), is a finding: it cannot be ticked before the archive
+  archive commit (arming auto-merge, the final CI run), is a finding: it cannot be ticked before the archive
   and strands the change. Require it rewritten as a branch-checkable fact (PR number, recorded verdict, commands
   run). A hold that is not written as `Hold:` on the unticked task it stops is a finding too: `task spec:queue` does
-  not show it. Run implementation review before archive. After any cross-agent review or owner-requested round per
-  the [shared protocol](../protocol.md) and all fixes and re-review, narrowly check that the archive
-  (`openspec archive <id>` + spec sync) is the PR's final content commit and matches the reviewed implementation. A
-  correction after archive re-enters reconciliation and final review; no later content commit may bypass this check or
-  defer it to a follow-up.
+  not show it. Review before the archive: the developer archives (`openspec archive <id>` + spec sync) in one
+  documents-only commit after your approving record, as the [shared protocol](../protocol.md) says under "Land", and
+  that commit carries your record over. A code commit after the archive needs a new record.
 - Verify caller/callee behavior, error classes, state/readiness transitions, and consumer-visible results with
   evidence. Require an architect-reviewed TDD slice and behavior-level tests through production seams.
 - For a porting pull request (architect contract, "One package per pull request"), the line count is a guide, not a
@@ -322,13 +320,18 @@ Carried with `message`, `payloadregistry` and graph-ingest from SemStreams' revi
 
 ### Graph and state ownership
 
-Carried with graph-ingest from SemStreams' reviewer contract at the pin (§ Graph and state ownership). Its rules on
-`$entity.triple.*` substitution and on what rules carry return with the rule processor (change 6).
+Carried with graph-ingest and the rule processor from SemStreams' reviewer contract at the pin (§ Graph and state
+ownership).
 
 - Only graph-ingest writes domain entities to `ENTITY_STATES`. Operational state belongs in a bucket its owner
   declares (`graph/kvcatalog` for a bucket whose ownership or retention the framework guarantees).
 - A lifecycle phase or other single-valued predicate replaces the old triple. An append is a finding: a reader may
   pick the first value or the last.
+- A rule's `$entity.triple.*` and other reference substitutions are checked against the production stamper. An
+  unresolved token may warn without failing.
+- Rules carry references, not bulky content. Content belongs in a durable store, and a judgement about it belongs in
+  a component that writes the result as structured facts ([orchestration-check](../skills/orchestration-check/SKILL.md)).
+  Review only.
 - State carried in a `context` value (`context.WithValue`, `ctx.Value`) is `BLOCKING` (owner ruling, #91 comment
   6124130342). The sole exception is natsclient's trace context (`ContextWithTrace`, `TraceContextFromContext`),
   which crosses consumer handler code (#605); any other value added to it, or a second context key, is `BLOCKING`.
@@ -356,6 +359,22 @@ is the first bullet below.
   `internal/lifecycleguard`) is a finding. One whose failed `Start` can fail to clean up needs its own test that
   `Start` reports both errors and that a later `Stop` releases what was left (`lifecycle-suite` spec, "Failed start
   whose own cleanup fails").
+
+### Rules and orchestration
+
+Carried with the rule processor from SemStreams' reviewer contract at the pin (§ Rules and orchestration). Its rule on
+predicate values a model writes is not carried: this module carries no agent action. Every rule here is review only.
+
+- There is no separate workflow engine. Rules start work, components do it, and `pkg/lifecycle` keeps the declared
+  phase of a named entity; each piece of state has one owner. Logic or state in the wrong part is a finding
+  ([orchestration-check](../skills/orchestration-check/SKILL.md)).
+- An action a rule can fire again and again for one entity runs under its firing cap. An action with
+  `max_iterations` 0 (no cap) states why it ends; a loop whose cap can trip says what happens then: a rule matching
+  `rule.action.capped`, a deadline, or a stall the design names as intended.
+- A new substitution namespace comes with a check that its tokens collide with no existing `$` token
+  (`expression.SubstitutionPrefixes()`; `rule-substitution` spec, "A token ends where its name ends").
+- A design that adds work that repeats or retries until a goal (a retry driver, an agent or task loop, a workflow with
+  attempts, a polling loop) answers the six questions of [loop-supervision](../skills/loop-supervision/SKILL.md).
 
 ### Test fidelity
 

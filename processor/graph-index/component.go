@@ -17,6 +17,7 @@ import (
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/dispatch"
+	"github.com/c360studio/semengine/internal/revcoalesce"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -43,18 +44,24 @@ type Component struct {
 
 	metrics *indexMetrics
 
-	// The index write path (index.go). The buckets and the ENTITY_STATES reader are set by
-	// openIndexBuckets; follower, pool and coalescer by startIndexPool (nil coalescer when
-	// coalesce_ms is 0).
+	// The index write path (index.go). The buckets, the ENTITY_STATES reader and the
+	// generations are set by openIndexBuckets; follower, pool and coalescer by startIndexPool
+	// (nil coalescer when coalesce_ms is 0).
 	outgoingBucket  *natsclient.KVStore
 	incomingBucket  *natsclient.KVStore
 	aliasBucket     *natsclient.KVStore
 	predicateBucket *natsclient.KVStore
 	nameBucket      *natsclient.KVStore
+	recordBucket    *natsclient.KVStore // GRAPH_INDEX_RECORDS
 	entities        kvcatalog.CatalogReader
 	follower        atomic.Pointer[follower.Follower] // read by Health at any time
 	pool            *dispatch.KeyedPool[indexWork]
-	coalescer       *revisionCoalescer
+	coalescer       *revcoalesce.Coalescer
+
+	// generations holds the generation (bucketGeneration) of ENTITY_STATES and of each of the
+	// five index buckets, by bucket name, as this start read them. A record written under other
+	// generations describes rows in a bucket that has since been deleted and created again.
+	generations map[string]uint64
 
 	// The handles start records for cleanup, which clears them once it has released them all.
 	// poolCancel ends the one run context (ADR-113), which the pool's lanes write under;
@@ -79,9 +86,10 @@ type Component struct {
 	failedEntities sync.Map
 	failedCount    atomic.Int64
 
-	// lastProjections maps an entity ID to the projection last indexed for it, for the
-	// reindex_events_total metric: one string per entity.
-	lastProjections sync.Map
+	// stopping is set first thing in cleanup, when Stop begins. A lane that takes up queued
+	// work after that returns at once, so a stop waits for the writes in flight, not the
+	// backlog; the next start's replay re-indexes what was skipped.
+	stopping atomic.Bool
 }
 
 // DeclarePorts is the component.PortDeclarer for graph-index: the ports
@@ -200,9 +208,10 @@ func (c *Component) Health() component.HealthStatus {
 	return c.lifecycle.Health(stuck...)
 }
 
-// DataFlow reports input messages: one per delivered ENTITY_STATES entry, update or delete,
-// with the delivered value's length, counted before coalescing. ErrorRate is
-// the errors counted (Health's ErrorCount) per input.
+// DataFlow reports input messages: one per entity graph-index reads from ENTITY_STATES to
+// apply it, with the length of the value read; writes the coalescer folds count once, and a
+// delete counts none. watch_events_total counts each delivery. ErrorRate is the errors counted
+// (Health's ErrorCount) per input.
 func (c *Component) DataFlow() component.FlowMetrics {
 	return c.lifecycle.DataFlow()
 }
@@ -241,6 +250,9 @@ func (c *Component) start(ctx context.Context) error {
 		StartupAttempts: c.config.StartupAttempts,
 		StartupInterval: time.Duration(c.config.StartupInterval) * time.Millisecond,
 		Deliver:         c.deliver,
+		// reconcileEntity reads each entity itself, so the watch need not carry values; with them a
+		// replay of a large store overruns the client's subscription buffer.
+		KeysOnly: true,
 		// graph-index counts unresolved writes without reasons, so its envelope carries none.
 		Failed: func() (int64, map[string]uint64) { return c.failedTotal(), nil },
 	})
@@ -258,7 +270,7 @@ func (c *Component) start(ctx context.Context) error {
 
 	// The one run context: Start's values without its cancellation, ended only by cleanup.
 	// The lanes write under it; the feeds run under a child that cleanup ends first, so the
-	// pool drains accepted work while its own context is still live.
+	// write a lane has started finishes while its own context is still live.
 	poolCtx, poolCancel := context.WithCancel(context.WithoutCancel(ctx))
 	runCtx, runCancel := context.WithCancel(poolCtx)
 	c.poolCancel, c.runCancel = poolCancel, runCancel
@@ -275,7 +287,7 @@ func (c *Component) start(ctx context.Context) error {
 		}
 	})
 	if coalescer := c.coalescer; coalescer != nil {
-		wg.Go(func() { coalescer.run(runCtx) })
+		wg.Go(func() { coalescer.Run(runCtx) })
 	}
 	wg.Go(func() { c.repairLoop(runCtx) })
 	go func() {
@@ -295,12 +307,16 @@ func (c *Component) Stop(ctx context.Context) error {
 }
 
 // cleanup releases what start acquired, for a Stop or a failed Start's rollback, tolerating
-// a partial start. It initiates every query subscription drain, ends the feeds' context, waits
-// up to ctx for the feeds, and initiates pool Shutdown while keeping poolCtx live until the
-// pool's accepted work has finished writing, without returning early on an earlier ctx error.
-// A ctx that ends before all joins complete returns its error with the handles kept, and the
-// next Stop resumes; poolCancel runs and handles are cleared once everything has joined.
+// a partial start. It first sets stopping, so from then on queued work no lane has started is
+// dropped with no read, write, failure mark or completed revision, even while cleanup waits on
+// a slow query below. It then initiates every query subscription drain, ends the feeds'
+// context, waits up to ctx for the feeds, and initiates pool Shutdown while keeping poolCtx
+// live until the writes already in flight have finished. It does not return early on an
+// earlier ctx error. A ctx that ends before all joins complete returns its error with the
+// handles kept, and the next Stop resumes; poolCancel runs and handles are cleared once
+// everything has joined.
 func (c *Component) cleanup(ctx context.Context) error {
+	c.stopping.Store(true)
 	var cleanupErr error
 	for _, sub := range c.subscriptions {
 		cleanupErr = errors.Join(cleanupErr, sub.Drain(ctx))

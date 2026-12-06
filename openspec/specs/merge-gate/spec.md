@@ -281,7 +281,7 @@ follows; no open `class:flake` issue it leaves open.
 #### Scenario: Documents-only pull request
 
 - **WHEN** every changed file ends in `.md`, or in `.yml`, `.yaml` or `.json` under `openspec/`, and none is under
-  `.claude/agents/`, `.agents/contracts/` or `.agents/skills/review-pr/`
+  `.claude/agents/`, `.agents/contracts/`, `.agents/skills/review-pr/` or `.claude/skills/review-pr/`
 - **THEN** the review check passes without reading the attestation lines
 
 ### Requirement: The merge-check workflow
@@ -398,14 +398,14 @@ stays the full gate (owner ruling of 2026-11-11, #599).
 
 ### Requirement: Each CI job has a time limit
 
-In `.github/workflows/ci.yml` the job `checks` SHALL have a limit of 15 minutes and the job `integration` a limit of
-20 minutes, each about twice its estimated normal run time: on `ubuntu-24.04` with 4 cores, the single job's step
-timings put `checks` at 4 to 7 minutes and `integration` at 8 to 10 minutes, setup included; these are starting budgets,
-not measurements of the split jobs (owner ruling of 2026-11-11, #599).
+In `.github/workflows/ci.yml` the job `checks` SHALL have a limit of 15 minutes, about twice its estimated 4 to 7
+minutes on `ubuntu-24.04` with 4 cores (owner ruling of 2026-11-11, #599), and the job `integration` a limit of 40
+minutes, twice its slowest measured run: its 68 green runs from 2026-11-26 to 2026-11-29 took 14.9 to 19.9 minutes,
+median 16.4 (owner ruling of 2026-11-29, #799).
 
 #### Scenario: A limit changed
 
-- **WHEN** the `checks` job has a limit other than 15 minutes, or the `integration` job one other than 20 minutes
+- **WHEN** the `checks` job has a limit other than 15 minutes, or the `integration` job one other than 40 minutes
 - **THEN** the contract test fails naming the job and the limit
 
 #### Scenario: A limit removed

@@ -11,6 +11,12 @@ everything else is an owner question with options and costs. SemStreams facts ar
 SemStreams commit `8b99efe9`, cited `path:line`; SemEngine facts are on `main` at `522bf3a` or on PR #93's branch at
 `3d66c91` (cited `#93:path:line`). The inventory behind it is the claim's inventory file on PR #165.
 
+**Amendment, 2026-11-30 (rule-core-08-processor, PR #812, #787).** Question 2, where execution state lives, is
+answered for the rule processor's state: it is a bucket, `RULE_STATE`, one record per rule pack, rule and key, keyed
+`<pack ID>.<rule ID>.<entity key>`, owned by the rule processor (the amendment to ADR-110 gives its row and its save).
+Question 2 stays as ruled for every other execution kind. How the records of a removed rule or a finished unit are
+reclaimed stays with #24; the processor sets no expiry.
+
 ## Context
 
 SemEngine has two halves (#8, 2026-10-01, comment 5930151428): the live knowledge graph, and "the **durable-execution
@@ -171,8 +177,10 @@ below as the record of what was weighed.
    keeps the pin's key; ADR-105 for loops. 6. **Timers and signals.** Named in the half (#8), ruled nowhere.
    `RULE_SCHEDULES` is a tier-0 durable timer that ports with the rule processor (change 6); the approval sweeper (#24's
    body) is tier 2. Options: inside #24; their own epic when a consumer names them (recommended); out of scope. Cost of
-   "inside #24": #24 grows before it has a consumer. 7. **#138 items 1–2.** The five single-method interfaces and the
-   alias package have no reader; recommended: release the hold of K1 (PR #93 design D6's "kept with a reason" item for
+   "inside #24": #24 grows before it has a consumer. Cron rules now run on an in-process timer that keeps its record
+   in `RULE_STATE`; deadlines stay on NATS one-shot scheduled messages.
+   7. **#138 items 1–2.** The five single-method interfaces and the alias package have no reader; recommended: release
+   the hold of K1 (PR #93 design D6's "kept with a reason" item for
    the two packages' unread surface) and land them after #93, because nothing uses them (not because they are outside
    the primitive: they are the write edge Decision 1 includes). Cost of keeping: API nobody asked for. 8. **What is
    decided before a tier-0 consumer qualifies.** Recommended: Decisions 1–6 (pin shapes change 3 and 4 need); Questions

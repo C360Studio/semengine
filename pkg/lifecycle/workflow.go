@@ -1,4 +1,4 @@
-// Package lifecycle — Workflow schema declaration types (ADR-049).
+// Package lifecycle — Workflow schema declaration types.
 //
 // A Workflow declaration is the contract a registered workflow type
 // satisfies with the harness: identity pattern, phases, transitions,
@@ -6,7 +6,7 @@
 // owned child workflows, and reference predicates. Apps construct one
 // Workflow value per workflow type and pass it to Manager.Register.
 //
-// Per ADR-049 the harness is a schema-and-discipline layer over
+// The harness is a schema-and-discipline layer over
 // ENTITY_STATES — Manager does NOT own a private KV bucket. The
 // Workflow struct declares what triples belong to the workflow; the
 // projection layer maps those triples into / out of the app's

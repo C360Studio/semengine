@@ -73,6 +73,8 @@ Select by what the diff changes:
 - **`docs/admission-ledger.yaml`:** `task ledger:check`.
 - **Dependencies or `go.mod`:** `task tidy:check` and `task vuln` in addition to the Go gates.
 - **Before any implementation push:** `task verify`.
+- **Before a handoff:** `ateam state queue-check`, which only advises and never fails; name any queue finding your
+  work caused or can fix.
 - **Immediately before merging:** `task merge:check -- <n>`, in a shell where `GITHUB_ACTIONS` is not set. It sees a
   flake filed, a closing line removed, or a review record posted, since the pull request's last `Merge check` run.
 

@@ -32,6 +32,10 @@ The evaluator reads each condition's field from one place, chosen by its name, i
 1. `$state.<name>`, `$prev.<field>` and `$entity.lifecycle.<name>` come from the state fields the caller passes:
    the rule's match state, previous values, and lifecycle values the caller resolved. They are never read from a
    triple or the message.
+   The rule processor fills `$prev.<field>` and `$entity.lifecycle.phase`, `.terminal` and `.workflow` (these only
+   when it has a lifecycle manager) for a rule's conditions and its actions' `when`, and `$state.iteration` and
+   `$state.max_iterations` for an action's `when` only. `Load` refuses a condition on any other of these fields,
+   since it would never hold.
 2. `$message.<path>` comes from the inbound message, walking nested objects along the dotted path
    (`$message.tool_args.command`).
 3. Any other name is a predicate. With an entity, the evaluator reads the first triple carrying that predicate; if
@@ -48,7 +52,9 @@ reads the entity only.
 `required` defaults to false.
 
 - **Optional (`required: false`)**: a missing field makes the condition false; evaluation of the list continues.
-- **Required (`required: true`)**: a missing field is an evaluation error, not false.
+- **Required (`required: true`)**: a missing field is an evaluation error that wraps
+  `expression.ErrRequiredFieldMissing`. A loaded rule's match reads that error as no match, with no error, so
+  `required` means "only when present" (see `syntax.md`).
 
 Two exceptions:
 
@@ -65,6 +71,11 @@ Comparison operators (`eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `between`) and the e
   as a number. Text or a `json.Number` spelling `NaN` or an infinity counts as text, not a number.
 - Otherwise both are turned into text (`fmt` `%v`) and compared byte by byte. `true` equals `"true"`; `"apple"` is
   less than `"banana"`.
+- A Go `float32` or `float64` NaN on either side means "no number": it equals nothing, another NaN and the text
+  `"NaN"` included, and is neither less nor greater than anything. So `eq`, `lt`, `lte`, `gt`, `gte` and `between` are
+  false with it, and `ne` is true. A NaN list entry matches nothing, but the list's other entries still can:
+  `5 not_in [NaN, 5]` is false. A `transition` whose current value is NaN does not fire. JSON cannot carry a NaN;
+  only a Go producer can send one.
 
 Comparison never fails: there is no type check and no coercion error. Text that looks numeric compares as a number,
 so `"9.9"` is less than `"10.0"`, and the version `"1.10"` is less than `"1.9"`. A rule that needs text order uses
@@ -111,7 +122,7 @@ A pattern uses Go's regular expression syntax (RE2). It is checked and compiled 
 (`expression.Compile`), never while a message is checked. The load refuses the rule when a pattern:
 
 - is not a string;
-- holds a substitution token: `$now`, `$entity.`, `$related.`, `$state.`, `$schedule.`, `$caller.` or `$message.`
+- holds a substitution token: `$now`, `$entity.`, `$state.`, `$schedule.` or `$message.`
   anywhere in the pattern. The rule engine replaces these tokens in a value before it is evaluated, so the pattern
   that ran would not be the one that was checked;
 - is longer than 500 characters;
@@ -136,6 +147,11 @@ Go assignment keeps the compiled pattern; a copy made through JSON does not, and
 | `array_contains` | one item equals the value | any value |
 
 `in` and `not_in` need a list value; anything else is an evaluation error.
+
+A list is a JSON array or, in a condition or field built in Go, a slice of any element type: `[]string`,
+`[]float64` and `[]byte` are lists, as is the `[]interface{}` a JSON decode makes. This holds wherever a list is read:
+the value of `in`, `not_in` and `between`, the field of `array_contains` and the `length_*` operators, and a
+`transition`'s `from`.
 
 The `length_*` operators and `array_contains` read every triple carrying the predicate, so a join can count the
 completion triples its children stamp on a parent:
@@ -186,9 +202,10 @@ Its three limits:
    required, so a rule that checks messages without an entity cannot use it. On a `$state.`, `$prev.`,
    `$entity.lifecycle.` or `$message.` field it is an unsupported-operator error.
 2. **"Previous" is the value at this rule's last evaluation of the entity**, not the value just before the current
-   one. If quick changes reach the rule together, A then B then C can read as A to C. This is not yet checked: the
-   rule engine's entity watcher, which decides how changes reach a rule, is not yet in this repository.
-3. **Equality only.** Previous values are recorded as text (by the rule engine, not yet in this repository), and
+   one. An entity rule evaluates the value stored when its turn comes, so when quick writes reach it together, A then
+   B then C can read as A to C; with `debounce_delay_ms` above 0 the writes inside one window always do (see
+   [entity-watching.md](entity-watching.md)).
+3. **Equality only.** Previous values are recorded as text in the rule's record, and
    `from` and `value` are compared for equality (numeric text still compares as a number, so `"5"` equals `5`).
    A threshold crossing ("battery fell below 20") is an ordinary condition, `lt 20`, whose rule acts when it starts
    to match.
@@ -226,9 +243,11 @@ Evaluation returns an `*expression.EvaluationError` naming the field and operato
 | the field has the wrong shape | `length_eq` on a number |
 | a regex condition is not compiled from its current value | evaluating a condition that skipped `Compile` |
 
-Problems the load catches (an invalid or templated regex pattern) are refused when the rule loads, before any
-evaluation. What the rule engine does with an evaluation error at run time is the engine's to say; it is not yet in
-this repository.
+Problems the load catches are refused when the rule loads, before any evaluation: an invalid or templated regex
+pattern, and a field that does not start with `$` and is not a declared predicate, or is a rule-opaque one. The field
+check is the same for a rule's `conditions` and an action's `when`. A loaded rule's match (`Rule.Matches`, and the
+match that fires a rule) treats an absent required field as no match and returns every other evaluation error with
+the rule ID (`syntax.md`).
 
 ## Telling a stateless caller what it cannot answer
 

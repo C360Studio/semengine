@@ -136,11 +136,10 @@ and counted.
 
 ### Requirement: The stream lane refuses reserved sources
 
-The stream lane SHALL refuse a message any of whose statements, once stamped, carries a reserved source, the names
-graph-ingest and `pkg/lifecycle` write under (`graph-ingest-indexing-profile`, `graph-ingest-hierarchy` and
-`semengine-lifecycle`): the message SHALL be terminated as poison with an `invalid_request`-class error naming the
-statement's index and the source, counted on `predicate_contract_rejections_total` with `reason="reserved_source"`, and
-nothing of it SHALL be stored.
+The stream lane SHALL refuse a message any of whose statements, once stamped, carries a reserved source
+(`graph-ingest-indexing-profile`, `graph-ingest-hierarchy`, `semengine-lifecycle`, `rule_engine`): the message SHALL
+be terminated as poison with an `invalid_request`-class error naming the statement's index and the source, counted on
+`predicate_contract_rejections_total` with `reason="reserved_source"`, and nothing of it SHALL be stored.
 
 #### Scenario: A stream message names a reserved source
 
@@ -149,13 +148,21 @@ nothing of it SHALL be stored.
 - **THEN** the message is terminated as poison with an `invalid_request`-class error naming the statement's index and
   the source, the refusal is counted, and nothing of the message is stored
 
+#### Scenario: A stream message names the rule processor's source
+
+- **WHEN** a `Graphable` payload carries a statement whose `Source` is `rule_engine`
+- **THEN** the message is terminated as poison, the refusal is counted with `reason="reserved_source"`, and nothing of
+  the message is stored
+
 ### Requirement: The mutation lane accepts reserved sources
 
-The mutation lane SHALL accept the reserved sources, since `pkg/lifecycle` writes there under its own.
+The mutation lane SHALL accept the reserved sources, since `pkg/lifecycle` and the rule processor write there under
+their own.
 
 #### Scenario: A mutation under a reserved source
 
-- **WHEN** `pkg/lifecycle` writes a statement on the mutation lane under `semengine-lifecycle`
+- **WHEN** `pkg/lifecycle` writes a statement on the mutation lane under `semengine-lifecycle`, or the rule processor
+  under `rule_engine`
 - **THEN** the write is not refused for its source
 
 ### Requirement: Derived statements take the triggering time
@@ -201,8 +208,9 @@ message with no statement SHALL be terminated as poison and counted.
 
 On the stream lane, for each (predicate, source) set an arriving message carries, graph-ingest SHALL replace the
 stored statements of that predicate from that source only when the latest `Timestamp` in the message's set is not
-older than the latest `Timestamp` among those stored statements; equal timestamps SHALL apply in arrival order. A
-conditional replace SHALL be fenced by its expected revision, not ordered by `Timestamp`.
+older than the latest `Timestamp` among those stored statements; equal timestamps SHALL apply in arrival order, except
+for a late input's set (keeps stored). A conditional replace SHALL be fenced by
+its expected revision, not ordered by `Timestamp`.
 
 #### Scenario: Another source's older statement
 
@@ -212,14 +220,16 @@ conditional replace SHALL be fenced by its expected revision, not ordered by `Ti
 
 #### Scenario: Equal timestamps
 
-- **WHEN** a message carries P from source A at the same timestamp as the stored statements of P from source A
+- **WHEN** a message that is not applied late carries P from source A at the same timestamp as the stored statements
+  of P from source A
 - **THEN** the message's statements replace them
 
 ### Requirement: A set not applied is counted
 
 A set not applied SHALL leave its stored statements as they are, the message's other sets SHALL still apply, and each
-set not applied SHALL be counted and logged with the entity, predicate and source. The entity's message type and
-storage reference SHALL take the message's values only when none of its sets was skipped.
+set not applied SHALL be counted and logged with the entity, predicate and source, except an equal-time set of an input
+applied late, which is not counted. The entity's message type and storage reference SHALL take the message's values
+only when none of its sets was skipped and the message is not applied late.
 
 #### Scenario: An older arrival
 
@@ -230,7 +240,7 @@ storage reference SHALL take the message's values only when none of its sets was
 ### Requirement: A message whose every set is skipped writes nothing
 
 A message with at least one set, none of which applies, SHALL write nothing, unless the stored entity has no indexing
-profile, which the write then stamps (ADR-054).
+profile, which the write then stamps (ADR-054). An input applied late none of whose sets applies is such a message.
 
 #### Scenario: Every set is older
 
@@ -437,3 +447,42 @@ stored value SHALL carry the refusal without adding a classification.
 - **THEN** the error returned holds one `*errs.ClassifiedError` above its `*graph.StateContractError`,
   with code `graph_state_reset_required` and reason
   `missing_statement_metadata`
+
+### Requirement: A late stream input fills only what newer inputs left
+
+For an input the stream lane applies late, each (predicate, source) set SHALL replace the stored set of its key only
+when its latest `Timestamp` is strictly newer than the stored set's latest; an equal-time set SHALL leave the stored
+set and SHALL NOT be counted as not applied. A late input SHALL NOT change the entity's message type or storage
+reference, SHALL NOT create an absent entity or any container entity for it, and SHALL NOT be counted as a stale set
+for an equal-time set.
+
+#### Scenario: A set no newer input carried
+
+- **WHEN** a late input carries predicate P from source A, and the stored entity has no statement of P from A
+- **THEN** P from A is stored, and the entity's message type stays as it was
+
+#### Scenario: An equal-time set
+
+- **WHEN** a late input carries P from source A at the same timestamp as the stored statements of P from A
+- **THEN** the stored statements are kept and nothing is counted as not applied
+
+#### Scenario: An exact redelivery
+
+- **WHEN** a late input is equal to the input that last wrote each of its sets, and the entity has an indexing profile
+- **THEN** nothing is written and the entity keeps its revision
+
+#### Scenario: A set a reconcile cleared
+
+- **WHEN** a reconcile cleared P from source A, and an older input carrying P from A is then applied late
+- **THEN** P from A is stored again; this is declared
+
+#### Scenario: A storage reference
+
+- **WHEN** a late input carries a storage reference and the stored entity carries another or none
+- **THEN** the stored entity's storage reference is kept; this is declared
+
+#### Scenario: A mutation with an older time
+
+- **WHEN** a mutation replaced P from source A with statements at a time before those of an input older than the
+  newest applied, and that input is then applied late
+- **THEN** the input's statements of P from A replace the mutation's; this is declared

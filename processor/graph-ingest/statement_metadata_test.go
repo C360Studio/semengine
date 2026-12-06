@@ -3,8 +3,9 @@ package graphingest
 // Statement metadata on the stream lane: a Graphable payload's statement without a Source or
 // Timestamp takes the message envelope's, a message whose envelope cannot supply a needed
 // value is refused as poison, a message carrying a reserved source is refused as poison, and
-// so is a message carrying no statement. Each test drives the input lane Start builds for the
-// entity_stream port, with a real keyed ingest pool behind it.
+// so is a message carrying no statement. Each stream-lane test drives the input lane Start
+// builds for the entity_stream port, with a real keyed ingest pool behind it. The mutation
+// lane, by contrast, accepts the reserved sources.
 
 import (
 	"bytes"
@@ -296,6 +297,12 @@ func TestStreamLaneRefusesReservedSource(t *testing.T) {
 			reserved: message.Triple{Predicate: "stamp.state.reserved", Object: "x", Confidence: 1},
 			source:   graph.SourceLifecycle,
 		},
+		{
+			name:     "statement names rule_engine",
+			envelope: "stamp-producer",
+			reserved: message.Triple{Predicate: "stamp.state.reserved", Object: "x", Source: "rule_engine", Confidence: 1},
+			source:   "rule_engine",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -338,7 +345,59 @@ func TestStreamLaneRefusesReservedSource(t *testing.T) {
 			}
 
 			_, err := c.decodeEntity("entity.statement-metadata", data)
-			assertInvalidRequest(t, err, "triple[1]", tt.source)
+			assertInvalidRequest(t, err, "triple[1]", tt.source, "rule processor")
+		})
+	}
+}
+
+// Requirement: graph-entity-writes/The mutation lane accepts reserved sources
+func TestMutationLaneAcceptsReservedSource(t *testing.T) {
+	for _, source := range []string{"semengine-lifecycle", "rule_engine"} {
+		t.Run(source, func(t *testing.T) {
+			c, _ := createTestComponentWithMockKVBucket(t, withAuthority("acme", "ops"))
+			const entityID = "acme.ops.robotics.gcs.drone.040"
+			created := createCanonicalEntity(t, c, entityID, []message.Triple{
+				canonicalTriple(entityID, "test.state.seed", "seeded"),
+			})
+			owned := func(predicate string, object any) message.Triple {
+				return message.Triple{Subject: entityID, Predicate: predicate, Object: object, Source: source, Timestamp: fixtureTime, Confidence: 1}
+			}
+
+			data, err := c.handleCanonicalAppend(t.Context(), mustCanonicalJSON(t, graph.AppendTriplesRequest{
+				Triples: []message.Triple{owned("test.state.appended", "added")},
+			}))
+			if err != nil {
+				t.Fatalf("append under %s refused: %v", source, err)
+			}
+			var appended graph.AppendTriplesResponse
+			if err := json.Unmarshal(data, &appended); err != nil {
+				t.Fatalf("decode append response: %v", err)
+			}
+			if len(appended.Results) != 1 || appended.Results[0].Outcome != graph.MutationApplied {
+				t.Fatalf("append results = %#v, want one applied", appended.Results)
+			}
+
+			data, err = c.handleCanonicalReconcile(t.Context(), mustCanonicalJSON(t, graph.ReconcilePredicatesRequest{
+				EntityID: entityID, ExpectedRevision: appended.Results[0].KVRevision, Source: source,
+				Predicates: []string{"test.state.replaced"}, Desired: []message.Triple{owned("test.state.replaced", "new")},
+			}))
+			if err != nil {
+				t.Fatalf("reconcile under %s refused: %v", source, err)
+			}
+			var reconciled graph.EntityMutationResponse
+			if err := json.Unmarshal(data, &reconciled); err != nil {
+				t.Fatalf("decode reconcile response: %v", err)
+			}
+			if reconciled.Outcome != graph.MutationApplied || reconciled.KVRevision <= created.KVRevision {
+				t.Fatalf("reconcile response = %#v, want applied above revision %d", reconciled, created.KVRevision)
+			}
+
+			stored := storedEntity(t, c, entityID)
+			for _, predicate := range []string{"test.state.appended", "test.state.replaced"} {
+				if got := storedStatement(t, stored, predicate); got.Source != source {
+					t.Errorf("%s stored with source %q, want %q", predicate, got.Source, source)
+				}
+			}
 		})
 	}
 }

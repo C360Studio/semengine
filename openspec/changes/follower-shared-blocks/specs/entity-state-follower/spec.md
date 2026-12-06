@@ -6,9 +6,14 @@
 
 `follower.Open` SHALL wait for the `ENTITY_STATES` bucket at most `StartupAttempts` times `StartupInterval` and then
 return a transient error naming the bucket, holding nothing. A zero `StartupAttempts` SHALL mean 30 attempts and a zero
-`StartupInterval` 500 milliseconds. It SHALL refuse a nil context, a nil client, an empty status key, a nil `Deliver`,
-a nil `Failed`, and a negative `StartupAttempts` or `StartupInterval`, with an invalid-class error and before any wait.
-The gauges' Prometheus subsystem SHALL be derived from the status key.
+`StartupInterval` 500 milliseconds. It SHALL refuse a missing input or a negative wait with an invalid-class error,
+before any wait. The gauges' Prometheus subsystem SHALL be derived from the status key.
+
+#### Scenario: A missing input
+
+- **WHEN** `Open` is given a nil context, a nil client, an empty status key, a nil `Deliver` or a nil `Failed`
+- **THEN** it returns an invalid-class error at once and waits for nothing
+- **AND** the test that verifies this is `TestOpenRefusesMissingInputs`
 
 #### Scenario: The bucket never appears
 

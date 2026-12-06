@@ -30,6 +30,11 @@ import "github.com/c360studio/semengine/message"
 // Example Implementation:
 //
 //	type PositionPayload struct {
+//	    // Org and Platform are the deployment's own authority, which the producing
+//	    // component copies from component.Dependencies.Platform. graph-ingest refuses
+//	    // an ID whose first two parts name another deployment.
+//	    Org       string  `json:"org"`
+//	    Platform  string  `json:"platform"`
 //	    SystemID  uint8   `json:"system_id"`
 //	    Latitude  float64 `json:"latitude"`
 //	    Longitude float64 `json:"longitude"`
@@ -37,8 +42,8 @@ import "github.com/c360studio/semengine/message"
 //	}
 //
 //	func (p *PositionPayload) EntityID() string {
-//	    // Return deterministic 6-part ID
-//	    return fmt.Sprintf("acme.telemetry.mavlink.robotics.drone.%d", p.SystemID)
+//	    // Deterministic 6-part ID: org.platform.system.domain.type.instance
+//	    return fmt.Sprintf("%s.%s.mavlink.robotics.drone.%d", p.Org, p.Platform, p.SystemID)
 //	}
 //
 //	func (p *PositionPayload) Triples() []message.Triple {

@@ -18,7 +18,7 @@ import (
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
-// key names graph-gateway once: its registration and its logger.
+// key names graph-gateway once, for its registration.
 const key = "graph-gateway"
 
 // stopping is the answer to a request before Start and once Stop begins.

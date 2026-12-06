@@ -69,6 +69,21 @@ its own reaches a rule only if its owner also publishes a message about it, and 
 value. A rule's own `update_kv` action writes such a bucket but never reads it, and it refuses `RULE_STATE` and every
 other bucket the framework owns.
 
+## How to write an entity
+
+Only graph-ingest writes `ENTITY_STATES`; every other writer hands it the statements. Pick the route by who you are:
+
+| You are | Route | What graph-ingest does with it |
+| --- | --- | --- |
+| A component or consumer turning messages into facts | A `graph.Graphable` payload inside a `message.BaseMessage`, published to graph-ingest's stream input ([new-payload](../new-payload/SKILL.md)) | Stamps a statement's missing source and timestamp from the envelope, then writes; nothing is returned to the publisher |
+| Framework code writing under a reserved source (`pkg/lifecycle` as `semengine-lifecycle`, the rule processor as `rule_engine`) | The mutation protocol: request/reply `entity.create`, `entity.reconcile`, `triple.append` and `entity.delete` on the `graph.mutation.` subjects (`internal/graphmutation`) | Writes and answers with a receipt or a classified refusal |
+| Code outside this repository that wants that answer | `pkg/projection.MutationClient`, the mutation protocol behind validated projection contracts | As above |
+
+The stream lane refuses the reserved sources (`graph-entity-writes` spec, "The stream lane refuses reserved
+sources"), so framework code has only the mutation protocol. A single-valued predicate, such as a lifecycle phase,
+replaces the old triple and never appends a competing one. To read the result back, see
+[query-pattern](../query-pattern/SKILL.md).
+
 ## Before you propose a new bucket
 
 - [ ] Which ground, 1 to 6, does it meet? If none, the fact goes in the graph.

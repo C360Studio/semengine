@@ -145,7 +145,9 @@ func (c *Component) requireRegisteredMessageType(entity *graph.EntityState) erro
 	if _, ok := c.payloadRegistry.GetRegistration(entity.MessageType); !ok {
 		return rejectInvalidDetail(graph.ErrorCodeMessageTypeUnregistered,
 			map[string]any{"message_type": key},
-			fmt.Errorf("entity message_type %q is not registered in this deployment's payload registry", key))
+			fmt.Errorf("entity message_type %q is not registered in this deployment's payload registry: "+
+				"call RegisterPayloads of the package that declares it on the registry graph-ingest is given "+
+				"(lifecycle.RegisterPayloads for a pkg/lifecycle entity)", key))
 	}
 	return nil
 }

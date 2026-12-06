@@ -11,6 +11,20 @@ Start from the type the user names. A payload is the typed body of a `message.Ba
 (`payloadregistry`) maps each type's name, `domain.category.version`, to a factory, so a decoder can rebuild the
 payload from the wire.
 
+## Which shape a type takes
+
+Decide first whether the type is a registered payload at all. The reader decides:
+
+| Who reads it | Shape | Examples |
+| --- | --- | --- |
+| An input that reads without knowing the type | A `message.BaseMessage` with a registered payload: this skill | graph-ingest's stream lane, the object store's input, the rule message input |
+| A subject whose type the subject fixes | An exported struct declared beside the subject, published as plain JSON | the query verbs in `graph/query_verbs.go`, the mutation operations, notifications |
+| A KV record | Its bucket owner's struct | the records of a `graph/kvcatalog` bucket |
+
+A request/reply verb or a mutation operation is not a payload: its subject already says what the body is, so it
+needs no envelope and no registration. Register a type only when some reader takes it without knowing which type
+will arrive. The rest of this skill is for that case.
+
 ## Step 1: Define the type
 
 The struct implements `message.Payload` (`Schema() message.Type`, `Validate() error`, `json.Marshaler`,
@@ -50,8 +64,9 @@ func (m *YourMessage) Validate() error {
 ```
 
 If the payload is a graph fact and not only a transport envelope, it also implements `graph.Graphable`
-(`EntityID() string`, `Triples() []message.Triple`). `inference.ContainerEntity` (`graph/inference/container_entity.go`)
-is a worked example in this tree.
+(`EntityID() string`, `Triples() []message.Triple`). `objectstore.StoredMessage`
+(`storage/objectstore/stored_message.go`), which the object store publishes for every body it stores, is a worked
+example in this tree.
 
 ## Step 2: MarshalJSON and UnmarshalJSON
 
@@ -121,7 +136,7 @@ no such helper.
 A `RegisterPayloads` that nothing calls never runs, and an import does not call it. No package of this module calls
 two packages' registrations (`TestNoAggregatorPackage`): the consumer's `main` package, its composition root, calls
 each package's `RegisterPayloads` itself. This module has no binary of its own. Its packages that register payloads
-today are `message`, `graph/inference` and `pkg/lifecycle`.
+today are `message`, `graph/inference`, `pkg/lifecycle` and `storage/objectstore`.
 
 A type registered in one of a consumer's binaries but not another fails to decode in the second. Check every binary
 (Step 6).

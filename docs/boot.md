@@ -135,10 +135,12 @@ Three registrations, all in your `main` and all before step 8:
   text search miss your names, with no error and no log line. If your vocabulary registers from an `init` function in a
   package you import, the import is enough.
 - Payload types: build `payloadregistry.New()`, then call `message.RegisterPayloads` and your own packages'
-  `RegisterPayloads`. If you pass no registry, graph-ingest refuses to construct
-  (`processor/graph-ingest/component.go:272`), and so does the object store when it has inputs. If you set
+  `RegisterPayloads`. If you pass no registry, graph-ingest refuses to construct (`CreateGraphIngest` in
+  `processor/graph-ingest/component.go`), and so does the object store when it has inputs. If you set
   `enable_hierarchy`, also register `inference.RegisterPayloads`; its absence is refused at construction, naming the
-  fix. A message whose type you did not register is not a boot error: it is counted and logged at run time, once per
+  fix. If you use `pkg/lifecycle`, also register `lifecycle.RegisterPayloads`: every lifecycle entity is created with
+  its type, and without it graph-ingest refuses each first `Create` with `message_type_unregistered`, naming the call.
+  A message whose type you did not register is not a boot error: it is counted and logged at run time, once per
   message.
 
 ### 7. Register the services

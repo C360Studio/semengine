@@ -203,28 +203,39 @@ func TestMessageKey(t *testing.T) {
 		require.Empty(t, recorder.take(), "the cooldown holds the second message's actions")
 	})
 
+	// cooledRule enters with "enter" and, while it holds, runs "while"; its
+	// one-hour cooldown holds a second matching message's while_true, so a
+	// message that reads the first one's record runs nothing.
+	cooledRule := fmt.Sprintf(`{"id": "cooled", "type": "expression", "cooldown": "1h",
+	  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
+	  "on_enter": %s, "while_true": %s}`, fires("enter"), fires("while"))
+
 	t.Run("a typed payload's RuleEntityID keys the record", func(t *testing.T) {
-		p, recorder := startedMessageProcessor(t, levelRule("cooled", 3, `"cooldown": "1h",`))
+		p, recorder := startedMessageProcessor(t, cooledRule)
 		entity := droneID(t)
 		levelFive := &ruleKeyedPayload{Key: entity, Level: 5}
 
 		requireNoErrors(t, receive(t, p, levelFive))
-		require.Equal(t, []actionRun{{"cooled", entity}}, recorder.take())
+		require.Equal(t, []actionRun{{"enter", entity}}, recorder.take())
 		require.Equal(t, []string{testPackID + ".cooled." + entity}, ruleStateKeys(t, p))
 
+		// The second message reads that record: a match that holds, inside
+		// the cooldown the entry started, so while_true is held.
 		requireNoErrors(t, receive(t, p, levelFive))
 		require.Empty(t, recorder.take(), "the cooldown holds the second message's actions")
 	})
 
 	t.Run("a typed and a generic message for one entity share a record", func(t *testing.T) {
-		p, recorder := startedMessageProcessor(t, levelRule("cooled", 3, `"cooldown": "1h",`))
+		p, recorder := startedMessageProcessor(t, cooledRule)
 		entity := droneID(t)
 
 		requireNoErrors(t, receive(t, p, message.NewGenericJSON(map[string]any{"entity_id": entity, "level": 5})))
-		require.Equal(t, []actionRun{{"cooled", entity}}, recorder.take())
+		require.Equal(t, []actionRun{{"enter", entity}}, recorder.take())
 
+		// The typed message reads the record the generic one saved: a match
+		// that holds, inside its cooldown, so while_true is held.
 		requireNoErrors(t, receive(t, p, &ruleKeyedPayload{Key: entity, Level: 5}))
-		require.Empty(t, recorder.take(), "the typed message reads the record the generic one saved")
+		require.Empty(t, recorder.take(), "the cooldown holds the typed message's actions")
 		require.Equal(t, []string{testPackID + ".cooled." + entity}, ruleStateKeys(t, p))
 	})
 

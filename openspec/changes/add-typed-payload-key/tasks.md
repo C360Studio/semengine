@@ -1,0 +1,34 @@
+# Tasks: add-typed-payload-key
+
+One PR. Gates per code task: `task verify` on a clean tree.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal and design.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The interface and the key
+
+- [ ] 1.1 Tests first, each seen to fail: `TestMessageKey` gains a keyed typed message (cooldown holds the second),
+  a typed and a generic message for one entity sharing one record, and a typed key that is empty and one with three
+  parts (each terminated `invalid`, no action); `TestUnkeyedStoresNothing` gains a typed payload with an `entity_id`
+  field and an `EntityID()` method that stays unkeyed, and its Warn assertion names `message.RuleKeyed`. The test
+  payload is registered beside `entityFieldPayload`. Premises: `processor/rule/message_path_integration_test.go:183-300`,
+  `processor/rule/processor_test.go:62-88,127-140`. Check: each new case failed against the base, then passes.
+- [ ] 1.2 `message.RuleKeyed` with its doc comment beside `RuleReadable`, listed in `message/doc.go`'s rule interfaces
+  and `message/README.md`'s table; `messageKey` keys a `RuleKeyed` payload after the generic case, through
+  `types.ValidateEntityID`; the unkeyed Warn's remedy names both ways to key. Premises: `message/rule_readable.go:56`,
+  `message/doc.go:22-45`, `message/README.md:70`, `processor/rule/message_path.go:59-83,258-276`. Check: 1.1 passes;
+  `task verify`.
+
+## 2. Docs, review, archive
+
+- [ ] 2.1 The rule README, `docs/configuration.md` (the message key), `docs/operations.md` (messages counter, the
+  unkeyed Warn, the cooldown-never-applies row), `MIGRATION.md` ("Keyed" and its "For now" paragraph),
+  `docs/repository-map.md` and the admission ledger's `processor/rule` contract describe typed keying. Premises:
+  `processor/rule/README.md:18`, `processor/rule/docs/configuration.md:105-115`,
+  `processor/rule/docs/operations.md:122,255,278`, `processor/rule/MIGRATION.md:68-89`, `docs/repository-map.md:95`,
+  `docs/admission-ledger.yaml:5549-5551`. Check: `task docs:check`; `task verify`.
+- [ ] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 2.3 Archive: `openspec archive add-typed-payload-key` and spec sync, in one documents-only commit. Check:
+  `task spec:check`.

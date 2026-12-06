@@ -29,10 +29,11 @@ const defaultMaxConcurrent = 10
 // its handler.
 func (c *Component) queryHandlers() map[string]func(context.Context, []byte) ([]byte, error) {
 	return map[string]func(context.Context, []byte) ([]byte, error){
-		"entity":    c.handleQueryEntityNATS,
-		"batch":     c.handleQueryBatchNATS,
-		"prefix":    c.handleQueryPrefixNATS,
-		"prefixIDs": c.handleQueryPrefixIDsNATS,
+		"entity":          c.handleQueryEntityNATS,
+		"batch":           c.handleQueryBatchNATS,
+		"prefix":          c.handleQueryPrefixNATS,
+		"prefixIDs":       c.handleQueryPrefixIDsNATS,
+		"appliedSequence": c.handleQueryAppliedSequenceNATS,
 	}
 }
 

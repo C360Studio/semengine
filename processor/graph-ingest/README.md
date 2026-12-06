@@ -16,7 +16,7 @@ entity.>  (JetStream) ──┐
                         │  ┌──────────────┐
 graph.mutation.> ───────┼─►│ graph-ingest ├──► ENTITY_STATES (KV)
   (request/reply)       │  └──────┬───────┘
-                        │         └── answers graph.ingest.query.{entity,batch,prefix,prefixIDs}
+                        │         └── answers graph.ingest.query.{entity,batch,prefix,prefixIDs,appliedSequence}
 ```
 
 ## Features
@@ -38,7 +38,8 @@ graph.mutation.> ───────┼─►│ graph-ingest ├──► ENT
   recreated or restored stream can be mistaken for a redelivery". A stored value of any other length, including the
   eight-byte sequence SemStreams wrote, cannot be decoded, so the input is neither applied nor acknowledged: it is
   delivered again, each refusal is counted, and the key is logged once. Deleting the key repairs it, and the next
-  delivery is applied as first seen.
+  delivery is applied as first seen. A caller that must know its own input was applied, for example before it
+  deletes the entity, asks the `appliedSequence` verb, which reads this record (Request/reply verbs).
 
 ### Inputs applied late
 
@@ -154,6 +155,7 @@ other query subject. Replies are bare JSON, not wrapped in an envelope.
 | batch | `graph.ingest.query.batch` | `graph.EntityBatchResponse` |
 | prefix | `graph.ingest.query.prefix` | `graph.PrefixQueryResponse` |
 | prefixIDs | `graph.ingest.query.prefixIDs` | `graph.PrefixIDsResponse` |
+| appliedSequence | `graph.ingest.query.appliedSequence` | `graph.AppliedSequenceResponse` |
 
 `graph.ingest.query.prefix` accepts `graph.PrefixQueryRequest`, which filters keys either by a 1–6 part literal
 `prefix` (`Prefix`) or by an exact 6-position `*` wildcard `pattern` (`Pattern`, validated by
@@ -168,6 +170,21 @@ find such an entity lists its IDs here and reads them with `batch`, which return
 each damaged ID in `missing` with reason `damaged`, or one at a time with `entity`, which refuses a damaged ID with
 `graph_state_reset_required`. `batch` does not refuse for damage, even when every requested ID is damaged; a read
 fault that is not damage still fails the whole call, transient `internal`.
+
+`graph.ingest.query.appliedSequence` takes a `graph.AppliedSequenceRequest`: `entity_id`, `stream` and `sequence`,
+all three from the caller's own publish (the stream and sequence its acknowledgement reports). It answers
+`graph.AppliedSequenceResponse` with one field, `reached`. `reached` is true only when the entity's applied-sequence
+record for that stream holds the stream's generation as the server reports it while the request is answered, and a
+sequence at or above `sequence`. Then that input, and every earlier input of the entity on that stream, was applied,
+or will arrive late and never create an absent entity. Every other case is false, a missing record included, so
+false means "not known applied" and never licenses acting on absence; wait and ask again. After the stream is deleted
+and created again while graph-ingest runs, the answer stays false until graph-ingest restarts and applies an input of
+the entity from the new stream. The answer speaks only for that one stream: a caller publishing the entity's inputs
+to several streams asks for each. Every request reads the record and asks the server for the stream's creation time.
+A malformed request or entity ID, a zero `sequence`, or a stream this graph-ingest did not bind when it started is
+refused with class invalid and code `invalid_request`. A failed record or stream read, or a stored record that cannot
+be decoded, is refused transient `internal`; the undecodable record's key is in `detail.key`, and deleting it repairs
+it. graph-query does not forward this verb.
 
 ## Hierarchy inference
 

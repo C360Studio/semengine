@@ -51,7 +51,9 @@ transport"; `TestGraphImportsNoTransport`).
   `revision_not_reached` (`ErrorCodeRevisionNotReached`), the revision it reached in the detail, and does not wait. The
   bare verbs ignore the field.
 - **The verb table.** `QueryVerbs` declares the request/reply verbs, each with its subject and responder:
-  graph-ingest's `entity`, `batch`, `prefix` and `prefixIDs` on `graph.ingest.query.*`, and graph-index's eight verbs (`outgoing`,
+  graph-ingest's `entity`, `batch`, `prefix`, `prefixIDs` and `appliedSequence` on `graph.ingest.query.*` (the last
+  answers whether a caller's input is applied, `AppliedSequenceRequest` and `AppliedSequenceResponse`; see
+  `processor/graph-ingest/README.md`), and graph-index's eight verbs (`outgoing`,
   `incoming`, `alias`, `predicate`, `predicateList`, `predicateStats`, `predicateCompound`, `byName`) on
   `graph.index.query.*`, the four verbs of the embedding, spatial and temporal responders (`search` and `similar` on
   `graph.embedding.query.*`, `bounds` on `graph.spatial.query.*`, `range` on `graph.temporal.query.*`), graph-lexical's

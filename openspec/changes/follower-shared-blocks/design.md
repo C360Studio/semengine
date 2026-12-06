@@ -102,7 +102,10 @@ No stored state. Operators correct a key's letter case, drop a duplicate watch i
 
 1. `ServeQueries` returns the subscriptions, or appends to a caller's slice through a pointer so the store is
    unavoidable. Recommended: return them, with the one-line form in the doc comment and the three adopters.
-2. Should reads follow #875 (D3 code-declared)? Recommended: file it once #879 settles configurations that spell a
-   code-declared port; the owner rules there. Needs an owner ruling.
+2. Should reads follow #875 (D3 code-declared)? **Decided** (hold-my-beer judge, 2026-12-06, PR #881 comment
+   7465920233): keep operator-listed follower inputs checked by `CheckInputs` in this change. After #879 settles how a
+   configuration that still lists a code-declared port is handled, file the code-declared follower-input question as
+   its own issue, linked from this PR without a closing keyword (task 4.2). Filing authorizes no implementation and does
+   not widen the milestone.
 3. Should `SafeUnmarshal` reuse `DecodeConfig`, adding the letter-case check to rule and websocket? Recommended: no;
    rule has its own and websocket's change is unasked.

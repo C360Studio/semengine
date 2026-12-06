@@ -61,7 +61,10 @@ to build) before the code.
   graph-ingest `component.go:218-236`, `query.go:40-64`, `canonical_mutations.go:469-480`; graph-gateway
   `config.go:111-126`; objectstore `component.go:205-218`), and the defect: graph-index's six and graph-ingest's four
   lenient request decodes (`processor/graph-index/query.go:134,269,315,480,511,649`,
-  `processor/graph-ingest/query.go:74,118,290`, `applied_sequence.go:29`). Check: both issue URLs in the comment.
+  `processor/graph-ingest/query.go:74,118,290`, `applied_sequence.go:29`). Also, once #879 has settled how a
+  configuration that still lists a code-declared port is handled, the code-declared follower-input question (design
+  Open Question 2); filing it authorizes no implementation and does not widen the milestone. Check: all three issue
+  URLs in the comment.
 - [ ] 4.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
 - [ ] 4.4 Archive: `openspec archive follower-shared-blocks` and spec sync in one documents-only commit. Check:
   `task spec:check`.

@@ -8,6 +8,7 @@ table, or marked "none", is not inventoried; adding one is an owner ruling, not 
 SemEngine's consumers at the start are **semsource, semconnect, semteams and semboids**. **semembed and seminstruct
 are support services**, not consumers. SemStreams is the source at the pin and retires if this effort succeeds. The
 rest of the portfolio is archived, folded into semteams, or post-MVP, and is not a requirement source.
+**semmachina** joined as a migrating consumer on 2026-12-06 (owner).
 
 | Repository | SemStreams dependency (2026-10-01) | Role | What may be inventoried from it |
 | --- | --- | --- | --- |
@@ -15,6 +16,7 @@ rest of the portfolio is archived, folded into semteams, or post-MVP, and is not
 | semconnect | the pin | **first-wave consumer, tier 0** | the same; identity (ADR-102/104), geo and temporal index, typed mutation client, vocabulary/export seams |
 | semteams | beta.160 | **named next consumer**; absorbs semdev; home of any UI work | symbol-level use of `processor/rule`, `pkg/lifecycle` and the agentic seams — the qualifying workload for rules and business workflows |
 | semboids | beta.160 | **verification consumer** — the measuring fixture the owner runs against each slice as soon as it can | the workload it drives (streams, rates, entities, lifecycle use); symbol-level use of `pkg/lifecycle`, `processor/rule` |
+| semmachina | beta.160 (2026-12-06) | **migrating consumer** (owner, 2026-12-06) | its migration brief (`docs/proposals/semvocab-ruleset-packs.md`) and its use of the surfaces that brief names: vocabulary packs through semvocab, projection contracts, rule deadlines and cron, merged search |
 | semembed | provider service | support | provider identity (image, model artifact, dimensions, preprocessing) in baseline evidence — never code |
 | seminstruct | service | support | nothing unless a matrix row names it |
 | semvocab | `semengine` (`vocabulary`, `vocabulary/export`) | **vocabulary-pack library** | ontology pack registrations (`RegisterPack`, `LoadPackJSON`, `LoadPackYAML`, `RegisterEntityType`, `WithProjection`) for BFO 2020, CCO, and DIEKM |
@@ -24,7 +26,7 @@ rest of the portfolio is archived, folded into semteams, or post-MVP, and is not
 | semmem | not a Go consumer | reference for identity rows | the federation identity context ADR-102 cites, if an identity row needs it |
 | semstreams | — | the source, at the pin | code facts and decision records (`docs/adr`) only from the `8b99efe9` snapshot with path:line; `main` beyond the pin only to find unmerged work touching port-set packages |
 | semsage, semspec, semspec-ui | archived / archiving | none | none |
-| semmachina, semdragon, semops, semlink | post-MVP or not returning | none | none |
+| semdragon, semops, semlink | post-MVP or not returning | none | none |
 | semsim, semdocs, semstreams-poly, servicesim, semdev-test, semdev-test-sub, semmem-test | not consumers | none | none |
 
 ## Rules

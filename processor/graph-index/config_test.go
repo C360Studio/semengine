@@ -3,6 +3,7 @@ package graphindex
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -152,50 +153,99 @@ func TestConfigDefaults(t *testing.T) {
 	}
 }
 
-// indexOutputs is the four kv-write outputs graph-index requires.
-func indexOutputs() []component.PortDefinition {
-	return []component.PortDefinition{
-		{Name: "outgoing_index", Config: component.KVWritePort{Bucket: graph.BucketOutgoingIndex}},
-		{Name: "incoming_index", Config: component.KVWritePort{Bucket: graph.BucketIncomingIndex}},
-		{Name: "alias_index", Config: component.KVWritePort{Bucket: graph.BucketAliasIndex}},
-		{Name: "predicate_index", Config: component.KVWritePort{Bucket: graph.BucketPredicateIndex}},
-	}
+// ownedBuckets are the catalog buckets graph-index alone writes (component-registration spec,
+// "Each owner's buckets"), in declaration order.
+var ownedBuckets = []string{
+	graph.BucketOutgoingIndex, graph.BucketIncomingIndex, graph.BucketAliasIndex,
+	graph.BucketPredicateIndex, graph.BucketNameIndex, graph.BucketGraphIndexRecords,
 }
 
-// TestConfigValidateOutputs: the four graph-index buckets are required and the only
-// outputs permitted, each a kv-write port, and an output another component owns is
-// refused.
-func TestConfigValidateOutputs(t *testing.T) {
-	entityWatch := []component.PortDefinition{
-		{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
+// kvWriteBuckets returns the bucket of each port config, failing the test on one that is not
+// a kv-write.
+func kvWriteBuckets(t *testing.T, configs ...component.Portable) []string {
+	t.Helper()
+	buckets := make([]string, 0, len(configs))
+	for _, config := range configs {
+		write, ok := config.(component.KVWritePort)
+		if !ok {
+			t.Fatalf("output %+v is %T, want a kv-write", config, config)
+		}
+		buckets = append(buckets, write.Bucket)
 	}
-	valid := Config{Ports: &component.PortConfig{Inputs: entityWatch, Outputs: indexOutputs()}, Workers: 4}
-	if err := valid.Validate(); err != nil {
-		t.Fatalf("Validate refused the four index outputs: %v", err)
-	}
+	return buckets
+}
 
-	cases := map[string]Config{
-		"no ports":      {},
-		"no inputs":     {Ports: &component.PortConfig{Outputs: indexOutputs()}},
-		"no outputs":    {Ports: &component.PortConfig{Inputs: entityWatch}},
-		"missing three": {Ports: &component.PortConfig{Inputs: entityWatch, Outputs: indexOutputs()[:1]}},
-		"another owner's bucket": {Ports: &component.PortConfig{Inputs: entityWatch, Outputs: append(indexOutputs(),
-			component.PortDefinition{Name: "entities", Config: component.KVWritePort{Bucket: graph.BucketEntityStates}})}},
-		"off the catalog": {Ports: &component.PortConfig{Inputs: entityWatch, Outputs: append(indexOutputs(),
-			component.PortDefinition{Name: "typo", Config: component.KVWritePort{Bucket: "OUTGOING_INDX"}})}},
-		"not a kv-write": {Ports: &component.PortConfig{Inputs: entityWatch, Outputs: append(indexOutputs(),
-			component.PortDefinition{Name: "events", Config: component.NATSPort{Subject: "graph.index.events"}})}},
-	}
-	for name, config := range cases {
-		t.Run(name, func(t *testing.T) {
-			if err := config.Validate(); err == nil {
-				t.Fatalf("Validate accepted %s", name)
+// TestDeclarePortsOwnedBuckets: graph-index declares a kv-write output on each bucket it alone
+// writes, and no other output, whatever the configuration says: the default configuration
+// and one whose ports block holds only an input declare the same six, and the built
+// component reports what DeclarePorts predicts.
+func TestDeclarePortsOwnedBuckets(t *testing.T) {
+	inputOnly := defaultConfigWith(t, "ports", map[string]any{"inputs": []component.PortDefinition{
+		{Name: "states", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
+	}})
+	for _, raw := range []string{`{}`, inputOnly} {
+		t.Run(raw, func(t *testing.T) {
+			declared, err := DeclarePorts(json.RawMessage(raw), "")
+			if err != nil {
+				t.Fatalf("DeclarePorts(%s): %v", raw, err)
+			}
+			var configs []component.Portable
+			for _, definition := range declared.Outputs {
+				configs = append(configs, definition.Config)
+			}
+			if got := kvWriteBuckets(t, configs...); !slices.Equal(got, ownedBuckets) {
+				t.Fatalf("DeclarePorts(%s) outputs on %v, want %v", raw, got, ownedBuckets)
+			}
+			c, err := createFromJSON(t, raw)
+			if err != nil {
+				t.Fatalf("CreateGraphIndex(%s): %v", raw, err)
+			}
+			configs = configs[:0]
+			for _, port := range c.OutputPorts() {
+				configs = append(configs, port.Config)
+			}
+			if got := kvWriteBuckets(t, configs...); !slices.Equal(got, ownedBuckets) {
+				t.Fatalf("CreateGraphIndex(%s) OutputPorts on %v, want %v", raw, got, ownedBuckets)
 			}
 		})
 	}
 }
 
-// TestDefaultConfigIsValid: DefaultConfig validates and names the four index buckets.
+// TestConfigRefusesOutputs: a configuration that lists outputs is refused by construction and
+// by port declaration, naming the remedy, whether it lists graph-index's own buckets (as
+// configurations once had to), another component's bucket, or something else.
+func TestConfigRefusesOutputs(t *testing.T) {
+	entityWatch := []component.PortDefinition{
+		{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
+	}
+	cases := map[string][]component.PortDefinition{
+		"its own four buckets": {
+			{Name: "outgoing_index", Config: component.KVWritePort{Bucket: graph.BucketOutgoingIndex}},
+			{Name: "incoming_index", Config: component.KVWritePort{Bucket: graph.BucketIncomingIndex}},
+			{Name: "alias_index", Config: component.KVWritePort{Bucket: graph.BucketAliasIndex}},
+			{Name: "predicate_index", Config: component.KVWritePort{Bucket: graph.BucketPredicateIndex}},
+		},
+		"another owner's bucket": {{Name: "entities", Config: component.KVWritePort{Bucket: graph.BucketEntityStates}}},
+		"not a kv-write":         {{Name: "events", Config: component.NATSPort{Subject: "graph.index.events"}}},
+	}
+	for name, outputs := range cases {
+		t.Run(name, func(t *testing.T) {
+			raw := defaultConfigWith(t, "ports", map[string]any{"inputs": entityWatch, "outputs": outputs})
+			if c, err := createFromJSON(t, raw); err == nil {
+				t.Fatalf("CreateGraphIndex(%s) built with outputs %+v, want the outputs refused", raw, c.OutputPorts())
+			} else if !errs.IsInvalid(err) || !strings.Contains(err.Error(), "remove ports.outputs") {
+				t.Fatalf("CreateGraphIndex(%s) = %v, want an invalid-configuration error naming the remedy", raw, err)
+			}
+			if ports, err := DeclarePorts(json.RawMessage(raw), ""); err == nil {
+				t.Fatalf("DeclarePorts(%s) declared %+v, want the outputs refused", raw, ports.Outputs)
+			} else if !errs.IsInvalid(err) || !strings.Contains(err.Error(), "remove ports.outputs") {
+				t.Fatalf("DeclarePorts(%s) = %v, want an invalid-configuration error naming the remedy", raw, err)
+			}
+		})
+	}
+}
+
+// TestDefaultConfigIsValid: DefaultConfig validates, with one lane.
 func TestDefaultConfigIsValid(t *testing.T) {
 	config := DefaultConfig()
 	if err := config.Validate(); err != nil {
@@ -203,23 +253,6 @@ func TestDefaultConfigIsValid(t *testing.T) {
 	}
 	if config.Workers != 1 {
 		t.Fatalf("DefaultConfig workers = %d, want 1", config.Workers)
-	}
-	buckets := map[string]bool{}
-	for _, definition := range config.Ports.Outputs {
-		port, err := definition.Resolve(component.DirectionOutput)
-		if err != nil {
-			t.Fatalf("resolve %s: %v", definition.Name, err)
-		}
-		facts, err := port.Facts()
-		if err != nil {
-			t.Fatalf("facts of %s: %v", definition.Name, err)
-		}
-		buckets[strings.TrimPrefix(facts.ResourceID(), "kv:")] = true
-	}
-	for _, bucket := range []string{graph.BucketOutgoingIndex, graph.BucketIncomingIndex, graph.BucketAliasIndex, graph.BucketPredicateIndex} {
-		if !buckets[bucket] {
-			t.Errorf("DefaultConfig has no output on %s", bucket)
-		}
 	}
 }
 
@@ -235,45 +268,22 @@ func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 			if len(c.InputPorts()) != 1 || c.InputPorts()[0].Name != "entity_watch" {
 				t.Fatalf("CreateGraphIndex(%s) inputs = %+v, want the default entity_watch", raw, c.InputPorts())
 			}
-			want := []string{"outgoing_index", "incoming_index", "alias_index", "predicate_index"}
-			got := make([]string, 0, len(c.OutputPorts()))
-			for _, port := range c.OutputPorts() {
-				got = append(got, port.Name)
-			}
-			if strings.Join(got, ",") != strings.Join(want, ",") {
-				t.Fatalf("CreateGraphIndex(%s) outputs = %v, want %v", raw, got, want)
-			}
 		})
 	}
 }
 
 // TestConfigPresentPortsUsedAsWritten: a ports block that is present is the whole set,
-// never merged with the defaults, so an empty inputs or outputs list is no inputs or no
-// outputs and construction refuses it.
+// never merged with the defaults, so an empty inputs list is no inputs and construction
+// refuses it.
 func TestConfigPresentPortsUsedAsWritten(t *testing.T) {
-	entityWatch := []component.PortDefinition{
-		{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
-	}
 	// The empty list is spelled out as [] in the JSON, as a consumer would write it.
-	cases := map[string]struct {
-		ports map[string]any
-		want  string
-	}{
-		"empty inputs":  {map[string]any{"inputs": []any{}, "outputs": indexOutputs()}, "at least one input port required"},
-		"empty outputs": {map[string]any{"inputs": entityWatch, "outputs": []any{}}, "at least one output port required"},
+	raw := defaultConfigWith(t, "ports", map[string]any{"inputs": []any{}})
+	c, err := createFromJSON(t, raw)
+	if err == nil {
+		t.Fatalf("CreateGraphIndex(%s) built with inputs %+v, want only the configured ports, refused", raw, c.InputPorts())
 	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			raw := defaultConfigWith(t, "ports", tc.ports)
-			c, err := createFromJSON(t, raw)
-			if err == nil {
-				t.Fatalf("CreateGraphIndex(%s) built with inputs %+v and outputs %+v, want only the configured ports, refused: %s",
-					raw, c.InputPorts(), c.OutputPorts(), tc.want)
-			}
-			if !errs.IsInvalid(err) || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("CreateGraphIndex(%s) = %v, want an invalid-configuration error naming %q", raw, err, tc.want)
-			}
-		})
+	if want := "at least one input port required"; !errs.IsInvalid(err) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("CreateGraphIndex(%s) = %v, want an invalid-configuration error naming %q", raw, err, want)
 	}
 }
 
@@ -286,7 +296,7 @@ func TestConfigRefusesInputsTheFollowerDoesNotRead(t *testing.T) {
 	renamed := []component.PortDefinition{
 		{Name: "states", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
 	}
-	raw := defaultConfigWith(t, "ports", map[string]any{"inputs": renamed, "outputs": indexOutputs()})
+	raw := defaultConfigWith(t, "ports", map[string]any{"inputs": renamed})
 	if _, err := createFromJSON(t, raw); err != nil {
 		t.Fatalf("CreateGraphIndex(%s) refused a watch of %s: %v", raw, graph.BucketEntityStates, err)
 	}
@@ -301,7 +311,7 @@ func TestConfigRefusesInputsTheFollowerDoesNotRead(t *testing.T) {
 	for name, portConfig := range cases {
 		t.Run(name, func(t *testing.T) {
 			inputs := []component.PortDefinition{{Name: "unread_feed", Config: portConfig}}
-			raw := defaultConfigWith(t, "ports", map[string]any{"inputs": inputs, "outputs": indexOutputs()})
+			raw := defaultConfigWith(t, "ports", map[string]any{"inputs": inputs})
 			if c, err := createFromJSON(t, raw); err == nil {
 				t.Fatalf("CreateGraphIndex(%s) built advertising %+v, though the follower reads only a full watch of %s",
 					raw, c.InputPorts(), graph.BucketEntityStates)

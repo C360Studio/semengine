@@ -5,7 +5,6 @@ import (
 	"reflect"
 
 	"github.com/c360studio/semengine/component"
-	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -31,8 +30,11 @@ func (c *Config) Validate() error {
 	if len(c.Ports.Inputs) == 0 {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "at least one input port required")
 	}
-	if len(c.Ports.Outputs) == 0 {
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "at least one output port required")
+	// graph-ingest declares every bucket it writes itself (ownedOutputs), whatever the
+	// configuration says, so a configuration lists no outputs.
+	if len(c.Ports.Outputs) > 0 {
+		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
+			"graph-ingest declares the buckets it writes itself; remove ports.outputs")
 	}
 	// graph-ingest names each JetStream input's durable consumer from its subject
 	// (consume.go), so a declared consumer_name would be dropped; it is refused.
@@ -44,19 +46,6 @@ func (c *Config) Validate() error {
 		if js, ok := port.Config.(component.JetStreamPort); ok && js.ConsumerName != "" {
 			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", fmt.Sprintf(
 				"check input port %q (consumer_name is not supported: graph-ingest names the consumer from the subject)", definition.Name))
-		}
-	}
-	// graph-ingest writes entity state to ENTITY_STATES only (initStorage opens it by
-	// its fixed name) and publishes nowhere else, so any other output would be
-	// declared and reported while nothing is written there.
-	for _, definition := range c.Ports.Outputs {
-		port, err := definition.Resolve(component.DirectionOutput)
-		if err != nil {
-			return errs.WrapInvalid(err, "Config", "Validate", "resolve output port")
-		}
-		if kv, ok := port.Config.(component.KVWritePort); !ok || kv.Bucket != graph.BucketEntityStates {
-			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", fmt.Sprintf(
-				"check output port %q (graph-ingest writes only a kv-write output on %s)", definition.Name, graph.BucketEntityStates))
 		}
 	}
 	if err := requireMutationProviderPort(c.Ports); err != nil {
@@ -94,11 +83,6 @@ func DefaultConfig() Config {
 				},
 				{
 					Name: "mutations", Config: component.NATSRequestPort{Subject: graphmutation.SubjectFamily, Interface: &component.InterfaceContract{Type: graphmutation.InterfaceType, Version: graphmutation.InterfaceVersion}}, Required: true,
-				},
-			},
-			Outputs: []component.PortDefinition{
-				{
-					Name: "entity_states", Config: component.KVWritePort{Bucket: graph.BucketEntityStates},
 				},
 			},
 		},

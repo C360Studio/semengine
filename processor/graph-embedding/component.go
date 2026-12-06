@@ -153,8 +153,18 @@ func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, []compo
 		}
 		inputs = append(inputs, port)
 	}
-	// Validate refused every declared output, so there are none to resolve.
-	return config, inputs, nil, nil
+	// Validate refused every configured output; the outputs are the ones graph-embedding
+	// declares itself.
+	owned := ownedOutputs()
+	outputs := make([]component.Port, 0, len(owned))
+	for _, definition := range owned {
+		port, err := definition.Resolve(component.DirectionOutput)
+		if err != nil {
+			return Config{}, nil, nil, errs.WrapInvalid(err, "graphembedding", "factory", "resolve output port")
+		}
+		outputs = append(outputs, port)
+	}
+	return config, inputs, outputs, nil
 }
 
 // refuseWithoutEmbedder is the factory Register adds. It always refuses, class invalid:
@@ -434,6 +444,17 @@ func (c *Component) start(ctx context.Context) error {
 	// Last, so a request is served only once everything a handler reads is set; a failed
 	// subscription is the last step that can fail, and its rollback drains those made.
 	return c.subscribeQueries(ctx)
+}
+
+// ownedOutputs declares, as kv-write outputs, every catalog bucket graph-embedding alone writes:
+// the two openBuckets acquires. DeclarePorts and OutputPorts report them whatever the
+// configuration says, so the composition check sees every writer; a bucket acquired there is
+// added here.
+func ownedOutputs() []component.PortDefinition {
+	return []component.PortDefinition{
+		{Name: "embedding_index", Config: component.KVWritePort{Bucket: graph.BucketEmbeddingIndex}},
+		{Name: "embedding_dedup", Config: component.KVWritePort{Bucket: graph.BucketEmbeddingDedup}},
+	}
 }
 
 // openBuckets acquires EMBEDDING_INDEX and EMBEDDING_DEDUP as their owner, and the read handle

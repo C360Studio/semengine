@@ -3,6 +3,7 @@ package graphembedding
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -199,7 +200,7 @@ func entityWatch() component.PortDefinition {
 }
 
 // TestConfigWithoutPortsTakesDefaultPorts: a configuration with no ports block takes the
-// default inputs, the ENTITY_STATES watch and the MESSAGES store read, and no outputs.
+// default inputs, the ENTITY_STATES watch and the MESSAGES store read.
 func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 	c := mustCreate(t, `{}`)
 	inputs := c.InputPorts()
@@ -212,9 +213,6 @@ func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 	}
 	if read, ok := inputs[1].Config.(component.StoreReadPort); !ok || read.Bucket != "MESSAGES" {
 		t.Fatalf("second input %+v is not a store read of MESSAGES", inputs[1])
-	}
-	if outputs := c.OutputPorts(); len(outputs) != 0 {
-		t.Fatalf("outputs = %+v, want none", outputs)
 	}
 	inputs[0].Name = "changed"
 	if c.InputPorts()[0].Name != "entity_watch" {
@@ -236,15 +234,58 @@ func TestConfigPresentPortsUsedAsWritten(t *testing.T) {
 	}
 }
 
-// TestConfigRefusesOutputs: graph-embedding writes its buckets itself and declares no
-// output ports; a declared output is refused.
+// TestConfigRefusesOutputs: graph-embedding declares the buckets it writes itself, so a
+// configuration that lists an output, its own bucket or another, is refused by construction and
+// by port declaration, naming the remedy.
 func TestConfigRefusesOutputs(t *testing.T) {
-	raw := defaultConfigWith(t, "ports", map[string]any{
-		"inputs":  []component.PortDefinition{entityWatch()},
-		"outputs": []component.PortDefinition{{Name: "embeddings", Config: component.KVWritePort{Bucket: "EMBEDDINGS_CACHE"}}},
-	})
-	if _, err := createFromJSON(t, raw); !errs.IsInvalid(err) || !strings.Contains(err.Error(), "no output ports") {
-		t.Fatalf("build(%s) = %v, want an invalid config saying it declares no output ports", raw, err)
+	for _, bucket := range []string{graph.BucketEmbeddingIndex, "EMBEDDINGS_CACHE"} {
+		t.Run(bucket, func(t *testing.T) {
+			raw := defaultConfigWith(t, "ports", map[string]any{
+				"inputs":  []component.PortDefinition{entityWatch()},
+				"outputs": []component.PortDefinition{{Name: "embeddings", Config: component.KVWritePort{Bucket: bucket}}},
+			})
+			if _, err := createFromJSON(t, raw); !errs.IsInvalid(err) || !strings.Contains(err.Error(), "remove ports.outputs") {
+				t.Fatalf("build(%s) = %v, want an invalid config naming the remedy", raw, err)
+			}
+			if _, err := DeclarePorts(json.RawMessage(raw), "graph-embedding"); !errs.IsInvalid(err) ||
+				!strings.Contains(err.Error(), "remove ports.outputs") {
+				t.Fatalf("DeclarePorts(%s) = %v, want an invalid config naming the remedy", raw, err)
+			}
+		})
+	}
+}
+
+// TestDeclarePortsOwnedBuckets: graph-embedding declares a kv-write output on each bucket it
+// alone writes, EMBEDDING_INDEX and EMBEDDING_DEDUP, and no other output, whatever the
+// configuration says: the default configuration and one whose ports block holds only the
+// entity watch declare the same, and the built component reports what DeclarePorts predicts.
+func TestDeclarePortsOwnedBuckets(t *testing.T) {
+	want := []component.Portable{
+		component.KVWritePort{Bucket: graph.BucketEmbeddingIndex},
+		component.KVWritePort{Bucket: graph.BucketEmbeddingDedup},
+	}
+	watchOnly := defaultConfigWith(t, "ports", map[string]any{"inputs": []component.PortDefinition{entityWatch()}})
+	for _, raw := range []string{`{}`, watchOnly} {
+		t.Run(raw, func(t *testing.T) {
+			declared, err := DeclarePorts(json.RawMessage(raw), "graph-embedding")
+			if err != nil {
+				t.Fatalf("DeclarePorts(%s): %v", raw, err)
+			}
+			var got []component.Portable
+			for _, definition := range declared.Outputs {
+				got = append(got, definition.Config)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("DeclarePorts(%s) outputs %+v, want %+v", raw, got, want)
+			}
+			got = got[:0]
+			for _, port := range mustCreate(t, raw).OutputPorts() {
+				got = append(got, port.Config)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("build(%s) OutputPorts %+v, want %+v", raw, got, want)
+			}
+		})
 	}
 }
 
@@ -314,7 +355,7 @@ func TestStoreReadInputAdmitsStoreRegistry(t *testing.T) {
 // FuzzResolveConfig: the factory and DeclarePorts take operator bytes. Whatever they are,
 // resolving them does not panic, and whatever is accepted reads only what graph-embedding
 // reads: at least one worker, a text cap from 1 to the
-// ceiling, a non-empty suffix list, no outputs, and inputs that are full ENTITY_STATES
+// ceiling, a non-empty suffix list, no configured outputs and the two declared bucket writes, and inputs that are full ENTITY_STATES
 // watches (at least one) or store reads. The registered factory and DeclarePorts agree on
 // every input. The seeds cover each class: empty, the defaults, each kept key, each
 // refusal (an unknown key, trailing data, the removed embedder_type, a negative or oversized value, an output,
@@ -363,8 +404,8 @@ func FuzzResolveConfig(f *testing.F) {
 			config.MaxTextLen > embedding.MaxSourceTextLenCeiling || len(config.TextSuffixes) == 0 {
 			t.Fatalf("resolveConfig(%q) accepted %+v", raw, config)
 		}
-		if len(outputs) != 0 {
-			t.Fatalf("resolveConfig(%q) accepted outputs %+v", raw, outputs)
+		if len(config.Ports.Outputs) != 0 || len(outputs) != 2 {
+			t.Fatalf("resolveConfig(%q) accepted configured outputs %+v, declared %+v", raw, config.Ports.Outputs, outputs)
 		}
 		watched := false
 		for _, input := range inputs {

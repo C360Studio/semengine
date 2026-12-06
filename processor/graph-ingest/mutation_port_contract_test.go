@@ -60,8 +60,7 @@ func TestConfigValidateMutationProviderRefusals(t *testing.T) {
 	}
 	configWith := func(inputs ...component.PortDefinition) Config {
 		return Config{Ports: &component.PortConfig{
-			Inputs:  inputs,
-			Outputs: []component.PortDefinition{{Name: "entity_states", Config: component.KVWritePort{Bucket: "ENTITY_STATES"}}},
+			Inputs: inputs,
 		}}
 	}
 	tests := []struct {

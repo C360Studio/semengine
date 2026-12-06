@@ -136,10 +136,11 @@ func entityWatch() component.PortDefinition {
 	return component.PortDefinition{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}}
 }
 
-// TestConfigRefusesOutputPorts: graph-clustering writes COMMUNITY_INDEX itself and declares no
-// output ports, so a graph-mutation request port and a COMMUNITY_INDEX write, the outputs
-// semboids' configuration declares, are refused, as is a COMMUNITY_INDEX write alone.
-func TestConfigRefusesOutputPorts(t *testing.T) {
+// TestConfigRefusesOutputs: graph-clustering declares the buckets it writes itself, so a
+// configuration that lists outputs is refused, naming the remedy: a graph-mutation request port
+// and a COMMUNITY_INDEX write, the outputs semboids' configuration declares, and a
+// COMMUNITY_INDEX write alone.
+func TestConfigRefusesOutputs(t *testing.T) {
 	mutations := component.PortDefinition{Name: "graph_mutations", Config: component.NATSRequestPort{Subject: "graph.mutation.>"}}
 	communities := component.PortDefinition{Name: "communities", Config: component.KVWritePort{Bucket: graph.BucketCommunityIndex}}
 	for name, outputs := range map[string][]component.PortDefinition{
@@ -151,13 +152,13 @@ func TestConfigRefusesOutputPorts(t *testing.T) {
 				"inputs":  []component.PortDefinition{entityWatch()},
 				"outputs": outputs,
 			})
-			requireRefused(t, raw, "no output ports", "remove ports.outputs")
+			requireRefused(t, raw, "remove ports.outputs")
 		})
 	}
 }
 
 // TestConfigWithoutPortsTakesDefaultPorts: a configuration with no ports block takes the one
-// ENTITY_STATES watch and no outputs; the returned slice is a copy.
+// ENTITY_STATES watch; the returned slice is a copy.
 func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 	c := mustCreate(t, `{}`)
 	inputs := c.InputPorts()
@@ -168,12 +169,40 @@ func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 		len(watch.Keys) != 0 || watch.History || inputs[0].Direction != component.DirectionInput {
 		t.Fatalf("input %+v is not a kv-watch input of every %s key", inputs[0], graph.BucketEntityStates)
 	}
-	if outputs := c.OutputPorts(); len(outputs) != 0 {
-		t.Fatalf("outputs = %+v, want none", outputs)
-	}
 	inputs[0].Name = "changed"
 	if c.InputPorts()[0].Name != "entity_watch" {
 		t.Fatal("changing the returned inputs changed the component's ports")
+	}
+}
+
+// TestDeclarePortsOwnedBuckets: graph-clustering declares a kv-write output on COMMUNITY_INDEX,
+// the one bucket it alone writes, and no other output, whatever the configuration says: the
+// default configuration and one with an explicit input declare the same, and the built
+// component reports what DeclarePorts predicts.
+func TestDeclarePortsOwnedBuckets(t *testing.T) {
+	want := []component.Portable{component.KVWritePort{Bucket: graph.BucketCommunityIndex}}
+	explicit := defaultConfigWith(t, "ports", map[string]any{"inputs": []component.PortDefinition{entityWatch()}})
+	for _, raw := range []string{`{}`, explicit} {
+		t.Run(raw, func(t *testing.T) {
+			declared, err := DeclarePorts(json.RawMessage(raw), key)
+			if err != nil {
+				t.Fatalf("DeclarePorts(%s): %v", raw, err)
+			}
+			var got []component.Portable
+			for _, definition := range declared.Outputs {
+				got = append(got, definition.Config)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("DeclarePorts(%s) outputs %+v, want %+v", raw, got, want)
+			}
+			got = got[:0]
+			for _, port := range mustCreate(t, raw).OutputPorts() {
+				got = append(got, port.Config)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("CreateGraphClustering(%s) OutputPorts %+v, want %+v", raw, got, want)
+			}
+		})
 	}
 }
 
@@ -250,7 +279,8 @@ func TestConfigTextSuffixes(t *testing.T) {
 // FuzzResolveConfig: for any bytes, resolveConfig, DeclarePorts and CreateGraphClustering agree
 // on accepting or refusing, a refusal is classified invalid, and whatever is accepted carries no
 // removed key and reads only what graph-clustering reads: a detection interval above zero, a
-// text_suffixes list that is not empty, a startup wait of at least one attempt, no outputs, and
+// text_suffixes list that is not empty, a startup wait of at least one attempt, no configured
+// outputs and the one declared COMMUNITY_INDEX write, and
 // one input that is a full ENTITY_STATES watch with no history. The seeds cover each class: empty, null, the defaults, each kept key, a
 // removed key, an unknown key, trailing data, a bad or non-positive interval, a negative startup
 // value, an output, an unread input, two inputs, no input, not JSON, not an object.
@@ -285,7 +315,7 @@ func FuzzResolveConfig(f *testing.F) {
 	removed := []string{"batch_size", "enable_llm", "enhancement_workers", "min_community_size", "max_iterations",
 		"entity_id_edges", "semantic_edges", "allow_ungated_reads", "enable_anomaly_detection", "anomaly_config"}
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		config, inputs, err := resolveConfig(raw)
+		config, inputs, outputs, err := resolveConfig(raw)
 		_, declareErr := DeclarePorts(raw, key)
 		_, createErr := CreateGraphClustering(raw, component.Dependencies{NATSClient: client})
 		if (err == nil) != (declareErr == nil) || (err == nil) != (createErr == nil) {
@@ -311,6 +341,9 @@ func FuzzResolveConfig(f *testing.F) {
 		}
 		if len(config.Ports.Outputs) != 0 || len(inputs) != 1 {
 			t.Fatalf("resolveConfig(%q) accepted ports %+v", raw, config.Ports)
+		}
+		if len(outputs) != 1 || outputs[0].Config != (component.KVWritePort{Bucket: graph.BucketCommunityIndex}) {
+			t.Fatalf("resolveConfig(%q) declared outputs %+v, want the one %s write", raw, outputs, graph.BucketCommunityIndex)
 		}
 		if port, ok := inputs[0].Config.(component.KVWatchPort); !ok || port.Bucket != graph.BucketEntityStates ||
 			len(port.Keys) != 0 || port.History {

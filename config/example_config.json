@@ -32,12 +32,6 @@
                 "interface": {"type": "semengine.graph.mutation", "version": "v1"}
               }
             }
-          ],
-          "outputs": [
-            {
-              "name": "entity_states",
-              "config": {"kind": "kv-write", "bucket": "ENTITY_STATES"}
-            }
           ]
         },
         "enable_hierarchy": false,

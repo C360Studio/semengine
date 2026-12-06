@@ -36,9 +36,6 @@ func TestComponent_HierarchyInference_ConfigDefaults(t *testing.T) {
 			Inputs: []component.PortDefinition{
 				{Name: "test", Config: component.JetStreamPort{StreamName: "TEST", Subjects: []string{"test.>"}}},
 			},
-			Outputs: []component.PortDefinition{
-				{Name: "test", Config: component.KVWritePort{Bucket: "TEST"}},
-			},
 		},
 	}
 	customConfig.ApplyDefaults()

@@ -4,8 +4,7 @@ Gates per task: `task docs:check`, `task ateam:doctor` and `task spec:check`; th
 
 ## 1. Approve
 
-- [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
 
 ## 2. Change
 

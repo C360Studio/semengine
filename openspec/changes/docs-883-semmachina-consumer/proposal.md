@@ -1,6 +1,6 @@
 # Proposal: docs-883-semmachina-consumer
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-06) sha256:44f30bdb3087
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the change is one
 sentence of `AGENTS.md` and one row of `docs/inventory-scope.md`. Closes #883.

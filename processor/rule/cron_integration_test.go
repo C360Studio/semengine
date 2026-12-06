@@ -158,7 +158,14 @@ func (r *cronRig) rewrite(t *testing.T, rule string, state MatchState, revision 
 // exactly labels, and whether it exists.
 func (r *cronRig) series(t *testing.T, family string, labels map[string]string) (float64, bool) {
 	t.Helper()
-	families, err := r.metrics.PrometheusRegistry().Gather()
+	return registrySeries(t, r.metrics, family, labels)
+}
+
+// registrySeries is family's value on metrics for the series with exactly
+// labels, and whether it exists.
+func registrySeries(t *testing.T, metrics *metric.MetricsRegistry, family string, labels map[string]string) (float64, bool) {
+	t.Helper()
+	families, err := metrics.PrometheusRegistry().Gather()
 	require.NoError(t, err)
 	for _, f := range families {
 		if f.GetName() != family {

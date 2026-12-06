@@ -17,6 +17,7 @@ Start from the reader the user names. In this tree the graph is read seven ways,
 | `output/websocket` with its default applied-state input | An application kept current as entities change, over a WebSocket on the component's own port (ADR-115); never the message logger's debug SSE watch | A `put` per current entity, `synced`, then `put`, `delete` and `poisoned` frames converging to each key's latest value, not every revision (`output/websocket/README.md`) |
 | `graph.NewExactEntityReader` | One entity by ID, from embedded code | The validated entity and its `ENTITY_STATES` revision (`graph.ExactEntity`) |
 | graph-ingest's `batch` and `prefix` verbs | Several entities by ID, or a page of entities under an ID prefix | `graph.EntityBatchResponse`, `graph.PrefixQueryResponse` |
+| graph-ingest's `appliedSequence` verb | Whether graph-ingest has applied an input you published, before you act on it (a delete, say) | `graph.AppliedSequenceResponse`: `reached`, true only in the stream's current generation |
 | graph-query's verbs | One front door for application code: an entity, a batch, a prefix page, a name, the entities with a predicate, an alias, the links of an entity, the entities within reach of one, counts of a group, a summary of the graph, a keyword search inside one community | The answer of the component behind the verb; every verb but `entity`, `batch`, `prefix` and `hierarchyStats` is a `graph.QueryResponse` |
 | graph-index's eight verbs | Relationships in or out of an entity, an alias, the entities with a predicate or a name | A `graph.QueryResponse`: the result in `data`, the revision it reflects in `indexed_revision`, and `producer` |
 | Direct bucket access | The bucket's declared owner, and operator diagnostics | Raw entries; no query contract |
@@ -49,7 +50,9 @@ serves now), so a verb not in the table has no responder yet.
    far.
 4. **Several entities, or a prefix, straight from graph-ingest:** send a classified request (`RequestClassified`,
    developer contract § NATS RPC) on the verb's subject, read from `graph.QueryVerbs()`. Never spell the subject as a literal;
-   `TestReservedSubjectsDeclaredOnce` fails on one outside its declaration.
+   `TestReservedSubjectsDeclaredOnce` fails on one outside its declaration. To learn whether an input you published
+   is applied, send `appliedSequence` the entity ID and the stream and sequence your publish acknowledgement reports;
+   graph-query does not forward it.
 5. **Relationships, aliases, predicates or names, straight from graph-index:** send a classified request on the
    matching `graph.index.query.*` verb, read from `graph.QueryVerbs()`. Every one of the eight refuses with transient
    `index_not_ready` during the index's startup rebuild and while it has lost its feed, so retry it; a stored entity
@@ -127,6 +130,15 @@ ignores the field: graph-ingest, which answers it, is the authority. On `graph.q
 `entityByAlias`, `relationships`, `pathSearch`, `localSearch`, `globalSearch`, `searchGraph`, `mergedSearch` and
 `summary` (unless it excludes predicates) honour it. The search verbs pass it to the word index, which holds them to a
 write it has applied.
+
+To know that graph-ingest has applied an input you published, not a write you made through a mutation, ask its
+`appliedSequence` verb with the entity ID and the stream and sequence the publish acknowledgement reports. `reached`
+is true only when the entity's inputs on that stream, in the stream's current generation, are applied up to that
+sequence or a later one. False, a missing record included, means not known applied: wait and ask again, and never act
+on it as absence. It speaks for one stream only, so a caller publishing to several streams asks for each. It refuses
+invalid `invalid_request` for a malformed request, a zero sequence or a stream graph-ingest does not consume, and
+transient `internal` for a failed read or an undecodable record (`detail.key` names it). A refusal, like false,
+means not known applied.
 
 ## Points that hold
 

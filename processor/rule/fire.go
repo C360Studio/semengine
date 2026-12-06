@@ -32,6 +32,9 @@ const (
 	fireExit
 	// fireCron runs a cron rule's actions at a scheduled tick.
 	fireCron
+	// fireDeadline runs on_deadline: the rule's deadline came due while the
+	// entry it counts from still holds.
+	fireDeadline
 )
 
 // fireGate names the gate that stopped a call before any of its actions.
@@ -111,16 +114,17 @@ type kindGates struct {
 	stamps bool
 }
 
-// gatesFor gives the gates for kind. Exits and recovery are never held or
-// counted, so leaving a match and the restart re-run always run; cron has no
-// cap; an exit does not start a cooldown.
+// gatesFor gives the gates for kind. Exits, deadlines and recovery are never
+// held or counted, so leaving a match, a due deadline and the restart re-run
+// always run; cron has no cap; neither an exit nor a deadline starts a
+// cooldown.
 func gatesFor(kind fireKind) kindGates {
 	switch kind {
 	case fireEntry, fireWhileTrue:
 		return kindGates{cooldown: true, everyN: true, cap: true, stamps: true}
 	case fireRecovery:
 		return kindGates{cap: true, stamps: true}
-	case fireExit:
+	case fireExit, fireDeadline:
 		return kindGates{cap: true}
 	case fireCron:
 		return kindGates{cooldown: true, everyN: true, stamps: true}
@@ -147,6 +151,8 @@ func (r *Rule) list(kind fireKind) []loadedAction {
 		return r.onExit
 	case fireCron:
 		return r.actions
+	case fireDeadline:
+		return r.onDeadline
 	}
 	return nil
 }

@@ -157,7 +157,8 @@ type Component struct {
 	entityStateContractRejections *prometheus.CounterVec
 	processingDuration            prometheus.Histogram   // per-message apply time (processing half)
 	ingestLag                     prometheus.Histogram   // message age at processing start (queue-wait half)
-	redeliveriesDropped           prometheus.Counter     // SemStreams ADR-072 stale redeliveries dropped by the applied-sequence guard
+	redeliveriesDropped           prometheus.Counter     // SemStreams ADR-072 redeliveries dropped by the applied-sequence guard
+	lateInputs                    prometheus.Counter     // inputs below the applied-sequence record, applied late
 	guardRecordRefusals           prometheus.Counter     // inputs refused for an undecodable applied-sequence record
 	unguardedInputs               prometheus.Counter     // inputs applied as first seen with no applied-sequence bucket
 	workInterrupted               *prometheus.CounterVec // inputs whose application was interrupted and left unsettled, by cause

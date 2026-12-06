@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -22,6 +23,17 @@ type executorDeps struct {
 	reconciler projection.PredicateReconciler
 	lifecycle  LifecycleManager
 	registry   *metric.MetricsRegistry
+	// deadlines publishes the timer of each entry of a rule with a
+	// deadline; nil for a processor with no entity input, whose rules have
+	// no entries to time.
+	deadlines deadlineArmer
+}
+
+// deadlineArmer publishes the timer of one rule's pending deadline for one
+// entity, which falls due no earlier than pending.Due and, unless it is zero,
+// notBefore. A second timer for the same rule and entity replaces the first.
+type deadlineArmer interface {
+	arm(ctx context.Context, ruleID, entityID string, pending PendingDeadline, notBefore time.Time) error
 }
 
 // actionExecutor runs one action of one rule through the handler its type has

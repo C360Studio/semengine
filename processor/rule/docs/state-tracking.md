@@ -64,10 +64,11 @@ another pack's. Removing the records of a rule that no longer exists is not done
 | `iteration` | How many times the rule has entered matching for this key; an exit keeps it. Read as `$state.iteration` |
 | `max_iterations` | A copy of the rule's `max_iterations`, read as `$state.max_iterations`. It is not a limit |
 | `field_values` | The values of the fields a `transition` condition names, for the next evaluation to compare against |
-| `fired_at` | When a call last attempted one of the rule's actions for this key, an exit excepted; the cooldown runs from it |
+| `fired_at` | When a call last attempted one of the rule's actions for this key, an exit and a deadline excepted; the cooldown runs from it |
 | `match_count` | The matches `fire_every_n_events` has counted for this key |
 | `action_iterations` | How many times each action was attempted for this key, by the action's cap key |
 | `reported_caps` | The cap keys whose first skip was written to the entity as a statement |
+| `pending_deadline` | For a rule with a `deadline`: the entity revision that entered and the due time of the timer the entry armed. An exit and a run of `on_deadline` clear it; a new entry replaces it; see [deadlines.md](deadlines.md) |
 
 `field_values` is filled on every evaluation for each field a `transition` operator names, in the rule's conditions or
 in any action's `when`. A `transition` condition is therefore false on a key's first evaluation: there is no history
@@ -117,7 +118,7 @@ Which gates bind depends on the list:
 | --- | --- | --- | --- | --- |
 | `on_enter`, `while_true` | yes | yes | yes | yes |
 | `on_recovery` | never | no | yes | yes |
-| `on_exit` | never | no | yes | no |
+| `on_exit`, `on_deadline` | never | no | yes | no |
 
 Leaving a match and the restart re-run are never held back: an exit always runs its list, and a recovery always does.
 

@@ -114,16 +114,17 @@ domain-grouped rule summary in `AGENTS.md`.
 Canonical skills live in `skills/`. Read the relevant `SKILL.md` fully; the platform adapters add discovery
 metadata and argument handling, not another rule set. Repository protocol and role contracts remain authoritative.
 
-- ateam's seven canonical skills, written by `ateam init` at the pin (v0.4.10): [pickup](skills/pickup/SKILL.md),
+- ateam's eight canonical skills, written by `ateam init` at the pin (v0.4.13): [pickup](skills/pickup/SKILL.md),
   [handoff](skills/handoff/SKILL.md), [preflight](skills/preflight/SKILL.md), [ponytail](skills/ponytail/SKILL.md),
-  [review-pr](skills/review-pr/SKILL.md), [design](skills/design/SKILL.md) and [coordinate](skills/coordinate/SKILL.md).
-  Claude commands `/<name>`. `preflight` keeps SemEngine's gate table and evidence rules; the other six are ateam's
-  text, unedited.
+  [review-pr](skills/review-pr/SKILL.md), [design](skills/design/SKILL.md), [coordinate](skills/coordinate/SKILL.md)
+  and [prepare](skills/prepare/SKILL.md). Claude commands `/<name>`. `preflight` keeps SemEngine's gate table and
+  evidence rules; the other seven are ateam's text, unedited.
 - [semengine-status](skills/semengine-status/SKILL.md): report Slice 04A package port status, audit milestone/issue
   hygiene, and sync the GitHub Project tracker. Claude command `/semengine-status`.
 
 Engine-capability skills, carried from SemStreams with the packages they govern (change
-`setup-04a-02-ingest-kernel`, design D12):
+`setup-04a-02-ingest-kernel`, design D12), or written with them (`loop-supervision`, with the rule
+processor):
 
 - [entity-or-bucket](skills/entity-or-bucket/SKILL.md): decide whether a fact lives in `ENTITY_STATES` or a bucket of
   its own. Claude command `/entity-or-bucket`.
@@ -131,6 +132,10 @@ Engine-capability skills, carried from SemStreams with the packages they govern 
   `/kv-or-stream`.
 - [new-payload](skills/new-payload/SKILL.md): add a payload type to the registry. Claude command `/new-payload`.
 - [query-pattern](skills/query-pattern/SKILL.md): choose how code reads the graph. Claude command `/query-pattern`.
+- [orchestration-check](skills/orchestration-check/SKILL.md): decide whether logic belongs in a rule, a
+  `pkg/lifecycle` workflow or a component. Claude command `/orchestration-check`.
+- [loop-supervision](skills/loop-supervision/SKILL.md): six questions for work that repeats or retries until a goal.
+  Claude command `/loop-supervision`.
 
 Codex can invoke the canonical names with `$`, or read their paths directly. Antigravity (Gemini) automatically
 discovers `.agents/skills/<name>/SKILL.md` from the workspace root. Claude uses the command names above; its adapters

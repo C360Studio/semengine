@@ -8,8 +8,9 @@ import (
 )
 
 // TestQueryVerbsDeclareEachRespondersVerbs: graph-ingest answers exactly
-// entity, batch, prefix and prefixIDs on graph.ingest.query.*, and each entry names its
-// subject and responder. There is no suffix verb. graph-index's eight verbs
+// entity, batch, prefix, prefixIDs and appliedSequence on graph.ingest.query.*,
+// and each entry names its subject and responder. There is no suffix verb.
+// graph-index's eight verbs
 // follow on graph.index.query.*. graph-query's forwards follow on
 // graph.query.*, with the derived-index verbs four of them forward to, and
 // graph-lexical's search on graph.lexical.query.*; no other entry exists.
@@ -29,6 +30,8 @@ func TestQueryVerbsDeclareEachRespondersVerbs(t *testing.T) {
 			Enveloped: false, Reply: reflect.TypeFor[PrefixQueryResponse]()},
 		{Name: "prefixIDs", Subject: "graph.ingest.query.prefixIDs", Responder: "graph-ingest",
 			Enveloped: false, Reply: reflect.TypeFor[PrefixIDsResponse]()},
+		{Name: "appliedSequence", Subject: "graph.ingest.query.appliedSequence", Responder: "graph-ingest",
+			Enveloped: false, Reply: reflect.TypeFor[AppliedSequenceResponse]()},
 		{Name: "outgoing", Subject: "graph.index.query.outgoing", Responder: "graph-index",
 			Enveloped: true, Reply: reflect.TypeFor[OutgoingRelationshipsData]()},
 		{Name: "incoming", Subject: "graph.index.query.incoming", Responder: "graph-index",

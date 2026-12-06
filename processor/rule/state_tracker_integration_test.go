@@ -109,6 +109,8 @@ func TestStateTrackerRoundTrip(t *testing.T) {
 		Iteration:      2,
 		MaxIterations:  3,
 		FieldValues:    map[string]string{"workflow.plan.status": "approved"},
+		PendingDeadline: &PendingDeadline{EntityRevision: 41,
+			Due: time.Date(2026, 11, 26, 9, 10, 0, 123456789, time.UTC)},
 		FireState: FireState{
 			FiredAt:          time.Date(2026, 11, 26, 9, 4, 0, 0, time.UTC),
 			MatchCount:       5,
@@ -141,6 +143,8 @@ func TestStateTrackerRoundTrip(t *testing.T) {
 	assert.InDelta(t, 5, stored["match_count"], 0)
 	assert.Equal(t, map[string]any{"steer": 3.0, "3f2a9c0d1e4b5a67": 1.0}, stored["action_iterations"])
 	assert.Equal(t, []any{"steer"}, stored["reported_caps"])
+	assert.Equal(t, map[string]any{"entity_revision": 41.0, "due": "2026-11-26T09:10:00.123456789Z"},
+		stored["pending_deadline"], "the due time is stored unrounded")
 	assert.NotContains(t, stored, "FireState", "the firing state is not nested")
 
 	t.Run("a record that never fired stores no firing state", func(t *testing.T) {

@@ -1,6 +1,6 @@
 // Package lifecycle provides a substrate convention layer for
 // workflow-shaped entities — named instances with declared phases,
-// restart recovery, operator visibility, and rule integration.
+// phases that survive a restart, operator visibility, and rule integration.
 //
 // # What this is (and is not)
 //
@@ -8,8 +8,10 @@
 // It provides:
 //   - A Participant interface apps implement on their domain state structs
 //   - A Manager harness that projects exact graph authority reads, emits
-//     canonical graph mutations, supports restart recovery, and integrates
-//     with operator APIs
+//     canonical graph mutations, and integrates with operator APIs. An
+//     entity's phase and transition history are facts on the entity, so they
+//     survive a restart; work an app had in progress is not resumed or
+//     replayed — that stays the app's job
 //   - A Transitions table that declares valid phase transitions per workflow
 //   - Struct-tag-based operator-writability declaration (default-deny)
 //
@@ -19,7 +21,8 @@
 //   - A process orchestrator (orchestration stays in the rule engine)
 //   - A replacement for components (components remain the execution layer)
 //
-// See ADR-047 for the full rationale.
+// The phase lives as facts on the entity in ENTITY_STATES, not in a store
+// of its own, so every reader of the graph sees it.
 //
 // # Authority poison locality
 //
@@ -86,7 +89,13 @@
 //	    return &MissionState{}
 //	}, transitions)
 //
-// See ADR-047 for the complete worked example.
+// # Mutators may run more than once
+//
+// TransitionWith writes under the entity's revision. When another write
+// lands first, it reads the entity again and runs the caller's mutator again
+// on the fresh projection, up to five attempts in all. A mutator must
+// therefore only set fields from its inputs: no side effects, and no
+// increments it expects to happen once.
 //
 // # Reclamation and delete-visible observation
 //
@@ -102,8 +111,10 @@
 //     failure leaves the entity terminal-but-present, reclaimable by a later
 //     Despawn.
 //
-// Reclaim is NOT derived-index GC (ADR-068): Despawn removes the entity
-// but does not clean PREDICATE/NAME/ALIAS/CONTEXT/spatial/embedding index rows.
+// Reclaim is NOT derived-index GC: Despawn removes the entity and returns
+// without cleaning PREDICATE/NAME/ALIAS/CONTEXT/spatial/embedding index rows
+// or waiting for them; each index's owner removes them when it sees the
+// deletion.
 //
 // To observe reclaims, use Manager.WatchEvents (the delete-visible sibling of
 // Watch): it delivers Events carrying Upserted (with the projected

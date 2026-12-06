@@ -39,11 +39,15 @@ type Rule struct {
 	// from it without parsing again; nil for an expression rule.
 	schedule cronlib.Schedule
 
+	// deadline is def.Deadline parsed, 0 for none.
+	deadline time.Duration
+
 	onEnter    []loadedAction
 	onExit     []loadedAction
 	whileTrue  []loadedAction
 	onRecovery []loadedAction
 	actions    []loadedAction
+	onDeadline []loadedAction
 
 	// unreadableReported holds the payload types this rule has reported it
 	// cannot read (reportUnreadable). Messages are matched concurrently.
@@ -157,9 +161,15 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		}
 	}
 
-	rule := &Rule{def: def, cooldown: cooldown, schedule: schedule}
+	deadline, position, err := checkDeadline(def, cooldown)
+	if err != nil {
+		return refuse(position, err)
+	}
+
+	rule := &Rule{def: def, cooldown: cooldown, schedule: schedule, deadline: deadline}
 	rule.def.Conditions = conditions
 	rule.def.OnEnter, rule.def.OnExit, rule.def.WhileTrue, rule.def.OnRecovery, rule.def.Actions = nil, nil, nil, nil, nil
+	rule.def.OnDeadline = nil
 	for _, list := range []struct {
 		label string
 		in    []Action
@@ -170,6 +180,7 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		{"while_true", def.WhileTrue, &rule.whileTrue},
 		{"on_recovery", def.OnRecovery, &rule.onRecovery},
 		{"actions", def.Actions, &rule.actions},
+		{"on_deadline", def.OnDeadline, &rule.onDeadline},
 	} {
 		for i, a := range list.in {
 			position := fmt.Sprintf("%s[%d]", list.label, i)
@@ -181,6 +192,53 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 		}
 	}
 	return rule, nil
+}
+
+// The bounds of a rule's deadline. The timer's stream keeps a message for a
+// day longer than the longest deadline (deadlineStreamMaxAge).
+const (
+	minDeadline = time.Second
+	maxDeadline = 720 * time.Hour
+)
+
+// checkDeadline checks a rule's deadline and on_deadline list and returns the
+// deadline parsed, 0 for none, or the position of a refusal with its cause.
+// A deadline counts from an entry the rule records, so it is refused where
+// entries are not recorded every time: on a cron rule, which has no entry; on
+// a message rule, whose records follow messages, not an entity's state; and
+// beside a cooldown or an every-N count, either of which can leave an entry
+// unrecorded.
+func checkDeadline(def Definition, cooldown time.Duration) (time.Duration, string, error) {
+	if def.Deadline == "" && len(def.OnDeadline) == 0 {
+		return 0, "", nil
+	}
+	field := "deadline"
+	if def.Deadline == "" {
+		field = "on_deadline"
+	}
+	switch {
+	case def.Type == ruleTypeCron:
+		return 0, field, errors.New("a cron rule has no entry for a deadline to count from")
+	case def.Entity.Pattern == "":
+		return 0, field, errors.New("only a rule on entities (with an entity pattern) can have a deadline")
+	case def.Deadline == "":
+		return 0, field, errors.New("on_deadline has no deadline to wait for; give a deadline")
+	case len(def.OnDeadline) == 0:
+		return 0, field, errors.New("a deadline needs at least one on_deadline action")
+	case cooldown > 0:
+		return 0, field, errors.New("a deadline cannot be combined with a cooldown, which can leave an entry unrecorded")
+	case def.FireEveryNEvents > 1:
+		return 0, field, errors.New(
+			"a deadline cannot be combined with fire_every_n_events above 1, which can leave an entry unrecorded")
+	}
+	deadline, err := time.ParseDuration(def.Deadline)
+	if err != nil {
+		return 0, field, fmt.Errorf("deadline %q is not a duration: %w", def.Deadline, err)
+	}
+	if deadline < minDeadline || deadline > maxDeadline {
+		return 0, field, fmt.Errorf("deadline %q is outside %s to %s", def.Deadline, minDeadline, maxDeadline)
+	}
+	return deadline, "", nil
 }
 
 // checkExpressionRule checks what only an expression rule needs: at least
@@ -364,12 +422,12 @@ func loadAction(def Definition, a Action, handlers Handlers) (loadedAction, stri
 	if err != nil {
 		return notDecoded(err.Error())
 	}
-	same, err := sameCore(a, decoded)
+	differs, err := differingCore(a, decoded)
 	if err != nil {
 		return loadedAction{}, "", err
 	}
-	if !same {
-		return notDecoded("the action's type, when, id or max_iterations differs from its body")
+	if differs != "" {
+		return notDecoded(fmt.Sprintf("the action's %q differs from its body", differs))
 	}
 
 	if decoded.MaxIterations != nil && *decoded.MaxIterations < 0 {
@@ -451,20 +509,32 @@ func checkLifecycleField(field string, lifecycleActions bool) error {
 		field, lifecyclePhaseField, lifecycleTerminalField, lifecycleWorkflowField)
 }
 
-// sameCore reports whether a's four core fields say what decoded's do,
-// compared in marshalled form so that a regex compiled on a condition, which
-// marshalling leaves out, does not count.
-func sameCore(a, decoded Action) (bool, error) {
-	marshal := func(x Action) ([]byte, error) {
-		return json.Marshal(actionCore{Type: x.Type, When: x.When, ID: x.ID, MaxIterations: x.MaxIterations})
+// differingCore returns the key of the first of a's four core fields that
+// does not say what decoded's does, or "" when all four agree. Each is
+// compared in marshalled form, so a regex compiled on a condition, which
+// marshalling leaves out, does not count, and an absent guard (null) differs
+// from an empty one ([]).
+func differingCore(a, decoded Action) (string, error) {
+	for _, field := range []struct {
+		key       string
+		got, want any
+	}{
+		{"type", a.Type, decoded.Type},
+		{"when", a.When, decoded.When},
+		{"id", a.ID, decoded.ID},
+		{"max_iterations", a.MaxIterations, decoded.MaxIterations},
+	} {
+		got, err := json.Marshal(field.got)
+		if err != nil {
+			return "", fmt.Errorf("action field %q: %w", field.key, err)
+		}
+		want, err := json.Marshal(field.want)
+		if err != nil {
+			return "", fmt.Errorf("action body key %q: %w", field.key, err)
+		}
+		if string(got) != string(want) {
+			return field.key, nil
+		}
 	}
-	got, err := marshal(a)
-	if err != nil {
-		return false, fmt.Errorf("action fields: %w", err)
-	}
-	want, err := marshal(decoded)
-	if err != nil {
-		return false, fmt.Errorf("action body: %w", err)
-	}
-	return string(got) == string(want), nil
+	return "", nil
 }

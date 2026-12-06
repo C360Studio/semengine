@@ -82,9 +82,9 @@ func messageKey(msg message.Message) (string, error) {
 	return id, nil
 }
 
-// evaluateMessage evaluates every message rule for in, in load order, with
-// the executor and record store Start built, and returns each rule's outcome
-// in that order. Which input the message came from does not matter: every
+// evaluateMessage evaluates every message rule of the live set, read once
+// when it begins, for in, in order, with the executor and record store Start
+// built, and returns each rule's outcome in that order. Which input the message came from does not matter: every
 // enabled expression rule with no entity pattern sees every message, and no
 // cron rule does.
 //
@@ -100,17 +100,20 @@ func messageKey(msg message.Message) (string, error) {
 func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecutor, states *StateTracker,
 	in inbound,
 ) []ruleOutcome {
+	// The live set is read once, so an apply during the evaluation changes
+	// none of its rules.
+	rules := p.set.Load().messageRules
 	if !in.readable {
 		payloadType := payloadTypeLabel(in.msg)
-		for _, r := range p.messageRules {
+		for _, r := range rules {
 			p.metrics.unreadable.WithLabelValues(p.packID, r.def.ID, payloadType).Inc()
 			r.reportUnreadable(ctx, payloadType)
 		}
 		return nil
 	}
 	ev := evaluation{key: in.key, message: in.fields, now: time.Now()}
-	outcomes := make([]ruleOutcome, 0, len(p.messageRules))
-	for _, r := range p.messageRules {
+	outcomes := make([]ruleOutcome, 0, len(rules))
+	for _, r := range rules {
 		outcomes = append(outcomes, evaluateRule(ctx, executor, states, r, in, ev))
 	}
 	return outcomes

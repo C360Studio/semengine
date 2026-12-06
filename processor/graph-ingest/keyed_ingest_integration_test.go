@@ -4,7 +4,7 @@
 // DURABLE tier against a real NATS KV bucket. The in-memory tier is unit-tested
 // in keyed_ingest_test.go; here we pin the property that makes the guard
 // correct across a process restart and cache eviction: the durable stamp
-// catches a stale redelivery even when the in-memory tier has lost the entry.
+// still judges an input even when the in-memory tier has lost the entry.
 
 package graphingest
 
@@ -119,9 +119,8 @@ func TestIntegration_KeyedIngest_PublishedEntityIngestsThroughPool(t *testing.T)
 
 // TestIntegration_IngestGuard_DurableSurvivesRestart pins the durable tier:
 // after the in-memory tier is wiped (a restart, or a high-cardinality LRU
-// eviction), a redelivery of an older sequence is still judged stale via the
-// durable tier, so it cannot overwrite the newer write through the
-// arrival-order merge.
+// eviction), the redelivery of the applied input and an older input are still
+// judged by the durable tier: the first is dropped, the second applied late.
 func TestIntegration_IngestGuard_DurableSurvivesRestart(t *testing.T) {
 	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancelOperation()
@@ -139,22 +138,27 @@ func TestIntegration_IngestGuard_DurableSurvivesRestart(t *testing.T) {
 	// empty. Only the durable stamp remains.
 	c.ingestGuardMem[0] = newLaneGuard(ingestGuardMemMaxPerLane)
 
-	// A post-restart redelivery of an OLDER sequence must be dropped as stale.
+	// A post-restart OLDER sequence is applied late, not as new.
 	older := ingestWork{entityID: work.entityID, stream: work.stream, seq: 3}
-	stale, err := c.ingestGuardStale(ctx, 0, older)
+	verdict, err := c.ingestGuardJudge(ctx, 0, older)
 	require.NoError(t, err)
-	assert.True(t, stale, "durable tier catches a post-restart older redelivery (B2/B3)")
+	assert.Equal(t, inputLate, verdict, "durable tier judges a post-restart older input late")
 
 	// The durable miss-read warmed the in-memory tier back up.
 	v, ok := c.ingestGuardMem[0].get(guardKey(work.entityID, work.stream))
 	assert.True(t, ok, "a durable read warms the in-memory cache")
 	assert.Equal(t, uint64(5), v.seq)
 
-	// A genuinely newer sequence is applied (not stale).
-	newer := ingestWork{entityID: work.entityID, stream: work.stream, seq: 6}
-	stale, err = c.ingestGuardStale(ctx, 0, newer)
+	// The applied input delivered again is dropped.
+	verdict, err = c.ingestGuardJudge(ctx, 0, work)
 	require.NoError(t, err)
-	assert.False(t, stale, "a newer sequence after restart is a fresh update, not stale")
+	assert.Equal(t, inputApplied, verdict, "the applied input delivered again is dropped")
+
+	// A genuinely newer sequence is applied in order.
+	newer := ingestWork{entityID: work.entityID, stream: work.stream, seq: 6}
+	verdict, err = c.ingestGuardJudge(ctx, 0, newer)
+	require.NoError(t, err)
+	assert.Equal(t, inputNew, verdict, "a newer sequence after restart is a fresh update")
 }
 
 // TestIntegration_IngestGuard_DurablePerStreamIndependence pins per-stream
@@ -176,11 +180,11 @@ func TestIntegration_IngestGuard_DurablePerStreamIndependence(t *testing.T) {
 		c.ingestGuardMem[i] = newLaneGuard(ingestGuardMemMaxPerLane)
 	}
 
-	// A low-sequence message from stream B is a DIFFERENT durable key → not stale.
+	// A low-sequence message from stream B is a DIFFERENT durable key → new.
 	fromB := ingestWork{entityID: entity, stream: "STREAM_B", seq: 5}
-	stale, err := c.ingestGuardStale(ctx, 0, fromB)
+	verdict, err := c.ingestGuardJudge(ctx, 0, fromB)
 	require.NoError(t, err)
-	assert.False(t, stale, "stream B's low seq is not silenced by stream A's durable high seq")
+	assert.Equal(t, inputNew, verdict, "stream B's low seq is not judged by stream A's durable high seq")
 }
 
 // startKeyedWireComponent stands up a graph-ingest component with a running

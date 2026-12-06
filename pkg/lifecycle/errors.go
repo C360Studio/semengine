@@ -41,16 +41,16 @@ var (
 	// ENTITY_STATES but has no triple for the workflow's PhasePredicate
 	// — i.e. Manager.Create was never called for it. Distinct from
 	// ErrEntityNotFound so callers can distinguish "no such entity" from
-	// "exists but not lifecycle-managed yet" (forward-reference case
-	// per ADR-049).
+	// "exists but not lifecycle-managed yet" (another writer may create
+	// the entity before lifecycle is attached to it).
 	ErrEntityNotLifecycleManaged = errors.New("lifecycle: entity not lifecycle-managed (no phase triple)")
 
 	// ErrAlreadyExists is returned by Manager.Create when the entity
 	// already has a triple for the workflow's PhasePredicate (the
 	// entity is already lifecycle-managed in this workflow). The
-	// entity itself MAY exist with non-lifecycle triples; ADR-049's
-	// Create semantics is "add lifecycle dimension," not "create
-	// fresh entity."
+	// entity itself MAY exist with non-lifecycle triples; Create
+	// means "add the lifecycle dimension," not "create a fresh
+	// entity."
 	ErrAlreadyExists = errors.New("lifecycle: entity already lifecycle-managed")
 
 	// ErrInvalidInitialState is returned by Manager.CreateFromOperator when

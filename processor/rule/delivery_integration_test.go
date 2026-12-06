@@ -663,7 +663,7 @@ func TestSettlementByOutcome(t *testing.T) {
 		// Each firing is counted and notified before the message is settled.
 		assert.Equal(t, 1.0, firings(rig.p, "panics"), "the action was called before the panic")
 		assert.Equal(t, 1.0, firings(rig.p, "after"))
-		assert.Equal(t, map[string]int{"panics": 1, "after": 1}, rig.ruleEvents(t, events, notified))
+		assert.Equal(t, map[string]int{"panics": 1, "after": 1}, countRuleEvents(t, rig.client, events, notified))
 	})
 
 	t.Run("partial", func(t *testing.T) {

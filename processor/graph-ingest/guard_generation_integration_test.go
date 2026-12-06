@@ -50,17 +50,25 @@ func publishTriples(ctx context.Context, t *testing.T, natsClient *natsclient.Cl
 	return ack.Sequence
 }
 
-// waitSettled waits until graph-ingest's consumer has acknowledged every input up to seq.
-func waitSettled(ctx context.Context, t *testing.T, f *natsfixture.Fixture, seq uint64) {
+// waitSettled waits until graph-ingest's consumer has acknowledged every input up to seq. It asks
+// the server again every 20 ms until ctx ends and sets no deadline of its own: a caller that must
+// see the inputs settle is stopped by the test run's timeout, not by a shorter one here.
+func waitSettled(ctx context.Context, t *testing.T, js jetstream.JetStream, seq uint64) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		consumer, err := f.JetStream().Consumer(ctx, entityStream.name, restartConsumer)
-		if err != nil {
-			return false
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if consumer, err := js.Consumer(ctx, entityStream.name, restartConsumer); err == nil {
+			if info, err := consumer.Info(ctx); err == nil && info.AckFloor.Stream >= seq && info.NumAckPending == 0 {
+				return
+			}
 		}
-		info, err := consumer.Info(ctx)
-		return err == nil && info.AckFloor.Stream >= seq && info.NumAckPending == 0
-	}, 20*time.Second, 20*time.Millisecond, "graph-ingest did not acknowledge the inputs up to sequence %d", seq)
+		select {
+		case <-ctx.Done():
+			t.Fatalf("graph-ingest did not acknowledge the inputs up to sequence %d: %v", seq, ctx.Err())
+		case <-tick.C:
+		}
+	}
 }
 
 // TestIntegration_IngestGuard_StreamRecreatedWithLowerSequences holds graph-ingest-recovery, "Stream
@@ -107,7 +115,7 @@ func TestIntegration_IngestGuard_StreamRecreatedWithLowerSequences(t *testing.T)
 			Subject: entityID, Predicate: content, Object: fmt.Sprintf("older-%d", i), Timestamp: now, Confidence: 1.0,
 		})
 	}
-	waitSettled(ctx, t, f, recorded)
+	waitSettled(ctx, t, f.JetStream(), recorded)
 
 	// Stop what was built on the old URL, restart the broker, and start graph-ingest on the new one.
 	// The memory stream does not survive the restart; the applied-sequence and entity buckets do.
@@ -127,7 +135,7 @@ func TestIntegration_IngestGuard_StreamRecreatedWithLowerSequences(t *testing.T)
 		message.Triple{Subject: entityID, Predicate: relation, Object: targetID, Timestamp: now, Confidence: 1.0},
 	)
 	require.Less(t, reingested, recorded, "the recreated stream must restart its sequences")
-	waitSettled(ctx, t, f, reingested)
+	waitSettled(ctx, t, f.JetStream(), reingested)
 
 	req, err := json.Marshal(map[string]string{"id": entityID})
 	require.NoError(t, err)
@@ -187,7 +195,7 @@ func TestIntegration_IngestGuard_FileStreamKeepsItsGenerationAcrossRestart(t *te
 			Subject: entityID, Predicate: "test.content.body", Object: value, Timestamp: now, Confidence: 1.0,
 		})
 	}
-	waitSettled(ctx, t, f, last)
+	waitSettled(ctx, t, f.JetStream(), last)
 	_, revision, err := firstOwner.component.readEntity(ctx, entityID)
 	require.NoError(t, err)
 
@@ -199,7 +207,7 @@ func TestIntegration_IngestGuard_FileStreamKeepsItsGenerationAcrossRestart(t *te
 	second := natsfixture.Open(t, f.URL(), openFixtureClient)
 	secondOwner := startIngestOn(ctx, t, second)
 	defer secondOwner.finish(ctx, t)
-	waitSettled(ctx, t, f, last)
+	waitSettled(ctx, t, f.JetStream(), last)
 
 	state, got, err := secondOwner.component.readEntity(ctx, entityID)
 	require.NoError(t, err)

@@ -253,6 +253,15 @@ func (cm *Manager) bucket() (jetstream.KeyValue, error) {
 	return cm.kv, nil
 }
 
+// Started reports whether a Start has succeeded. It stays true after Stop, and is
+// false before Start and after a Start that refused. Until a Start succeeds, the
+// configuration GetConfig returns holds the declared platform.id rather than the
+// identity Start establishes, so nothing should stamp authority from it.
+func (cm *Manager) Started() bool {
+	_, err := cm.bucket()
+	return err == nil
+}
+
 // GetConfig returns the current configuration
 func (cm *Manager) GetConfig() *SafeConfig {
 	return cm.config
@@ -418,7 +427,7 @@ func (cm *Manager) start(ctx context.Context) error {
 	stopBounding := context.AfterFunc(ctx, cancel)
 	defer stopBounding()
 
-	own, familyWatchers, err := cm.openWatches(runCtx, kvHandle)
+	own, familyWatchers, before, last, err := cm.openWatches(runCtx, kvHandle)
 	if err != nil {
 		return err
 	}
@@ -440,7 +449,7 @@ func (cm *Manager) start(ctx context.Context) error {
 		cm.goLocked(func() { cm.processWatcher(runCtx, watcher) })
 	}
 	for i, family := range cm.families {
-		cm.goLocked(func() { cm.processFamily(runCtx, family, familyWatchers[i]) })
+		cm.goLocked(func() { cm.processFamily(runCtx, family, familyWatchers[i], before[i], last) })
 	}
 	return nil
 }
@@ -499,16 +508,27 @@ func (cm *Manager) arbitrate(ctx context.Context, kvStore *natsclient.KVStore, h
 
 // openWatches opens the Manager's watches and then each registered family's,
 // recording each in cm.watchers as it opens, so a failed Start's rollback stops
-// every one. Any watch that does not open fails Start.
-func (cm *Manager) openWatches(ctx context.Context, kvHandle jetstream.KeyValue) (own, families []jetstream.KeyWatcher, err error) {
+// every one. Any watch that does not open fails Start. Before opening a
+// family's watch it reads the family's last stream sequence (before[i] for
+// families[i]), through last, which it returns for the families' initial-set
+// checks; a failed read fails Start.
+func (cm *Manager) openWatches(ctx context.Context, kvHandle jetstream.KeyValue) (own, families []jetstream.KeyWatcher,
+	before []uint64, last familySequence, err error,
+) {
 	for _, pattern := range managerWatchPatterns {
 		// Use UpdatesOnly since we've already synced existing values
 		watcher, err := kvHandle.Watch(ctx, pattern, jetstream.UpdatesOnly())
 		if err != nil {
-			return nil, nil, fmt.Errorf("watch %q in config bucket %q: %w", pattern, cm.bucketName, err)
+			return nil, nil, nil, nil, fmt.Errorf("watch %q in config bucket %q: %w", pattern, cm.bucketName, err)
 		}
 		cm.addWatcher(watcher)
 		own = append(own, watcher)
+	}
+	if len(cm.families) == 0 {
+		return own, nil, nil, nil, nil
+	}
+	if last, err = cm.familySequences(ctx); err != nil {
+		return nil, nil, nil, nil, err
 	}
 
 	// A registered key family is a declared dependency, not an optional
@@ -516,14 +536,44 @@ func (cm *Manager) openWatches(ctx context.Context, kvHandle jetstream.KeyValue)
 	// that cannot be watched refuses Start. Opened WITHOUT UpdatesOnly, so the
 	// owner receives the entries present now, then every change.
 	for _, family := range cm.families {
+		sequence, err := last(ctx, family)
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("read key family %q's last sequence in config bucket %q: %w",
+				family.prefix, cm.bucketName, err)
+		}
 		watcher, err := kvHandle.Watch(ctx, family.pattern())
 		if err != nil {
-			return nil, nil, fmt.Errorf("watch key family %q in config bucket %q: %w", family.pattern(), cm.bucketName, err)
+			return nil, nil, nil, nil, fmt.Errorf("watch key family %q in config bucket %q: %w", family.pattern(), cm.bucketName, err)
 		}
 		cm.addWatcher(watcher)
 		families = append(families, watcher)
+		before = append(before, sequence)
 	}
-	return own, families, nil
+	return own, families, before, last, nil
+}
+
+// familySequences returns the reader of a family's last sequence in the
+// configuration bucket's stream: the sequence of the last message on the
+// family's subjects, 0 when it has none.
+func (cm *Manager) familySequences(ctx context.Context) (familySequence, error) {
+	js, err := cm.natsClient.JetStream()
+	if err != nil {
+		return nil, fmt.Errorf("config bucket %q: JetStream: %w", cm.bucketName, err)
+	}
+	stream, err := js.Stream(ctx, natsclient.KVStreamPrefix+cm.bucketName)
+	if err != nil {
+		return nil, fmt.Errorf("config bucket %q: open its stream: %w", cm.bucketName, err)
+	}
+	return func(ctx context.Context, family *KeyFamily) (uint64, error) {
+		msg, err := stream.GetLastMsgForSubject(ctx, "$KV."+cm.bucketName+"."+family.pattern())
+		if errors.Is(err, jetstream.ErrMsgNotFound) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		return msg.Sequence, nil
+	}, nil
 }
 
 func (cm *Manager) addWatcher(watcher jetstream.KeyWatcher) {
@@ -554,6 +604,11 @@ func (cm *Manager) Stop(ctx context.Context) error {
 // Stop. Each step is safe to repeat, so a Stop whose context ended first can run
 // it again.
 func (cm *Manager) release(ctx context.Context) error {
+	// A family whose initial set is not settled yet never will be: its
+	// watch is stopping, or never opened.
+	for _, family := range cm.families {
+		family.endInitial(errInitialStopped(family))
+	}
 	cm.mu.Lock()
 	watchers, cancel := cm.watchers, cm.cancel
 	cm.watchers, cm.cancel = nil, nil

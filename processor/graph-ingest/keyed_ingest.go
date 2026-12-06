@@ -77,15 +77,37 @@ func decodeGuardRecord(value []byte) (guardRecord, bool) {
 	}, true
 }
 
-// covers reports whether work is a redelivery of an input this record has seen: it comes
-// from the same stream generation, at a sequence not newer than the last applied. An input
-// from any other generation is not covered, whatever its sequence. An input from a
-// stream that was deleted and created again, or restored, can still carry this record's
-// generation; those cases are declared limitations (graph-ingest-recovery, "Replay
-// protection uses the generation read before the bind"). Generations are compared for
-// equality, never order: they are creation times, and two servers' clocks need not agree.
-func (r guardRecord) covers(work ingestWork) bool {
-	return r.generation == work.generation && work.seq <= r.seq
+// guardVerdict is what an entity's applied-sequence record says of an input.
+type guardVerdict int
+
+const (
+	// inputNew is an input the record has not seen: there is no record, the input comes from
+	// another stream generation, or its sequence is newer than the record's. It is applied in order.
+	inputNew guardVerdict = iota
+	// inputApplied is the input that last moved the record, delivered again. The record is written
+	// only after its entity write committed, so it is known applied, and it is dropped.
+	inputApplied
+	// inputLate is an older input of the record's generation, delivered after a newer one applied:
+	// one the process held unsettled when it stopped, or one that failed and was sent back. It is
+	// applied late (ingestLateEntity).
+	inputLate
+)
+
+// judge says what the record makes of work. Only an input from the record's own stream
+// generation is judged by sequence. An input from a stream that was deleted and created again,
+// or restored, can still carry this record's generation; those cases are declared limitations
+// (graph-ingest-recovery, "A recreated or restored stream can be mistaken for a redelivery").
+// Generations are compared for equality, never order: they are creation times, and two
+// servers' clocks need not agree.
+func (r guardRecord) judge(work ingestWork) guardVerdict {
+	switch {
+	case r.generation != work.generation || work.seq > r.seq:
+		return inputNew
+	case work.seq == r.seq:
+		return inputApplied
+	default:
+		return inputLate
+	}
 }
 
 // laneGuard is one lane's in-memory applied-sequence cache — tier 1 of the
@@ -244,12 +266,13 @@ func (c *Component) processIngest(ctx context.Context, lane int, work ingestWork
 }
 
 // applyIngest is one input's application, the delivery work processIngest runs. It
-// applies the redelivery guard, ingests the entity, then stamps the guard (durable
+// judges the input by the applied-sequence record, ingests the entity, then stamps the record (durable
 // first, then in-memory) and ages the readiness view — the SemStreams ADR-072 two-tier guard,
-// updated AFTER side effects and BEFORE the ack. It settles nothing: work carries no
+// updated AFTER side effects and BEFORE the ack. An input below the record is applied late and
+// stamps nothing. It settles nothing: work carries no
 // message. It returns the settlement it calls for: Terminate for an input that can
 // never apply, Retry (a plain Nak) for a failure a redelivery can outlive, Ack for a
-// stale redelivery or an applied input. It never returns Quarantine.
+// dropped redelivery or an applied input. It never returns Quarantine.
 func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) (natsclient.DeliveryDecision, error) {
 	// Validate and prepare the complete Graphable candidate before its identity
 	// participates in the idempotency guard. Structural failures are terminal
@@ -268,10 +291,9 @@ func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) 
 		return natsclient.DeliveryDecisionTerminate, validationErr
 	}
 
-	// Redelivery guard (SemStreams ADR-072): drop a stale re-delivery whose stream
-	// sequence is not newer than the last already applied to this entity from the
-	// same stream generation.
-	stale, err := c.ingestGuardStale(ctx, lane, work)
+	// Redelivery guard (SemStreams ADR-072): the input that last moved this entity's record is
+	// dropped; an older one of the same stream generation is applied late.
+	verdict, err := c.ingestGuardJudge(ctx, lane, work)
 	if err != nil {
 		// Transient durable-guard read failure, or a stored record that cannot be
 		// decoded — Nak so a redelivery re-reads, rather than risk applying a
@@ -283,7 +305,7 @@ func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) 
 		}
 		return natsclient.DeliveryDecisionRetry, err
 	}
-	if stale {
+	if verdict == inputApplied {
 		c.redeliveriesDropped.Inc()
 		return natsclient.DeliveryDecisionAck, nil
 	}
@@ -291,8 +313,20 @@ func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) 
 	// Apply. Structural contract violations are terminal for this immutable
 	// message; storage, timeout, and cancellation failures are retried.
 	start := time.Now()
-	ingestErr := c.ingestEntity(ctx, work.entity, work.importLane)
+	var ingestErr error
+	if verdict == inputLate {
+		ingestErr = c.ingestLateEntity(ctx, work.entity, work.importLane)
+	} else {
+		ingestErr = c.ingestEntity(ctx, work.entity, work.importLane)
+	}
 	c.processingDuration.Observe(time.Since(start).Seconds())
+	if errors.Is(ingestErr, errLateEntityAbsent) {
+		// The entity was deleted after a newer input applied; a late input never creates it.
+		c.redeliveriesDropped.Inc()
+		c.logger.Debug("graph-ingest: input older than the newest applied dropped; its entity is absent",
+			slog.String("entity_id", work.entityID), slog.String("stream", work.stream), slog.Uint64("seq", work.seq))
+		return natsclient.DeliveryDecisionAck, nil
+	}
 	if ingestErr != nil {
 		var stateErr *graph.StateContractError
 		if errors.As(ingestErr, &stateErr) {
@@ -321,6 +355,14 @@ func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) 
 		}
 		return natsclient.DeliveryDecisionRetry, ingestErr
 	}
+	if verdict == inputLate {
+		// The record keeps the newer input's sequence, so its redelivery is still dropped, and
+		// the readiness view keeps the newer input's time: a late input is older than both.
+		c.lateInputs.Inc()
+		c.logger.Debug("graph-ingest: input older than the newest applied, applied late",
+			slog.String("entity_id", work.entityID), slog.String("stream", work.stream), slog.Uint64("seq", work.seq))
+		return natsclient.DeliveryDecisionAck, nil
+	}
 
 	// Guard stamp AFTER side effects, BEFORE ack — durable FIRST, then in-memory.
 	// On a durable-write failure, Nak and leave the in-memory tier un-updated so
@@ -335,7 +377,7 @@ func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) 
 
 	// Age the readiness view from the newest message whose graph write and guard
 	// record are durable: on the applied path only, before the helper's Ack. A
-	// stale redelivery applied nothing and does not age it.
+	// dropped redelivery applied nothing and does not age it.
 	c.recordApplied(work.deliveredAt)
 	return natsclient.DeliveryDecisionAck, nil
 }
@@ -411,28 +453,27 @@ func (c *Component) logStructuralContractRejection(lane string, err error) {
 	c.logger.Warn("graph-ingest: structural contract rejection; terminating", attrs...)
 }
 
-// ingestGuardStale reports whether work is a stale redelivery — its stream
-// sequence is not newer than the last already applied to (entity, stream) from
-// the same stream generation. It checks the in-memory tier first (lane-local, no
+// ingestGuardJudge says what the applied-sequence record of (entity, stream) makes of work
+// (guardRecord.judge). It checks the in-memory tier first (lane-local, no
 // KV op), falling back to the durable tier on a miss (cold / evicted /
 // post-restart) and warming the cache.
-func (c *Component) ingestGuardStale(ctx context.Context, lane int, work ingestWork) (bool, error) {
+func (c *Component) ingestGuardJudge(ctx context.Context, lane int, work ingestWork) (guardVerdict, error) {
 	key := guardKey(work.entityID, work.stream)
 
 	if last, ok := c.ingestGuardMem[lane].get(key); ok {
-		return last.covers(work), nil
+		return last.judge(work), nil
 	}
 	if c.ingestGuardBucket == nil {
 		c.recordUnguardedInput(work)
-		return false, nil
+		return inputNew, nil
 	}
 	entry, err := c.ingestGuardBucket.Get(ctx, key)
 	if err != nil {
 		if natsclient.IsKVNotFoundError(err) {
 			c.ingestGuardMem[lane].forgetRefused(key)
-			return false, nil // never applied, or the record was deleted → not stale
+			return inputNew, nil // never applied, or the record was deleted
 		}
-		return false, err
+		return inputNew, err
 	}
 	// ingestGuardStampDurable writes the one format, guardRecord's. A value of any other length
 	// cannot be decoded. Reading it as first seen would
@@ -441,11 +482,11 @@ func (c *Component) ingestGuardStale(ctx context.Context, lane int, work ingestW
 	last, ok := decodeGuardRecord(entry.Value)
 	if !ok {
 		c.refuseUndecodableGuardRecord(lane, key, len(entry.Value))
-		return false, fmt.Errorf("%w: key %s holds %d bytes", errUndecodableGuardRecord, key, len(entry.Value))
+		return inputNew, fmt.Errorf("%w: key %s holds %d bytes", errUndecodableGuardRecord, key, len(entry.Value))
 	}
 	c.ingestGuardMem[lane].forgetRefused(key)
 	c.ingestGuardMem[lane].set(key, last) // warm the cache
-	return last.covers(work), nil
+	return last.judge(work), nil
 }
 
 // recordUnguardedInput declares a degrade: with no applied-sequence bucket,

@@ -33,13 +33,13 @@ func subscribeEvents(t *testing.T, client *natsclient.Client, subject string) <-
 	return received
 }
 
-// ruleEvents counts, by rule, the notifications received on subject so far.
-// The processor publishes on the rig's connection, so a marker the rig
-// publishes after a message was settled arrives after that message's
+// countRuleEvents counts, by rule, the notifications received on subject so far.
+// The processor publishes on client, the rig's connection, so a marker
+// published on it after a message was settled arrives after that message's
 // notifications; the count stops at it.
-func (r *streamRig) ruleEvents(t *testing.T, subject string, received <-chan *nats.Msg) map[string]int {
+func countRuleEvents(t *testing.T, client *natsclient.Client, subject string, received <-chan *nats.Msg) map[string]int {
 	t.Helper()
-	require.NoError(t, r.client.Publish(t.Context(), subject, []byte("marker")))
+	require.NoError(t, client.Publish(t.Context(), subject, []byte("marker")))
 	counts := map[string]int{}
 	for {
 		// go test -timeout is the deadline for the marker to arrive.

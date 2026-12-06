@@ -141,7 +141,7 @@ func setFieldFromObject(field reflect.Value, object any, fieldName string) error
 // the predicate AND subject, as a string. Empty when no matching triple
 // exists or the Object isn't string-shaped.
 //
-// Subject scoping (ADR-049): triples carry a Subject; only those
+// Subject scoping: triples carry a Subject; only those
 // belonging to entityID are considered. A triple with an empty
 // Subject is stored under the entity's key, so it is treated as
 // entity-scoped. This is defensive — graph-ingest stores

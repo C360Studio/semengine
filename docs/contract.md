@@ -34,6 +34,18 @@ goes away, the deployment drops to the tier below and keeps working.
 | 1 | an embedding service | search by meaning ("neural" search) | drops to tier 0; keyword search still answers; tier 1 comes back without a restart once the provider answers again |
 | 2 | an LLM service | nothing yet: reserved for summaries, review, query classification, and agent features | drops to tier 1 or 0 |
 
+Three fields of a query reply tell a caller where it stands on this ladder:
+
+- **`index_not_ready`** is a transient refusal code meaning "not yet", never "none": the index is still rebuilding
+  after a start, or has lost its feed. Retry later; do not read it as an empty answer.
+- **`merge`**, in a search reply that combines keyword and meaning search, says whether the tier-1 merge happened. When
+  it is not honoured, the answer is the keyword list alone: the deployment answered at tier 0 for that request.
+- **`damaged_entities`**, when present, counts stored entities the engine could not read and left out of the answer.
+  Above 0, rows may be missing; the answer about every other entity stands.
+
+The [graph-query README](../processor/graph-query/README.md) and the
+[graph-index README](../processor/graph-index/README.md) have the details.
+
 The rest of this page is about tier 0, because that is what every deployment gets.
 
 ## What the engine guarantees at tier 0
@@ -46,7 +58,10 @@ The rest of this page is about tier 0, because that is what every deployment get
   `authority_foreign`.
 - An entity owned elsewhere can enter only through an **import lane** that an operator declares. It is stored as a
   read-only copy. You can always refer to a foreign entity by its ID without copying it.
-- Each deployment's minted platform ID is unique.
+- A deployment's platform ID is minted at its first start: the declared stem, a hyphen and six random hex characters
+  (3 bytes). It is not guaranteed unique. Among deployments that share an org and a stem, such as copies of one
+  template, the probability that any two of them draw the same ID is about 2.9% for 1,000 deployments and about 52.5%
+  for 5,000. A collision matters only when the two deployments' graphs meet.
 
 ### Writes and their outcomes
 
@@ -65,10 +80,20 @@ The rest of this page is about tier 0, because that is what every deployment get
   outcomes by request ID. A *commit unknown* error is classed fatal, whatever class the failed reply carried:
   `errs.IsTransient` reports false for it, so a retry loop keyed on that check does not repeat the write blindly.
   The reply's error code is kept. A request that no service answered ("no responders") is different: nothing was
-  stored, and its error is *not committed* with class transient. So is a write the client refused before sending it,
-  because the connection to NATS was reconnecting or the client had paused sending after repeated failures.
+  stored, and its error is *not committed* with class transient. So is a write the client refused before sending it
+  because the connection to NATS was reconnecting.
 - "The stream accepted my message" is not the same as "my data is stored". Data is stored once the entity's state is
   in the `ENTITY_STATES` KV bucket and its content is in the object store.
+- Facts sent on a stream (the **stream lane**) are grouped by predicate and source. Each group replaces the stored
+  group with the same predicate and source (after a restart, a message delivered late follows the stricter rule under
+  "Recovery after a restart"); groups the message does not carry are left as they were. So a producer
+  cannot remove a predicate by no longer sending it: it stays stored until a write through the typed client removes
+  it.
+- A stream-lane group keeps the timestamp its producer gave it. A group older than the stored one is skipped. The
+  stream lane sends no reply, so the only signs are the `semengine_graph_ingest_stale_sets_total` counter and a Debug
+  log line. A producer whose clock goes backwards, such as a simulation that restarts its clock, sees entity state
+  stop changing with no error. The [`graph-entity-writes`
+  spec](../openspec/specs/graph-entity-writes/spec.md) states the rule under "Timestamp orders a replace".
 
 ### Recovery after a restart
 
@@ -77,8 +102,15 @@ What happens to messages in flight depends on how your input reaches the engine.
 | Input path | After a broker or process restart | Your part |
 | --- | --- | --- |
 | NATS stream in memory | accepted messages that were not yet applied are lost; stored entities survive; the ingest component then reports unhealthy and stays so until its process restarts, unless the consumer is created again under the same name (see the graph-ingest README) | restart the process when `/readyz` fails (`/healthz` only says the listener answers), then re-publish from your source (semsource does this) |
-| NATS stream on disk | unacknowledged messages are delivered again; the final state is the same as if each was applied once | nothing |
+| NATS stream on disk | unacknowledged messages are delivered again, sometimes after newer messages of the same entity; a repeat of the newest message applied to an entity changes nothing; an older one is applied late each time it is delivered, adding only what is newer, by statement time, than what is stored (the graph-ingest README, "Inputs applied late", lists where that differs from in-order application) | nothing |
 | request/reply (no stream) | you have the reply, or a *commit unknown* | handle *commit unknown* as above |
+
+On a disk stream, statement time decides after a restart, not arrival: give each update of a predicate from a source a
+newer statement time than the one before. A message applied late differs from in-order application in a few declared
+cases: two updates at the same statement time can end with the older one's statements; a statement deleted with its
+entity or cleared by a reconcile can return; a mutation's statements older than the message's are replaced; the
+entity keeps its earlier storage reference when the newer message carried none. The
+[graph-ingest README](../processor/graph-ingest/README.md#inputs-applied-late) lists them all.
 
 If a stream is deleted and recreated, re-sending your current data after the ingest component has started again
 applies it; sequence numbers the old stream already used do not cause it to be skipped. There are a few exceptions:
@@ -92,19 +124,38 @@ protection uses the generation read before the bind".
 - A message that cannot be decoded is acknowledged, dropped and counted, so that it does not block the queue.
 - After 3 failed deliveries, the broker stops retrying. Three is the engine's own default for a JetStream input
   (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The engine records each such
-  **parked** message in the `MAX_DELIVERY_EVENTS` stream (kept on disk for 7 days). It reports each one as a record
-  and as a metric, so a parked message is visible rather than silently gone.
+  **parked** message in the `MAX_DELIVERY_EVENTS` stream (kept on disk for 7 days), which stores the NATS server's
+  notice for each one, so a parked message is visible rather than silently gone. There is no metric for parked
+  messages yet: the component that would count them is not ported.
 
 ### Rules and entity workflows
 
-- **Rules:** a rule watches for entity changes that match a condition and then runs actions. The actions are
-  `publish`, `add_triple`, `remove_triple`, `update_triple`, `reconcile_predicates` and `update_kv`, plus the three
-  workflow actions below. Rules are loaded from JSON files called rule packs, and a pack's ID is validated when it is
-  loaded. A pack that names an action type the engine does not know stops the program at startup, with the type and
-  the file named, rather than failing later when the rule fires.
+- **Rules:** a rule waits for an input that matches its condition and then runs actions. Rules come in JSON rule
+  packs; a pack's rules share one `pack_id`, which is validated when the pack is loaded, and one rule processor runs
+  one pack. A rule's input is one of:
+  - a message on a core NATS or JetStream input of the processor;
+  - a change to an entity, through the processor's watch of `ENTITY_STATES`;
+  - a schedule: a `cron` rule runs its actions on its schedule.
+
+  An entity rule can also set a `deadline`, whose `on_deadline` actions run once its condition has held for an entity
+  that long.
+- **Actions:** `publish`, `add_triple`, `remove_triple`, `update_triple`, `reconcile_predicates` and `update_kv`, plus
+  the three workflow actions below. A product adds its own action types by registering the processor with
+  `rule.RegisterWith`. A pack that names an action type the engine does not know stops the program at startup, with
+  the type and the file named, rather than failing later when the rule fires.
+- **A failed action is not retried.** It is logged at Error and counted in `semengine_rule_action_failures_total`, the
+  rule's next action runs, and the rule's record is saved, so that action does not run again for the same change.
+  Nothing retries it. If an action must happen, your program has to watch that counter or the Error log.
+- **Changing rules while running:** `Processor.ApplyRules` replaces the live rules, and a `rule.ConfigManager` applies
+  rules stored in the configuration bucket under `rules.<id>` as they change. Work already accepted finishes under the
+  rules it started with.
+- **Run one copy of a pack** that has an entity input or cron rules. Each running copy runs every action itself, so a
+  second copy runs them twice.
+- The [rule processor README](../processor/rule/README.md) is the full account.
 - **Entity workflows:** an entity can follow a declared set of phases, for example `active → culled | expired`.
-  - The engine checks each move against the allowed transitions and stores the phase as facts on the entity itself,
-    so a workflow survives a restart because the entity does.
+  - The engine checks each move against the allowed transitions and stores the phase and its history as facts on the
+    entity itself, so the entity's phase survives a restart because the entity does. Work that was in progress is not
+    resumed (see below).
   - Updates are checked against the entity's revision, so two concurrent moves cannot both win.
   - Rules move entities between phases with `lifecycle_transition`, `lifecycle_complete` and `lifecycle_fail`.
 - Not in this release:
@@ -141,7 +192,7 @@ Each running engine serves the following. `{prefix}` is the path the component m
 
 The `flowgraph` response and the metric names are part of the contract. SemEngine will check in a dashboard
 definition that uses the metric names, and a test that fails if one disappears. To see how a program's components are
-wired without any UI, render it as a Mermaid diagram with the composition command-line tool (`composition/cli`).
+wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`.
 
 ## What is your job as a consumer
 
@@ -193,7 +244,8 @@ func main() {
 ```
 
 - **Own your public interfaces.** HTTP APIs, MCP (Model Context Protocol) tools for AI agents, and any other front door
-  are yours (semsource's MCP gateway, semconnect's `cs-api`).
+  are yours (semsource's MCP gateway, semconnect's `cs-api`). SemEngine offers one optional piece: a read-only GraphQL
+  endpoint over the graph (`gateway/graph-gateway`), which your program registers like any other component.
 - **Own your UI.** UI work for SemEngine-based apps lives in `semteams/ui`, using only the documented endpoints above.
 - **Own your domain.** Vocabularies, query lenses (how a search in your field is resolved and ranked), prompts and
   policy for your field stay in your repository.
@@ -203,7 +255,6 @@ func main() {
 | Left out | Why |
 | --- | --- |
 | Agent features (tool calling, approvals, governance) | They need an LLM, so they belong to tier 2, which is empty for now. semteams brings them when it moves over. |
-| The SemStreams graph gateway | Each consumer already has its own public interface, so a shared one would be a second front door to maintain. |
 | LLM features (community summaries, answer generation, review) | Tier 2 is reserved and empty at the first release; tier 0 must run with no provider. |
 | A SemEngine UI | The engine serves data and endpoints; drawing them is an application's job. A shared component is extracted only when a second app wants the same view. |
 

@@ -33,7 +33,7 @@ type actionPlace struct {
 }
 
 // actionListOrder names a rule's action lists in the order places sort.
-var actionListOrder = []string{"on_enter", "on_exit", "while_true", "on_recovery", "actions"}
+var actionListOrder = []string{"on_enter", "on_exit", "while_true", "on_recovery", "actions", "on_deadline"}
 
 func (p actionPlace) String() string {
 	return fmt.Sprintf("rule %q (source %s) %s", p.rule, p.source, p.action())
@@ -133,7 +133,7 @@ func reconcileObligations(defs []sourcedDefinition) ([]reconcileObligation, []pl
 	var refusals []placedRefusal
 	for _, d := range defs {
 		def := d.def
-		for list, actions := range [][]Action{def.OnEnter, def.OnExit, def.WhileTrue, def.OnRecovery, def.Actions} {
+		for list, actions := range [][]Action{def.OnEnter, def.OnExit, def.WhileTrue, def.OnRecovery, def.Actions, def.OnDeadline} {
 			for position, a := range actions {
 				if a.Type != ActionTypeReconcilePredicates {
 					continue

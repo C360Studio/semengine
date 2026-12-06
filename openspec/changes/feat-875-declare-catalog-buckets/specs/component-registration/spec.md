@@ -6,7 +6,8 @@
 
 A component that writes a bucket of the framework KV catalog (`graph/kvcatalog`) SHALL report each one as a
 `kv-write` output from its `DeclarePorts`, and so from its `OutputPorts`, whatever its configuration says.
-`GRAPH_STATUS` and `RULE_STATE`, which several writers share by design, each under its own keys, SHALL NOT be declared.
+Every catalog bucket a component alone writes SHALL be declared; `GRAPH_STATUS` and `RULE_STATE` SHALL NOT be,
+because several components write each by design. No other bucket is exempt.
 
 #### Scenario: Each owner's buckets
 

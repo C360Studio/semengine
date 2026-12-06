@@ -29,9 +29,14 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Docs, review, archive
 
-- [ ] 2.1 The four packages' READMEs and `MIGRATION.md` where one exists, `config/example_config.json`,
+- [ ] 2.1 The four packages' READMEs and `MIGRATION.md` where one exists (stating that no spelling of a `ports` block
+  boots on both versions, and that no `ports` block takes the defaults on both), `config/example_config.json`,
   `component/README.md`, the catalog comment at `graph/kvcatalog/kvcatalog.go:167-168`, and the admission ledger's
-  four component contracts describe the rule. Check: `task docs:check`; `task verify`.
+  four component contracts describe the rule; the `GRAPH_STATUS` owner text at `graph/kvcatalog/kvcatalog.go:87`
+  names its six writers (graph-clustering and graph-lexical added); a rule row ("every catalog bucket a component
+  alone writes is a `kv-write` output its `DeclarePorts` returns; `GRAPH_STATUS` and `RULE_STATE` are not";
+  `review`; `component-registration` spec) is added to `AGENTS.md` § 1 and `.agents/rules-index.md`. Check:
+  `task docs:check`; `task ateam:doctor` (row parity); `task verify`.
 - [ ] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
 - [ ] 2.3 Archive: `openspec archive feat-875-declare-catalog-buckets`, specs synced, in one documents-only commit.
   Check: `task spec:check`.

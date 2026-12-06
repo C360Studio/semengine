@@ -101,8 +101,9 @@ func messageKey(msg message.Message) (string, error) {
 // enabled expression rule with no entity pattern sees every message, and no
 // cron rule does.
 //
-// A payload no rule can read evaluates no rule and returns nothing: each rule
-// counts it and reports it once for its payload type (reportUnreadable). A keyed message is
+// A payload no rule can read, and whose key is not refused, evaluates no rule
+// and returns nothing: each rule counts it and reports it once for its
+// payload type (reportUnreadable). A keyed message is
 // evaluated over its record, read before the actions and saved after them
 // (actionExecutor.evaluate). An unkeyed message is evaluated over a fresh
 // record that is neither read nor saved (actionExecutor.evaluateUnkeyed), and
@@ -116,7 +117,10 @@ func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecuto
 	// The live set is read once, so an apply during the evaluation changes
 	// none of its rules.
 	rules := p.set.Load().messageRules
-	if !in.readable {
+	// A refused offered key fails each rule even when the payload declares
+	// no fields, so the message is terminated as invalid rather than
+	// acknowledged as unreadable.
+	if !in.readable && in.keyErr == nil {
 		payloadType := payloadTypeLabel(in.msg)
 		for _, r := range rules {
 			p.metrics.unreadable.WithLabelValues(p.packID, r.def.ID, payloadType).Inc()

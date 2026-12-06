@@ -60,7 +60,7 @@ not delivered again meanwhile.
 | What happened | Settlement | Counted as `reason` |
 | --- | --- | --- |
 | Every rule was evaluated; failed actions were logged, counted and saved | Acknowledged | none |
-| The payload declares no fields a rule can read, so no rule was evaluated | Acknowledged | none (`semengine_rule_unreadable_payloads_total`) |
+| The payload declares no fields a rule can read and offers no refused `RuleEntityID()`, so no rule was evaluated | Acknowledged | none (`semengine_rule_unreadable_payloads_total`) |
 | Every failure was a transient one before any action, no action was attempted, and another delivery is allowed | Delivered again after 5 s | `transient` |
 | The same, on the last delivery `max_deliver` allows | Terminated | `exhausted` |
 | The message did not decode, or failed validation | Terminated | `decode` |

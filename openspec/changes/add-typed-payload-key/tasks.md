@@ -30,6 +30,13 @@ One PR. Gates per code task: `task verify` on a clean tree.
   `processor/rule/README.md:18`, `processor/rule/docs/configuration.md:105-115`,
   `processor/rule/docs/operations.md:68,122,255,278`, `processor/rule/MIGRATION.md:68-89`, `docs/repository-map.md:95`,
   `docs/admission-ledger.yaml:805-812,5549-5551`. Check: `task docs:check`; `task verify`.
-- [ ] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.3 Archive: `openspec archive add-typed-payload-key` and spec sync, in one documents-only commit. Check:
+- [x] 2.2 Review round 1 (`REQUEST CHANGES` at `8123f28b`, PR comment 7462893357): a refused `RuleEntityID()` on a
+  payload without `RuleReadable` fails each rule as invalid instead of being acknowledged as unreadable, in the one
+  evaluator both input kinds call; the `rule-matching` unreadable requirement and the `rule-processor` settlement
+  requirement say so; the typed cooldown cases carry `while_true`; the `message/doc.go` sentence returns under
+  `RuleReadable`. Premises: `processor/rule/message_path.go:113-128`, `processor/rule/delivery.go:272`,
+  `processor/rule/input.go:368,426`, `processor/rule/settle.go:69-110`. Check: `TestMessageKey`'s unreadable cases
+  failed against `f2523204`, then pass; `task verify`.
+- [ ] 2.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 2.4 Archive: `openspec archive add-typed-payload-key` and spec sync, in one documents-only commit. Check:
   `task spec:check`.

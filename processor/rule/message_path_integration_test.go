@@ -239,24 +239,35 @@ func TestMessageKey(t *testing.T) {
 		require.Equal(t, []string{testPackID + ".cooled." + entity}, ruleStateKeys(t, p))
 	})
 
+	// A refused offered key fails each rule and terminates the message as
+	// invalid, whether or not the payload also declares rule fields: an
+	// unreadable payload evaluates no rule only when it offers no key.
 	for name, key := range map[string]string{
 		"empty":       "",
 		"three parts": "c360.platform1.robotics",
 	} {
-		t.Run("a RuleEntityID of "+name+" fails each rule before any action", func(t *testing.T) {
-			p, recorder := startedMessageProcessor(t, levelRule("first", 3, ""), levelRule("second", 3, ""))
-			outcomes := receive(t, p, &ruleKeyedPayload{Key: key, Level: 5})
-			require.Equal(t, []string{"first", "second"}, outcomeIDs(outcomes))
-			for _, o := range outcomes {
-				require.Error(t, o.err, "rule %s", o.rule.def.ID)
-				assert.True(t, errs.IsInvalid(o.err), "rule %s: not classified invalid: %v", o.rule.def.ID, o.err)
-				assert.Contains(t, o.err.Error(), o.rule.def.ID)
-				assert.Contains(t, o.err.Error(), "RuleEntityID")
-				assert.False(t, o.step.fired.attempted(), "rule %s attempted an action", o.rule.def.ID)
-			}
-			assert.Empty(t, recorder.take())
-			assert.Empty(t, ruleStateKeys(t, p))
-		})
+		for kind, payload := range map[string]message.Payload{
+			"readable":   &ruleKeyedPayload{Key: key, Level: 5},
+			"unreadable": &unreadableKeyedPayload{Key: key},
+		} {
+			t.Run("a RuleEntityID of "+name+" on a "+kind+" payload fails each rule before any action", func(t *testing.T) {
+				p, recorder := startedMessageProcessor(t, levelRule("first", 3, ""), levelRule("second", 3, ""))
+				outcomes := receive(t, p, payload)
+				require.Equal(t, []string{"first", "second"}, outcomeIDs(outcomes))
+				for _, o := range outcomes {
+					require.Error(t, o.err, "rule %s", o.rule.def.ID)
+					assert.True(t, errs.IsInvalid(o.err), "rule %s: not classified invalid: %v", o.rule.def.ID, o.err)
+					assert.Contains(t, o.err.Error(), o.rule.def.ID)
+					assert.Contains(t, o.err.Error(), "RuleEntityID")
+					assert.False(t, o.step.fired.attempted(), "rule %s attempted an action", o.rule.def.ID)
+				}
+				v := decide(outcomes, false)
+				assert.Equal(t, natsclient.DeliveryDecisionTerminate, v.decision)
+				assert.Equal(t, reasonInvalid, v.reason)
+				assert.Empty(t, recorder.take())
+				assert.Empty(t, ruleStateKeys(t, p))
+			})
+		}
 	}
 
 	t.Run("anything else is unkeyed, with one Warn per rule", func(t *testing.T) {

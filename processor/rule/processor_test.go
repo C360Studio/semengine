@@ -114,6 +114,30 @@ func (p *ruleKeyedPayload) RuleFields() map[string]any { return map[string]any{"
 
 func (p *ruleKeyedPayload) RuleEntityID() string { return p.Key }
 
+// unreadableKeyedPayload offers a rule key and declares no rule fields, as a
+// payload part way through adopting both rule interfaces might.
+type unreadableKeyedPayload struct {
+	Key string `json:"key"`
+}
+
+func (p *unreadableKeyedPayload) Schema() message.Type {
+	return message.Type{Domain: "test", Category: "unreadable-keyed", Version: "v1"}
+}
+
+func (p *unreadableKeyedPayload) Validate() error { return nil }
+
+func (p *unreadableKeyedPayload) MarshalJSON() ([]byte, error) {
+	type alias unreadableKeyedPayload
+	return json.Marshal((*alias)(p))
+}
+
+func (p *unreadableKeyedPayload) UnmarshalJSON(data []byte) error {
+	type alias unreadableKeyedPayload
+	return json.Unmarshal(data, (*alias)(p))
+}
+
+func (p *unreadableKeyedPayload) RuleEntityID() string { return p.Key }
+
 // graphEntityPayload names a graph entity through EntityID, as a Graphable
 // does, and lets rules read it as `entity_id`. Neither keys a message: only
 // RuleEntityID does, so this one stays unkeyed.
@@ -182,8 +206,8 @@ func (p *loopReportPayload) RuleFields() map[string]any {
 // testPayloads is a payload registry holding core.json.v1 and the test
 // payload types: five a rule reads (declaredSubsetPayload,
 // entityFieldPayload, ruleKeyedPayload, graphEntityPayload,
-// loopReportPayload) and two it cannot (unreadablePayload,
-// otherUnreadablePayload).
+// loopReportPayload) and three it cannot (unreadablePayload,
+// otherUnreadablePayload, unreadableKeyedPayload).
 func testPayloads(t *testing.T) *payloadregistry.Registry {
 	t.Helper()
 	registry := payloadregistry.New()
@@ -196,6 +220,7 @@ func testPayloads(t *testing.T) *payloadregistry.Registry {
 		func() message.Payload { return &loopReportPayload{} },
 		func() message.Payload { return &unreadablePayload{} },
 		func() message.Payload { return &otherUnreadablePayload{} },
+		func() message.Payload { return &unreadableKeyedPayload{} },
 	} {
 		schema := factory().Schema()
 		require.NoError(t, registry.Register(&payloadregistry.Registration{

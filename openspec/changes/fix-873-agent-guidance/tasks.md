@@ -25,10 +25,9 @@ Gates per task: `task docs:check` for Markdown; `task verify` on a clean tree fo
 
 ## 4. Package pages and code
 
-- [ ] 4.1 `message/README.md` cut to the codec contract (item 5); `component/README.md` § New component (items 3
+- [x] 4.1 `message/README.md` cut to the codec contract (item 5); `component/README.md` § New component (items 3
   and 6), following #875's ruling on declaring written catalog buckets; `graph/README.md` (item 7). Check:
-  `task docs:check`. Hold: #879 (the checklist line on declaring the catalog buckets a component writes waits for
-  #875's final ruling; everything else in this task is done)
+  `task docs:check`.
 - [x] 4.2 Item 11: `docs/boot.md` names `lifecycle.RegisterPayloads`; the refusal in
   `processor/graph-ingest/canonical_mutations.go` names the call to make, with a test that reads the new text and
   was seen to fail first. Check: `task verify`.

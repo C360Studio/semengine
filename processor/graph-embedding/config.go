@@ -51,11 +51,11 @@ func (c *Config) Validate() error {
 	if len(c.Ports.Inputs) == 0 {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "at least one input port required")
 	}
-	// The component writes EMBEDDING_INDEX and EMBEDDING_DEDUP itself, not through declared
-	// output ports, so a declared output would advertise a write it never performs.
+	// graph-embedding declares every bucket it writes itself (ownedOutputs), whatever the
+	// configuration says, so a configuration lists no outputs.
 	if len(c.Ports.Outputs) > 0 {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-			"graph-embedding declares no output ports; remove ports.outputs")
+			"graph-embedding declares the buckets it writes itself; remove ports.outputs")
 	}
 	if err := validateInputs(c.Ports.Inputs); err != nil {
 		return err

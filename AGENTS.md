@@ -16,8 +16,8 @@ admitted by owner mandate at a named tier with a named qualifying workload, and 
 membership (epic #8, Q14). Everything outside both halves is a consumer adapter. SemEngine owns primitives and
 contracts, never a consumer's domain semantics.
 
-It is built by extracting admitted packages from SemStreams at the frozen pin `8b99efe9` (epic #7). Starter
-consumers: semsource, semconnect, semteams, semboids; semembed, seminstruct are support services.
+It is built by extracting admitted packages from SemStreams at the frozen pin `8b99efe9` (epic #7). Consumers:
+semsource, semconnect, semteams, semboids, semmachina; semembed, seminstruct are support services.
 Before any inventory read `docs/inventory-scope.md` (which repositories to read, for what question); before scoping
 work read `docs/setup-plan.md` (the approved plan) and `docs/repository-map.md` (what exists today).
 The Go code is the test harness under `internal/harness` and the first ported packages (`pkg/`, `internal/resource`,
@@ -25,7 +25,7 @@ The Go code is the test harness under `internal/harness` and the first ported pa
 
 ## Commands
 
-`task --list` shows every command with its rationale.
+`task --list` shows every command and why.
 
 ```bash
 task doctor       # tool versions, Docker reachable
@@ -81,7 +81,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `review` | A component keeps its lifecycle state in `component.Lifecycle`, a service in `internal/lifecycleguard`, never its own copy | `dev`, `rev`; `component/lifecycle_type.go`, `internal/lifecycleguard` |
 | `review` | Consumers call `CreateComponent`, `SealComposition`, `Snapshots` only via `service.ComponentManager` (#91) | `component/registry.go`; `dev` |
 | `verify+review` | Ported components whose failed `Start` cannot clean up report both errors and keep handles for `Stop` | `lifecycle-suite` spec |
-| `review` | An input that reads without knowing the type takes a `message.BaseMessage` with a registered payload; a subject that fixes its type takes a struct declared beside it; a KV record is its bucket owner's struct | `dev`, `rev`; `new-payload` skill |
+| `review` | An input reading unknown types takes a registered payload in a `message.BaseMessage`; a subject-fixed type, a struct beside it; a KV record, its owner's struct | `dev`, `rev`; `new-payload` skill |
 | `verify+review` | Payload packages export `RegisterPayloads`, component packages `Register`; imports register nothing, only `main` aggregates; tests decode via `message.NewDecoder` | `component-registration`, `harness-boundaries` specs; `dev`, `rev` |
 | `verify+review` | Every `SchemaRef` type in a service's OpenAPI spec is in its `ResponseTypes` or `RequestBodyTypes`; the composition root registers the spec, never `init` | `dev`, `rev`; `operator-surface` spec |
 | `review` | Failure paths fail closed; any skip, drop, or degrade is declared | `dev` |
@@ -93,10 +93,11 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `review` | Classified NATS RPC handlers use `RequestClassified` / `RequestWithRetryClassified`, propagating class, code, detail | `dev`, `rev` |
 | `verify+review` | Non-evictable buckets have no TTL or binding `MaxBytes`; stream bounds protect capacity, not entity lifecycle | `dev`, `rev` |
 | `review` | Large content moves as a `StorageReference`, never a bucket or stream name; `StoreContent` stores only the raw body | `dev`, `rev` |
-| `verify+review` | `graph.{ingest,index,embedding,spatial,temporal,lexical}.query.*`, `graph.query.*` (the verbs in the table), `graph.mutation.` subjects are spelled only in `graph/query_verbs.go` and `internal/graphmutation/protocol.go` | `graph-transport-boundary` spec |
+| `verify+review` | `graph.QueryVerbs` and `graph.mutation.` subjects are spelled only in `graph/query_verbs.go`, `internal/graphmutation/protocol.go` | `graph-transport-boundary` spec |
 | `verify` | The `graph` root package imports no NATS client, directly or transitively | `graph-transport-boundary` spec |
 | `verify+review` | Predicates (3 parts), literal entity IDs (6 parts, <=256B), entity patterns/prefixes, NATS KV keys/filters pass shared validators at entry; sort/dedup before limit; no partial readiness | `dev`, `rev` |
-| `verify+review` | Only `graph-ingest` writes domain entities to `ENTITY_STATES`; other code emits `graph.Graphable`, calls the mutation protocol (framework sources; `pkg/projection.MutationClient` outside), or writes its own `graph/kvcatalog` bucket; single-valued predicates replace | `dev`, `rev`; `graph-entity-writes` spec |
+| `verify+review` | Only `graph-ingest` writes domain entities to `ENTITY_STATES`; other code emits `graph.Graphable`, calls the mutation protocol (`pkg/projection.MutationClient` outside), or writes its own `graph/kvcatalog` bucket; single-valued predicates replace | `dev`, `rev`; `graph-entity-writes` spec |
+| `verify+review` | `DeclarePorts` returns a `kv-write` port per catalog bucket the owner alone writes, not `GRAPH_STATUS`, `RULE_STATE` | `component-registration` spec |
 
 ### 3. Testing and verification
 

@@ -37,8 +37,9 @@ var _ component.Discoverable = (*Component)(nil)
 
 // Component implements the graph-clustering processor.
 type Component struct {
-	config Config
-	inputs []component.Port
+	config  Config
+	inputs  []component.Port
+	outputs []component.Port
 
 	natsClient      *natsclient.Client
 	logger          *slog.Logger
@@ -72,34 +73,43 @@ type Component struct {
 // DeclarePorts is the component.PortDeclarer for graph-clustering: the ports
 // CreateGraphClustering will report for rawConfig, computed without dependencies.
 func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, error) {
-	_, inputs, err := resolveConfig(rawConfig)
+	_, inputs, outputs, err := resolveConfig(rawConfig)
 	if err != nil {
 		return component.PortConfig{}, err
 	}
-	return component.PortConfigFrom(inputs, nil), nil
+	return component.PortConfigFrom(inputs, outputs), nil
 }
 
-// resolveConfig decodes rawConfig, applies defaults, validates, and resolves the input ports. It
-// is the one derivation DeclarePorts and CreateGraphClustering share. Validate refused every
-// declared output, so there are none to resolve.
-func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, error) {
+// resolveConfig decodes rawConfig, applies defaults, validates, and resolves the input ports and
+// the outputs graph-clustering declares itself (ownedOutputs). It is the one derivation
+// DeclarePorts and CreateGraphClustering share. Validate refused every configured output.
+func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, []component.Port, error) {
 	config, err := decodeConfig(rawConfig)
 	if err != nil {
-		return Config{}, nil, err
+		return Config{}, nil, nil, err
 	}
 	config.ApplyDefaults()
 	if err := config.Validate(); err != nil {
-		return Config{}, nil, errs.Wrap(err, "CreateGraphClustering", "factory", "config validation")
+		return Config{}, nil, nil, errs.Wrap(err, "CreateGraphClustering", "factory", "config validation")
 	}
 	inputs := make([]component.Port, 0, len(config.Ports.Inputs))
 	for _, definition := range config.Ports.Inputs {
 		port, err := definition.Resolve(component.DirectionInput)
 		if err != nil {
-			return Config{}, nil, errs.WrapInvalid(err, "CreateGraphClustering", "factory", "resolve input port")
+			return Config{}, nil, nil, errs.WrapInvalid(err, "CreateGraphClustering", "factory", "resolve input port")
 		}
 		inputs = append(inputs, port)
 	}
-	return config, inputs, nil
+	owned := ownedOutputs()
+	outputs := make([]component.Port, 0, len(owned))
+	for _, definition := range owned {
+		port, err := definition.Resolve(component.DirectionOutput)
+		if err != nil {
+			return Config{}, nil, nil, errs.WrapInvalid(err, "CreateGraphClustering", "factory", "resolve output port")
+		}
+		outputs = append(outputs, port)
+	}
+	return config, inputs, outputs, nil
 }
 
 // CreateGraphClustering is the factory function for graph-clustering components. It opens no
@@ -108,7 +118,7 @@ func CreateGraphClustering(rawConfig json.RawMessage, deps component.Dependencie
 	if deps.NATSClient == nil {
 		return nil, errs.WrapInvalid(errs.ErrInvalidConfig, "CreateGraphClustering", "factory", "NATSClient required")
 	}
-	config, inputs, err := resolveConfig(rawConfig)
+	config, inputs, outputs, err := resolveConfig(rawConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -123,6 +133,7 @@ func CreateGraphClustering(rawConfig json.RawMessage, deps component.Dependencie
 	return &Component{
 		config:          config,
 		inputs:          inputs,
+		outputs:         outputs,
 		natsClient:      deps.NATSClient,
 		logger:          deps.GetLoggerWithComponent(key),
 		metricsRegistry: deps.MetricsRegistry,
@@ -150,8 +161,9 @@ func Register(registry *component.Registry) error {
 // InputPorts returns the input ports, fixed at construction.
 func (c *Component) InputPorts() []component.Port { return slices.Clone(c.inputs) }
 
-// OutputPorts returns no ports: graph-clustering writes COMMUNITY_INDEX itself.
-func (c *Component) OutputPorts() []component.Port { return nil }
+// OutputPorts returns the outputs graph-clustering declares itself (ownedOutputs), fixed at
+// construction.
+func (c *Component) OutputPorts() []component.Port { return slices.Clone(c.outputs) }
 
 // Health reports the shell's verdict (component.Lifecycle.Health) over the follower's stuck
 // states: the damaged entities it recorded, by ID, the failures the last tick reported (refused
@@ -185,6 +197,17 @@ func (c *Component) Start(ctx context.Context) error {
 		return errs.WrapFatal(errs.ErrNoConnection, "Component", "Start", "NATS client is required")
 	}
 	return c.lifecycle.Start(ctx, c.start, c.cleanup)
+}
+
+// ownedOutputs declares, as kv-write outputs, every catalog bucket graph-clustering alone
+// writes: COMMUNITY_INDEX, which Start acquires. DeclarePorts and OutputPorts report it
+// whatever the configuration says, so the composition check sees every writer; a bucket
+// acquired in Start is added here. COMMUNITY_SUMMARIES is catalogued to graph-clustering but
+// nothing writes it, so it is not declared.
+func ownedOutputs() []component.PortDefinition {
+	return []component.PortDefinition{
+		{Name: "community_index", Config: component.KVWritePort{Bucket: graph.BucketCommunityIndex}},
+	}
 }
 
 // start opens the follower and COMMUNITY_INDEX, builds the maintainer, then starts what Stop

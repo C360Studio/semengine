@@ -41,9 +41,9 @@ start.
   component manager.
 - **Ports are checked.** An input other than a `kv-watch` of every `ENTITY_STATES` key with no history, or a
   `store-read`, is refused naming the port, and one such watch is required. Any declared output is refused: the
-  component writes `EMBEDDING_INDEX` and `EMBEDDING_DEDUP` itself. A `ports` block that is present is used as
-  written; SemStreams filled in an empty input list with the entity watch, this does not. *Do:* leave `ports` out to
-  take the defaults, or declare the watch yourself.
+  component declares its `EMBEDDING_INDEX` and `EMBEDDING_DEDUP` writes itself. A `ports` block that is present is
+  used as written; SemStreams filled in an empty input list with the entity watch, this does not. *Do:* leave `ports`
+  out to take the defaults, or declare the watch yourself.
 
 ## Changes that do not stop boot (silent)
 

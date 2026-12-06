@@ -10,6 +10,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/graph/kvcatalog"
@@ -48,11 +49,24 @@ type indexWork struct {
 	revision uint64
 }
 
+// ownedOutputs declares, as kv-write outputs, every catalog bucket graph-index alone writes:
+// the six openIndexBuckets acquires. DeclarePorts and OutputPorts report them whatever the
+// configuration says, so the composition check sees every writer; a bucket acquired below
+// is added here.
+func ownedOutputs() []component.PortDefinition {
+	return []component.PortDefinition{
+		{Name: "outgoing_index", Config: component.KVWritePort{Bucket: graph.BucketOutgoingIndex}},
+		{Name: "incoming_index", Config: component.KVWritePort{Bucket: graph.BucketIncomingIndex}},
+		{Name: "alias_index", Config: component.KVWritePort{Bucket: graph.BucketAliasIndex}},
+		{Name: "predicate_index", Config: component.KVWritePort{Bucket: graph.BucketPredicateIndex}},
+		{Name: "name_index", Config: component.KVWritePort{Bucket: graph.BucketNameIndex}},
+		{Name: "graph_index_records", Config: component.KVWritePort{Bucket: graph.BucketGraphIndexRecords}},
+	}
+}
+
 // openIndexBuckets acquires the five index buckets graph-index owns and its record
 // bucket, as their owner, and the read handle on ENTITY_STATES the lanes read current state
-// from, and reads the generation of ENTITY_STATES and of each index bucket. Config.Validate
-// has already refused any output that is not one of the four declared index buckets;
-// NAME_INDEX and GRAPH_INDEX_RECORDS are internal and not declared outputs.
+// from, and reads the generation of ENTITY_STATES and of each index bucket.
 func (c *Component) openIndexBuckets(ctx context.Context) error {
 	buckets := []struct {
 		name  string

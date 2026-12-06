@@ -49,7 +49,7 @@ typical component in the tree:
 | Reference | Shape | Read it for |
 | --- | --- | --- |
 | `processor/graph-lexical` | A follower with query verbs: keeps a derived index of every entity through `graph/follower` and answers its own verbs | Following `ENTITY_STATES`, readiness, serving a verb from `graph.QueryVerbs()` |
-| `processor/graph-clustering` | A follower that writes its own catalog bucket | Owning a `graph/kvcatalog` bucket beside a follower |
+| `processor/graph-clustering` | A follower that writes its own catalog bucket | Owning a `graph/kvcatalog` bucket beside a follower, declared as a `kv-write` output in code (`ownedOutputs`) |
 | `processor/graph-query` | A responder that keeps no store of its own and forwards to the components behind it | Classified request and reply, refusals passed on as they arrived |
 
 Every component in the tree has the same parts. Check each one off:
@@ -60,6 +60,9 @@ Every component in the tree has the same parts. Check each one off:
 - [ ] A factory that decodes the configuration with unknown fields refused, naming the key, and does no I/O.
 - [ ] An exported `DeclarePorts`, given as the registration's `Ports`, that derives the ports from the same raw
       configuration; the ports the component reports equal the ones it declares.
+- [ ] Every catalog bucket the component alone writes declared as a `KVWritePort` output from `DeclarePorts` and
+      `OutputPorts`, whatever the configuration says, and a configuration listing `ports.outputs` refused; never
+      `GRAPH_STATUS` or `RULE_STATE` ("Ports" below).
 - [ ] A `component.Lifecycle` field, through which the component answers `Initialize`, `Start`, `Stop`, `Health` and
       `DataFlow` ("Lifecycle: the part every component shares" below).
 - [ ] An exported `Register(*component.Registry) error`, and a `RegisterPayloads` in the package of any payload type it
@@ -198,6 +201,13 @@ component.NetworkPort{Protocol: "udp", Host: "0.0.0.0", Port: 14550}
 
 The other port types are `NATSRequestPort` (request and reply), `KVReadPort`, `HTTPClientPort`, `FilePort`,
 `TimerPort`, `StoreReadPort` and `StoreProvidePort`, each in a `port_*.go` file.
+
+A component that writes a bucket of the framework KV catalog (`graph/kvcatalog`) declares each bucket it alone writes
+as a `KVWritePort` output in code, from its port declarer and its `OutputPorts`, whatever its configuration says, and
+refuses a configuration that lists `ports.outputs`. The composition check refuses a bucket that two components declare
+they write, two instances of one component included, so a declaration is what lets it see a second writer.
+`GRAPH_STATUS` and `RULE_STATE` are not declared: several components write each by design. graph-ingest, graph-index,
+graph-clustering and graph-embedding follow this rule (`component-registration` spec).
 
 ## Registry
 

@@ -25,7 +25,8 @@ written, never merged with the defaults (ruling K, #91 comment 6062681355, appli
 #### Scenario: No ports key
 
 - **WHEN** graph-index is constructed from a configuration with no `ports` key
-- **THEN** construction succeeds with the `entity_watch` input and the four index outputs
+- **THEN** construction succeeds with the `entity_watch` input and a `kv-write` output on each of the six buckets
+  graph-index alone writes
 - **AND** the test that verifies this is `TestConfigWithoutPortsTakesDefaultPorts`
 
 #### Scenario: A ports block with an empty inputs list

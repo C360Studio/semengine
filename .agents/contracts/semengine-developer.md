@@ -337,8 +337,10 @@ to register every OpenAPI `SchemaRef` type is the first bullet below.
 
 - Only graph-ingest writes domain entities to `ENTITY_STATES`. Other code emits a `graph.Graphable` payload, writes
   through the mutation protocol, or uses a bucket it owns, declared in `graph/kvcatalog` when the framework
-  guarantees its ownership or retention. Framework code that writes under a reserved source (`pkg/lifecycle`, the
-  rule processor, the projection client) uses the mutation protocol, because the stream lane refuses those sources;
+  guarantees its ownership or retention; a component declares each catalog bucket it alone writes as a `kv-write`
+  output from `DeclarePorts` ([`component/README.md`](../../component/README.md), "Ports"). Framework code that
+  writes under a reserved source (`pkg/lifecycle`, the rule processor, the projection client) uses the mutation
+  protocol, because the stream lane refuses those sources;
   code outside the repository calls it through `pkg/projection.MutationClient`
   ([entity-or-bucket](../skills/entity-or-bucket/SKILL.md), "How to write an entity").
 - A single-valued fact, such as a lifecycle phase, replaces the old triple; it never appends a competing value

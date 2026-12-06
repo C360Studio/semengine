@@ -90,7 +90,8 @@ replaces the old triple and never appends a competing one. To read the result ba
 - [ ] Is the ground about the fact, or about a subject that also has facts in the graph?
 - [ ] Does anything need to react to it? Then how does it reach that reader: as a triple, or as a published message?
 - [ ] Does the framework guarantee its ownership or retention? Then it gets a descriptor in `graph/kvcatalog`, naming
-      its owner, write policy and retention.
+      its owner, write policy and retention, and the owning component declares it as a `kv-write` output from
+      `DeclarePorts` (`component/README.md`, "Ports").
 - [ ] Is the ground not obvious? Write the ADR.
 
 ## See also

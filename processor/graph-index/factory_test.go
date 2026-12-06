@@ -52,7 +52,7 @@ func TestRegisterAddsGraphIndex(t *testing.T) {
 }
 
 // TestComponentPortsAreTheConfiguredPorts: the component reports one kv-watch input on
-// ENTITY_STATES and the four index outputs, before Initialize, and a caller cannot change
+// ENTITY_STATES and a kv-write output on each bucket it alone writes, before Initialize, and a caller cannot change
 // them through the returned slice.
 func TestComponentPortsAreTheConfiguredPorts(t *testing.T) {
 	c, err := createFromJSON(t, `{}`)
@@ -75,7 +75,7 @@ func TestComponentPortsAreTheConfiguredPorts(t *testing.T) {
 			buckets[write.Bucket] = true
 		}
 	}
-	for _, bucket := range []string{graph.BucketOutgoingIndex, graph.BucketIncomingIndex, graph.BucketAliasIndex, graph.BucketPredicateIndex} {
+	for _, bucket := range ownedBuckets {
 		if !buckets[bucket] {
 			t.Errorf("no kv-write output on %s", bucket)
 		}

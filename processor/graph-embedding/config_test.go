@@ -354,8 +354,8 @@ func TestStoreReadInputAdmitsStoreRegistry(t *testing.T) {
 
 // FuzzResolveConfig: the factory and DeclarePorts take operator bytes. Whatever they are,
 // resolving them does not panic, and whatever is accepted reads only what graph-embedding
-// reads: at least one worker, a text cap from 1 to the
-// ceiling, a non-empty suffix list, no configured outputs and the two declared bucket writes, and inputs that are full ENTITY_STATES
+// reads: at least one worker, a text cap from 1 to the ceiling, a non-empty suffix list, no
+// configured outputs and the two declared bucket writes, and inputs that are full ENTITY_STATES
 // watches (at least one) or store reads. The registered factory and DeclarePorts agree on
 // every input. The seeds cover each class: empty, the defaults, each kept key, each
 // refusal (an unknown key, trailing data, the removed embedder_type, a negative or oversized value, an output,

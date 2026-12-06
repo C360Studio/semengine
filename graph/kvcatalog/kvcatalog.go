@@ -84,7 +84,9 @@ var catalog = func() []natsclient.BucketSpec {
 	// naming both values.
 	entityStates.History = 1
 
-	graphStatus := owned(graph.BucketGraphStatus, "graph-index/graph-embedding/graph-ingest/rule (readiness producers)",
+	// Several components write GRAPH_STATUS by design, so none declares it as an output.
+	graphStatus := owned(graph.BucketGraphStatus,
+		"graph-ingest/graph-index/graph-embedding/graph-clustering/graph-lexical/rule (readiness producers)",
 		"ADR-083 readiness envelopes, one key per producer (operational component status, not graph data)",
 		natsclient.ClassOperational)
 	// Readiness replay depth: enough replay for a late-binding consumer to see
@@ -164,8 +166,8 @@ var catalog = func() []natsclient.BucketSpec {
 			"graph-ingest redelivery guard: (entityID/streamName) -> stream generation and last-applied sequence (SemStreams ADR-072)",
 			natsclient.ClassOperational),
 
-		// graph-index's four config-declared output indexes, the name lookup internal, and its
-		// record of the rows it wrote for each entity.
+		// graph-index's four relationship and lookup indexes, its name lookup, and its record of
+		// the rows it wrote for each entity; graph-index declares each as an output itself.
 		derived(graph.BucketOutgoingIndex, "graph-index", "Graph index bucket: outgoing relationships"),
 		derived(graph.BucketIncomingIndex, "graph-index", "Graph index bucket: incoming relationships"),
 		derived(graph.BucketAliasIndex, "graph-index", "Graph index bucket: alias lookup"),
@@ -195,7 +197,8 @@ var catalog = func() []natsclient.BucketSpec {
 
 		// The rule processor's state: one record per rule pack, rule and key. Owner-only, so no
 		// rule's update_kv can rewrite a cap or a cooldown; no lifecycle, so a restart keeps
-		// every record. A record is read and saved whole, so one version is kept.
+		// every record. A record is read and saved whole, so one version is kept. Every rule
+		// processor writes it by design, so none declares it as an output.
 		owned(graph.BucketRuleState, "rule processor",
 			"Rule state: each rule's match and firing state per rule pack, rule and key",
 			natsclient.ClassOperational),

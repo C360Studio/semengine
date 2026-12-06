@@ -102,12 +102,6 @@ Where applying late differs from applying in order, the difference is declared, 
           "name": "entity_stream",
           "config": {"kind": "jetstream", "stream_name": "ENTITY", "subjects": ["entity.>"]}
         }
-      ],
-      "outputs": [
-        {
-          "name": "entity_states",
-          "config": {"kind": "kv-write", "bucket": "ENTITY_STATES"}
-        }
       ]
     },
     "enable_hierarchy": true
@@ -119,7 +113,7 @@ Where applying late differs from applying in order, the difference is declared, 
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ports` | object | the default ports | Input and output ports. Without the key, the component takes the default ports: `entity_stream` (JetStream `ENTITY`, `entity.>`), `mutations` (the request port below) and `entity_states`. A `ports` block that is present is the whole port set, used as written and never merged with the defaults. Exactly one input must be the required `nats-request` port on `graph.mutation.>` with the `semengine.graph.mutation` v1 interface; any other input with that interface type, or with a NATS subject starting with `graph.mutation.` (a `nats` or `jetstream` port included), is refused. At least one output is required. Every output must be a `kv-write` port on `ENTITY_STATES`, the only place graph-ingest writes; any other output is refused when the component is built. |
+| `ports` | object | the default inputs | Input ports only. Without the key, the component takes the default inputs: `entity_stream` (JetStream `ENTITY`, `entity.>`) and `mutations` (the request port below). A `ports` block that is present is the whole input set, used as written and never merged with the defaults. Exactly one input must be the required `nats-request` port on `graph.mutation.>` with the `semengine.graph.mutation` v1 interface; any other input with that interface type, or with a NATS subject starting with `graph.mutation.` (a `nats` or `jetstream` port included), is refused. A block that lists `outputs` is refused when the component is built, saying to remove them: graph-ingest declares the buckets it writes itself (Outputs below). Configurations once had to list `entity_states` there, so no spelling of a `ports` block boots on both this version and earlier ones; a configuration with no `ports` key takes the defaults on both. |
 | `enable_hierarchy` | bool | `false` | Create hierarchy container entities and edges (below). |
 | `ingest_lanes` | int | `8` | Number of ingest lanes. Messages for one entity ID always use the same lane, so they apply in arrival order; different entities apply in parallel. `1` is fully serial. `0` counts as unset and takes the default of `8`; a negative value is clamped to `1`. |
 
@@ -143,6 +137,10 @@ graph-ingest is never built without one, and no write path checks for a missing 
 | Name | Kind | Bucket | Description |
 | --- | --- | --- | --- |
 | `entity_states` | kv-write | `ENTITY_STATES` | Entity state storage |
+| `graph_ingest_applied_seq` | kv-write | `GRAPH_INGEST_APPLIED_SEQ` | The redelivery guard: each entity's last applied sequence per input stream |
+
+graph-ingest declares these outputs itself, one for each bucket it alone writes, whatever the configuration says, so the
+composition check refuses a second writer of either, a second graph-ingest included.
 
 ## Request/reply verbs
 

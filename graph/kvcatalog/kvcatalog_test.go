@@ -197,7 +197,7 @@ func TestCheckGenericWrite(t *testing.T) {
 		{"COMMUNITY_SUMMARIES", "graph-clustering", graphRemedy},
 		// A forged readiness envelope or storage report row would mislead
 		// every reader of the operational plane.
-		{"GRAPH_STATUS", "readiness producers", "its writes belong to graph-index/graph-embedding/graph-ingest/rule"},
+		{"GRAPH_STATUS", "readiness producers", "its writes belong to graph-ingest/graph-index/graph-embedding/graph-clustering/graph-lexical/rule"},
 		{"STORAGE_REPORT", "storage inventory collector", "its writes belong to storage inventory collector"},
 		// A rule that rewrote this bucket could reset its own cap or cooldown.
 		{"RULE_STATE", "rule processor", "its writes belong to rule processor"},

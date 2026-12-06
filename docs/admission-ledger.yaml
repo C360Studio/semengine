@@ -2580,7 +2580,11 @@
     (one-mutation-port-check, #323); (9) graph.ingest.query.prefix replies name total, always present, the
     length of the key listing before the cursor and any limit, on the prefix and pattern paths and the
     exact-ID fallback, counted in the byte fit, as listed, not a snapshot (TestPrefixPageNamesItsTotal;
-    setup-04a-04-graph-roots-graph-query-reads)
+    setup-04a-04-graph-roots-graph-query-reads);
+    (10) DeclarePorts and OutputPorts report a kv-write output on ENTITY_STATES and on GRAPH_INGEST_APPLIED_SEQ, the
+    buckets it alone writes, whatever the configuration says, and a configuration that lists ports.outputs is
+    refused naming the remedy, where the pin required the ENTITY_STATES output in configuration (spec
+    component-registration; feat-875-declare-catalog-buckets, #875)
   dependencies_and_side_effects: >-
     component, graph, graph/inference, graph/kvcatalog, graph/readiness, internal/cache,
     internal/damage, internal/dispatch, internal/graphmutation, message, metric, natsclient,
@@ -2600,6 +2604,8 @@
     Removed: lastSyncedRFC3339, MergeEntity, TEST_DISPUTE.md, and agentic
     indexing_profile_registry_test.go; README updated to match
   proving_tests: >-
+    processor/graph-ingest/config_defaults_test.go (TestDeclarePortsOwnedBuckets), config_strict_test.go
+    (TestConfigRefusesOutputs), composition/owned_buckets_test.go (TestOwnedBucketWriters),
     processor/graph-ingest/lifecycle_owner_test.go
     (TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop, proving the lifecycle-suite
     exception "Failed start whose own cleanup fails", design D7.3), lifecycle_integration_test.go
@@ -3644,7 +3650,11 @@
     the revision read and carrying the generations of ENTITY_STATES and the index buckets: an apply whose plan equals
     the clean record writes nothing, a change diffs against the record, and owner listing runs only with no usable
     record or one too large for the server's payload limit less 1,024 bytes; lastProjections and
-    computeIndexProjection are removed (fix-765-warm-reindex, PR #774; ADR-077 as amended)
+    computeIndexProjection are removed (fix-765-warm-reindex, PR #774; ADR-077 as amended);
+    (13) DeclarePorts and OutputPorts report a kv-write output on each of the six buckets it alone writes (the five
+    index buckets and GRAPH_INDEX_RECORDS) whatever the configuration says, and a configuration that lists
+    ports.outputs is refused naming the remedy, where the pin required the four relationship and lookup indexes as
+    configured outputs (spec component-registration; feat-875-declare-catalog-buckets, #875)
   dependencies_and_side_effects: >-
     component, graph, graph/follower, graph/kvcatalog, graph/readiness, internal/dispatch, metric, natsclient,
     pkg/errs, pkg/types, vocabulary (in-set); nats.go/jetstream, prometheus/client_golang; KV reads and writes on the
@@ -3674,8 +3684,9 @@
     the unreadable key before the coalescer, so no write of it is in a batch
   proving_tests: >-
     processor/graph-index/config_test.go (TestUnknownConfigKeyIsRefused, TestConfigWorkersZeroMeansOneLane,
-    TestConfigWithoutPortsTakesDefaultPorts, TestConfigPresentPortsUsedAsWritten,
-    TestConfigRefusesInputsTheFollowerDoesNotRead), factory_test.go, metrics_test.go, lifecycle_test.go,
+    TestConfigWithoutPortsTakesDefaultPorts, TestConfigPresentPortsUsedAsWritten, TestDeclarePortsOwnedBuckets,
+    TestConfigRefusesOutputs, TestConfigRefusesInputsTheFollowerDoesNotRead), factory_test.go, metrics_test.go,
+    lifecycle_test.go,
     query_test.go, index_integration_test.go (TestIndexReplacementThroughEveryIndex,
     TestFailedWriteWithholdsReadinessAndRepairClearsIt, TestDamagedEntityLeftOutAndNamed (damaged_integration_test.go),
     TestRepairedEntityReturns (damaged_integration_test.go), TestKVUnsafeAliasIsIndexed), lifecycle_integration_test.go (TestGraphIndexLifecycleSuite,
@@ -4766,7 +4777,10 @@
     (14) it serves search and similar on their graph.QueryVerbs subjects from Start until Stop, in a QueryResponse
     with indexed_revision 0, decoding requests strictly, refusing a limit outside 0 to 100 and a min_revision above 0
     (invalid_request), dropping score-0 hits, filtering by scope before ranking, and withholding on the follower's
-    QueryReady narrowed by follower.Config.Withhold to hop 1's failures (spec graph-embedding; ADR-071)
+    QueryReady narrowed by follower.Config.Withhold to hop 1's failures (spec graph-embedding; ADR-071);
+    (15) DeclarePorts and OutputPorts report a kv-write output on EMBEDDING_INDEX and on EMBEDDING_DEDUP, the buckets
+    it alone writes, whatever the configuration says; a configured output is still refused, naming the remedy (spec
+    component-registration; feat-875-declare-catalog-buckets, #875)
   dependencies_and_side_effects: >-
     component, graph, graph/embedding, graph/entitytext, graph/follower, graph/kvcatalog, graph/readiness,
     internal/cache, natsclient, metric, pkg/errs, storage/storeregistry (in-set); nats.go/jetstream; the follower's
@@ -4790,8 +4804,8 @@
   proving_tests: >-
     processor/graph-embedding/config_test.go (TestConfigRefusesUnknownKey, TestConfigWorkers, TestConfigMaxTextLen, TestConfigTextSuffixes, TestConfigStartupWait,
     TestConfigCoalesceMs, TestConfigWithoutPortsTakesDefaultPorts, TestConfigPresentPortsUsedAsWritten,
-    TestConfigRefusesOutputs, TestConfigRefusesInputsTheFollowerDoesNotRead, TestStoreReadInputAdmitsStoreRegistry,
-    FuzzResolveConfig), factory_test.go (TestCreateGraphEmbeddingRequiresNATSClient, TestRegisterAddsGraphEmbedding),
+    TestConfigRefusesOutputs, TestDeclarePortsOwnedBuckets, TestConfigRefusesInputsTheFollowerDoesNotRead,
+    TestStoreReadInputAdmitsStoreRegistry, FuzzResolveConfig), factory_test.go (TestCreateGraphEmbeddingRequiresNATSClient, TestRegisterAddsGraphEmbedding),
     embedder_test.go (TestRegisterWithoutEmbedderRefuses),
     failed_test.go (TestFailedMapHistoryMatchesModel), the integration-tagged files (TestReadinessWaitsForHopTwo,
     TestRestartCompletesGeneratedRevision, TestCoalescedRevisionsComplete, TestRecreatedRevisionWaitsForWorker,
@@ -5053,7 +5067,10 @@
     publication_failed, a persistent publication failure is stuck in Health and counts on
     semengine_graph_clustering_publication_failures_total, and Withhold is 0 (D2; ADR-109 D2); (8) Stop joins the
     follower's Run and the ticker; (9) the package imports no model package (contract guard) and the tree reaches no
-    LLM plumbing (TestTreeImportsNoProviderPlumbing, #32's exit condition)
+    LLM plumbing (TestTreeImportsNoProviderPlumbing, #32's exit condition); (10)
+    DeclarePorts and OutputPorts report a kv-write output on COMMUNITY_INDEX, the one bucket it alone writes, whatever
+    the configuration says; a configured output is still refused, naming the remedy; COMMUNITY_SUMMARIES is not
+    declared, since nothing writes it (spec component-registration; feat-875-declare-catalog-buckets, #875)
   dependencies_and_side_effects: >-
     component, graph, graph/clustering, graph/entitytext, graph/follower, graph/kvcatalog, graph/readiness, metric,
     natsclient, pkg/errs (in-set); nats.go/jetstream; the follower's watch on ENTITY_STATES, writes and removals on
@@ -5074,7 +5091,8 @@
     indexing-profile check (ADR-054 not ported), and the pin's Prometheus globals
   proving_tests: >-
     processor/graph-clustering/config_test.go (TestConfigRefusesRemovedKeys, TestConfigRefusesDataAfterTheObject,
-    TestConfigRefusesOutputPorts, TestConfigWithoutPortsTakesDefaultPorts, TestConfigRefusesInputsTheFollowerDoesNotRead,
+    TestConfigRefusesOutputs, TestConfigWithoutPortsTakesDefaultPorts, TestDeclarePortsOwnedBuckets,
+    TestConfigRefusesInputsTheFollowerDoesNotRead,
     TestConfigStartupWait, TestConfigDetectionInterval, TestConfigTextSuffixes, FuzzResolveConfig), factory_test.go
     (TestCreateGraphClusteringRequiresNATSClient, TestRegisterAddsGraphClustering), lifecycle_test.go
     (TestLifecycleBeforeStart), the integration-tagged files (TestRefusedValueReportedNotWithheld, TestStopLeavesNothing,

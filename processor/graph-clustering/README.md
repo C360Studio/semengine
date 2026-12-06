@@ -77,7 +77,8 @@ The configuration is decoded strictly: a key not listed here is refused at const
 refused with a line saying what replaces them: `batch_size`, `enable_llm`, `enhancement_workers`,
 `min_community_size`, `max_iterations`, `entity_id_edges`, `semantic_edges`, `allow_ungated_reads`,
 `enable_anomaly_detection` and `anomaly_config`. The input must be exactly one `kv-watch` of every `ENTITY_STATES` key
-with no history. The component declares no outputs and refuses a configuration that does. Registering the factory
+with no history. A configuration that lists `ports.outputs` is refused, saying to remove the block: the component
+declares the bucket it writes itself (Ports below). Registering the factory
 asks boot for no model registry. `MIGRATION.md` lists what a SemStreams configuration changes.
 
 ## Ports
@@ -85,8 +86,11 @@ asks boot for no model registry. `MIGRATION.md` lists what a SemStreams configur
 | Direction | Name | Kind | Bucket |
 | --- | --- | --- | --- |
 | input | `entity_watch` | kv-watch | `ENTITY_STATES` |
+| output | `community_index` | kv-write | `COMMUNITY_INDEX` |
 
-The component writes `COMMUNITY_INDEX` itself and declares no output port for it.
+The component declares the output itself, for the one bucket it alone writes, whatever the configuration says, so the
+composition check refuses a second writer of `COMMUNITY_INDEX`, a second graph-clustering included.
+`COMMUNITY_SUMMARIES`, which the catalog also assigns to graph-clustering, is not declared: nothing writes it.
 
 ## When records are published
 

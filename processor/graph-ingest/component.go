@@ -249,8 +249,9 @@ func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, []compo
 		}
 		inputs = append(inputs, port)
 	}
-	outputs := make([]component.Port, 0, len(config.Ports.Outputs))
-	for _, definition := range config.Ports.Outputs {
+	owned := ownedOutputs()
+	outputs := make([]component.Port, 0, len(owned))
+	for _, definition := range owned {
 		port, err := definition.Resolve(component.DirectionOutput)
 		if err != nil {
 			return Config{}, nil, nil, errs.WrapInvalid(err, "CreateGraphIngest", "factory", "resolve output port")
@@ -604,6 +605,17 @@ func (c *Component) clearLifecycleHandles() {
 	c.mu.Unlock()
 	c.statusPublisher = nil
 	c.clearBoundConsumers()
+}
+
+// ownedOutputs declares, as kv-write outputs, every catalog bucket graph-ingest alone writes:
+// the two initStorage acquires. DeclarePorts and OutputPorts report them whatever the
+// configuration says, so the composition check sees every writer; a bucket acquired there is
+// added here.
+func ownedOutputs() []component.PortDefinition {
+	return []component.PortDefinition{
+		{Name: "entity_states", Config: component.KVWritePort{Bucket: graph.BucketEntityStates}},
+		{Name: "graph_ingest_applied_seq", Config: component.KVWritePort{Bucket: graph.BucketGraphIngestAppliedSeq}},
+	}
 }
 
 // initStorage initializes KV buckets and query caches. Every bucket this

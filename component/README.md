@@ -250,6 +250,13 @@ component.NetworkPort{Protocol: "udp", Host: "0.0.0.0", Port: 14550}
 The other port types are `NATSRequestPort` (request and reply), `KVReadPort`, `HTTPClientPort`, `FilePort`,
 `TimerPort`, `StoreReadPort` and `StoreProvidePort`, each in a `port_*.go` file.
 
+A component that writes a bucket of the framework KV catalog (`graph/kvcatalog`) declares each bucket it alone writes
+as a `KVWritePort` output in code, from its port declarer and its `OutputPorts`, whatever its configuration says, and
+refuses a configuration that lists `ports.outputs`. The composition check refuses a bucket that two components declare
+they write, two instances of one component included, so a declaration is what lets it see a second writer.
+`GRAPH_STATUS` and `RULE_STATE` are not declared: several components write each by design. graph-ingest, graph-index,
+graph-clustering and graph-embedding follow this rule (`component-registration` spec).
+
 ## Registry
 
 - `NewRegistry()` returns an empty registry.

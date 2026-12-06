@@ -42,7 +42,7 @@ one entity in order (`internal/dispatch`).
 | `PREDICATE_INDEX` | `predicate.entity` (a 3-part predicate, a 6-part entity ID) | none | which entities carry a predicate |
 | `NAME_INDEX` | `hash(name).entity.hex(predicate)` | the name as written and its label priority | which entities carry a name |
 
-`NAME_INDEX` is graph-index's own and is not a configurable output; the other four are the configured outputs. A
+graph-index declares each of these buckets, and `GRAPH_INDEX_RECORDS` below, as an output itself (see Ports). A
 membership key encodes who owns it, so an update replaces exactly the rows its entity owns: the layouts are
 ADR-077 and ADR-078 (the alias layout is ADR-114). An alias is trimmed and case-folded before it is hashed, as a
 name is, so `SN-1` and ` sn-1 ` are one alias. Any non-empty string is indexed, including one that is not a valid NATS
@@ -54,8 +54,8 @@ graph-index starts; a predicate registered after that is not indexed until the n
 `GRAPH_INDEX_RECORDS` holds one entry per entity, under its ID: the *record* of the index rows graph-index wrote for it.
 It names each row by its bucket, its key and the SHA-256 of its value, and it carries the creation time of
 `ENTITY_STATES` and of each index bucket at the start that wrote it (its *generations*) and a format name. Only the
-entity's lane writes it, and only graph-index reads it; no query reads it. It is internal, like `NAME_INDEX`, and is not
-a configurable output.
+entity's lane writes it, and only graph-index reads it; no query reads it. graph-index declares it as an output, like the
+index buckets.
 
 A record is *clean* when it names exactly the rows the last completed apply wrote, and *pending* while an apply is
 writing: before its first row write an apply puts a pending record naming every row the entity may own (what the
@@ -181,12 +181,6 @@ answer, logged, counted in `query_rows_skipped_total` under `alias`, and counted
     "ports": {
       "inputs": [
         {"name": "entity_watch", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}
-      ],
-      "outputs": [
-        {"name": "outgoing_index", "config": {"kind": "kv-write", "bucket": "OUTGOING_INDEX"}},
-        {"name": "incoming_index", "config": {"kind": "kv-write", "bucket": "INCOMING_INDEX"}},
-        {"name": "alias_index", "config": {"kind": "kv-write", "bucket": "ALIAS_INDEX"}},
-        {"name": "predicate_index", "config": {"kind": "kv-write", "bucket": "PREDICATE_INDEX"}}
       ]
     },
     "workers": 1,
@@ -197,7 +191,7 @@ answer, logged, counted in `query_rows_skipped_total` under `alias`, and counted
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ports` | object | the ports above | Inputs and outputs. A `ports` block that is present is used as written; one that is absent takes the defaults |
+| `ports` | object | the input above | Inputs only. A `ports` block that is present is used as written; one that is absent takes the default |
 | `workers` | int | 1 | Index lanes, 1 to 16. `0` means the default, one lane |
 | `coalesce_ms` | int | 0 | Window in milliseconds for merging updates to one entity; 0 applies each at once |
 | `startup_attempts` | int | 30 | Tries to find `ENTITY_STATES` at startup |
@@ -205,8 +199,11 @@ answer, logged, counted in `query_rows_skipped_total` under `alias`, and counted
 
 The configuration is decoded strictly: a key not listed here is refused at construction, naming it. This includes
 `batch_size`, which the SemStreams version accepted and nothing read; a configuration that still sets it fails at boot
-until the line is deleted. The one input must be a `kv-watch` of every `ENTITY_STATES` key with no history, and the
-four outputs must be exactly the four index buckets above; an input or output that is anything else is refused.
+until the line is deleted. The one input must be a `kv-watch` of every `ENTITY_STATES` key with no history; any other
+input is refused. A configuration that lists `ports.outputs` is refused, saying to remove the block: graph-index
+declares the buckets it writes itself. Configurations once had to list its four index buckets there, so no spelling of
+a `ports` block boots on both this version and earlier ones; a configuration with no `ports` block takes the defaults
+on both.
 
 ## Ports
 
@@ -217,6 +214,12 @@ four outputs must be exactly the four index buckets above; an input or output th
 | output | `incoming_index` | kv-write | `INCOMING_INDEX` |
 | output | `alias_index` | kv-write | `ALIAS_INDEX` |
 | output | `predicate_index` | kv-write | `PREDICATE_INDEX` |
+| output | `name_index` | kv-write | `NAME_INDEX` |
+| output | `graph_index_records` | kv-write | `GRAPH_INDEX_RECORDS` |
+
+graph-index declares these outputs itself, one for each bucket it alone writes, whatever the configuration says, so the
+composition check refuses a second writer of any of them, a second graph-index included. No component declares that it
+watches these buckets, so each output is reported as an unwatched index, a warning that does not stop boot.
 
 ## Health and readiness
 

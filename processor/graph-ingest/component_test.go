@@ -351,9 +351,6 @@ func TestConfig_Validate_ValidConfig(t *testing.T) {
 						{Name: "mutations", Config: component.NATSRequestPort{Subject: graphmutation.SubjectFamily,
 							Interface: &component.InterfaceContract{Type: graphmutation.InterfaceType, Version: graphmutation.InterfaceVersion}}, Required: true},
 					},
-					Outputs: []component.PortDefinition{
-						{Name: "entity_states", Config: component.KVWritePort{Bucket: "ENTITY_STATES"}},
-					},
 				},
 			},
 		},
@@ -365,9 +362,6 @@ func TestConfig_Validate_ValidConfig(t *testing.T) {
 						{Name: "entity_stream", Config: component.JetStreamPort{StreamName: "ENTITY", Subjects: []string{"entity.>"}}},
 						{Name: "mutations", Config: component.NATSRequestPort{Subject: graphmutation.SubjectFamily,
 							Interface: &component.InterfaceContract{Type: graphmutation.InterfaceType, Version: graphmutation.InterfaceVersion}}, Required: true},
-					},
-					Outputs: []component.PortDefinition{
-						{Name: "entity_states", Config: component.KVWritePort{Bucket: "ENTITY_STATES"}},
 					},
 				},
 				EnableHierarchy: true,
@@ -401,21 +395,6 @@ func TestConfig_Validate_MissingPorts(t *testing.T) {
 			config: Config{
 				Ports: &component.PortConfig{
 					Inputs: []component.PortDefinition{},
-					Outputs: []component.PortDefinition{
-						{Name: "entity_states", Config: component.KVWritePort{Bucket: "ENTITY_STATES"}},
-					},
-				},
-			},
-			wantErr: true,
-		},
-		{
-			name: "empty outputs",
-			config: Config{
-				Ports: &component.PortConfig{
-					Inputs: []component.PortDefinition{
-						{Name: "entity_stream", Config: component.JetStreamPort{StreamName: "ENTITY", Subjects: []string{"entity.>"}}},
-					},
-					Outputs: []component.PortDefinition{},
 				},
 			},
 			wantErr: true,
@@ -423,8 +402,7 @@ func TestConfig_Validate_MissingPorts(t *testing.T) {
 		{
 			name: "missing canonical mutation provider",
 			config: Config{Ports: &component.PortConfig{
-				Inputs:  []component.PortDefinition{{Name: "entity_stream", Config: component.JetStreamPort{StreamName: "ENTITY", Subjects: []string{"entity.>"}}}},
-				Outputs: []component.PortDefinition{{Name: "entity_states", Config: component.KVWritePort{Bucket: "ENTITY_STATES"}}},
+				Inputs: []component.PortDefinition{{Name: "entity_stream", Config: component.JetStreamPort{StreamName: "ENTITY", Subjects: []string{"entity.>"}}}},
 			}},
 			wantErr: true,
 		},
@@ -448,9 +426,6 @@ func TestConfig_ApplyDefaults(t *testing.T) {
 			Inputs: []component.PortDefinition{
 				{Name: "entity_stream", Config: component.JetStreamPort{StreamName: "ENTITY", Subjects: []string{"entity.>"}}},
 			},
-			Outputs: []component.PortDefinition{
-				{Name: "entity_states", Config: component.KVWritePort{Bucket: "ENTITY_STATES"}},
-			},
 		},
 	}
 
@@ -470,7 +445,7 @@ func TestDefaultConfig_ReturnsValidConfig(t *testing.T) {
 	// Verify expected defaults
 	assert.NotNil(t, config.Ports)
 	assert.NotEmpty(t, config.Ports.Inputs)
-	assert.NotEmpty(t, config.Ports.Outputs)
+	assert.Empty(t, config.Ports.Outputs)
 	assert.False(t, config.EnableHierarchy)
 	entityStream, ok := config.Ports.Inputs[0].Config.(component.JetStreamPort)
 	require.True(t, ok)
@@ -564,20 +539,14 @@ func TestComponent_OutputPorts_ReturnsKVBucket(t *testing.T) {
 
 	require.NotEmpty(t, ports, "should have at least one output port")
 
-	// Verify KV output port exists
-	hasKVOutput := false
-
+	buckets := make([]string, 0, len(ports))
 	for _, port := range ports {
-		assert.NotEmpty(t, port.Name)
 		assert.Equal(t, component.DirectionOutput, port.Direction)
-
 		if kvPort, ok := port.Config.(component.KVWritePort); ok {
-			hasKVOutput = true
-			assert.Equal(t, "ENTITY_STATES", kvPort.Bucket)
+			buckets = append(buckets, kvPort.Bucket)
 		}
 	}
-
-	assert.True(t, hasKVOutput, "should have KV output port for ENTITY_STATES")
+	assert.Equal(t, ownedBuckets, buckets, "outputs are the kv-writes on the buckets graph-ingest alone writes")
 }
 
 func TestComponent_ConfigSchema_ReturnsValidSchema(t *testing.T) {

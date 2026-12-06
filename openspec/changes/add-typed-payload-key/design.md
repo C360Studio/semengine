@@ -26,7 +26,10 @@ Issue #837, owner ruling 2026-12-02 (option A). Base `2a64f65b`. Paths are `proc
   and `message/README.md:70`. `processor/rule` already imports `graph` and `message` (`go list -f '{{.Imports}}'`).
 - **Consumer.** SemBoids publishes `lingered` as generic JSON keyed by the boid's entity ID
   (`semboids/internal/sim/component.go:688-696` at `1fbc86a`, read-only). Its zone and boid payloads implement
-  `graph.Graphable` (`internal/zone/payload.go:25`, `internal/boidgraph/payload.go:48`). No other consumer is named.
+  `graph.Graphable` (`internal/zone/payload.go:25`, `internal/boidgraph/payload.go:48`). At the pin, the agentic
+  entities are both rule-readable and `EntityID()` payloads (`agentic/rule_fields.go:553-630`, e.g.
+  `LoopExecutionEntity`, `agentic/loop_execution_entity.go:87`): the population an `EntityID()` contract would key, and
+  likely `RuleKeyed` adopters. In this tree only generic JSON is rule-readable (`git grep 'RuleFields() map'`).
 - **Overlap.** `gh pr list --state open`: none.
 
 ## Goals / Non-Goals
@@ -37,16 +40,21 @@ rules (still refused, `rule-core-09` D2); any change to generic JSON keying, the
 
 ## Decisions
 
-**D1. Which payloads are keyed.** (c, recommended) a new one-method interface `message.RuleKeyed` with
-`RuleEntityID() string`, beside `RuleReadable`. Only a payload whose author adds it is keyed. Cost: one interface, one
-type assertion, about ten production lines; a payload that is also `Graphable` spells its entity twice, usually
-`return p.EntityID()`. The two can differ on purpose: a zone event is about a boid, not the zone. Forecloses nothing:
-(b) can be added later without breaking anyone. (a) `graph.Graphable`: every graph payload is keyed, and a payload
-wanting only a key must invent `Triples()`, which graph-ingest writes as facts if the message reaches it. (b) a
-one-method `EntityID() string` contract: every `Graphable`, `Storable` and lifecycle participant read by a rule becomes
-keyed on upgrade, with no change of theirs. Its rules would then start holding cooldowns and stop each action after its
+**D1. Which payloads are keyed.** The ruling names two shapes, `graph.Graphable`'s `EntityID()` (the message-input
+design's option (c)) or a narrower one-method interface; this design weighs these. **(RuleKeyed, recommended)** a
+narrower one-method interface with a method of its own: `message.RuleKeyed`, `RuleEntityID() string`, beside
+`RuleReadable`, and not the `EntityID()` named on #837. Only a payload whose author adds it is keyed. Why its own
+method: an entity a message changes rule state for is not always the entity its facts describe (a zone event is about a
+boid, not the zone), and an existing `EntityID()` payload was never written to carry rule state. Cost: one interface,
+one type assertion, about ten production lines; a payload that is also `Graphable` spells its entity twice, usually
+`return p.EntityID()`. Forecloses nothing, but keying `EntityID()` payloads later would be the same silent change as
+(EntityID only) below and would need its own design. **(Graphable)** every graph payload is keyed, and a payload
+wanting only a key must invent `Triples()`, which graph-ingest writes as facts if the message reaches it
+(`processor/graph-ingest/ingest.go:182`). **(EntityID only)** a one-method `EntityID() string` contract: every
+`Graphable`, `Storable` and lifecycle participant a rule reads becomes keyed on upgrade with no change of theirs, the
+pin's agentic entities included (Context). Their rules would start holding cooldowns and stop each action after its
 third firing for one entity, forever unless `max_iterations` is 0: a silent change for a migrating SemStreams pack,
-whose pin never keyed them. (d) do nothing: issue option B, which the owner did not choose.
+whose pin keyed them by message ID. **(Nothing)** issue option B, which the owner did not choose.
 Adopter seam: a payload author must know two things: implement `RuleKeyed` (as well as `RuleReadable`), and that a
 keyed message is capped per entity, the same as generic JSON. Doing nothing leaves the message unkeyed, as today: each
 rule logs one Warn naming the payload type and, after this change, `message.RuleKeyed` as the remedy, and
@@ -61,13 +69,13 @@ lets one type carry keyed and unkeyed messages, but a forgotten field silently d
 once per rule. Forecloses: (a) can relax to (b) later; the reverse would start terminating messages that worked.
 
 **D3. Precedence.** A `*message.GenericJSONPayload` is keyed by its `entity_id` as today, checked first; it does not
-implement `RuleKeyed`. A typed payload's rule fields never key it, as today. No choice here; stated so the test pins it.
+implement `RuleKeyed`. A typed payload's rule fields never key it, as today. No choice here; stated so no reader has to ask.
 
 ## Invariants
 
 - One entity, one record: a generic message with `entity_id` E and a typed message whose `RuleEntityID()` is E are
-  evaluated over the same record `<pack>.<rule>.E` and run on E's lane (spec delta, "A typed and a generic message for
-  one entity share a record").
+  evaluated over the same record `<pack>.<rule>.E` (spec delta, "A typed and a generic message for one entity share a
+  record"), and so run on E's lane, which follows from the key (`delivery.go:278-283`).
 - A typed payload not implementing `RuleKeyed` is unkeyed, whatever its fields and other methods (spec delta, "A typed
   payload is keyed only through `RuleKeyed`").
 
@@ -76,7 +84,7 @@ Examples suffice, no generated checks: the key is one type switch with three out
 ## Risks / Trade-offs
 
 - Two spellings of an entity on a payload that is both `Graphable` and `RuleKeyed`. Accepted: they answer different
-  questions (which entity the facts describe; whose rule state the message changes), and D1 (b) stays open.
+  questions (which entity the facts describe; whose rule state the message changes).
 - A converted payload inherits the cap that never resets. Unchanged from generic JSON; the guides already say it.
 
 ## Migration Plan

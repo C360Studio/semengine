@@ -32,16 +32,18 @@ Warn's remedy names the new interface. The rule guides and `MIGRATION.md` say ho
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- A typed payload is keyed only when its author adds a method meant for rules. Payloads that already name an entity
-  for the graph keep behaving as today, so no existing rule over them suddenly stops after three firings of an action
-  for one entity (D1).
+- A typed payload is keyed only when its author adds a new method meant for rules, rather than through the existing
+  method that names a payload's graph entity, which the ruling on #837 also offered. A message can be about another
+  entity than the one its facts describe, and payloads that already name a graph entity keep behaving as today, so no
+  existing rule over them suddenly stops after three firings of an action for one entity (D1).
 - A typed payload that offers a rule key but returns an empty or malformed one is refused before any action runs, as a
   malformed generic `entity_id` is, rather than quietly evaluated with no record (D2).
 
 ## Impact
 
 `message` (one interface, its doc), `processor/rule` (`messageKey`, the unkeyed Warn, tests), the rule README, guides
-and `MIGRATION.md`, `message/README.md`, `docs/repository-map.md` and the admission ledger's `processor/rule` contract.
+and `MIGRATION.md`, `message/README.md`, `docs/repository-map.md` and the admission ledger's `message` and
+`processor/rule` contracts.
 About 30 production lines and 150 test lines. No stored-format change: a typed key is an entity ID, like a generic one.
 No `go.mod` change.
 

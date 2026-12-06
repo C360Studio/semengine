@@ -40,18 +40,18 @@ it is evaluated unkeyed.
 #### Scenario: An unkeyed message
 
 - **WHEN** a typed payload with no `entity_id` matches a rule twice
-- **THEN** `on_enter` runs twice, the rule-state bucket holds no record for it, the messages counter counts two
-  unkeyed messages, and one Warn names the rule and `message.RuleKeyed`
+- **THEN** `on_enter` runs twice, the rule-state bucket holds no record for it, and one Warn names the rule and
+  `message.RuleKeyed`
 - **AND** the test that verifies this is `TestUnkeyedStoresNothing`
 
 #### Scenario: An entity_id that is not an entity ID
 
 - **WHEN** a `GenericJSON` message's `entity_id` has three parts
-- **THEN** no action runs and the message is terminated with `reason="invalid"`
+- **THEN** no action runs and each rule's evaluation fails, classified invalid
 - **AND** the test that verifies this is `TestMessageKey`
 
 #### Scenario: A typed key that is not an entity ID
 
 - **WHEN** a typed message's `RuleEntityID()` is empty, and another's has three parts
-- **THEN** no action runs for either and each is terminated with `reason="invalid"`
+- **THEN** no action runs for either and each rule's evaluation fails, classified invalid
 - **AND** the test that verifies this is `TestMessageKey`

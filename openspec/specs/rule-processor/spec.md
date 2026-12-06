@@ -3,7 +3,9 @@
 ## Purpose
 The rule processor is the component that holds one rule pack: how it is registered and configured, which rules
 it accepts at construction, what it acquires at `Start` and releases at `Stop`, and the metrics and status it reports.
+
 ## Requirements
+
 ### Requirement: The rule processor is registered by one call
 
 `rule.Register(registry)` and `rule.RegisterWith(registry, rule.Extensions{Handlers, LifecycleManager})` SHALL each
@@ -202,10 +204,11 @@ SHALL run one at a time. Message delivery SHALL skip cron rules.
 
 ### Requirement: A message's entity ID decides its stored state
 
-A `message.GenericJSONPayload` holding a string `entity_id` SHALL be evaluated under that key, its record read before
-and saved after; an `entity_id` the shared entity-ID validator refuses SHALL fail each rule's evaluation, classified
-invalid, before any action. Any other message SHALL be evaluated unkeyed, with no record read or saved, so no gate or
-cap binds. Each rule SHALL log one Warn the first time it is evaluated unkeyed.
+A message SHALL be keyed by a `message.GenericJSONPayload`'s string `entity_id` or by a `message.RuleKeyed`
+payload's `RuleEntityID()`, and evaluated over its record, read before and saved after. A key the shared entity-ID
+validator refuses SHALL fail each rule's evaluation, classified invalid, before any action. Any other message SHALL be
+evaluated unkeyed, with no record read or saved, so no gate or cap binds. Each rule SHALL log one Warn the first time
+it is evaluated unkeyed.
 
 #### Scenario: A keyed message
 
@@ -213,25 +216,53 @@ cap binds. Each rule SHALL log one Warn the first time it is evaluated unkeyed.
 - **THEN** the first runs `on_enter` and saves the record under E, and the second is held by the cooldown
 - **AND** the test that verifies this is `TestMessageKey`
 
+#### Scenario: A keyed typed message
+
+- **WHEN** two typed messages whose `RuleEntityID()` is E match a rule with `cooldown` set
+- **THEN** the first runs `on_enter` and saves the record under E, and the second is held by the cooldown
+- **AND** the test that verifies this is `TestMessageKey`
+
+#### Scenario: A typed and a generic message for one entity share a record
+
+- **WHEN** a generic message with `entity_id` E and then a typed message whose `RuleEntityID()` is E match a rule with
+  `cooldown` set
+- **THEN** the first runs `on_enter`, the second is held by the cooldown, and the rule-state bucket holds one record
+  for the rule, under E
+- **AND** the test that verifies this is `TestMessageKey`
+
+#### Scenario: A typed payload is keyed only through RuleKeyed
+
+- **WHEN** a typed payload with an `entity_id` rule field and an `EntityID()` method, and no `RuleEntityID()`, matches a
+  rule twice
+- **THEN** `on_enter` runs twice and the rule-state bucket holds no record for it
+- **AND** the test that verifies this is `TestUnkeyedStoresNothing`
+
 #### Scenario: An unkeyed message
 
 - **WHEN** a typed payload with no `entity_id` matches a rule twice
-- **THEN** `on_enter` runs twice, the rule-state bucket holds no record for it, the messages counter counts two
-  unkeyed messages, and one Warn names the rule
+- **THEN** `on_enter` runs twice, the rule-state bucket holds no record for it, and one Warn names the rule and
+  `message.RuleKeyed`
 - **AND** the test that verifies this is `TestUnkeyedStoresNothing`
 
 #### Scenario: An entity_id that is not an entity ID
 
 - **WHEN** a `GenericJSON` message's `entity_id` has three parts
-- **THEN** no action runs and the message is terminated with `reason="invalid"`
+- **THEN** no action runs and each rule's evaluation fails, classified invalid
+- **AND** the test that verifies this is `TestMessageKey`
+
+#### Scenario: A typed key that is not an entity ID
+
+- **WHEN** a typed message's `RuleEntityID()` is empty, and another's has three parts
+- **THEN** no action runs for either and each rule's evaluation fails, classified invalid
 - **AND** the test that verifies this is `TestMessageKey`
 
 ### Requirement: A JetStream message is settled by its rules' outcomes
 
-A JetStream message SHALL be acknowledged when every rule's evaluation returned, failed actions included, or its
-payload is not rule-readable. It SHALL be redelivered after 5 s only when every evaluation error was a classified
-transient failure before any action, no action was attempted in the delivery, and another delivery is allowed; a
-terminal outcome SHALL win whatever the rule order. Otherwise it SHALL be terminated, logged once and counted.
+A JetStream message SHALL be acknowledged when every rule's evaluation returned, failed actions included, or its payload
+is not rule-readable and offers no refused rule key. It SHALL be redelivered after 5 s only when every evaluation error
+was a classified transient failure before any action, no action was attempted in the delivery, and another delivery is
+allowed; a terminal outcome SHALL win whatever the rule order. Otherwise it SHALL be terminated, logged once and
+counted.
 
 #### Scenario: transient
 
@@ -284,9 +315,17 @@ terminal outcome SHALL win whatever the rule order. Otherwise it SHALL be termin
 
 #### Scenario: Acknowledged
 
-- **WHEN** every rule is evaluated and one action fails, or the payload is not rule-readable
+- **WHEN** every rule is evaluated and one action fails, or the payload is not rule-readable and offers no rule key
 - **THEN** the message is acknowledged and no message failure is counted
 - **AND** the test that verifies this is `TestSettlementByOutcome/ack`
+
+#### Scenario: A refused key on an unreadable payload
+
+- **WHEN** a payload that implements `message.RuleKeyed` and not `message.RuleReadable` returns an empty
+  `RuleEntityID()`
+- **THEN** each rule's evaluation fails, classified invalid, before any action, and the decision is to terminate with
+  `reason="invalid"`
+- **AND** the test that verifies this is `TestMessageKey`
 
 ### Requirement: A JetStream input acknowledges each message explicitly
 
@@ -1275,4 +1314,3 @@ when every submitted record job has completed. Nothing SHALL be cancelled or ret
 - **THEN** `Health` names the rule and `waiting for records`, with more submitted than completed, and the sweep's
   finished line is logged only after that job completes
 - **AND** the test that verifies this is `TestDeadlineSweeperStall`
-

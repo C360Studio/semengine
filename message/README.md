@@ -68,6 +68,7 @@ Optional capabilities that payloads can implement:
 |-----------|---------|---------|----------|
 | **IndexingProfiler** | Indexing profile hint | `IndexingProfile() string` | Embedding and clustering eligibility |
 | **RuleReadable** | Fields rules may read | `RuleFields() map[string]any` | Rule conditions and substitutions |
+| **RuleKeyed** | Entity whose rule state a message changes | `RuleEntityID() string` | Rule cooldowns, caps, `$state`, lifecycle actions |
 | **Storable** | Entity with a storage reference | `EntityID()`, `Triples()`, `StorageRef()` | Graph storage of large payloads |
 
 Processors type-assert to the specific behaviors they need, making components reusable across different payload types.

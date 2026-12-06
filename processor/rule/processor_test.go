@@ -60,8 +60,8 @@ func admitWith(t *testing.T, registry *component.Registry, instance, raw string,
 }
 
 // entityFieldPayload is a typed payload that lets rules read an `entity_id`
-// field. Only a core.json.v1 payload's entity_id keys a message, so this one
-// stays unkeyed whatever the field holds.
+// field. A rule field never keys a message, so this one stays unkeyed
+// whatever the field holds.
 type entityFieldPayload struct {
 	EntityID string `json:"entity_id"`
 	Level    int    `json:"level"`
@@ -86,6 +86,87 @@ func (p *entityFieldPayload) UnmarshalJSON(data []byte) error {
 func (p *entityFieldPayload) RuleFields() map[string]any {
 	return map[string]any{"entity_id": p.EntityID, "level": p.Level}
 }
+
+// ruleKeyedPayload is a typed payload that states the entity whose rule
+// state it changes, so its messages are keyed by Key.
+type ruleKeyedPayload struct {
+	Key   string `json:"key"`
+	Level int    `json:"level"`
+}
+
+func (p *ruleKeyedPayload) Schema() message.Type {
+	return message.Type{Domain: "test", Category: "rule-keyed", Version: "v1"}
+}
+
+func (p *ruleKeyedPayload) Validate() error { return nil }
+
+func (p *ruleKeyedPayload) MarshalJSON() ([]byte, error) {
+	type alias ruleKeyedPayload
+	return json.Marshal((*alias)(p))
+}
+
+func (p *ruleKeyedPayload) UnmarshalJSON(data []byte) error {
+	type alias ruleKeyedPayload
+	return json.Unmarshal(data, (*alias)(p))
+}
+
+func (p *ruleKeyedPayload) RuleFields() map[string]any { return map[string]any{"level": p.Level} }
+
+func (p *ruleKeyedPayload) RuleEntityID() string { return p.Key }
+
+// unreadableKeyedPayload offers a rule key and declares no rule fields, as a
+// payload part way through adopting both rule interfaces might.
+type unreadableKeyedPayload struct {
+	Key string `json:"key"`
+}
+
+func (p *unreadableKeyedPayload) Schema() message.Type {
+	return message.Type{Domain: "test", Category: "unreadable-keyed", Version: "v1"}
+}
+
+func (p *unreadableKeyedPayload) Validate() error { return nil }
+
+func (p *unreadableKeyedPayload) MarshalJSON() ([]byte, error) {
+	type alias unreadableKeyedPayload
+	return json.Marshal((*alias)(p))
+}
+
+func (p *unreadableKeyedPayload) UnmarshalJSON(data []byte) error {
+	type alias unreadableKeyedPayload
+	return json.Unmarshal(data, (*alias)(p))
+}
+
+func (p *unreadableKeyedPayload) RuleEntityID() string { return p.Key }
+
+// graphEntityPayload names a graph entity through EntityID, as a Graphable
+// does, and lets rules read it as `entity_id`. Neither keys a message: only
+// RuleEntityID does, so this one stays unkeyed.
+type graphEntityPayload struct {
+	ID    string `json:"id"`
+	Level int    `json:"level"`
+}
+
+func (p *graphEntityPayload) Schema() message.Type {
+	return message.Type{Domain: "test", Category: "graph-entity", Version: "v1"}
+}
+
+func (p *graphEntityPayload) Validate() error { return nil }
+
+func (p *graphEntityPayload) MarshalJSON() ([]byte, error) {
+	type alias graphEntityPayload
+	return json.Marshal((*alias)(p))
+}
+
+func (p *graphEntityPayload) UnmarshalJSON(data []byte) error {
+	type alias graphEntityPayload
+	return json.Unmarshal(data, (*alias)(p))
+}
+
+func (p *graphEntityPayload) RuleFields() map[string]any {
+	return map[string]any{"entity_id": p.ID, "level": p.Level}
+}
+
+func (p *graphEntityPayload) EntityID() string { return p.ID }
 
 // loopReportPayload is a typed payload, as an agent loop's completion
 // report might be, that lets rules read its identifying fields and withholds
@@ -123,9 +204,10 @@ func (p *loopReportPayload) RuleFields() map[string]any {
 }
 
 // testPayloads is a payload registry holding core.json.v1 and the test
-// payload types: three a rule reads (declaredSubsetPayload,
-// entityFieldPayload, loopReportPayload) and two it cannot
-// (unreadablePayload, otherUnreadablePayload).
+// payload types: five a rule reads (declaredSubsetPayload,
+// entityFieldPayload, ruleKeyedPayload, graphEntityPayload,
+// loopReportPayload) and three it cannot (unreadablePayload,
+// otherUnreadablePayload, unreadableKeyedPayload).
 func testPayloads(t *testing.T) *payloadregistry.Registry {
 	t.Helper()
 	registry := payloadregistry.New()
@@ -133,9 +215,12 @@ func testPayloads(t *testing.T) *payloadregistry.Registry {
 	for _, factory := range []func() message.Payload{
 		func() message.Payload { return &declaredSubsetPayload{} },
 		func() message.Payload { return &entityFieldPayload{} },
+		func() message.Payload { return &ruleKeyedPayload{} },
+		func() message.Payload { return &graphEntityPayload{} },
 		func() message.Payload { return &loopReportPayload{} },
 		func() message.Payload { return &unreadablePayload{} },
 		func() message.Payload { return &otherUnreadablePayload{} },
+		func() message.Payload { return &unreadableKeyedPayload{} },
 	} {
 		schema := factory().Schema()
 		require.NoError(t, registry.Register(&payloadregistry.Registration{

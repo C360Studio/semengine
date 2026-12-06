@@ -60,12 +60,12 @@ not delivered again meanwhile.
 | What happened | Settlement | Counted as `reason` |
 | --- | --- | --- |
 | Every rule was evaluated; failed actions were logged, counted and saved | Acknowledged | none |
-| The payload declares no fields a rule can read, so no rule was evaluated | Acknowledged | none (`semengine_rule_unreadable_payloads_total`) |
+| The payload declares no fields a rule can read and offers no refused `RuleEntityID()`, so no rule was evaluated | Acknowledged | none (`semengine_rule_unreadable_payloads_total`) |
 | Every failure was a transient one before any action, no action was attempted, and another delivery is allowed | Delivered again after 5 s | `transient` |
 | The same, on the last delivery `max_deliver` allows | Terminated | `exhausted` |
 | The message did not decode, or failed validation | Terminated | `decode` |
 | A save met a record another writer changed | Terminated | `conflict` |
-| A rule failed before any action, not transiently (an `entity_id` that is not an entity ID, a condition value that cannot be filled) | Terminated | `invalid` |
+| A rule failed before any action, not transiently (an `entity_id` or `RuleEntityID()` that is not an entity ID, a condition value that cannot be filled) | Terminated | `invalid` |
 | A save failed after the rule's actions ran | Terminated | `save` |
 | A rule's evaluation panicked | Terminated | `panic` |
 | A rule failed transiently, and an action was attempted for the message | Terminated | `partial` |
@@ -119,7 +119,7 @@ global registry. With no registry it registers nothing, and the collectors still
 | --- | --- | --- | --- |
 | `semengine_rule_active_rules` | gauge | `pack_id` | Enabled rules of a running pack; set by `Start`, changed by each accepted rule change, removed by `Stop` |
 | `semengine_rule_reloads_total` | counter | `pack_id`, `outcome` | Attempted activations of a rule set, `outcome` `applied` or `refused`; see [Changing rules while the processor runs](#changing-rules-while-the-processor-runs) |
-| `semengine_rule_messages_total` | counter | `pack_id`, `port`, `keyed` | Messages read and decoded, by input port and whether an `entity_id` keyed them |
+| `semengine_rule_messages_total` | counter | `pack_id`, `port`, `keyed` | Messages read and decoded, by input port and whether an `entity_id` or `RuleEntityID()` keyed them |
 | `semengine_rule_firings_total` | counter | `pack_id`, `rule_id` | Rule evaluations that attempted an action, one that then panicked included |
 | `semengine_rule_message_failures_total` | counter | `pack_id`, `reason` | Messages not taken to an acknowledgement, by the reasons in "Settling a message", plus `interrupted`, `settle`, and `notification` (a rule-event notification not sent, which changes no message's settlement) |
 | `semengine_rule_unreadable_payloads_total` | counter | `pack_id`, `rule_id`, `payload_type` | For each message rule, messages whose payload declares no fields a rule can read |
@@ -252,7 +252,7 @@ The processor logs through `slog`, on the default logger:
 | `rule processor: cron tick not fully handled` | Error | A tick's record could not be read or saved, or the tick panicked; the line gives the `reason` |
 | `rule processor: cron tick not run: it did not reach its lane` | Error | A tick was admitted and could not be queued |
 | `rule cannot read this payload type ...` | Warn | Once per rule and payload type: the payload declares no rule-readable fields |
-| `rule evaluated a message with no entity_id ...` | Warn | Once per rule: it evaluated an unkeyed message, which keeps no record (the line names the JSON type when `entity_id` is there but not a string) |
+| `rule evaluated a message with no entity_id ...` | Warn | Once per rule: it evaluated an unkeyed message, which keeps no record (the line names the JSON type when `entity_id` is there but not a string; the remedy names both ways to key a message) |
 | `rule processor: entity update not fully handled ...` | Error | An entity update's rule, read or record deletion failed, with its reason |
 | `rule processor: stored entity is damaged ...` | Error | The first report of an entity whose stored value does not decode |
 | `rule processor: the ENTITY_STATES watch did not stop cleanly` | Warn | `Stop` stopped the watch and nats.go reported an error |
@@ -275,7 +275,7 @@ where there is one, and the reason.
 | `Start` fails naming a stream | A `jetstream` input's stream did not appear. Create it, or start what creates it first |
 | Health is degraded, naming an input | The processor stopped taking input after an interrupted delivery. Read the `delivery left unsettled` line for the cause, then restart it |
 | `semengine_rule_unreadable_payloads_total` rises | A payload type declares no rule-readable fields, so no rule can match it. Implement `message.RuleReadable` on it |
-| A rule's cooldown or cap never applies | Its messages are unkeyed. Send a `core.json.v1` payload with a string `entity_id` |
+| A rule's cooldown or cap never applies | Its messages are unkeyed. Send a `core.json.v1` payload with a string `entity_id`, or implement `message.RuleKeyed` on the typed payload |
 | The boot stops naming a key | The key is not a processor setting, is repeated, or has the wrong capitals |
 | The boot stops naming a rule, a source and a position | `Load` refused the rule. The message gives the cause; the rule's source is the file and element, or `inline_rules[<index>]` |
 | `Start` fails naming a pack with projection contracts | No predicate reconciler was given. Call `service.ConfigureRulePackMutations` before starting the components |

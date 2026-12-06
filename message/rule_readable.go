@@ -60,3 +60,29 @@ type RuleReadable interface {
 	// payload is unreadable and the engine reports it.
 	RuleFields() map[string]any
 }
+
+// RuleKeyed states the entity whose rule state a message changes. A rule
+// keeps a record per rule and key, so a message whose payload implements it
+// gets the cooldown, the fire_every_n_events count, the firing caps, $state
+// and the lifecycle actions, as a core.json.v1 payload with an entity_id
+// does. Without it a typed payload is unkeyed: each rule evaluates it over a
+// fresh record that is never saved.
+//
+// Optional and discovered by type assertion, like RuleReadable, which a
+// payload also needs for any rule to match it. EntityID, as Graphable and
+// Storable declare it, does not key a message: it names the entity a
+// payload's facts describe, which need not be the entity whose rule state
+// the message changes (a zone event can be about a boid, not the zone), and
+// a payload written for the graph never chose to carry rule state. A payload
+// whose two answers agree returns its EntityID here.
+//
+// The key must be an entity ID that pkg/types.ValidateEntityID accepts. One
+// that is not, the empty string included, fails each rule's evaluation as
+// invalid before any action runs. A key is permanent in the sense that the
+// firing caps never reset: a rule whose action has no max_iterations runs it
+// at most three times for one key.
+type RuleKeyed interface {
+	// RuleEntityID returns the entity ID this message's rule state is kept
+	// under.
+	RuleEntityID() string
+}

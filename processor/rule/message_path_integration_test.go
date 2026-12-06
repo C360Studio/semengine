@@ -203,6 +203,73 @@ func TestMessageKey(t *testing.T) {
 		require.Empty(t, recorder.take(), "the cooldown holds the second message's actions")
 	})
 
+	// cooledRule enters with "enter" and, while it holds, runs "while"; its
+	// one-hour cooldown holds a second matching message's while_true, so a
+	// message that reads the first one's record runs nothing.
+	cooledRule := fmt.Sprintf(`{"id": "cooled", "type": "expression", "cooldown": "1h",
+	  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
+	  "on_enter": %s, "while_true": %s}`, fires("enter"), fires("while"))
+
+	t.Run("a typed payload's RuleEntityID keys the record", func(t *testing.T) {
+		p, recorder := startedMessageProcessor(t, cooledRule)
+		entity := droneID(t)
+		levelFive := &ruleKeyedPayload{Key: entity, Level: 5}
+
+		requireNoErrors(t, receive(t, p, levelFive))
+		require.Equal(t, []actionRun{{"enter", entity}}, recorder.take())
+		require.Equal(t, []string{testPackID + ".cooled." + entity}, ruleStateKeys(t, p))
+
+		// The second message reads that record: a match that holds, inside
+		// the cooldown the entry started, so while_true is held.
+		requireNoErrors(t, receive(t, p, levelFive))
+		require.Empty(t, recorder.take(), "the cooldown holds the second message's actions")
+	})
+
+	t.Run("a typed and a generic message for one entity share a record", func(t *testing.T) {
+		p, recorder := startedMessageProcessor(t, cooledRule)
+		entity := droneID(t)
+
+		requireNoErrors(t, receive(t, p, message.NewGenericJSON(map[string]any{"entity_id": entity, "level": 5})))
+		require.Equal(t, []actionRun{{"enter", entity}}, recorder.take())
+
+		// The typed message reads the record the generic one saved: a match
+		// that holds, inside its cooldown, so while_true is held.
+		requireNoErrors(t, receive(t, p, &ruleKeyedPayload{Key: entity, Level: 5}))
+		require.Empty(t, recorder.take(), "the cooldown holds the typed message's actions")
+		require.Equal(t, []string{testPackID + ".cooled." + entity}, ruleStateKeys(t, p))
+	})
+
+	// A refused offered key fails each rule and terminates the message as
+	// invalid, whether or not the payload also declares rule fields: an
+	// unreadable payload evaluates no rule only when it offers no key.
+	for name, key := range map[string]string{
+		"empty":       "",
+		"three parts": "c360.platform1.robotics",
+	} {
+		for kind, payload := range map[string]message.Payload{
+			"readable":   &ruleKeyedPayload{Key: key, Level: 5},
+			"unreadable": &unreadableKeyedPayload{Key: key},
+		} {
+			t.Run("a RuleEntityID of "+name+" on a "+kind+" payload fails each rule before any action", func(t *testing.T) {
+				p, recorder := startedMessageProcessor(t, levelRule("first", 3, ""), levelRule("second", 3, ""))
+				outcomes := receive(t, p, payload)
+				require.Equal(t, []string{"first", "second"}, outcomeIDs(outcomes))
+				for _, o := range outcomes {
+					require.Error(t, o.err, "rule %s", o.rule.def.ID)
+					assert.True(t, errs.IsInvalid(o.err), "rule %s: not classified invalid: %v", o.rule.def.ID, o.err)
+					assert.Contains(t, o.err.Error(), o.rule.def.ID)
+					assert.Contains(t, o.err.Error(), "RuleEntityID")
+					assert.False(t, o.step.fired.attempted(), "rule %s attempted an action", o.rule.def.ID)
+				}
+				v := decide(outcomes, false)
+				assert.Equal(t, natsclient.DeliveryDecisionTerminate, v.decision)
+				assert.Equal(t, reasonInvalid, v.reason)
+				assert.Empty(t, recorder.take())
+				assert.Empty(t, ruleStateKeys(t, p))
+			})
+		}
+	}
+
 	t.Run("anything else is unkeyed, with one Warn per rule", func(t *testing.T) {
 		log := captureWarnings(t)
 		p, recorder := startedMessageProcessor(t, levelRule("first", 3, ""), levelRule("second", 3, ""))
@@ -274,7 +341,10 @@ func TestMessageKey(t *testing.T) {
 // record that is never read or saved, so each match is an entry: on_enter
 // runs every time, past a cooldown and past the default firing cap of three;
 // a rule firing every second match never fires; RULE_STATE holds no key; and
-// each rule logs one Warn the first time it is evaluated unkeyed.
+// each rule logs one Warn the first time it is evaluated unkeyed, naming
+// message.RuleKeyed as a way to key it. A typed payload that names a graph
+// entity through EntityID, and lets rules read it as entity_id, is unkeyed
+// too: only RuleEntityID keys a typed payload.
 func TestUnkeyedStoresNothing(t *testing.T) {
 	log := captureWarnings(t)
 	p, recorder := startedMessageProcessor(t,
@@ -283,10 +353,13 @@ func TestUnkeyedStoresNothing(t *testing.T) {
 		`{"id": "capped", "type": "expression",
 		  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
 		  "on_enter": [{"type": "test_firing", "id": "capped", "label": "capped"}]}`)
+	// Two payloads with no key, alternating; the graph entity is the same one
+	// each time, so a key taken from it would let the cooldown hold.
+	payloads := []message.Payload{&entityFieldPayload{Level: 5}, &graphEntityPayload{ID: droneID(t), Level: 5}}
 	const messages = 4
 	var runs []actionRun
-	for range messages {
-		requireNoErrors(t, receive(t, p, &entityFieldPayload{Level: 5}))
+	for i := range messages {
+		requireNoErrors(t, receive(t, p, payloads[i%len(payloads)]))
 		runs = append(runs, recorder.take()...)
 	}
 	count := map[string]int{}
@@ -297,7 +370,15 @@ func TestUnkeyedStoresNothing(t *testing.T) {
 	assert.Equal(t, map[string]int{"cooled": messages, "capped": messages}, count,
 		"no cooldown, every-N or cap binds without a record")
 	assert.Empty(t, ruleStateKeys(t, p))
-	assert.Equal(t, map[string]int{"cooled": 1, "every-second": 1, "capped": 1}, unkeyedWarnings(t, log))
+	warned := map[string]int{}
+	for _, w := range log.take(t) {
+		if w.RuleID == "" || w.Level != "WARN" || !strings.Contains(w.Msg, "entity_id") {
+			continue
+		}
+		assert.Contains(t, w.Remedy, "message.RuleKeyed", "rule %s", w.RuleID)
+		warned[w.RuleID]++
+	}
+	assert.Equal(t, map[string]int{"cooled": 1, "every-second": 1, "capped": 1}, warned)
 }
 
 // Requirement: rule-processor/"The message path is counted": firings count

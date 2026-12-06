@@ -15,8 +15,9 @@ The processor reads messages and follows the stored graph, and fires the rules t
 - follows `ENTITY_STATES` through a `kv-watch` input, when it has one, and evaluates every enabled rule whose
   `entity.pattern` matches each entity written or deleted, over the entity's current value (see
   [docs/entity-watching.md](docs/entity-watching.md));
-- keeps a record per rule and entity for a message whose generic JSON payload carries an `entity_id`, so cooldowns
-  and firing caps apply; any other message is evaluated without a record;
+- keeps a record per rule and entity for a message whose generic JSON payload carries an `entity_id`, or whose typed
+  payload implements `message.RuleKeyed`, so cooldowns and firing caps apply; any other message is evaluated without
+  a record;
 - settles each `jetstream` message once, by what its rules did: acknowledged, retried after a delay when every
   failure was transient and no action was attempted, or terminated;
 - runs each enabled `cron` rule's actions on its schedule, from a timer inside the processor (see

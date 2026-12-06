@@ -50,6 +50,13 @@
 //   - Example: Loop outcome events, tool-call identity, approval decisions.
 //     GenericJSONPayload implements it by returning its whole Data map.
 //
+// RuleKeyed: States the entity whose rule state a message changes
+//   - RuleEntityID() string - Returns that entity's ID
+//   - Use when: A rule over this payload needs per-entity state: cooldowns,
+//     fire_every_n_events, firing caps, $state or lifecycle actions. Without
+//     it a typed payload is unkeyed and keeps no rule state. EntityID does
+//     not key a message.
+//
 // ## Runtime Discovery Pattern
 //
 // Services discover capabilities at runtime through type assertions:

@@ -69,7 +69,8 @@ lets one type carry keyed and unkeyed messages, but a forgotten field silently d
 once per rule. Forecloses: (a) can relax to (b) later; the reverse would start terminating messages that worked.
 
 **D3. Precedence.** A `*message.GenericJSONPayload` is keyed by its `entity_id` as today, checked first; it does not
-implement `RuleKeyed`. A typed payload's rule fields never key it, as today. No choice here; stated so no reader has to ask.
+implement `RuleKeyed`. A typed payload's rule fields never key it, as today. No choice here; stated so no reader has
+to ask.
 
 ## Invariants
 

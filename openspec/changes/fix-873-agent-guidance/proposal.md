@@ -1,6 +1,7 @@
 # Proposal: fix-873-agent-guidance
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:9865fd2d0919
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the change makes the
 guidance an agent reads first describe what the tree already does. `graph-entity-writes` already states the mutation

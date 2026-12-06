@@ -135,7 +135,8 @@ File paths are not indexed unless a product adds the suffix of its path predicat
 | `startup_attempts` | int | 30 | Tries to find `ENTITY_STATES` at startup |
 | `startup_interval_ms` | int | 500 | Pause between those tries |
 
-The configuration is decoded strictly: a key not listed here is refused at construction, naming it. Offloaded bodies
+The configuration is decoded strictly: a key not listed here is refused at construction, naming it, and so is a
+top-level key written in another letter case (`Max_Text_Len` for `max_text_len`), naming both spellings. Offloaded bodies
 are read from the stores in the composition's store registry, which the component looks up at each read; no store
 port is configured.
 

@@ -298,6 +298,17 @@ An empty configuration returns at once: it leaves the target's defaults and does
 whose defaults need checking checks them itself. After a nonempty configuration decodes, if the target implements
 `Validatable`, its `Validate` runs last; its error is returned wrapped, keeping whatever class it carries.
 
+`DecodeConfig(rawConfig, target)` is the decode for a factory or declarer that applies defaults after decoding and
+validates last: decode, then defaults, then `Validate`. It refuses, with an error of the invalid class, a nil or
+non-pointer target, a key that matches a field only in letter case (`"Workers"` for `workers`; the error names both
+spellings), a key the target does not define, a value of the wrong type, and data after the first value. An empty
+configuration leaves the target as it is. It runs neither `ValidateFactoryConfig`, which `CreateComponent` and `Declare`
+have already run, nor `Validate`.
+
+The letter-case check follows struct fields, pointers and map values only. Inside a slice or array, an embedded
+struct's promoted fields, or a value that decodes itself (a port definition under `ports`, for example), a key in
+another letter case is matched to its field as `encoding/json` always matches it, and is not refused.
+
 ### Types
 
 #### `Factory`

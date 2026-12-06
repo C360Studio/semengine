@@ -1,0 +1,94 @@
+package component
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+type decodeConfigTarget struct {
+	Port  int                `json:"port"`
+	Name  string             `json:"name"`
+	Inner *decodeConfigPort  `json:"inner"`
+	Items []decodeConfigPort `json:"items"`
+}
+
+type decodeConfigPort struct {
+	Port int `json:"port"`
+}
+
+// TestDecodeConfig proves DecodeConfig's refusals, each of the invalid class, and its stated boundary: no case check
+// inside a slice element, where encoding/json matches a field name in any letter case.
+func TestDecodeConfig(t *testing.T) {
+	refusals := []struct {
+		name   string
+		config string
+		names  []string
+	}{
+		{name: "a key the target does not define", config: `{"prot":7}`, names: []string{`"prot"`}},
+		{name: "a top-level key in another letter case", config: `{"Port":7}`, names: []string{"Port", "port"}},
+		{name: "a nested key in another letter case", config: `{"inner":{"PORT":7}}`,
+			names: []string{"inner.PORT", "inner.port"}},
+		{name: "a value of the wrong type", config: `{"port":"seven"}`, names: []string{"port"}},
+		{name: "data after the object", config: `{"port":7} {"port":8}`},
+		{name: "malformed JSON", config: `{"port":`},
+	}
+	for _, tc := range refusals {
+		t.Run(tc.name, func(t *testing.T) {
+			var target decodeConfigTarget
+			err := DecodeConfig(json.RawMessage(tc.config), &target)
+			requireInvalid(t, err)
+			for _, name := range tc.names {
+				if !strings.Contains(err.Error(), name) {
+					t.Errorf("error %q does not name %q", err, name)
+				}
+			}
+		})
+	}
+
+	t.Run("a nil or non-pointer target", func(t *testing.T) {
+		var nilPointer *decodeConfigTarget
+		for _, target := range []any{nil, nilPointer, decodeConfigTarget{}} {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("DecodeConfig(%T) panicked: %v", target, r)
+					}
+				}()
+				requireInvalid(t, DecodeConfig(json.RawMessage(`{"port":7}`), target))
+			}()
+		}
+	})
+
+	t.Run("an empty configuration leaves the target", func(t *testing.T) {
+		target := decodeConfigTarget{Port: 9, Name: "kept"}
+		for _, config := range []json.RawMessage{nil, json.RawMessage(""), json.RawMessage("  \n")} {
+			if err := DecodeConfig(config, &target); err != nil {
+				t.Fatalf("DecodeConfig(%q) = %v, want nil", config, err)
+			}
+		}
+		if target.Port != 9 || target.Name != "kept" {
+			t.Fatalf("target = %+v, want it unchanged", target)
+		}
+	})
+
+	t.Run("a decoded configuration replaces only the keys it names", func(t *testing.T) {
+		target := decodeConfigTarget{Port: 9, Name: "kept"}
+		if err := DecodeConfig(json.RawMessage(`{"port":7}`), &target); err != nil {
+			t.Fatalf("DecodeConfig = %v, want nil", err)
+		}
+		if target.Port != 7 || target.Name != "kept" {
+			t.Fatalf("target = %+v, want port 7 and name kept", target)
+		}
+	})
+
+	t.Run("a key in another letter case inside a slice element is not checked", func(t *testing.T) {
+		var target decodeConfigTarget
+		if err := DecodeConfig(json.RawMessage(`{"items":[{"Port":7}]}`), &target); err != nil {
+			t.Fatalf("DecodeConfig = %v, want the decoder's case-insensitive match", err)
+		}
+		if len(target.Items) != 1 || target.Items[0].Port != 7 {
+			t.Fatalf("items = %+v, want one item with port 7", target.Items)
+		}
+	})
+}

@@ -9,6 +9,11 @@
 // whether it came from the replay of the stored state (Entry.Replay). The follower decodes
 // no value: the plug-in does, and reports what it cannot read. graph-index is the first owner.
 //
+// The package also holds what every follower-style component writes the same way: InputPort and
+// CheckInputs, the one definition and check of its ENTITY_STATES input; ServeQueries, which serves
+// the query verbs graph.QueryVerbs declares for it; and the default startup wait, 30 attempts 500 ms
+// apart, that a zero Config.StartupAttempts or Config.StartupInterval takes.
+//
 // A damaged entity never stops the follower: it is recorded per key, named in Stuck and counted in
 // the envelope, read through DamagedCount and DamagedRefusal, and cleared when a valid write of the
 // key completes or the key is deleted, with no restart.
@@ -82,8 +87,8 @@ type Config struct {
 	MetricsRegistry *metric.MetricsRegistry
 	// Logger defaults to slog.Default().
 	Logger *slog.Logger
-	// StartupAttempts and StartupInterval bound Open's wait for ENTITY_STATES; zero takes
-	// internal/resource's defaults.
+	// StartupAttempts and StartupInterval bound Open's wait for ENTITY_STATES. Zero takes the
+	// follower's default, 30 attempts 500 ms apart; a negative value is refused.
 	StartupAttempts int
 	StartupInterval time.Duration
 	// Deliver takes one entry, in delivery order, on Run's goroutine. It is called after the
@@ -172,16 +177,21 @@ func Open(ctx context.Context, cfg Config) (*Follower, error) {
 		return nil, invalid("nil Deliver")
 	case cfg.Failed == nil:
 		return nil, invalid("nil Failed")
+	case cfg.StartupAttempts < 0:
+		return nil, invalid("negative StartupAttempts")
+	case cfg.StartupInterval < 0:
+		return nil, invalid("negative StartupInterval")
 	}
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 
+	attempts, interval := startupWait(cfg)
 	wait := resource.NewWatcher(graph.BucketEntityStates, func(ctx context.Context) error {
 		_, err := kvcatalog.OpenCatalogReader(ctx, cfg.Client, graph.BucketEntityStates)
 		return err
-	}, resource.Config{StartupAttempts: cfg.StartupAttempts, StartupInterval: cfg.StartupInterval, Logger: logger})
+	}, resource.Config{StartupAttempts: attempts, StartupInterval: interval, Logger: logger})
 	if !wait.WaitForStartup(ctx) {
 		return nil, errs.WrapTransient(fmt.Errorf("bucket %s not available after the startup wait", graph.BucketEntityStates),
 			"follower", "Open", "wait for ENTITY_STATES")
@@ -224,6 +234,25 @@ func Open(ctx context.Context, cfg Config) (*Follower, error) {
 		created:   created,
 		keysOnly:  cfg.KeysOnly,
 	}, nil
+}
+
+// Open's wait for ENTITY_STATES when Config leaves it zero, about 15 s in all: one default for every
+// component that follows the bucket.
+const (
+	defaultStartupAttempts = 30
+	defaultStartupInterval = 500 * time.Millisecond
+)
+
+// startupWait returns the attempts and interval of Open's wait, taking the default for a zero value.
+func startupWait(cfg Config) (int, time.Duration) {
+	attempts, interval := cfg.StartupAttempts, cfg.StartupInterval
+	if attempts == 0 {
+		attempts = defaultStartupAttempts
+	}
+	if interval == 0 {
+		interval = defaultStartupInterval
+	}
+	return attempts, interval
 }
 
 func invalid(what string) error {

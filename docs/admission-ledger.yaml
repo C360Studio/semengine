@@ -2213,7 +2213,10 @@
     (graph/query_search_types.go), which change 7's responders decode; the pin sent startTime and endTime; and, in
     rule-core-08-processor: (29) BucketRuleState ("RULE_STATE") and its kvcatalog row, owner "rule processor",
     operational class, no lifecycle, written only by its owner, created by it, one version per record, so
-    CheckGenericWrite refuses it and update_kv cannot write it (ADR-110 amendment 2026-11-30; the pin had no row)
+    CheckGenericWrite refuses it and update_kv cannot write it (ADR-110 amendment 2026-11-30; the pin had no row);
+    and, in follower-shared-blocks (#874): (30) DecodeQueryRequest, the one strict decode of a query verb's
+    request: an unknown key, malformed JSON, a wrong type and data after the object are class invalid, code
+    invalid_request (graph/query_request.go, TestDecodeQueryRequest)
   dependencies_and_side_effects: >-
     message, pkg/errs, pkg/types, vocabulary (in-set); stdlib; no NATS import in graph root;
     graph/kvcatalog imports natsclient and nats.go/jetstream
@@ -2522,9 +2525,14 @@
     CreateComponent's conflict check calls it for each admitted holder in instance-name order;
     and, in setup-04a-04-graph-roots-processor-shell (#109, ADR-108 D1, D3): (15) Lifecycle composes
     internal/lifecycleguard and answers Health and DataFlow, and FlowMetrics carries the Messages and
-    Bytes totals
+    Bytes totals; and, in follower-shared-blocks (#874): (16) DecodeConfig decodes a configuration
+    strictly for a caller that applies defaults and validates afterwards, refusing a nil or non-pointer
+    target, a key matching a field only in letter case (through struct fields, pointers and map values,
+    not inside slices, arrays, promoted embedded fields or self-decoding values), an undefined key, a
+    wrong type and trailing data, all invalid; it runs neither ValidateFactoryConfig nor Validate
+    (TestDecodeConfig)
   dependencies_and_side_effects: >-
-    internal/cache, internal/lifecycleguard, metric, model, natsclient, payloadregistry, pkg/errs,
+    internal/cache, internal/keycase, internal/lifecycleguard, metric, model, natsclient, payloadregistry, pkg/errs,
     pkg/security, storage, storage/storeregistry, types (in-set); stdlib
   known_risks: >-
     not ported: lifecycle_test_suite.go (in internal/harness/lifecycletest), config_validator.go,
@@ -3732,9 +3740,13 @@
     the rule processor's recovery admission and ignored by the other plug-ins; Follower.CompleteUnread(key, revision),
     which advances the watermark and counts the completion without clearing damage recorded for the key, for a
     terminal outcome that decoded no valid value at that revision (Complete keeps clearing damage below the revision
-    it completes)
+    it completes). In follower-shared-blocks (#874): Open takes 30 attempts 500 ms apart for a zero StartupAttempts
+    or StartupInterval and refuses a negative one; InputPort and CheckInputs, the one definition and check of a
+    follower-style component's ENTITY_STATES input (one full watch, plus what the caller admits); ServeQueries, which
+    subscribes a responder's declared query verbs from a handler map, refuses a missing handler before subscribing,
+    and returns the subscriptions made with a subscribe failure
   dependencies_and_side_effects: >-
-    graph, graph/kvcatalog, graph/readiness, internal/damage, internal/resource, internal/revlag, metric, natsclient,
+    component, graph, graph/kvcatalog, graph/readiness, internal/damage, internal/resource, internal/revlag, metric, natsclient,
     pkg/errs (in-set); nats.go/jetstream; one KV watch on ENTITY_STATES, status reads on its stream, writes to GRAPH_STATUS,
     and one heartbeat goroutine, all ended and joined by Run's return
   known_risks: >-
@@ -3755,7 +3767,10 @@
     TestDamagedEntityNeverWithholdsQuery, TestPropDamagedSetFollowsLatestEvent), follower_test.go
     (TestHeldLowRevisionWithProgress, TestGraphIndexHeldRevisionNotDegraded, TestNoCompletionsReadsDegraded,
     TestEnvelopeCarriesFailedReasons, TestGraphIndexEnvelopeUnchanged); rule-core-10-entity-input:
-    follower_integration_test.go (TestEntryMarksReplay), damaged_test.go (TestCompleteUnreadKeepsDamage)
+    follower_integration_test.go (TestEntryMarksReplay), damaged_test.go (TestCompleteUnreadKeepsDamage);
+    follower-shared-blocks: follower_test.go (TestStartupWaitDefaults), inputs_test.go (TestCheckInputs),
+    serve_test.go (TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure), follower_integration_test.go
+    (TestServeQueriesServesTheDeclaredVerbs, TestServeQueriesRefusesAMissingHandler)
   owner: setup-04a-04-graph-roots-graph-index developer
   disposition: adapt
 

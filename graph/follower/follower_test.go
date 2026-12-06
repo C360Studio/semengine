@@ -48,6 +48,9 @@ func TestOpenRefusesMissingInputs(t *testing.T) {
 		{"empty key", t.Context(), func(c *Config) { c.Key = "" }, "empty status key"},
 		{"nil Deliver", t.Context(), func(c *Config) { c.Deliver = nil }, "nil Deliver"},
 		{"nil Failed", t.Context(), func(c *Config) { c.Failed = nil }, "nil Failed"},
+		{"negative attempts", t.Context(), func(c *Config) { c.StartupAttempts = -1 }, "negative StartupAttempts"},
+		{"negative interval", t.Context(), func(c *Config) { c.StartupInterval = -time.Millisecond },
+			"negative StartupInterval"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,6 +67,29 @@ func TestOpenRefusesMissingInputs(t *testing.T) {
 				t.Errorf("Open error %q does not name %q", err, tc.names)
 			}
 		})
+	}
+}
+
+// TestStartupWaitDefaults: a zero StartupAttempts or StartupInterval takes the follower's default of 30 attempts
+// 500 ms apart, and a set value is kept.
+func TestStartupWaitDefaults(t *testing.T) {
+	cases := []struct {
+		attempts     int
+		interval     time.Duration
+		wantAttempts int
+		wantInterval time.Duration
+	}{
+		{0, 0, 30, 500 * time.Millisecond},
+		{3, 0, 3, 500 * time.Millisecond},
+		{0, time.Second, 30, time.Second},
+		{7, 20 * time.Millisecond, 7, 20 * time.Millisecond},
+	}
+	for _, tc := range cases {
+		attempts, interval := startupWait(Config{StartupAttempts: tc.attempts, StartupInterval: tc.interval})
+		if attempts != tc.wantAttempts || interval != tc.wantInterval {
+			t.Errorf("startupWait(%d, %v) = %d, %v; want %d, %v",
+				tc.attempts, tc.interval, attempts, interval, tc.wantAttempts, tc.wantInterval)
+		}
 	}
 }
 

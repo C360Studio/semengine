@@ -1,6 +1,7 @@
 # Proposal: follower-shared-blocks
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:27e6b9aa11f7
 
 Track: `design` (new exported surface in `component`, `graph` and `graph/follower`; changes `component-registration`,
 `entity-state-follower`, `graph-index` and `graph-transport-boundary`). Closes #874. Milestone `v0.1.0-alpha.13`.

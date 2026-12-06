@@ -5,8 +5,8 @@ to build) before the code.
 
 ## 1. Approval and order
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`.
 - [ ] 1.2 Merge `origin/main` once #879 and #880 have merged; re-read every premise below against the merged tree and
   correct its line numbers here. Check: `task spec:check`.
 

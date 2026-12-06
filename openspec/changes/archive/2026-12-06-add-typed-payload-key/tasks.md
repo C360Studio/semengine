@@ -37,6 +37,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
   `RuleReadable`. Premises: `processor/rule/message_path.go:113-128`, `processor/rule/delivery.go:272`,
   `processor/rule/input.go:368,426`, `processor/rule/settle.go:69-110`. Check: `TestMessageKey`'s unreadable cases
   failed against `f2523204`, then pass; `task verify`.
-- [ ] 2.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.4 Archive: `openspec archive add-typed-payload-key` and spec sync, in one documents-only commit. Check:
+- [x] 2.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL
+  (<https://github.com/C360Studio/semengine/pull/878#issuecomment-7463958653>).
+- [x] 2.4 Archive: `openspec archive add-typed-payload-key` and spec sync, in one documents-only commit. Check:
   `task spec:check`.

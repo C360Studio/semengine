@@ -803,7 +803,7 @@
   destination: message
   contract: >-
     BaseMessage, payload and behavior interfaces (Storable, ContentStorable, BinaryStorable,
-    RuleReadable, IndexingProfiler), JSON codecs, triple construction, entity-ID parsing, and Meta
+    RuleReadable, RuleKeyed, IndexingProfiler), JSON codecs, triple construction, entity-ID parsing, and Meta
     as at the pin, with these adaptations: (1) meta.created_at and meta.received_at decode strictly
     as int64 Unix milliseconds (null/0/absent -> zero time; strings, floats, and out-of-range values
     refused); (2) BaseMessage.MarshalJSON refuses non-UTF-8 meta.source or message type components;
@@ -811,7 +811,9 @@
     string, Go numbers, json.Number, bool, nil) with valid UTF-8 and no cycles, and UnmarshalJSON
     decodes numbers via UseNumber into a JSON object or null body; (4) BaseMessage.Validate checks
     the message type with Type.Validate; (5) GenericJSONPayload.Validate runs the same shape check
-    as MarshalJSON; (6) message.Type and ParseEntityID are the aliases of pkg/types kept (#219)
+    as MarshalJSON; (6) message.Type and ParseEntityID are the aliases of pkg/types kept (#219);
+    (7) RuleKeyed is added: RuleEntityID() states the entity whose rule state a message changes, which
+    the rule processor keys the message by
   dependencies_and_side_effects: >-
     payloadregistry, pkg/errs, pkg/types, internal/timestamp (in-set); github.com/google/uuid v1.6.0;
     stdlib; no goroutine, no I/O
@@ -5546,8 +5548,9 @@
     1 or null refused; default twice the input's max_ack_pending, the server's 1000 when none), needs the
     component's payload registry with an input, and refuses an enabled entity rule and an enabled message rule
     with no input. Every message is decoded and validated through the payload registry and every enabled rule with
-    no entity pattern is evaluated for it in load order; a core.json.v1 payload's string entity_id that passes
-    ValidateEntityID keys it (another string fails each rule, invalid, before any action), any other message is
+    no entity pattern is evaluated for it in load order; a core.json.v1 payload's string entity_id, or a
+    message.RuleKeyed payload's RuleEntityID(), that passes ValidateEntityID keys it (another string, an empty
+    RuleEntityID included, fails each rule, invalid, before any action), any other message is
     unkeyed: evaluated over a fresh record never read or saved, one Warn per rule. Messages of one key run one at a
     time on a keyed pool under the run context; a jetstream delivery's helper runs on its own goroutine with a
     heartbeat from acceptance, at most max_live_deliveries per input. Each jetstream message is settled once by its

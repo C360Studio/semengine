@@ -4,18 +4,18 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The proposal and design are approved: the owner gave the approval to a hold-my-beer judge (coordinator, 2026-12-06).
+- [x] 0.1 The proposal and design are approved: the owner gave the approval to a hold-my-beer judge (coordinator, 2026-12-06).
 
 ## 1. The interface and the key
 
-- [ ] 1.1 Tests first, each seen to fail: `TestMessageKey` gains a keyed typed message (cooldown holds the second),
+- [x] 1.1 Tests first, each seen to fail: `TestMessageKey` gains a keyed typed message (cooldown holds the second),
   a typed and a generic message for one entity sharing one record, and a typed key that is empty and one with three
   parts (each classified invalid, no action); `TestUnkeyedStoresNothing` gains a typed payload with an `entity_id`
   field and an `EntityID()` method that stays unkeyed, and its Warn assertion names `message.RuleKeyed`. The new test
   payloads (one `RuleKeyed`, one with only `EntityID()`; `entityFieldPayload`'s `EntityID` field rules out the method)
   are registered beside `entityFieldPayload`. Premises: `processor/rule/message_path_integration_test.go:183-300`,
   `processor/rule/processor_test.go:62-88,127-140`. Check: each new case failed against the base, then passes.
-- [ ] 1.2 `message.RuleKeyed` with its doc comment beside `RuleReadable`, listed in `message/doc.go`'s rule interfaces
+- [x] 1.2 `message.RuleKeyed` with its doc comment beside `RuleReadable`, listed in `message/doc.go`'s rule interfaces
   and `message/README.md`'s table; `messageKey` keys a `RuleKeyed` payload after the generic case, through
   `types.ValidateEntityID`; the unkeyed Warn's remedy names both ways to key. Premises: `message/rule_readable.go:56`,
   `message/doc.go:22-45`, `message/README.md:70`, `processor/rule/message_path.go:59-83,258-276`. Check: 1.1 passes;
@@ -23,7 +23,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Docs, review, archive
 
-- [ ] 2.1 The rule README, `docs/configuration.md` (the message key), `docs/operations.md` (the `invalid` settlement
+- [x] 2.1 The rule README, `docs/configuration.md` (the message key), `docs/operations.md` (the `invalid` settlement
   row, messages counter, the unkeyed Warn, the cooldown-never-applies row), `MIGRATION.md` ("Keyed" and its "For now"
   paragraph), `docs/repository-map.md`, and the admission ledger's `message` contract (its behaviour list and a
   numbered adaptation) and `processor/rule` contract describe typed keying. Premises:

@@ -66,9 +66,12 @@ These are two separate requirements.
   (`message/rule_readable.go:56`), which declares the fields a rule may read. Generic JSON (`core.json.v1`) declares
   its whole data map. For a payload that declares none, no message rule's conditions hold, every rule counts it in
   `semengine_rule_unreadable_payloads_total`, and each rule warns once for that payload type.
-- **Keyed.** A message is keyed by the entity it is about only when it is a `core.json.v1` payload whose `entity_id`
-  is a string holding an entity ID (`messageKey`, `processor/rule/message_path.go:70`). A typed payload is never
-  keyed, even when its rule-readable fields include an `entity_id`.
+- **Keyed.** A message is keyed by the entity it is about when it is a `core.json.v1` payload whose `entity_id` is a
+  string holding an entity ID, or a typed payload implementing `message.RuleKeyed`, whose `RuleEntityID()` returns
+  that entity ID (`messageKey`, `processor/rule/message_path.go:73`). Any other typed payload is unkeyed, even when its
+  rule-readable fields include an `entity_id` or it has an `EntityID()` method, as a `graph.Graphable` does: at
+  SemStreams every typed payload was keyed by its message ID, so a pack you migrate keeps behaving that way until a
+  payload opts in.
 
 What keying changes, in plain words: a keyed message is evaluated against the record the rule keeps for that entity.
 An unkeyed message is evaluated against a fresh record that is thrown away afterwards. So for an unkeyed message:
@@ -83,10 +86,11 @@ An unkeyed message is evaluated against a fresh record that is thrown away after
 Each rule logs once, at Warn, that it evaluated an unkeyed message, and `semengine_rule_messages_total` counts every
 message under its `keyed` label.
 
-For now, publish any message whose rules need cooldowns, caps, `$state` or lifecycle actions as `core.json.v1` with a
-string `entity_id`, and keep it there when you register typed payloads for your other messages. A later release keys
-a typed payload that states its own entity, so it gets the same record as generic JSON; until then, converting such a
-message to a typed payload loses its record.
+A message whose rules need cooldowns, caps, `$state` or lifecycle actions is published either as `core.json.v1` with
+a string `entity_id`, or as a typed payload implementing both `message.RuleReadable` and `message.RuleKeyed`. The two
+share one record per entity, so a message type can move from generic JSON to a typed payload without losing its
+record, provided `RuleEntityID()` returns the `entity_id` it used to carry. An empty or malformed `RuleEntityID()`
+fails each rule before any action, and a `jetstream` message is terminated with `reason="invalid"`.
 
 ### Metric names
 

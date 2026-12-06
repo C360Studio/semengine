@@ -25,8 +25,8 @@ type inbound struct {
 	// key is the message's entity ID, empty when the message is unkeyed or
 	// keyErr is set.
 	key string
-	// keyErr says why the message's entity_id is not an entity ID; each
-	// rule's evaluation fails with it before any action.
+	// keyErr says why the message's key is not an entity ID; each rule's
+	// evaluation fails with it before any action.
 	keyErr error
 }
 
@@ -62,24 +62,37 @@ func (p *Processor) readMessage(data []byte) (inbound, error) {
 	return inbound{msg: msg, fields: fields, readable: readable, key: key, keyErr: keyErr}, nil
 }
 
-// messageKey returns the entity a message is about: the string entity_id of
-// a core.json.v1 payload, which must be an entity ID, else an error saying
-// why it is not. Any other message is unkeyed (""), a typed payload whose
-// rule fields hold an entity_id included: its fields say what a rule may
-// match on, not whose state the message changes.
+// messageKey returns the entity whose rule state a message changes: the
+// string entity_id of a core.json.v1 payload, or what a message.RuleKeyed
+// payload's RuleEntityID returns. Either must be an entity ID, else an error
+// says why it is not; an empty RuleEntityID is one. Any other message is
+// unkeyed (""), a typed payload whose rule fields hold an entity_id, or which
+// has an EntityID method, included: its fields say what a rule may match on,
+// and its EntityID which entity its facts describe, not whose rule state the
+// message changes.
 func messageKey(msg message.Message) (string, error) {
-	payload, ok := msg.Payload().(*message.GenericJSONPayload)
-	if !ok || payload == nil {
+	switch payload := msg.Payload().(type) {
+	case *message.GenericJSONPayload:
+		if payload == nil {
+			return "", nil
+		}
+		id, ok := payload.Data["entity_id"].(string)
+		if !ok {
+			return "", nil
+		}
+		if err := types.ValidateEntityID(id); err != nil {
+			return "", fmt.Errorf("entity_id is not an entity ID: %w", err)
+		}
+		return id, nil
+	case message.RuleKeyed:
+		id := payload.RuleEntityID()
+		if err := types.ValidateEntityID(id); err != nil {
+			return "", fmt.Errorf("RuleEntityID %q is not an entity ID: %w", id, err)
+		}
+		return id, nil
+	default:
 		return "", nil
 	}
-	id, ok := payload.Data["entity_id"].(string)
-	if !ok {
-		return "", nil
-	}
-	if err := types.ValidateEntityID(id); err != nil {
-		return "", fmt.Errorf("entity_id is not an entity ID: %w", err)
-	}
-	return id, nil
 }
 
 // evaluateMessage evaluates every message rule of the live set, read once
@@ -94,7 +107,7 @@ func messageKey(msg message.Message) (string, error) {
 // (actionExecutor.evaluate). An unkeyed message is evaluated over a fresh
 // record that is neither read nor saved (actionExecutor.evaluateUnkeyed), and
 // each rule warns, the first time, that nothing carries from one such
-// message to the next (reportUnkeyed). A message whose entity_id is not an entity ID fails each
+// message to the next (reportUnkeyed). A message whose key is not an entity ID fails each
 // rule's evaluation, classified invalid, before any action, with nothing read
 // or saved.
 func (p *Processor) evaluateMessage(ctx context.Context, executor *actionExecutor, states *StateTracker,
@@ -260,7 +273,7 @@ func (r *Rule) reportUnkeyed(ctx context.Context, msg message.Message) {
 		return
 	}
 	cause := "rule evaluated a message with no entity_id"
-	remedy := "send a core.json.v1 payload with an entity_id for per-entity state"
+	remedy := "send a core.json.v1 payload with an entity_id, or implement message.RuleKeyed on the payload type, for per-entity state"
 	if kind, present := entityIDKind(msg); present {
 		cause = "rule evaluated a message whose entity_id is a JSON " + kind + ", not a string, so the message is unkeyed"
 		remedy = "send the entity_id as a string holding an entity ID for per-entity state"

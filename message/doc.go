@@ -48,6 +48,13 @@
 //     There is no reflective default, by design — a field reaches a rule only
 //     because its author exposed it.
 //   - Example: Loop outcome events, tool-call identity, approval decisions.
+//
+// RuleKeyed: States the entity whose rule state a message changes
+//   - RuleEntityID() string - Returns that entity's ID
+//   - Use when: A rule over this payload needs per-entity state: cooldowns,
+//     fire_every_n_events, firing caps, $state or lifecycle actions. Without
+//     it a typed payload is unkeyed and keeps no rule state. EntityID does
+//     not key a message.
 //     GenericJSONPayload implements it by returning its whole Data map.
 //
 // ## Runtime Discovery Pattern

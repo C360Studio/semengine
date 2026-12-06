@@ -37,6 +37,8 @@ One PR. Gates per code task: `task verify` on a clean tree.
   alone writes is a `kv-write` output its `DeclarePorts` returns; `GRAPH_STATUS` and `RULE_STATE` are not";
   `review`; `component-registration` spec) is added to `AGENTS.md` § 1 and `.agents/rules-index.md`. Check:
   `task docs:check`; `task ateam:doctor` (row parity); `task verify`.
-- [ ] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [x] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL:
+  <https://github.com/C360Studio/semengine/pull/879#issuecomment-7466772269> (codex gpt-6-astra high, APPROVE at
+  `a1cff0c7`); its MEDIUM finding (`component/README.md` did not state the rule) is fixed in the README.
 - [ ] 2.3 Archive: `openspec archive feat-875-declare-catalog-buckets`, specs synced, in one documents-only commit.
   Check: `task spec:check`.

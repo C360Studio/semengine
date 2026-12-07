@@ -33,7 +33,9 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - A query handler asks the follower for its position once, before it reads, naming any scope it counts damage in, and
   hands its data to that position to answer. The two damage counts always use one scope and the reply always carries
-  the revision read with the position. Asking before the read stays the handler's rule, stated on the shared piece (D1).
+  the revision read with the position. The reply names the component by the name it already gives its follower, so it
+  cannot answer under another component's name. Asking before the read stays the handler's rule, stated on the shared
+  piece (D1).
 - The two error answers every query handler gives (a bad request, an internal failure) are written once, next to the
   shared request decoder, so non-follower responders can use them too (D2).
 - Only the three components the issue names move now. graph-embedding keeps its own readiness check and its reply that
@@ -42,7 +44,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Impact
 
-`graph/follower` (one method, one type with two methods, package comment, ledger contract), `graph` (two functions,
+`graph/follower` (one method, one type with one method, package comment, ledger contract), `graph` (two functions,
 ledger contract), graph-index, graph-lexical, graph-embedding (about 70 production lines removed), `component/README.md`
 § New component, the developer contract's helper table, `docs/repository-map.md`. No stored format, subject, wire shape
 or `go.mod` change.

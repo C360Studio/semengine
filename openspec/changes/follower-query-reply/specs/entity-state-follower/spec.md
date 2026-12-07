@@ -25,15 +25,19 @@ count.
 
 ### Requirement: A query reply claims only what it read
 
-`Position.Reply` SHALL answer the data in the `graph.QueryResponse` envelope with the given producer and the
-position's revision, and `damaged_entities` the larger of the position's count and the same filter's count at reply.
-graph-index's verbs and graph-lexical's `search` SHALL answer through it.
+`Position.Reply` SHALL answer the data in the `graph.QueryResponse` envelope with the follower's status key
+(`Config.Key`) as the wire's `producer` and the position's revision, and `damaged_entities` the larger of the position's
+count and the same filter's count at reply. A `Position` not made by `QueryPosition` SHALL be refused with
+`graph.InternalQueryError`. graph-index's verbs and graph-lexical's `search` SHALL answer through it, each with a status
+key equal to its responder name.
 
 #### Scenario: The revision is the one read before the handler's read
 
-- **WHEN** a position is taken at indexed revision 5 and the floor reaches 7 before the reply
-- **THEN** the reply's `indexed_revision` is 5
-- **AND** the test that verifies this is `TestQueryPositionOrder`
+- **WHEN** a follower with status key K takes a position at indexed revision 5 and the floor reaches 7 before the
+  reply
+- **THEN** the reply's `indexed_revision` is 5 and its `producer` is K
+- **AND** the tests that verify this are `TestQueryPositionOrder`, graph-index's
+  `TestQueryResponseCarriesIndexedRevisionAndProducer` and graph-lexical's `TestSearchWithheldUntilBuilt`
 
 #### Scenario: Damage counted before and after the read
 
@@ -48,3 +52,9 @@ graph-index's verbs and graph-lexical's `search` SHALL answer through it.
   prefix, A is cleared, and C outside the prefix is recorded before the reply
 - **THEN** `damaged_entities` is 1: A, counted before; neither B nor C
 - **AND** the test that verifies this is `TestQueryPositionOrder`
+
+#### Scenario: A zero position
+
+- **WHEN** `Reply` is called on a `Position` that `QueryPosition` did not return
+- **THEN** it returns class transient, code `internal`, and no reply
+- **AND** the test that verifies this is `TestQueryPositionRefuses`

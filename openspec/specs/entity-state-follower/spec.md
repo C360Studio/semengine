@@ -9,10 +9,10 @@ has applied what it saw, publishes the index's readiness, and declares a lost fe
 
 ### Requirement: Open waits for ENTITY_STATES within a bound
 
-`follower.Open` SHALL wait for the `ENTITY_STATES` bucket at most `StartupAttempts` times `StartupInterval` and then
-return a transient error naming the bucket, holding nothing. A zero `StartupAttempts` SHALL mean 30 attempts and a zero
-`StartupInterval` 500 milliseconds. It SHALL refuse a missing input or a negative wait with an invalid-class error,
-before any wait. The gauges' Prometheus subsystem SHALL be derived from the status key.
+`follower.Open` SHALL wait for `ENTITY_STATES` at most `StartupAttempts` times `StartupInterval`, then return a
+transient error naming the bucket, or the context's error when the context ended the wait, holding nothing. A zero
+`StartupAttempts` SHALL mean 30 attempts and a zero `StartupInterval` 500 ms. It SHALL refuse a missing input or a
+negative wait, class invalid, before any wait. The gauges' Prometheus subsystem SHALL be derived from the status key.
 
 #### Scenario: A missing input
 
@@ -25,6 +25,14 @@ before any wait. The gauges' Prometheus subsystem SHALL be derived from the stat
 - **WHEN** `Open` is called and `ENTITY_STATES` does not exist
 - **THEN** `Open` returns a transient error naming `ENTITY_STATES` after the bounded wait, and no watcher exists
 - **AND** the test that verifies this is `TestFollowerOpenRefusesAbsentBucket`
+
+#### Scenario: The context ends during the wait
+
+- **WHEN** `Open`'s context is cancelled, or its deadline expires, while `ENTITY_STATES` does not exist
+- **THEN** `Open` returns no follower and an error matching the context's error with `errors.Is`, `context.Canceled`
+  for cancellation and `context.DeadlineExceeded` for the expired deadline, for which `errs.IsTransient` holds and
+  which does not report the bucket as unavailable
+- **AND** the test that verifies this is `TestFollowerOpenReturnsTheContextsEnd`
 
 #### Scenario: A zero wait takes the default
 
@@ -367,11 +375,11 @@ clearing damage recorded for `key`; `Complete` keeps clearing damage below the c
 
 ### Requirement: An owner's query verbs are served from the verb table
 
-`follower.ServeQueries` SHALL subscribe one handler to the subject of every `graph.QueryVerbs` entry whose responder is
-the one given, in table order, and to no other subject. A declared verb with no handler SHALL be refused, naming the
-verb and its subject, before any subscription is made. When a subscription fails, it SHALL return that error together
-with every subscription already made. Once every subject is subscribed it SHALL log one "query handlers registered"
-record listing the subjects.
+`follower.ServeQueries` SHALL subscribe one handler to the subject of every `graph.QueryVerbs` entry whose responder
+is the one given, in table order, and to no other subject. Before any subscription it SHALL refuse, class invalid, a
+responder no verb names, a handler name not among its verbs and a verb with no handler, naming each. When a
+subscription fails, it SHALL return that error with every subscription made. Then it SHALL log one "query handlers
+registered" record listing the subjects.
 
 #### Scenario: Every declared verb is served
 
@@ -394,6 +402,21 @@ record listing the subjects.
 - **WHEN** a subscription fails after earlier subjects of the responder were subscribed
 - **THEN** `ServeQueries` returns that error together with every subscription already made
 - **AND** the test that verifies this is `TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure`
+
+#### Scenario: A responder no verb names
+
+- **WHEN** `ServeQueries` is called with a responder that no `graph.QueryVerbs` entry names
+- **THEN** it returns an invalid-class error naming the responder and no subscription
+- **AND** the test that verifies this is `TestServeQueriesRefusesAnUnknownResponder`
+
+#### Scenario: A handler no verb declares
+
+- **WHEN** `ServeQueries` is called with a handler for each verb of a responder and one more handler under a name that
+  is not one of that responder's verbs
+- **THEN** it returns an invalid-class error naming that handler and the responder, and no subscription, and a request
+  on a declared subject of that responder gets no responder; when several handler names are not the responder's
+  verbs, which one the error names is unspecified
+- **AND** the test that verifies this is `TestServeQueriesRefusesAnUndeclaredHandler`
 
 ### Requirement: The follower's input port has one definition
 

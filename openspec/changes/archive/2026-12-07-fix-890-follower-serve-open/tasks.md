@@ -31,6 +31,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Each test is seen to
 
 ## 3. Review and archive
 
-- [ ] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 3.2 Archive: `openspec archive fix-890-follower-serve-open` and spec sync in one documents-only commit. Check:
+- [x] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `508dd7cd` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/897#issuecomment-7483801341>
+- [x] 3.2 Archive: `openspec archive fix-890-follower-serve-open` and spec sync in one documents-only commit. Check:
   `task spec:check`.

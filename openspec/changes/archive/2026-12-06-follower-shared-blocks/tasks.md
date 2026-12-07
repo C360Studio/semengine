@@ -84,6 +84,7 @@ to build) before the code.
   client against a loopback server that withholds the second subscription's PONG while the test ends the setup
   context; it asserts the context error, the first subscription, no later SUB, and that the subscription drains.
   Check: `task verify`.
-- [ ] 4.5 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 4.6 Archive: `openspec archive follower-shared-blocks` and spec sync in one documents-only commit. Check:
+- [x] 4.5 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `e555c8ec` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/881#issuecomment-7470935989>
+- [x] 4.6 Archive: `openspec archive follower-shared-blocks` and spec sync in one documents-only commit. Check:
   `task spec:check`.

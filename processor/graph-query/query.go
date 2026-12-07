@@ -42,8 +42,8 @@ func (c *Component) queryHandlers() map[string]queryHandler {
 		if subject == "" {
 			continue
 		}
-		if downstream.responder == graph.ResponderGraphEmbedding && !c.config.EmbeddingEnabled {
-			handlers[verb] = c.notEnabled(verb)
+		if key, enabled := c.enableKey(downstream.responder); key != "" && !enabled {
+			handlers[verb] = c.notEnabled(verb, key)
 		} else {
 			handlers[verb] = c.forward(subject)
 		}
@@ -153,15 +153,29 @@ func (c *Component) forward(subject string) queryHandler {
 	}
 }
 
-// notEnabled answers verb when embedding_enabled is false: the composition runs no graph-embedding,
-// so every request is refused invalid not_enabled, naming the verb, and nothing is sent. The
-// request counts as one input and no error: the refusal is a fact about the composition, not a
-// failure of graph-query.
-func (c *Component) notEnabled(verb string) queryHandler {
+// enableKey returns the configuration key that says whether the composition runs responder, and its
+// value, or "" for a responder every composition runs.
+func (c *Component) enableKey(responder string) (key string, enabled bool) {
+	switch responder {
+	case graph.ResponderGraphEmbedding:
+		return "embedding_enabled", c.config.EmbeddingEnabled
+	case graph.ResponderGraphIndexSpatial:
+		return "spatial_enabled", c.config.SpatialEnabled
+	case graph.ResponderGraphIndexTemporal:
+		return "temporal_enabled", c.config.TemporalEnabled
+	}
+	return "", true
+}
+
+// notEnabled answers verb when its enable key is false: the composition does not run the index
+// behind it, so every request is refused invalid not_enabled, naming the verb and the key, and
+// nothing is sent. The request counts as one input and no error: the refusal is a fact about the
+// composition, not a failure of graph-query.
+func (c *Component) notEnabled(verb, key string) queryHandler {
 	return func(_ context.Context, data []byte) ([]byte, error) {
 		c.lifecycle.CountInput(len(data))
 		return nil, errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeNotEnabled,
-			fmt.Errorf("%s is not enabled: graph-query's embedding_enabled is false", verb))
+			fmt.Errorf("%s is not enabled: graph-query's %s is false", verb, key))
 	}
 }
 

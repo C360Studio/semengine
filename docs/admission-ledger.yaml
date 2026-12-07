@@ -4530,9 +4530,9 @@
     page that cannot be counted is refused transient internal; summary refuses when its predicate index cannot answer,
     exclude_predicates asks without it and reports indexed_revision 0); and semantic, similar, spatial and temporal
     as forwards to graph.embedding.query.search and similar, graph.spatial.query.bounds and graph.temporal.query.range;
-    spatial and temporal are refused transient internal until change 7 brings their responders, and semantic and
-    similar are refused invalid not_enabled, naming the verb and sending nothing, unless the embedding_enabled key
-    (false when left out) is true (#579). localSearch and globalSearch
+    each is refused invalid not_enabled, naming the verb and its key and sending nothing, unless its enable key
+    (false when left out) is true: embedding_enabled for semantic and similar (#579), spatial_enabled and
+    temporal_enabled for spatial and temporal, whose responders are not in the tree yet (#840). localSearch and globalSearch
     (and searchGraph, its own row served by the same handler, its data equal to globalSearch's for the same request)
     find entities by the words of their text. Each makes one request to graph.lexical.query.search (localSearch
     scoped to the group of entity_id at level 0 to 2, globalSearch over every entity), passing query, limit and

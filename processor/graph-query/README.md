@@ -15,7 +15,8 @@ left alone, so a consumer can serve its own verb there.
 
 The table below is what graph-query serves. The semantic search (`semantic`, `similar`) is answered by
 graph-embedding when the `embedding_enabled` option is true, and refused `not_enabled` otherwise, which is what a
-tier 0 composition gets. The time-range and area searches wait for their responders, which are not in the tree.
+tier 0 composition gets. The area and time-range searches (`spatial`, `temporal`) are refused `not_enabled` in the
+same way unless `spatial_enabled` or `temporal_enabled` is true; their responders are not in the tree yet.
 `MIGRATION.md` lists what a consumer changes at its cutover.
 
 ## Verbs
@@ -39,13 +40,15 @@ tier 0 composition gets. The time-range and area searches wait for their respond
 The first five, and `semantic`, `similar`, `spatial` and `temporal`, are forwards: the request and reply bytes pass
 unchanged, neither decoded nor checked, so `min_revision` reaches graph-index on `byName` and `predicate`, and an
 authority read on `entity`, `batch` and `prefix` ignores it. The embedding responder is in this tree (graph-embedding);
-the spatial and temporal ones are not in the tree. Until a responder exists, the verb forwarding to it is refused
-transient `internal`, naming the subject.
+the spatial and temporal ones are not in the tree yet. A verb whose enable key is true and whose responder is not
+running is refused transient `internal`, naming the subject.
 
-`semantic` and `similar` forward only when `embedding_enabled` is true, which it is not when the key is left out: a
-tier 0 composition runs no graph-embedding and needs no setting. A tier 1 product that runs graph-embedding sets it to
-`true`. Until it does, each request is refused invalid with code `not_enabled` and a message naming the verb, before
-anything is sent. The refusal is the same for every request and
+Each of these four verbs forwards only when its enable key is true, which it is not when the key is left out:
+`embedding_enabled` for `semantic` and `similar`, `spatial_enabled` for `spatial`, `temporal_enabled` for `temporal`.
+A tier 0 composition runs no graph-embedding and needs no setting; a tier 1 product that runs graph-embedding sets
+`embedding_enabled` to `true`, and a composition that runs the spatial or temporal index sets its key. Until then,
+each request is refused invalid with code `not_enabled` and a message naming the verb and the key, before anything is
+sent. The refusal is the same for every request and
 retrying does not help. It counts as one input, not an error, because it describes the composition rather than a
 failure of `graph-query`.
 
@@ -402,6 +405,8 @@ An empty configuration is enough. This is the same configuration written out:
 | --- | --- | --- | --- |
 | `ports` | object | the port above | A `ports` block that is present is used as written; one that is absent takes the default |
 | `embedding_enabled` | bool | false | Whether the composition runs graph-embedding. Left out or `null` reads false. Unless `true`, `semantic` and `similar` are refused invalid `not_enabled`, naming the verb, without a request being sent |
+| `spatial_enabled` | bool | false | Whether the composition runs the spatial index. Left out or `null` reads false. Unless `true`, `spatial` is refused invalid `not_enabled` without a request being sent |
+| `temporal_enabled` | bool | false | Whether the composition runs the temporal index. Left out or `null` reads false. Unless `true`, `temporal` is refused invalid `not_enabled` without a request being sent |
 | `query_timeout_ms` | int | 15000 | How long `graph-query` waits for the reply to each request it makes to graph-ingest or graph-index, in milliseconds. `0` means the default. Negative is refused, and so is anything above 9223372036854, which does not fit a Go duration. |
 
 The default is above graph-ingest's 10 second budget on `batch` and `prefix`, so the slowest of those can finish. A

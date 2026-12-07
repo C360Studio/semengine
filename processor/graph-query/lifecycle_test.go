@@ -154,33 +154,38 @@ func TestEveryDeclaredVerbHasAHandler(t *testing.T) {
 	}
 }
 
-// TestEmbeddingVerbsRefuseWhenNotEnabled: with embedding_enabled false, semantic and similar refuse
-// every request invalid not_enabled, naming the verb, whatever its bytes; each counts as one input
-// and no error. Set true, the same calls forward: the client is never connected, so the forward's
-// own transient internal refusal names the downstream subject (graph-query spec, "Embedding verbs
-// can be turned off").
-func TestEmbeddingVerbsRefuseWhenNotEnabled(t *testing.T) {
-	downstream := map[string]string{"semantic": "search", "similar": "similar"}
-	requests := []string{`{"query":"widget"}`, `{"entity_id":"c360.test.a.b.c.d"}`, `not json`, ``}
+// TestDerivedIndexVerbsRefuseWhenNotEnabled: with its enable key false, each derived-index verb
+// refuses every request invalid not_enabled, naming the verb and the key, whatever its bytes; each
+// counts as one input and no error. Set true, the same calls forward: the client is never connected,
+// so the forward's own transient internal refusal names the downstream subject (graph-query spec,
+// "Derived-index verbs can be turned off").
+func TestDerivedIndexVerbsRefuseWhenNotEnabled(t *testing.T) {
+	downstream := map[string]struct{ key, responder, name string }{
+		"semantic": {"embedding_enabled", graph.ResponderGraphEmbedding, "search"},
+		"similar":  {"embedding_enabled", graph.ResponderGraphEmbedding, "similar"},
+		"spatial":  {"spatial_enabled", graph.ResponderGraphIndexSpatial, "bounds"},
+		"temporal": {"temporal_enabled", graph.ResponderGraphIndexTemporal, "range"},
+	}
+	requests := []string{`{"query":"widget"}`, `{"north":1,"south":0,"east":1,"west":0}`, `not json`, ``}
 
-	off, err := createFromJSON(t, `{"embedding_enabled":false}`)
+	off, err := createFromJSON(t, `{"embedding_enabled":false,"spatial_enabled":false,"temporal_enabled":false}`)
 	if err != nil {
 		t.Fatalf("CreateGraphQuery: %v", err)
 	}
 	handlers := off.queryHandlers()
 	var messages, bytes int64
-	for verb := range downstream {
+	for verb, row := range downstream {
 		for _, request := range requests {
 			reply, err := handlers[verb](t.Context(), []byte(request))
 			if err == nil {
-				t.Fatalf("%s(%q) with embedding_enabled false answered %q", verb, request, reply)
+				t.Fatalf("%s(%q) with %s false answered %q", verb, request, row.key, reply)
 			}
 			var refusal *errs.ClassifiedError
 			if !errors.As(err, &refusal) || refusal.Class != errs.ErrorInvalid || refusal.Code != "not_enabled" {
 				t.Errorf("%s(%q) refused %v, want invalid not_enabled", verb, request, err)
 			}
-			if !strings.Contains(err.Error(), verb+" is not enabled") {
-				t.Errorf("%s(%q) refusal %q does not name the verb", verb, request, err)
+			if !strings.Contains(err.Error(), verb+" is not enabled") || !strings.Contains(err.Error(), row.key) {
+				t.Errorf("%s(%q) refusal %q does not name the verb and %s", verb, request, err, row.key)
 			}
 			messages++
 			bytes += int64(len(request))
@@ -194,28 +199,27 @@ func TestEmbeddingVerbsRefuseWhenNotEnabled(t *testing.T) {
 		t.Errorf("ErrorCount = %d, want 0: not_enabled is not graph-query's error", got)
 	}
 
-	on, err := createFromJSON(t, `{"embedding_enabled":true}`)
-	if err != nil {
-		t.Fatalf("CreateGraphQuery: %v", err)
-	}
-	handlers = on.queryHandlers()
-	for verb, name := range downstream {
+	for verb, row := range downstream {
+		on, err := createFromJSON(t, `{"`+row.key+`":true}`)
+		if err != nil {
+			t.Fatalf("CreateGraphQuery: %v", err)
+		}
 		var subject string
-		for _, row := range graph.QueryVerbs() {
-			if row.Responder == graph.ResponderGraphEmbedding && row.Name == name {
-				subject = row.Subject
+		for _, verbRow := range graph.QueryVerbs() {
+			if verbRow.Responder == row.responder && verbRow.Name == row.name {
+				subject = verbRow.Subject
 			}
 		}
-		reply, err := handlers[verb](t.Context(), []byte(requests[0]))
+		reply, err := on.queryHandlers()[verb](t.Context(), []byte(requests[0]))
 		if err == nil {
 			t.Fatalf("%s with no connection answered %q", verb, reply)
 		}
 		var refusal *errs.ClassifiedError
 		if !errors.As(err, &refusal) || refusal.Class != errs.ErrorTransient || refusal.Code != graph.ErrorCodeInternal {
-			t.Errorf("%s left on refused %v, want transient internal", verb, err)
+			t.Errorf("%s with %s true refused %v, want transient internal", verb, row.key, err)
 		}
 		if subject == "" || !strings.Contains(err.Error(), subject) {
-			t.Errorf("%s left on: refusal %q does not name the downstream subject %q", verb, err, subject)
+			t.Errorf("%s with %s true: refusal %q does not name the downstream subject %q", verb, row.key, err, subject)
 		}
 	}
 }

@@ -106,9 +106,20 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
 
 - [x] 6.1 HIGH `index.go:223`: a context that ends during the scan's last stride or the sort is refused, never
   answered; the 5 s bound counts from when the handler is called; the spec and README state what the bound covers.
-  Check: `TestSearchRefusedWhenContextEndsDuringScan` failed first (`search answered 1 hits, err <nil>`), passes
-  after; `task mutate:check` dropping the check after the sort: detection.
+  Check: `TestSearchRefusedWhenContextEndsDuringScan` failed first (`search answered 1 hits, err <nil>`), passed
+  after; `task mutate:check` dropping the check after the sort: detection. Both superseded by 7.1.
 - [x] 6.2 HIGH `query.go:222`: the bounding-box test never changes the polygon answer (the box is widened past
   geojson's boundary tolerance). Check: `TestPolygonPrefilterKeepsContainment` (witnesses, then generated) failed
   first (`lon -1e-13 … matched false; Contains after Normalize says true`), passes after, 20,000 checks at
   `-rapid.seed=901`; `task mutate:check` with the margin at 0 and at 5e-13: detection both.
+
+## 7. Review round 2 (record at `7e3c587a`, PR comment 7497485552)
+
+- [x] 7.1 HIGH `query.go:127`, finding 1's last path: a context ending while the reply is built was still answered.
+  `answer` now checks its context after building the reply, its last step, on both verbs; the search's post-sort check
+  moved there (the search keeps its early checks), so the one guarantee sits after all the work and a test can reach
+  it. The spec, README, ledger contract, `cleanup`'s comment and notes 3.2 and 3.4 say where the context is checked
+  and what may run past the bound. Check: `TestAnswerRefusedWhenContextEndsBeforeItReturns` (both verbs; the cancel
+  comes from the match function, after the scan's last early check) failed with the post-sort check moved out and no
+  final check (`reply {"data":{"results":[…]}…} err <nil>`), passes with it; the same test with the final check
+  removed (an overlay outside the tree, source SHA-256 equal before and after): fails, so detection.

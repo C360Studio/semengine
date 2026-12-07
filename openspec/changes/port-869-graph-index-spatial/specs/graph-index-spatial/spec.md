@@ -166,9 +166,9 @@ accepts; one that lacks it or changes it SHALL be refused class invalid naming t
 ### Requirement: A query is bounded in time
 
 A spatial handler SHALL NOT answer with results once 5 s have passed since it was called, nor once its caller's
-context has ended; it SHALL refuse transient `internal`, naming the bound. The scan SHALL check at least every 4,096
-located entities and once after the sort, so a refused search runs past the bound by at most one such stride and the
-sort. A reply SHALL claim only the revision read at its position.
+context has ended; it SHALL refuse transient `internal`, naming the bound, checking last after it builds the reply.
+The scan SHALL stop early, checking every 4,096 located entities. The read lock, the sort and building the reply may
+run past the bound. A reply SHALL claim only the revision read at its position.
 
 #### Scenario: A query whose context has ended
 
@@ -176,11 +176,11 @@ sort. A reply SHALL claim only the revision read at its position.
 - **THEN** its scan refuses it transient `internal` (not the follower's `index_not_ready`) and it sends no results
 - **AND** the test that verifies this is `TestQueryRefusedPastItsDeadline`
 
-#### Scenario: A context that ends during the scan
+#### Scenario: A context that ends during the query
 
-- **WHEN** a search's context ends after the scan's last check, while it tests the last located entity
-- **THEN** the search is refused with that context's error and answers nothing
-- **AND** the test that verifies this is `TestSearchRefusedWhenContextEndsDuringScan`
+- **WHEN** a query's context ends after the scan's last early check, while it tests the last located entity
+- **THEN** either verb is refused transient `internal` with no reply, by the check after the reply is built
+- **AND** the test that verifies this is `TestAnswerRefusedWhenContextEndsBeforeItReturns`
 
 ### Requirement: The index's size is visible
 

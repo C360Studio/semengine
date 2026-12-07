@@ -236,8 +236,10 @@ func (c *Component) Stop(ctx context.Context) error { return c.lifecycle.Stop(ct
 // cleanup releases what start acquired, for a Stop or a failed Start's rollback, tolerating a
 // partial start. It starts every query subscription's drain and ends the run context whatever ctx
 // says, so the follower stops even when ctx has already ended, then waits up to ctx for it to
-// return. A query in flight ends by its own bound at the latest. A ctx that ends before
-// everything has returned gives its error with the handles kept, and the next Stop resumes.
+// return. A query in flight returns soon after its bound: its scan stops early, and what follows
+// the scan waits on nothing but the index's lock and the follower's damage record. A ctx that
+// ends before everything has returned gives its error with the handles kept, and the next Stop
+// resumes.
 func (c *Component) cleanup(ctx context.Context) error {
 	// Drain returns once every running handler has returned.
 	var cleanupErr error

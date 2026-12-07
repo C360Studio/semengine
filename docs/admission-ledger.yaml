@@ -6126,7 +6126,8 @@
     the antimeridian either way callers write it; a polygon is a Polygon with at least one ring, each closed and of
     four positions or more, 1,000 positions at most in all, matched by geojson containment after Normalize;
     results are the smallest entity IDs ascending, truncated when more matched, unusable_locations always present,
-    damaged_entities from the follower; a handler stops at 5 s, refused transient internal. Configuration keys
+    damaged_entities from the follower; no handler answers with results 5 s after its call or after its caller's
+    context ends, refused transient internal (it checks last, after building the reply). Configuration keys
     ports, startup_attempts and startup_interval_ms only; a required nats-request input spatial_queries on
     graph.spatial.query.* (graph.spatial v1), so composition refuses a second instance; gauges located and
     unusable_locations on the injected registry. Changed from the pin: the copied shell, watch loop, SPATIAL_INDEX

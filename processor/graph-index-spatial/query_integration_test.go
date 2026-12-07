@@ -200,6 +200,36 @@ func TestQueryRefusedPastItsDeadline(t *testing.T) {
 	}
 }
 
+// TestAnswerRefusedWhenContextEndsBeforeItReturns: after the initial build, a context that ends
+// while the query is under way, here from the match function as the scan tests the only located
+// entity, after the scan's last early check, is refused transient internal with no reply, on both
+// verbs. The refusal can only come from the check answer makes after building the reply, which is
+// the last thing it does before returning; the match function runs inside answer, so the cancel is
+// ordered before it.
+func TestAnswerRefusedWhenContextEndsBeforeItReturns(t *testing.T) {
+	client := fixtureClient(t)
+	states := ensureEntityStates(t, client)
+	c := startSpatial(t, client, metric.NewMetricsRegistry(), nil)
+	awaitApplied(t, c, putAt(t, states, "c360.geo.test.fleet.drone.a", 1, 1))
+
+	for verb, parse := range map[string]func([]byte) (spatialQuery, error){
+		"bounds": parseBounds, "polygon": parsePolygon,
+	} {
+		q, err := parse([]byte(map[string]string{"bounds": world, "polygon": worldPolygon}[verb]))
+		if err != nil {
+			t.Fatalf("%s: parse: %v", verb, err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		matches := q.match
+		q.match = func(lat, lon float64) bool { cancel(); return matches(lat, lon) }
+		reply, err := c.answer(ctx, q)
+		refused := refusal(t, verb+" with a context ended during the query", reply, err, errs.ErrorTransient, graph.ErrorCodeInternal)
+		if !strings.Contains(refused.Error(), "5s bound") || reply != nil {
+			t.Errorf("%s: %q, reply %s; want the bound named and no reply", verb, refused, reply)
+		}
+	}
+}
+
 // TestReplyOrderLimitTruncated: eight entities at one place, written in no particular order. A
 // limit of 2 answers the two smallest IDs, ascending, with truncated true, on every one of twenty
 // asks of either verb; a limit of 7 is still truncated; a limit of 8 answers all eight, not

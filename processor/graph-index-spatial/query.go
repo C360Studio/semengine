@@ -112,9 +112,12 @@ func parsePolygon(data []byte) (spatialQuery, error) {
 	return spatialQuery{match: match, limit: limit, minRevision: req.MinRevision}, nil
 }
 
-// answer takes the follower's position, then searches the index, then replies at the position.
-// ctx carries the handler's queryBound. A search the bound or the caller ended is refused transient
-// internal, with no results.
+// answer takes the follower's position, then searches the index, then builds the reply at the
+// position. ctx carries the handler's queryBound. A query whose ctx ends before answer returns is
+// refused transient internal, with no results: the search stops early when it sees ctx has ended,
+// and the check after the reply is built, the last step, refuses whatever ended ctx later. Taking
+// the index's read lock, the sort and building the reply do not watch ctx, so a refused query can
+// run past its bound by those and one stride of the scan.
 func (c *Component) answer(ctx context.Context, q spatialQuery) ([]byte, error) {
 	at, err := c.follower.Load().QueryPosition(ctx, q.minRevision, nil)
 	if err != nil {
@@ -122,13 +125,25 @@ func (c *Component) answer(ctx context.Context, q spatialQuery) ([]byte, error) 
 	}
 	result, err := c.idx.search(ctx, q.match, q.limit)
 	if err != nil {
-		return nil, graph.InternalQueryError(fmt.Errorf("the search did not finish within its %s bound: %w", queryBound, err))
+		return nil, outOfBound(err)
 	}
-	return at.Reply(graph.SpatialData{
+	reply, err := at.Reply(graph.SpatialData{
 		Results:           result.hits,
 		Truncated:         result.truncated,
 		UnusableLocations: result.unusable,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, outOfBound(err)
+	}
+	return reply, nil
+}
+
+// outOfBound is the refusal of a query whose context ended, by its bound or its caller.
+func outOfBound(err error) error {
+	return graph.InternalQueryError(fmt.Errorf("the query did not finish within its %s bound: %w", queryBound, err))
 }
 
 // queryLimit returns the limit to use: 0 means defaultLimit, 1 to maxLimit is used as given, and

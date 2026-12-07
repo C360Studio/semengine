@@ -19,20 +19,24 @@ before implementation (#891 comment 7482392508). Base `16a633e1`.
   `QueryReady` plus a lost vector-cache check), `:207-216` (`reply` at revision 0, which claims nothing; `min_revision`
   above 0 is refused as invalid, `:194-198`). It differs for real.
 - **Refusals.** `invalidRequest` / `internalError` are the same two functions at graph-index `query.go:91-97`,
-  graph-lexical `:107-113`, graph-embedding `:219-225` and graph-query `processor/graph-query/query.go:431-437`.
+  graph-lexical `:107-113`, graph-embedding `:219-225` and graph-query
+  `processor/graph-query/query.go:431-437`; graph-ingest writes them inline
+  (`processor/graph-ingest/query.go:77-78,101-102`).
   `graph/query_request.go:28-30` has the first, unexported, for `DecodeQueryRequest`. graph-index's
-  `invalidPredicateQuery` (`query.go:607-610`) says "invalid predicate query" and stays.
+  `invalidPredicateQuery` (`query.go:607-610`) says "invalid predicate query" and stays. ADR-109 Decision 4 orders
+  `index_not_ready` before `revision_not_reached` (`openspec/specs/graph-index/spec.md:262-272`).
 - **Follower.** `QueryReady` (`graph/follower/follower.go:481`), `Indexed` (`:434`), `DamagedCount(keep)` and
   `DamagedRefusal` (`graph/follower/damaged.go:44-56`). Unit tests build a follower without NATS (`damagedFollower`,
   `builtFollower`, `progressFollower` in `damaged_test.go`, `follower_test.go`). `graph/follower` already imports
   `graph` and `pkg/errs`. `graph.NewQueryResponse` refuses only an empty producer (`graph/query_response.go:48-58`).
 - **Existing proofs that must pass unchanged.** graph-index `TestMinRevisionBoundary`,
-  `TestQueryResponseCarriesIndexedRevisionAndProducer`, `TestQueryDuringStartupReplayIsIndexNotReady`
+  `TestQueryDuringStartupReplayIsIndexNotReady`, `TestQueryResponseCarriesIndexedRevisionAndProducer`
   (`query_integration_test.go:182,348,389`), `TestDamagedEntityLeftOutAndNamed` (`damaged_integration_test.go:142`);
   graph-lexical `TestSearchMinRevisionBoundary` (`query_integration_test.go:170`), `TestSearchPastDamagedEntity`
   (`damaged_integration_test.go:57`).
-- **Overlap.** #897 (#890, claim only) changes `ServeQueries` and `Open` in `graph/follower`, the
-  `entity-state-follower` spec and graph-index's and graph-embedding's config; it touches no `query.go` handler body
+- **Overlap.** #897 (#890, change `fix-890-follower-serve-open`) changes `ServeQueries` and `Open` in
+  `graph/follower`, MODIFIES two `entity-state-follower` requirements (this change only adds), and graph-index's and
+  graph-embedding's config; it touches no `query.go` handler body
   named here. #895 and #896 touch none of these files.
 
 ## Goals / Non-Goals
@@ -51,10 +55,14 @@ count and `DamagedCount(keep)` now, marshalled; a refused envelope is an interna
 reads the follower the position read, for graph-index's `outgoing`. The filter is given once, so both counts use it
 (the issue put it on the reply; it must be known at the first count). `data any` marshals as a typed `T` does; no
 generic function is needed. About 45 lines in `graph/follower`, about 60 out of the adopters. **(free generic
-`follower.Reply[T](at, producer, keep, data)`)** the filter is passed twice and can differ, or be nil once. **(one
+`follower.Reply[T](at, producer, data T)`)** the same, with `data` typed; a method cannot take a type parameter, and
+the JSON is the same, so the only gain is static typing of a value that is marshalled at once. **(one
 wrapping call taking the read as a closure)** the order cannot be got wrong, but each of graph-index's eight handlers
 becomes a closure, and refusals mid-read (`alias_ambiguous`, `resource_exhausted`, a damaged refusal) pass through
-`(any, error)`. **(nothing)** #869 and #870 write the order from a comment. Seam: after the request checks and before
+`(any, error)`. **(nothing)** #869 and #870 write the whole order from a comment. What D1 enforces: one
+filter for both counts, the revision fixed when the position is taken, and readiness before the `min_revision`
+check. What it cannot: that the handler asks before its first read. The doc comment states it, and review checks where the call sits; no ordinary test
+catches a late call, since the floor rarely moves during one read. Seam: after the request checks and before
 the first read, `at, err := f.QueryPosition(ctx, req.MinRevision, keep)`; answer `at.Reply(graph.ResponderX, data)`.
 Doing nothing: a new responder that reads the revision after its read claims more than it read, and one that counts
 damage once misses an entity damaged or repaired during the read; neither shows in an ordinary test.
@@ -73,7 +81,7 @@ graph-embedding)** a flag on the shared piece for one caller.
 
 ## Risks / Trade-offs
 
-- graph-index's handlers load `c.follower` once, inside `QueryPosition`; a refusal read through the position comes
+- graph-index's handlers load `c.follower` once and call `QueryPosition` on it; a refusal read through the position comes
   from that follower, as today. A handler that reads `c.follower.Load()` again after `Start` replaced it would read
   another follower: the doc comment says to read through the position.
 - `Position` holds a follower pointer; a handler that keeps a position past its reply reads stale counts. It is a

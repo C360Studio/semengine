@@ -32,12 +32,13 @@ What a caller sees change: nothing. Replies, refusals, codes, details and subjec
 Approving accepts the recommended option of each decision unless you name another.
 
 - A query handler asks the follower for its position once, before it reads, naming any scope it counts damage in, and
-  hands its data to that position to answer. The handler cannot take the two damage counts with different scopes, and
-  cannot read the revision after its own read (D1).
+  hands its data to that position to answer. The two damage counts always use one scope and the reply always carries
+  the revision read with the position. Asking before the read stays the handler's rule, stated on the shared piece (D1).
 - The two error answers every query handler gives (a bad request, an internal failure) are written once, next to the
   shared request decoder, so non-follower responders can use them too (D2).
 - Only the three components the issue names move now. graph-embedding keeps its own readiness check and its reply that
-  claims no revision; graph-query's identical pair of refusals is added to the existing adoption list (#888) (D3).
+  claims no revision; graph-query's and graph-ingest's copies of the refusals are added to the existing adoption list
+  (#888) (D3).
 
 ## Impact
 

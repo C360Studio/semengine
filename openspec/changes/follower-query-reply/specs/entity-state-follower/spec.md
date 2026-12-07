@@ -2,7 +2,7 @@
 
 ## ADDED Requirements
 
-### Requirement: A query position is read before the handler's read
+### Requirement: A query position checks readiness, then the revision, then counts
 
 `(*Follower).QueryPosition` SHALL, in this order: refuse as `QueryReady` refuses; read the indexed revision; refuse a
 `min_revision` above it (class transient, code `revision_not_reached`, `indexed_revision` in the detail); and count
@@ -16,10 +16,10 @@ count.
 - **AND** the tests that verify this are `TestQueryPositionRefuses`, graph-index's `TestMinRevisionBoundary` and
   graph-lexical's `TestSearchMinRevisionBoundary`
 
-#### Scenario: Not ready
+#### Scenario: Not ready wins over an unmet min_revision
 
-- **WHEN** a position is asked while `QueryReady` refuses
-- **THEN** it returns that refusal and reads nothing else
+- **WHEN** a position is asked with `min_revision` above the indexed revision while `QueryReady` refuses
+- **THEN** it returns `QueryReady`'s refusal (`index_not_ready`), not `revision_not_reached`
 - **AND** the tests that verify this are `TestQueryPositionRefuses` and graph-index's
   `TestQueryDuringStartupReplayIsIndexNotReady`
 
@@ -44,7 +44,7 @@ graph-index's verbs and graph-lexical's `search` SHALL answer through it.
 
 #### Scenario: A filter counts only what it keeps
 
-- **WHEN** the position is taken with a filter keeping IDs under one prefix and damage is recorded both under it and
-  outside it
-- **THEN** `damaged_entities` counts only the entities under the prefix
+- **WHEN** A under a prefix and B outside it are recorded damaged, a position is taken with a filter keeping that
+  prefix, A is cleared, and C outside the prefix is recorded before the reply
+- **THEN** `damaged_entities` is 1: A, counted before; neither B nor C
 - **AND** the test that verifies this is `TestQueryPositionOrder`

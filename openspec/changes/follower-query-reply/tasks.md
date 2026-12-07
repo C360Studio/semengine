@@ -23,8 +23,9 @@ to build) before the code.
 - [ ] 2.2 `(*Follower).QueryPosition`, `Position.Reply`, `Position.DamagedRefusal` in `graph/follower`; the order
   rule stated once, in their doc comments. Tests first, in `graph/follower`: `TestQueryPositionOrder` (the spec
   delta's revision, before-and-after and filter scenarios: each fails when the revision is read at reply time, or
-  when either count is dropped) and `TestQueryPositionRefuses` (not ready; `min_revision` above the floor with its
-  class, code and detail; equal to the floor answered). The package comment and the ledger `graph/follower` contract
+  when either count is dropped) and `TestQueryPositionRefuses` (not ready; not ready with `min_revision` above the
+  floor refused `index_not_ready`, not `revision_not_reached`; `min_revision` above the floor with its class, code and
+  detail; equal to the floor answered). The package comment and the ledger `graph/follower` contract
   name the piece. Premises: `processor/graph-index/query.go:50-89`, `graph/follower/follower.go:434,481`,
   `graph/follower/damaged.go:44-56`, `graph/follower/damaged_test.go:50-58`, `docs/admission-ledger.yaml:3755`.
   Check: `task verify`.
@@ -47,8 +48,9 @@ to build) before the code.
 - [ ] 4.1 `component/README.md` § New component checklist, the developer contract's shared-helper table
   (`.agents/contracts/semengine-developer.md:148-151`) and `docs/repository-map.md:73` name the piece and the two
   refusals. Check: `task docs:check`; `task verify`.
-- [ ] 4.2 A comment on #888 adds graph-query's identical pair (`processor/graph-query/query.go:431-437`) to its
-  adoption list. Check: the comment's URL here.
+- [ ] 4.2 A comment on #888 adds graph-query's identical pair (`processor/graph-query/query.go:431-437`) and
+  graph-ingest's inline copies (`processor/graph-ingest/query.go:77-78,101-102`) to its adoption list.
+  Check: the comment's URL here.
 - [ ] 4.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
 - [ ] 4.4 Archive: `openspec archive follower-query-reply` and spec sync in one documents-only commit. Check:
   `task spec:check`.

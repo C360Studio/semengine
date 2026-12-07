@@ -23,25 +23,13 @@ func requireInvalid(t *testing.T, what string, err error, want string) {
 	}
 }
 
-// unstarted is a component built from its default configuration and never started: it has no
-// follower, so a handler that reached its position would panic, and a refusal here comes from the
-// request checks alone.
-func unstarted(t *testing.T) *Component {
-	t.Helper()
-	c, err := createFromJSON(t, `{}`)
-	if err != nil {
-		t.Fatalf("CreateGraphIndexSpatial: %v", err)
-	}
-	return c
-}
-
 // TestBoundsRequestRefusals: each rule of a box refuses class invalid, invalid_request, naming
 // what is wrong: an unknown key, malformed JSON, a value that is not a finite number, a latitude
 // outside [-90, 90], south above north, east more than a turn west of west, and a limit outside 0
 // to 1,000. A number JSON cannot carry as a float64 is refused by the strict decode; NaN and the
-// infinities, which JSON cannot carry at all, are checked by the box rule itself.
+// infinities, which JSON cannot carry at all, are checked by the box rule itself. Each handler runs
+// these checks before anything else (TestChecksBeforePosition).
 func TestBoundsRequestRefusals(t *testing.T) {
-	c := unstarted(t)
 	for _, tc := range []struct{ body, want string }{
 		{`{"north":1,"south":0,"east":1,"west":0,"nrth":5}`, `"nrth"`},
 		{`{"north":1,`, "invalid request"},
@@ -55,7 +43,7 @@ func TestBoundsRequestRefusals(t *testing.T) {
 		{`{"north":1,"south":0,"east":1,"west":0,"limit":-1}`, "limit -1"},
 		{`{"north":1,"south":0,"east":1,"west":0,"limit":1001}`, "limit 1001"},
 	} {
-		_, err := c.handleBounds(t.Context(), []byte(tc.body))
+		_, err := parseBounds([]byte(tc.body))
 		requireInvalid(t, tc.body, err, tc.want)
 	}
 	for _, edge := range []string{"north", "south", "east", "west"} {
@@ -111,7 +99,6 @@ func ring(n int, lon, lat, r float64) string {
 // 1,000 positions across the rings (naming the ceiling). 1,000 positions, split across an outer
 // ring and a hole, are accepted.
 func TestPolygonRequestRefusals(t *testing.T) {
-	c := unstarted(t)
 	outer := `[[0,0],[10,0],[10,10],[0,10],[0,0]]`
 	for _, tc := range []struct{ body, want string }{
 		{`{"limit":5}`, "polygon is required"},
@@ -128,7 +115,7 @@ func TestPolygonRequestRefusals(t *testing.T) {
 		{`{"polygon":{"type":"Polygon","coordinates":[` + outer + `]},"limit":1001}`, "limit 1001"},
 		{`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],"x"]]}}`, "invalid request"},
 	} {
-		_, err := c.handlePolygon(t.Context(), []byte(tc.body))
+		_, err := parsePolygon([]byte(tc.body))
 		requireInvalid(t, tc.body, err, tc.want)
 	}
 	for _, raw := range []string{

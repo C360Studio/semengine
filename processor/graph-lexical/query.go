@@ -1,13 +1,9 @@
 package graphlexical
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"strings"
 
 	"github.com/c360studio/semengine/graph"
@@ -24,32 +20,6 @@ func (c *Component) queryHandlers() map[string]func(context.Context, []byte) ([]
 	}
 }
 
-// subscribeQueries subscribes to the subject of every verb the table in graph declares for
-// graph-lexical, and to nothing else. A declared verb with no handler here fails Start. Each
-// subscription is recorded as it is made, so a Start that fails part way drains the ones already
-// made.
-func (c *Component) subscribeQueries(ctx context.Context) error {
-	handlers := c.queryHandlers()
-	var subjects []string
-	for _, verb := range graph.QueryVerbs() {
-		if verb.Responder != graph.ResponderGraphLexical {
-			continue
-		}
-		handler, ok := handlers[verb.Name]
-		if !ok {
-			return fmt.Errorf("query verb %q (%s) is declared for graph-lexical but has no handler", verb.Name, verb.Subject)
-		}
-		sub, err := c.natsClient.SubscribeForRequests(ctx, verb.Subject, handler)
-		if err != nil {
-			return errs.Wrap(err, "Component", "Start", "subscribe "+verb.Name+" query")
-		}
-		c.subscriptions = append(c.subscriptions, sub)
-		subjects = append(subjects, verb.Subject)
-	}
-	c.logger.Info("query handlers registered", slog.Any("subjects", subjects))
-	return nil
-}
-
 // handleSearch answers the entities whose words best match a query. The request is checked
 // first: it decodes strictly, the limit is in range, each scope prefix is well formed and the
 // query parses. Then the follower's readiness (QueryReady), then min_revision against the
@@ -57,7 +27,7 @@ func (c *Component) subscribeQueries(ctx context.Context) error {
 // search reads, so the reply's indexed_revision is a lower bound on what it reflects.
 func (c *Component) handleSearch(ctx context.Context, data []byte) ([]byte, error) {
 	var req graph.LexicalSearchRequest
-	if err := decodeRequest(data, &req); err != nil {
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
 		return nil, err
 	}
 	limit, err := searchLimit(req.Limit)
@@ -132,20 +102,6 @@ func searchLimit(limit int) (int, error) {
 		return 0, invalidRequest(fmt.Errorf("limit %d is outside 0 to %d", limit, graph.MaxSimilarityLimit))
 	}
 	return limit, nil
-}
-
-// decodeRequest decodes data into req strictly: a key req does not define is refused naming it,
-// and so is any data after the JSON object.
-func decodeRequest(data []byte, req any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(req); err != nil {
-		return invalidRequest(err)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return invalidRequest(errors.New("data after the request object"))
-	}
-	return nil
 }
 
 func invalidRequest(err error) error {

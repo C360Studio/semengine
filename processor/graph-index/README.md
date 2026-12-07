@@ -197,11 +197,13 @@ answer, logged, counted in `query_rows_skipped_total` under `alias`, and counted
 | `startup_attempts` | int | 30 | Tries to find `ENTITY_STATES` at startup |
 | `startup_interval_ms` | int | 500 | Pause between those tries |
 
-The configuration is decoded strictly: a key not listed here is refused at construction, naming it. This includes
+The configuration is decoded strictly: a key not listed here is refused at construction, naming it, and so is a
+top-level key written in another letter case (`Workers` for `workers`), naming both spellings. This includes
 `batch_size`, which the SemStreams version accepted and nothing read; a configuration that still sets it fails at boot
 until the line is deleted. The one input must be a `kv-watch` of every `ENTITY_STATES` key with no history; any other
-input is refused. A configuration that lists `ports.outputs` is refused, saying to remove the block: graph-index
-declares the buckets it writes itself. Configurations once had to list its four index buckets there, so no spelling of
+input, a second such watch included, is refused. A negative `startup_attempts` or `startup_interval_ms` fails
+`Start`. A configuration that lists `ports.outputs` is refused, saying to remove the block: graph-index declares the
+buckets it writes itself. Configurations once had to list its four index buckets there, so no spelling of
 a `ports` block boots on both this version and earlier ones; a configuration with no `ports` block takes the defaults
 on both.
 

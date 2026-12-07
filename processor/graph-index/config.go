@@ -5,7 +5,7 @@ import (
 	"reflect"
 
 	"github.com/c360studio/semengine/component"
-	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -20,7 +20,8 @@ type Config struct {
 	// to mean "use the default").
 	Workers int `json:"workers" schema:"type:int,description:Index lane count (1-16; 0 = default 1),category:advanced"`
 
-	// Dependency startup configuration
+	// StartupAttempts and StartupInterval bound the wait for ENTITY_STATES at Start; zero takes the
+	// follower's default, 30 attempts 500 ms apart, and a negative value fails Start.
 	StartupAttempts int `json:"startup_attempts,omitempty" schema:"type:int,description:Max attempts to wait for dependencies at startup,category:advanced"`
 	StartupInterval int `json:"startup_interval_ms,omitempty" schema:"type:int,description:Interval between startup attempts in milliseconds,category:advanced"`
 	CoalesceMs      int `json:"coalesce_ms,omitempty" schema:"type:int,description:Debounce window for entity updates in ms. 0=immediate processing,category:advanced"`
@@ -31,9 +32,6 @@ func (c *Config) Validate() error {
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")
 	}
-	if len(c.Ports.Inputs) == 0 {
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "at least one input port required")
-	}
 	// graph-index declares every bucket it writes itself (ownedOutputs), whatever the
 	// configuration says, so a configuration lists no outputs.
 	if len(c.Ports.Outputs) > 0 {
@@ -41,20 +39,10 @@ func (c *Config) Validate() error {
 			"graph-index declares the buckets it writes itself; remove ports.outputs")
 	}
 
-	// graph-index reads one fixed source: the follower watches every key of ENTITY_STATES,
-	// latest values only. An input declaring another kind, bucket, key filter or history
-	// would advertise a feed nothing reads, so it is refused.
-	for _, definition := range c.Ports.Inputs {
-		input, err := definition.Resolve(component.DirectionInput)
-		if err != nil {
-			return errs.WrapInvalid(err, "Config", "Validate", "resolve input port")
-		}
-		watch, ok := input.Config.(component.KVWatchPort)
-		if !ok || watch.Bucket != graph.BucketEntityStates || len(watch.Keys) > 0 || watch.History {
-			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-				fmt.Sprintf("input port %q must be a kv-watch of every %s key with no history, the one source graph-index reads",
-					input.Name, graph.BucketEntityStates))
-		}
+	// graph-index reads one fixed source, the follower's watch of every ENTITY_STATES key, so
+	// any other input would advertise a feed nothing reads.
+	if err := follower.CheckInputs(c.Ports.Inputs, nil); err != nil {
+		return err
 	}
 
 	if c.Workers < 0 {
@@ -72,12 +60,6 @@ func (c *Config) ApplyDefaults() {
 	if c.Workers == 0 {
 		c.Workers = 1
 	}
-	if c.StartupAttempts == 0 {
-		c.StartupAttempts = 30 // ~15 seconds with 500ms interval
-	}
-	if c.StartupInterval == 0 {
-		c.StartupInterval = 500 // 500ms
-	}
 	// A configuration with no ports takes DefaultConfig's; a ports block that is
 	// present is used as written, never merged with the defaults.
 	if c.Ports == nil {
@@ -89,9 +71,7 @@ func (c *Config) ApplyDefaults() {
 func DefaultConfig() Config {
 	return Config{
 		Ports: &component.PortConfig{
-			Inputs: []component.PortDefinition{
-				{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
-			},
+			Inputs: []component.PortDefinition{follower.InputPort()},
 		},
 		Workers: 1,
 	}

@@ -899,3 +899,110 @@ func TestStuckNamesFailedStatusRead(t *testing.T) {
 		t.Fatalf("Stuck after the read succeeded again: %q; want empty, the feed not lost", stuck)
 	}
 }
+
+// verbHandlers returns a handler for every verb the table declares for responder; each replies with its verb's name.
+func verbHandlers(responder string) map[string]func(context.Context, []byte) ([]byte, error) {
+	handlers := map[string]func(context.Context, []byte) ([]byte, error){}
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder == responder {
+			name := verb.Name
+			handlers[name] = func(context.Context, []byte) ([]byte, error) { return []byte(name), nil }
+		}
+	}
+	return handlers
+}
+
+// drainOnCleanup drains each subscription when the test ends, under a bounded context.
+func drainOnCleanup(t *testing.T, subs []*natsclient.Subscription) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), waitBound)
+		defer cancel()
+		for _, sub := range subs {
+			if err := sub.Drain(ctx); err != nil {
+				t.Errorf("drain: %v", err)
+			}
+		}
+	})
+}
+
+// TestServeQueriesServesTheDeclaredVerbs: every verb the table declares for graph-index reaches its own handler, one
+// subscription is returned per declared subject, and the one "query handlers registered" record lists exactly the
+// table's subjects, in table order.
+func TestServeQueriesServesTheDeclaredVerbs(t *testing.T) {
+	client := fixtureClient(t)
+	var logged strings.Builder
+	logger := slog.New(slog.NewJSONHandler(&logged, nil))
+
+	subs, err := ServeQueries(t.Context(), client, logger, graph.ResponderGraphIndex, verbHandlers(graph.ResponderGraphIndex))
+	drainOnCleanup(t, subs)
+	if err != nil {
+		t.Fatalf("ServeQueries: %v", err)
+	}
+
+	var want []string
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder != graph.ResponderGraphIndex {
+			continue
+		}
+		want = append(want, verb.Subject)
+		reply, err := client.RequestClassified(t.Context(), verb.Subject, []byte(`{}`), waitBound)
+		if err != nil || string(reply) != verb.Name {
+			t.Errorf("%s answered %q, %v; want its own handler's %q", verb.Subject, reply, err, verb.Name)
+		}
+	}
+	if len(subs) != len(want) {
+		t.Errorf("ServeQueries returned %d subscriptions for %d declared subjects", len(subs), len(want))
+	}
+
+	// ServeQueries logged on this goroutine before it returned.
+	var records []struct {
+		Msg      string   `json:"msg"`
+		Subjects []string `json:"subjects"`
+	}
+	for _, line := range strings.Split(strings.TrimSpace(logged.String()), "\n") {
+		var record struct {
+			Msg      string   `json:"msg"`
+			Subjects []string `json:"subjects"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+		if record.Msg == "query handlers registered" {
+			records = append(records, record)
+		}
+	}
+	if len(records) != 1 || !slices.Equal(records[0].Subjects, want) {
+		t.Fatalf("query handlers registered records %+v; want one listing %v", records, want)
+	}
+}
+
+// TestServeQueriesRefusesAMissingHandler: with no handler for one declared verb, ServeQueries refuses naming the verb
+// and its subject and subscribes nothing, so a request on another declared subject finds no responder.
+func TestServeQueriesRefusesAMissingHandler(t *testing.T) {
+	client := fixtureClient(t)
+	var declared []graph.QueryVerb
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder == graph.ResponderGraphIndex {
+			declared = append(declared, verb)
+		}
+	}
+	if len(declared) < 2 {
+		t.Fatalf("graph-index declares %d verbs; this test needs at least 2", len(declared))
+	}
+	missing := declared[len(declared)-1]
+	handlers := verbHandlers(graph.ResponderGraphIndex)
+	delete(handlers, missing.Name)
+
+	subs, err := ServeQueries(t.Context(), client, slog.New(slog.DiscardHandler), graph.ResponderGraphIndex, handlers)
+	drainOnCleanup(t, subs)
+	if err == nil || len(subs) != 0 {
+		t.Fatalf("ServeQueries = %d subscriptions, %v; want a refusal and none", len(subs), err)
+	}
+	if !strings.Contains(err.Error(), `"`+missing.Name+`"`) || !strings.Contains(err.Error(), missing.Subject) {
+		t.Errorf("refusal %q does not name verb %q and subject %s", err, missing.Name, missing.Subject)
+	}
+	if _, err := client.RequestClassified(t.Context(), declared[0].Subject, []byte(`{}`), waitBound); !natsclient.IsNoResponders(err) {
+		t.Errorf("request on %s = %v; want no responders", declared[0].Subject, err)
+	}
+}

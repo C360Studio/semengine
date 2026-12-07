@@ -1,6 +1,7 @@
 package component
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/c360studio/semengine/internal/keycase"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -216,6 +218,48 @@ func SafeUnmarshal(rawConfig json.RawMessage, target any) error {
 		}
 	}
 
+	return nil
+}
+
+// DecodeConfig decodes a component configuration into target, a non-nil
+// pointer, for a factory or port declarer that applies defaults and validates
+// after decoding. It refuses, with an error of the invalid class: a nil, nil
+// pointer or non-pointer target; a key that matches a field's JSON name only in
+// letter case, naming both spellings; a key the target does not define; a value
+// of the wrong type; and data after the first value. An empty configuration
+// leaves the target as it is.
+//
+// The letter-case check follows struct fields, pointers and map values. It does
+// not look inside slices or arrays, an embedded struct's promoted fields, or a
+// value that decodes itself, such as a port definition; there encoding/json
+// matches a field name in any letter case, as it always has.
+//
+// DecodeConfig runs neither ValidateFactoryConfig, which CreateComponent and
+// Declare run before a factory or declarer sees the configuration, nor
+// Validate, which the caller runs once its defaults are applied. SafeUnmarshal
+// is the decode that does both, in the order that suits a target with no
+// defaults to apply.
+func DecodeConfig(rawConfig json.RawMessage, target any) error {
+	if target == nil {
+		return errs.WrapInvalid(errors.New("target is nil"), "component", "DecodeConfig", "target type check")
+	}
+	targetValue := reflect.ValueOf(target)
+	if targetValue.Kind() != reflect.Pointer || targetValue.IsNil() {
+		return errs.WrapInvalid(fmt.Errorf("target must be a non-nil pointer, got %T", target),
+			"component", "DecodeConfig", "target type check")
+	}
+	if len(bytes.TrimSpace(rawConfig)) == 0 {
+		return nil
+	}
+	var document any
+	if err := json.Unmarshal(rawConfig, &document); err == nil {
+		if err := keycase.Check(document, targetValue.Type(), ""); err != nil {
+			return errs.WrapInvalid(err, "component", "DecodeConfig", "key letter case")
+		}
+	}
+	if err := decodeStrict(rawConfig, target); err != nil {
+		return errs.WrapInvalid(err, "component", "DecodeConfig", "decode")
+	}
 	return nil
 }
 

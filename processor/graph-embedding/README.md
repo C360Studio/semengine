@@ -108,10 +108,12 @@ running without one.
 | `startup_interval_ms` | int | 500 | Pause between those tries |
 | `coalesce_ms` | int | 0 | Window in milliseconds for merging updates to one entity; 0 applies each at once |
 
-The configuration is decoded strictly: a key not listed here is refused at construction, naming it. This includes
-`batch_size`, `cache_ttl` and `embedder_type` (the embedder is named when it is registered). The inputs must be a
-`kv-watch` of every `ENTITY_STATES` key with no history (at least one is required) and, optionally, `store-read`
-inputs; the store registry is used only when a `store-read` input is declared. A configuration that lists
+The configuration is decoded strictly: a key not listed here is refused at construction, naming it, and so is a
+top-level key written in another letter case (`Workers` for `workers`), naming both spellings. This includes
+`batch_size`, `cache_ttl` and `embedder_type` (the embedder is named when it is registered). The inputs must be one
+`kv-watch` of every `ENTITY_STATES` key with no history (a second is refused) and, optionally, `store-read` inputs;
+the store registry is used only when a `store-read` input is declared. A negative `startup_attempts` or
+`startup_interval_ms` fails `Start`. A configuration that lists
 `ports.outputs` is refused, saying to remove the block: the component declares the buckets it writes itself (Ports
 below). Registering the factory asks boot for no model registry: the product owns its
 embedder and whatever the embedder connects to. `MIGRATION.md` lists what a SemStreams configuration changes.

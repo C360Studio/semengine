@@ -5,9 +5,9 @@ import (
 	"reflect"
 
 	"github.com/c360studio/semengine/component"
-	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/embedding"
 	"github.com/c360studio/semengine/graph/entitytext"
+	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -37,7 +37,8 @@ type Config struct {
 	// entitytext.DefaultSuffixes.
 	TextSuffixes []string `json:"text_suffixes,omitempty" schema:"type:array,description:Predicate suffixes to extract for embedding (e.g. .source_code .signature). Defaults to common text predicates,category:advanced"`
 
-	// Dependency startup configuration
+	// StartupAttempts and StartupInterval bound the wait for ENTITY_STATES at Start; zero takes the
+	// follower's default, 30 attempts 500 ms apart, and a negative value fails Start.
 	StartupAttempts int `json:"startup_attempts,omitempty" schema:"type:int,description:Max attempts to wait for dependencies at startup,category:advanced"`
 	StartupInterval int `json:"startup_interval_ms,omitempty" schema:"type:int,description:Interval between startup attempts in milliseconds,category:advanced"`
 	CoalesceMs      int `json:"coalesce_ms,omitempty" schema:"type:int,description:Debounce window for entity updates in ms. 0=immediate processing,category:advanced"`
@@ -48,16 +49,15 @@ func (c *Config) Validate() error {
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")
 	}
-	if len(c.Ports.Inputs) == 0 {
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "at least one input port required")
-	}
 	// graph-embedding declares every bucket it writes itself (ownedOutputs), whatever the
 	// configuration says, so a configuration lists no outputs.
 	if len(c.Ports.Outputs) > 0 {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
 			"graph-embedding declares the buckets it writes itself; remove ports.outputs")
 	}
-	if err := validateInputs(c.Ports.Inputs); err != nil {
+	// The follower's one watch of ENTITY_STATES, plus store reads for offloaded bodies; any other
+	// input would advertise a feed nothing reads.
+	if err := follower.CheckInputs(c.Ports.Inputs, isStoreRead); err != nil {
 		return err
 	}
 
@@ -75,35 +75,10 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// validateInputs accepts the inputs graph-embedding reads: the follower's watch of every
-// ENTITY_STATES key with no history, required, and store reads for offloaded bodies. Any
-// other input would advertise a feed nothing reads, so it is refused naming the port, as
-// graph-index refuses one.
-func validateInputs(definitions []component.PortDefinition) error {
-	watched := false
-	for _, definition := range definitions {
-		input, err := definition.Resolve(component.DirectionInput)
-		if err != nil {
-			return errs.WrapInvalid(err, "Config", "Validate", "resolve input port")
-		}
-		switch port := input.Config.(type) {
-		case component.KVWatchPort:
-			if port.Bucket == graph.BucketEntityStates && len(port.Keys) == 0 && !port.History {
-				watched = true
-				continue
-			}
-		case component.StoreReadPort:
-			continue
-		}
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-			fmt.Sprintf("input port %q must be a kv-watch of every %s key with no history or a store read, the inputs graph-embedding reads",
-				input.Name, graph.BucketEntityStates))
-	}
-	if !watched {
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-			fmt.Sprintf("an input port watching every %s key is required", graph.BucketEntityStates))
-	}
-	return nil
+// isStoreRead admits a store read, through which graph-embedding reads offloaded bodies.
+func isStoreRead(port component.Port) bool {
+	_, ok := port.Config.(component.StoreReadPort)
+	return ok
 }
 
 // ApplyDefaults sets default values for configuration, resolving each zero value to the
@@ -118,12 +93,6 @@ func (c *Config) ApplyDefaults() {
 	if len(c.TextSuffixes) == 0 {
 		c.TextSuffixes = entitytext.DefaultSuffixes()
 	}
-	if c.StartupAttempts == 0 {
-		c.StartupAttempts = 30 // ~15 seconds with 500ms interval
-	}
-	if c.StartupInterval == 0 {
-		c.StartupInterval = 500 // 500ms
-	}
 	// A configuration with no ports takes DefaultConfig's; a ports block that is present is
 	// used as written, never merged with the defaults.
 	if c.Ports == nil {
@@ -136,7 +105,7 @@ func DefaultConfig() Config {
 	return Config{
 		Ports: &component.PortConfig{
 			Inputs: []component.PortDefinition{
-				{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
+				follower.InputPort(),
 				{Name: "content_store", Config: component.StoreReadPort{Bucket: "MESSAGES"}},
 			},
 		},

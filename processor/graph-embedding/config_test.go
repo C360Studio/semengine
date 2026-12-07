@@ -104,6 +104,20 @@ func TestConfigRefusesUnknownKey(t *testing.T) {
 	}
 }
 
+// TestConfigRefusesKeyInAnotherCase: a top-level key that matches one of graph-embedding's only in letter case is
+// refused at construction and at port declaration, naming both spellings, rather than decoded into the field.
+func TestConfigRefusesKeyInAnotherCase(t *testing.T) {
+	raw := `{"Workers": 2}`
+	if _, err := createFromJSON(t, raw); !errs.IsInvalid(err) ||
+		!strings.Contains(err.Error(), "Workers") || !strings.Contains(err.Error(), "workers") {
+		t.Fatalf("build(%s) = %v, want an invalid error naming Workers and workers", raw, err)
+	}
+	if _, err := DeclarePorts(json.RawMessage(raw), ""); !errs.IsInvalid(err) ||
+		!strings.Contains(err.Error(), "Workers") || !strings.Contains(err.Error(), "workers") {
+		t.Fatalf("DeclarePorts(%s) = %v, want an invalid error naming Workers and workers", raw, err)
+	}
+}
+
 // TestConfigRefusesDataAfterTheObject: strict decoding keeps json.Unmarshal's refusal of
 // anything after the configuration object, and of malformed JSON.
 func TestConfigRefusesDataAfterTheObject(t *testing.T) {
@@ -169,12 +183,12 @@ func TestConfigTextSuffixes(t *testing.T) {
 	}
 }
 
-// TestConfigStartupWait: the wait for ENTITY_STATES defaults to 30 attempts 500 ms apart,
-// and set values are kept.
+// TestConfigStartupWait: an unset wait for ENTITY_STATES stays zero, which the follower reads as
+// its default (graph/follower's TestStartupWaitDefaults), and set values are kept.
 func TestConfigStartupWait(t *testing.T) {
 	c := mustCreate(t, `{}`)
-	if c.config.StartupAttempts != 30 || c.config.StartupInterval != 500 {
-		t.Fatalf("defaults: startup_attempts %d, startup_interval_ms %d; want 30, 500",
+	if c.config.StartupAttempts != 0 || c.config.StartupInterval != 0 {
+		t.Fatalf("defaults: startup_attempts %d, startup_interval_ms %d; want 0, 0",
 			c.config.StartupAttempts, c.config.StartupInterval)
 	}
 	c = mustCreate(t, `{"startup_attempts": 3, "startup_interval_ms": 20}`)
@@ -300,6 +314,8 @@ func TestConfigRefusesInputsTheFollowerDoesNotRead(t *testing.T) {
 		"history":        component.KVWatchPort{Bucket: graph.BucketEntityStates, History: true},
 		"a KV read":      component.KVReadPort{Bucket: graph.BucketEntityStates},
 		"a NATS subject": component.NATSPort{Subject: "graph.ingest.events"},
+		// The follower reads one feed, so a second full watch advertises one nothing reads.
+		"a second full watch": component.KVWatchPort{Bucket: graph.BucketEntityStates},
 	}
 	for name, portConfig := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -424,4 +440,28 @@ func FuzzResolveConfig(f *testing.F) {
 			t.Fatalf("resolveConfig(%q) accepted inputs %+v with no ENTITY_STATES watch", raw, inputs)
 		}
 	})
+}
+
+// TestConfigPortsKeysKeepTheirDecoder: the letter-case check stops at the ports block, which decodes itself, so a
+// key inside it in another letter case is matched by that decoder as before: the default configuration with
+// "Inputs" for "inputs" builds and declares the default input.
+func TestConfigPortsKeysKeepTheirDecoder(t *testing.T) {
+	raw, err := json.Marshal(DefaultConfig())
+	if err != nil {
+		t.Fatalf("marshal default config: %v", err)
+	}
+	if !strings.Contains(string(raw), `"inputs"`) {
+		t.Fatalf("default config %s has no inputs key to respell", raw)
+	}
+	respelled := strings.Replace(string(raw), `"inputs"`, `"Inputs"`, 1)
+	if _, err := createFromJSON(t, respelled); err != nil {
+		t.Fatalf("build(%s) = %v, want the ports block's own decoder to match Inputs", respelled, err)
+	}
+	ports, err := DeclarePorts(json.RawMessage(respelled), "")
+	if err != nil {
+		t.Fatalf("DeclarePorts(%s) = %v, want the ports block's own decoder to match Inputs", respelled, err)
+	}
+	if len(ports.Inputs) == 0 || ports.Inputs[0].Name != "entity_watch" {
+		t.Fatalf("DeclarePorts(%s) inputs = %+v, want the default entity_watch first", respelled, ports.Inputs)
+	}
 }

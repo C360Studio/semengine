@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/entitytext"
 	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/graph/readiness"
@@ -220,8 +221,10 @@ func (c *Component) start(ctx context.Context) error {
 		}
 	}()
 	// Last, so a request is served only once everything a handler reads is set; a failed
-	// subscription is the last step that can fail, and its rollback drains those made.
-	return c.subscribeQueries(ctx)
+	// subscription is the last step that can fail, and its rollback drains those made, so they
+	// are stored before the error is checked.
+	c.subscriptions, err = follower.ServeQueries(ctx, c.natsClient, c.logger, graph.ResponderGraphLexical, c.queryHandlers())
+	return err
 }
 
 // failed is the follower's Failed, the applier's unread bodies. The follower is published to

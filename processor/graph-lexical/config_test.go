@@ -63,6 +63,12 @@ func TestConfigRefusesUnknownKey(t *testing.T) {
 	}
 }
 
+// TestConfigRefusesKeyInAnotherCase: a top-level key that matches one of graph-lexical's only in letter case is
+// refused at construction and at port declaration, naming both spellings, rather than decoded into the field.
+func TestConfigRefusesKeyInAnotherCase(t *testing.T) {
+	requireRefused(t, `{"Max_Text_Len": 100}`, "Max_Text_Len", "max_text_len")
+}
+
 // TestConfigMaxTextLen: max_text_len defaults to 16,000 characters, and a negative value or one
 // above 1,000,000 is refused naming the key.
 func TestConfigMaxTextLen(t *testing.T) {
@@ -104,8 +110,8 @@ func TestConfigRefusesPortsItDoesNotRead(t *testing.T) {
 		"history": {map[string]any{"inputs": []component.PortDefinition{
 			{Name: "w", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates, History: true}}}}, `"w"`},
 		"second input": {map[string]any{"inputs": []component.PortDefinition{watch,
-			{Name: "entity_states", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}}}}, "exactly one input"},
-		"none": {map[string]any{"inputs": []component.PortDefinition{}}, "exactly one input"},
+			{Name: "entity_states", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}}}}, `"entity_states"`},
+		"none": {map[string]any{"inputs": []component.PortDefinition{}}, graph.BucketEntityStates},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -115,5 +121,29 @@ func TestConfigRefusesPortsItDoesNotRead(t *testing.T) {
 			}
 			requireRefused(t, string(raw), tc.want)
 		})
+	}
+}
+
+// TestConfigPortsKeysKeepTheirDecoder: the letter-case check stops at the ports block, which decodes itself, so a
+// key inside it in another letter case is matched by that decoder as before: the default configuration with
+// "Inputs" for "inputs" builds and declares the default input.
+func TestConfigPortsKeysKeepTheirDecoder(t *testing.T) {
+	raw, err := json.Marshal(DefaultConfig())
+	if err != nil {
+		t.Fatalf("marshal default config: %v", err)
+	}
+	if !strings.Contains(string(raw), `"inputs"`) {
+		t.Fatalf("default config %s has no inputs key to respell", raw)
+	}
+	respelled := strings.Replace(string(raw), `"inputs"`, `"Inputs"`, 1)
+	if _, err := createFromJSON(t, respelled); err != nil {
+		t.Fatalf("build(%s) = %v, want the ports block's own decoder to match Inputs", respelled, err)
+	}
+	ports, err := DeclarePorts(json.RawMessage(respelled), "")
+	if err != nil {
+		t.Fatalf("DeclarePorts(%s) = %v, want the ports block's own decoder to match Inputs", respelled, err)
+	}
+	if len(ports.Inputs) == 0 || ports.Inputs[0].Name != "entity_watch" {
+		t.Fatalf("DeclarePorts(%s) inputs = %+v, want the default entity_watch first", respelled, ports.Inputs)
 	}
 }

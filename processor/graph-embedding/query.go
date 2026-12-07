@@ -1,13 +1,10 @@
 package graphembedding
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"strings"
 
 	"github.com/c360studio/semengine/graph"
@@ -25,39 +22,13 @@ func (c *Component) queryHandlers() map[string]func(context.Context, []byte) ([]
 	}
 }
 
-// subscribeQueries subscribes to the subject of every verb the table in graph declares for
-// graph-embedding, and to nothing else. A declared verb with no handler here fails
-// Start. Each subscription is recorded as it is made, so a Start that fails part way drains the
-// ones already made.
-func (c *Component) subscribeQueries(ctx context.Context) error {
-	handlers := c.queryHandlers()
-	var subjects []string
-	for _, verb := range graph.QueryVerbs() {
-		if verb.Responder != graph.ResponderGraphEmbedding {
-			continue
-		}
-		handler, ok := handlers[verb.Name]
-		if !ok {
-			return fmt.Errorf("query verb %q (%s) is declared for graph-embedding but has no handler", verb.Name, verb.Subject)
-		}
-		sub, err := c.natsClient.SubscribeForRequests(ctx, verb.Subject, handler)
-		if err != nil {
-			return errs.Wrap(err, "Component", "Start", "subscribe "+verb.Name+" query")
-		}
-		c.subscriptions = append(c.subscriptions, sub)
-		subjects = append(subjects, verb.Subject)
-	}
-	c.logger.Info("query handlers registered", slog.Any("subjects", subjects))
-	return nil
-}
-
 // handleSearch answers the entities whose vectors best match a text query. Every
 // entry check runs before the query is embedded: the request decodes strictly, min_revision is 0,
 // the limit is in range, the query is not blank, and each scope prefix is well formed. No fixed
 // timeout: the request's context bounds the work.
 func (c *Component) handleSearch(ctx context.Context, data []byte) ([]byte, error) {
 	var req graph.SemanticRequest
-	if err := decodeRequest(data, &req); err != nil {
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
 		return nil, err
 	}
 	limit, err := checkCommon(req.MinRevision, req.Limit)
@@ -109,7 +80,7 @@ func (c *Component) handleSearch(ctx context.Context, data []byte) ([]byte, erro
 // is refused with the refusal the follower recorded for it, as an entity read refuses it.
 func (c *Component) handleSimilar(ctx context.Context, data []byte) ([]byte, error) {
 	var req graph.SimilarRequest
-	if err := decodeRequest(data, &req); err != nil {
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
 		return nil, err
 	}
 	limit, err := checkCommon(req.MinRevision, req.Limit)
@@ -215,20 +186,6 @@ func (c *Component) rank(exclude string, query []float32, keep func(string) bool
 		}
 	}
 	return results, unreadable, nil
-}
-
-// decodeRequest decodes data into req strictly: a key req does not define is refused naming it,
-// and so is any data after the JSON object.
-func decodeRequest(data []byte, req any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(req); err != nil {
-		return invalidRequest(err)
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return invalidRequest(errors.New("data after the request object"))
-	}
-	return nil
 }
 
 // checkCommon refuses a min_revision above 0 and a limit outside 0 to graph.MaxSimilarityLimit,

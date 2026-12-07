@@ -739,9 +739,10 @@ func rejectUnappliedNATSKeys(raw map[string]any) error {
 // encoding/json would match such a key to the field, and the merge with the
 // defaults would then drop or apply it depending on what the defaults hold.
 // Map keys are names a deployment chooses and are not checked; nor are
-// json.RawMessage and map[string]any payloads, which their owners decode.
+// json.RawMessage and map[string]any payloads, which their owners decode. A
+// service entry decodes itself into its own tagged fields, so the check enters it.
 func rejectCaseVariantKeys(raw map[string]any) error {
-	return keycase.Check(raw, reflect.TypeFor[Config](), "")
+	return keycase.Check(raw, reflect.TypeFor[Config](), "", reflect.TypeFor[types.ServiceConfig]())
 }
 
 // objectsFolded returns every object in the given maps stored under a key

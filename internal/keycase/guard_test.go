@@ -78,7 +78,8 @@ func (gapMarshaler) MarshalJSON() ([]byte, error) { return []byte("{}"), nil }
 
 // letterCaseWalkerGaps lists every type reachable from t that the walker does
 // not handle. json.RawMessage is a payload its owner decodes, and
-// types.ServiceConfig decodes into its own tagged fields, so both are allowed.
+// types.ServiceConfig decodes into its own tagged fields and config names it for
+// the walk to enter, so both are allowed.
 func letterCaseWalkerGaps(t reflect.Type) []string {
 	unmarshaler := reflect.TypeFor[json.Unmarshaler]()
 	marshaler := reflect.TypeFor[json.Marshaler]()

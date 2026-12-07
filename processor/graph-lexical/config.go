@@ -1,16 +1,13 @@
 package graphlexical
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"reflect"
 
 	"github.com/c360studio/semengine/component"
-	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/entitytext"
+	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -35,7 +32,8 @@ type Config struct {
 	// body's tail past it is cut at a word boundary, and the name is never cut. 0 means 16,000.
 	MaxTextLen int `json:"max_text_len,omitempty" schema:"type:int,description:Max characters of an entity's body indexed; text beyond is cut at a word boundary. 0 uses the default (16000),min:0,max:1000000,category:advanced"`
 
-	// Dependency startup configuration
+	// StartupAttempts and StartupInterval bound the wait for ENTITY_STATES at Start; zero takes the
+	// follower's default, 30 attempts 500 ms apart.
 	StartupAttempts int `json:"startup_attempts,omitempty" schema:"type:int,description:Max attempts to wait for dependencies at startup,category:advanced"`
 	StartupInterval int `json:"startup_interval_ms,omitempty" schema:"type:int,description:Interval between startup attempts in milliseconds,category:advanced"`
 }
@@ -51,7 +49,8 @@ func (c *Config) Validate() error {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
 			"graph-lexical declares no output ports; remove ports.outputs")
 	}
-	if err := validateInputs(c.Ports.Inputs); err != nil {
+	// The follower reads one feed, so any other input would advertise a feed nothing reads.
+	if err := follower.CheckInputs(c.Ports.Inputs, nil); err != nil {
 		return err
 	}
 	if c.MaxTextLen < 0 {
@@ -70,28 +69,6 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// validateInputs accepts exactly one input, the follower's watch of every ENTITY_STATES key with
-// no history. Any other input would advertise a feed nothing reads, so it is refused naming the
-// port.
-func validateInputs(definitions []component.PortDefinition) error {
-	if len(definitions) != 1 {
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-			fmt.Sprintf("exactly one input port is required, a kv-watch of every %s key; got %d",
-				graph.BucketEntityStates, len(definitions)))
-	}
-	input, err := definitions[0].Resolve(component.DirectionInput)
-	if err != nil {
-		return errs.WrapInvalid(err, "Config", "Validate", "resolve input port")
-	}
-	if port, ok := input.Config.(component.KVWatchPort); ok &&
-		port.Bucket == graph.BucketEntityStates && len(port.Keys) == 0 && !port.History {
-		return nil
-	}
-	return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-		fmt.Sprintf("input port %q must be a kv-watch of every %s key with no history, the one input graph-lexical reads",
-			input.Name, graph.BucketEntityStates))
-}
-
 // ApplyDefaults resolves each zero value to the value its reader uses. Validate only checks.
 func (c *Config) ApplyDefaults() {
 	if len(c.TextSuffixes) == 0 {
@@ -99,12 +76,6 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.MaxTextLen == 0 {
 		c.MaxTextLen = defaultMaxTextLen
-	}
-	if c.StartupAttempts == 0 {
-		c.StartupAttempts = 30 // ~15 seconds with 500ms interval
-	}
-	if c.StartupInterval == 0 {
-		c.StartupInterval = 500 // 500ms
 	}
 	// A configuration with no ports takes DefaultConfig's; a ports block that is present is used
 	// as written, never merged with the defaults.
@@ -117,29 +88,18 @@ func (c *Config) ApplyDefaults() {
 func DefaultConfig() Config {
 	return Config{
 		Ports: &component.PortConfig{
-			Inputs: []component.PortDefinition{
-				{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
-			},
+			Inputs: []component.PortDefinition{follower.InputPort()},
 		},
 		MaxTextLen: defaultMaxTextLen,
 	}
 }
 
-// decodeConfig decodes rawConfig strictly: a key Config does not define is refused naming it, and
-// data after the object is refused. Empty rawConfig is DefaultConfig.
+// decodeConfig decodes rawConfig strictly (component.DecodeConfig). Empty rawConfig is the zero
+// Config, which ApplyDefaults resolves to DefaultConfig's values.
 func decodeConfig(rawConfig json.RawMessage) (Config, error) {
-	if len(rawConfig) == 0 {
-		return DefaultConfig(), nil
-	}
 	var config Config
-	decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&config); err != nil {
-		return Config{}, errs.WrapInvalid(err, "CreateGraphLexical", "factory", "config unmarshal")
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return Config{}, errs.WrapInvalid(errors.New("data after the configuration object"),
-			"CreateGraphLexical", "factory", "config unmarshal")
+	if err := component.DecodeConfig(rawConfig, &config); err != nil {
+		return Config{}, errs.Wrap(err, "CreateGraphLexical", "factory", "config unmarshal")
 	}
 	return config, nil
 }

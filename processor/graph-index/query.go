@@ -47,32 +47,6 @@ func (c *Component) queryHandlers() map[string]func(context.Context, []byte) ([]
 	}
 }
 
-// subscribeQueries subscribes to the subject of every verb the table in graph declares for
-// graph-index, and to nothing else. A declared verb with no handler here fails
-// Start, as graph-ingest's does. Each subscription is recorded as it is made, so a Start
-// that fails part way drains the ones already made.
-func (c *Component) subscribeQueries(ctx context.Context) error {
-	handlers := c.queryHandlers()
-	var subjects []string
-	for _, verb := range graph.QueryVerbs() {
-		if verb.Responder != graph.ResponderGraphIndex {
-			continue
-		}
-		handler, ok := handlers[verb.Name]
-		if !ok {
-			return fmt.Errorf("query verb %q (%s) is declared for graph-index but has no handler", verb.Name, verb.Subject)
-		}
-		sub, err := c.natsClient.SubscribeForRequests(ctx, verb.Subject, handler)
-		if err != nil {
-			return errs.Wrap(err, "Component", "Start", "subscribe "+verb.Name+" query")
-		}
-		c.subscriptions = append(c.subscriptions, sub)
-		subjects = append(subjects, verb.Subject)
-	}
-	c.logger.Info("query handlers registered", slog.Any("subjects", subjects))
-	return nil
-}
-
 // position is what a handler read before its first bucket read: the revision the reply
 // carries and the damaged entities recorded then.
 type position struct {

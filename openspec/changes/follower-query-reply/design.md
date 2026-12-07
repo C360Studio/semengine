@@ -47,25 +47,25 @@ request decoding (#887); graph-query and the other components (#888).
 
 ## Decisions
 
-**D1. Position and reply.** **(position from the follower, recommended)**
-`(*Follower).QueryPosition(ctx, minRevision uint64, keep func(id string) bool) (Position, error)`: `QueryReady`, then
-`Indexed`, then the `min_revision` refusal, then the first `DamagedCount(keep)`. `Position.Reply(producer string, data
-any) ([]byte, error)`: `graph.NewQueryResponse(producer, revision, data)`, `DamagedEntities` = the larger of the first
-count and `DamagedCount(keep)` now, marshalled; a refused envelope is an internal error. `Position.DamagedRefusal(id)`
-reads the follower the position read, for graph-index's `outgoing`. The filter is given once, so both counts use it
-(the issue put it on the reply; it must be known at the first count). `data any` marshals as a typed `T` does; no
-generic function is needed. About 45 lines in `graph/follower`, about 60 out of the adopters. **(free generic
-`follower.Reply[T](at, producer, data T)`)** the same, with `data` typed; a method cannot take a type parameter, and
-the JSON is the same, so the only gain is static typing of a value that is marshalled at once. **(one
-wrapping call taking the read as a closure)** the order cannot be got wrong, but each of graph-index's eight handlers
-becomes a closure, and refusals mid-read (`alias_ambiguous`, `resource_exhausted`, a damaged refusal) pass through
-`(any, error)`. **(nothing)** #869 and #870 write the whole order from a comment. What D1 enforces: one
-filter for both counts, the revision fixed when the position is taken, and readiness before the `min_revision`
-check. What it cannot: that the handler asks before its first read. The doc comment states it, and review checks
-where the call sits; no ordinary test catches a late call, since the floor rarely moves during one read. Seam: after the request checks and before
-the first read, `at, err := f.QueryPosition(ctx, req.MinRevision, keep)`; answer `at.Reply(graph.ResponderX, data)`.
-Doing nothing: a new responder that reads the revision after its read claims more than it read, and one that counts
-damage once misses an entity damaged or repaired during the read; neither shows in an ordinary test.
+**D1. Position and reply.** **(position from the follower, recommended)** `(*Follower).QueryPosition(ctx, minRevision
+uint64, keep func(id string) bool) (Position, error)`: `QueryReady`, then `Indexed`, then the `min_revision` refusal,
+then the first `DamagedCount(keep)`. `Position.Reply(producer string, data any) ([]byte, error)`:
+`graph.NewQueryResponse(producer, revision, data)`, `DamagedEntities` = the larger of the first count and
+`DamagedCount(keep)` now, marshalled; a refused envelope is an internal error. `Position.DamagedRefusal(id)` reads the
+follower the position read, for graph-index's `outgoing`. The filter is given once, so both counts use it (the issue put
+it on the reply; it must be known at the first count). `data any` marshals as a typed `T` does; no generic function is
+needed. About 45 lines in `graph/follower`, about 60 out of the adopters. **(free generic `follower.Reply[T](at,
+producer, data T)`)** the same, with `data` typed; a method cannot take a type parameter, and the JSON is the same, so
+the only gain is static typing of a value that is marshalled at once. **(one wrapping call taking the read as a
+closure)** the order cannot be got wrong, but each of graph-index's eight handlers becomes a closure, and refusals
+mid-read (`alias_ambiguous`, `resource_exhausted`, a damaged refusal) pass through `(any, error)`. **(nothing)** #869
+and #870 write the whole order from a comment. What D1 enforces: one filter for both counts, the revision fixed when the
+position is taken, and readiness before the `min_revision` check. What it cannot: that the handler asks before its first
+read. The doc comment states it, and review checks where the call sits; no ordinary test catches a late call, since the
+floor rarely moves during one read. Seam: after the request checks and before the first read, `at, err :=
+f.QueryPosition(ctx, req.MinRevision, keep)`; answer `at.Reply(graph.ResponderX, data)`. Doing nothing: a new responder
+that reads the revision after its read claims more than it read, and one that counts damage once misses an entity
+damaged or repaired during the read; neither shows in an ordinary test.
 
 **D2. Refusals.** **(in `graph`, recommended)** `graph.InvalidQueryRequest(err)` (class invalid, `invalid_request`,
 "invalid request: ...") and `graph.InternalQueryError(err)` (class transient, `internal`, "internal error: ..."), in

@@ -25,10 +25,15 @@ refused.
 - **WHEN** a downstream verb never replies and `query_timeout_ms` is small
 - **THEN** the caller receives a transient refusal before its own request timeout (`TestQueryTimeoutIsRead`)
 
-#### Scenario: The enable keys are read
+#### Scenario: The embedding key is read
 
-- **WHEN** a configuration sets `embedding_enabled`, `spatial_enabled` or `temporal_enabled` to `false`, to `true`, to
-  `null`, to `"false"`, or leaves it out
+- **WHEN** a configuration sets `embedding_enabled` to `false`, to `true`, to `null`, to `"false"`, or leaves it out
+- **THEN** it reads false, true, false, is refused at construction, and false (`TestConfigEnableKeys`)
+
+#### Scenario: The spatial and temporal keys are read
+
+- **WHEN** a configuration sets `spatial_enabled` or `temporal_enabled` to `false`, to `true`, to `null`, to `"false"`,
+  or leaves it out
 - **THEN** it reads false, true, false, is refused at construction, and false (`TestConfigEnableKeys`)
 
 ### Requirement: Derived-index replies are forwarded unchanged

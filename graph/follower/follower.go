@@ -164,7 +164,8 @@ type Follower struct {
 // Open waits for ENTITY_STATES up to Config.StartupAttempts times Config.StartupInterval, opens
 // its readers, ensures GRAPH_STATUS and registers the readiness gauges. It does its work under
 // ctx and starts nothing: the watch begins in Run. An absent bucket after the wait is a transient
-// error naming it.
+// error naming it; a wait that ctx ended returns ctx's error instead (context.Canceled or
+// context.DeadlineExceeded, which errs.IsTransient reports as transient).
 func Open(ctx context.Context, cfg Config) (*Follower, error) {
 	switch {
 	case ctx == nil:
@@ -193,6 +194,10 @@ func Open(ctx context.Context, cfg Config) (*Follower, error) {
 		return err
 	}, resource.Config{StartupAttempts: attempts, StartupInterval: interval, Logger: logger})
 	if !wait.WaitForStartup(ctx) {
+		// A wait the context ended is a shutdown or an expired deadline, not a missing bucket.
+		if err := ctx.Err(); err != nil {
+			return nil, errs.Wrap(err, "follower", "Open", "wait for ENTITY_STATES")
+		}
 		return nil, errs.WrapTransient(fmt.Errorf("bucket %s not available after the startup wait", graph.BucketEntityStates),
 			"follower", "Open", "wait for ENTITY_STATES")
 	}

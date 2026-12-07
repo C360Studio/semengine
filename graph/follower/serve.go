@@ -29,17 +29,6 @@ func ServeQueries(
 	if client == nil {
 		return nil, invalid("nil client")
 	}
-	return serveQueries(ctx, client.SubscribeForRequests, logger, responder, handlers)
-}
-
-// serveQueries is ServeQueries over subscribe, the client's SubscribeForRequests.
-func serveQueries(
-	ctx context.Context,
-	subscribe func(context.Context, string, func(context.Context, []byte) ([]byte, error)) (*natsclient.Subscription, error),
-	logger *slog.Logger,
-	responder string,
-	handlers map[string]func(context.Context, []byte) ([]byte, error),
-) ([]*natsclient.Subscription, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -58,7 +47,7 @@ func serveQueries(
 	subscriptions := make([]*natsclient.Subscription, 0, len(verbs))
 	subjects := make([]string, 0, len(verbs))
 	for _, verb := range verbs {
-		sub, err := subscribe(ctx, verb.Subject, handlers[verb.Name])
+		sub, err := client.SubscribeForRequests(ctx, verb.Subject, handlers[verb.Name])
 		if err != nil {
 			return subscriptions, errs.Wrap(err, "follower", "ServeQueries", "subscribe "+verb.Name+" query")
 		}

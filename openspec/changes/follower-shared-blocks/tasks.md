@@ -72,6 +72,18 @@ to build) before the code.
   configuration that still lists a code-declared port is handled, the code-declared follower-input question (design
   Open Question 2); filing it authorizes no implementation and does not widen the milestone. Check: all three issue
   URLs in the comment. Filed in `backlog`: #887 (lenient decodes), #888 (adoption), #889 (code-declared inputs).
-- [ ] 4.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 4.4 Archive: `openspec archive follower-shared-blocks` and spec sync in one documents-only commit. Check:
+- [x] 4.3 Review round 1 (REQUEST CHANGES at `df0954a8`, PR comment 7470025359), finding 1: the letter-case check
+  stops at a value that decodes itself (`json.Unmarshaler`, either receiver), so keys inside `ports` keep their
+  decoder's behaviour; `internal/keycase.Check` takes the self-decoding types a caller has it enter, and `config` names
+  `types.ServiceConfig`, whose decoder reads the same tagged fields. Tests first: keycase's self-decoding cases and
+  `TestCheckEntersANamedSelfDecodingType`, `TestDecodeConfig`'s custom-decoder and `PortConfig` case, and
+  `TestConfigPortsKeysKeepTheirDecoder` in graph-lexical, graph-index and graph-embedding, each seen to fail first.
+  Check: `task verify`.
+- [x] 4.4 Review round 1, finding 2: the subscription loop is in `ServeQueries` itself, with no substitutable subscribe
+  function. `TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure` drives the public `ServeQueries` and a real
+  client against a loopback server that withholds the second subscription's PONG while the test ends the setup
+  context; it asserts the context error, the first subscription, no later SUB, and that the subscription drains.
+  Check: `task verify`.
+- [ ] 4.5 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 4.6 Archive: `openspec archive follower-shared-blocks` and spec sync in one documents-only commit. Check:
   `task spec:check`.

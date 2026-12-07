@@ -1,14 +1,18 @@
 package graph
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
-// Reply types of the derived-index verbs graph-query forwards to: graph.embedding.query.search and
-// similar, graph.spatial.query.bounds and graph.temporal.query.range. Each is the Data of a
-// QueryResponse, and the verb table (QueryVerbs) names which verb sends which. Their responders arrive
-// with later changes, except the embedding verbs', which processor/graph-embedding answers; these
-// types declare what those responders send. The embedding verbs claim no ENTITY_STATES revision and
-// send IndexedRevision 0. TemporalRangeRequest and SpatialBoundsRequest are the range and bounds verbs'
-// requests, which graph-query forwards and their responders must decode.
+// Reply types of the derived-index verbs: graph.embedding.query.search and similar,
+// graph.spatial.query.bounds and polygon, and graph.temporal.query.range. graph-query forwards all
+// but polygon. Each is the Data of a QueryResponse, and the verb table (QueryVerbs) names which verb
+// sends which. processor/graph-embedding answers the embedding verbs and
+// processor/graph-index-spatial the spatial ones; the range verb's responder arrives with a later
+// change, and these types declare what it sends. The embedding verbs claim no ENTITY_STATES revision
+// and send IndexedRevision 0. TemporalRangeRequest, SpatialBoundsRequest and SpatialPolygonRequest
+// are the range, bounds and polygon verbs' requests, which their responders decode.
 
 // SimilarityHit is one entity a semantic or similar lookup found.
 type SimilarityHit struct {
@@ -67,8 +71,8 @@ type SimilarData struct {
 	FailedRecords     int             `json:"failed_records"`
 }
 
-// SpatialHit is one entity a bounds lookup found, at its indexed position, so a caller gets geometry
-// without reading each entity. Alt is 0 when the entity has no vertical component.
+// SpatialHit is one entity a bounds or polygon lookup found, at its indexed position, so a caller
+// gets geometry without reading each entity. Alt is 0 when the entity has no vertical component.
 type SpatialHit struct {
 	EntityID string  `json:"entity_id"`
 	Lat      float64 `json:"lat"`
@@ -76,10 +80,15 @@ type SpatialHit struct {
 	Alt      float64 `json:"alt,omitempty"`
 }
 
-// SpatialData is the reply to a bounds lookup. Truncated says more entities matched than Results holds.
+// SpatialData is the reply to a bounds or polygon lookup. Truncated says more entities matched than
+// Results holds. UnusableLocations is the number of entities, anywhere, whose location the index
+// cannot use, such as a latitude with no longitude or one out of range: their position is unknown,
+// so none can be a hit. Truncated false, UnusableLocations 0 and the envelope's DamagedEntities 0
+// together say nothing was left out.
 type SpatialData struct {
-	Results   []SpatialHit `json:"results"`
-	Truncated bool         `json:"truncated"`
+	Results           []SpatialHit `json:"results"`
+	Truncated         bool         `json:"truncated"`
+	UnusableLocations int          `json:"unusable_locations"`
 }
 
 // TemporalHit is one entity a time-range lookup found.
@@ -117,5 +126,15 @@ type SpatialBoundsRequest struct {
 	East  float64 `json:"east"`
 	West  float64 `json:"west"`
 	Limit int     `json:"limit"`
+	MinRevisionField
+}
+
+// SpatialPolygonRequest is the polygon verb's request (graph.spatial.query.polygon): the entities
+// inside Polygon, a GeoJSON Polygon geometry (RFC 7946 §3.1.6) kept as its raw JSON, at most Limit
+// of them. A responder decodes it strictly, refusing an unknown key by name, and reads min_revision
+// as every derived-index verb does.
+type SpatialPolygonRequest struct {
+	Polygon json.RawMessage `json:"polygon"`
+	Limit   int             `json:"limit"`
 	MinRevisionField
 }

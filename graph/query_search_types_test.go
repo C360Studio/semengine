@@ -53,6 +53,18 @@ func TestSearchRequestTypesWire(t *testing.T) {
 			func() any { return &SpatialBoundsRequest{} },
 			`{"north":90,"south":88.5,"east":180,"west":-180,"limit":100,"min_revision":3}`,
 		},
+		{
+			"polygon",
+			SpatialPolygonRequest{Polygon: json.RawMessage(`{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}`), Limit: 5},
+			func() any { return &SpatialPolygonRequest{} },
+			`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]},"limit":5}`,
+		},
+		{
+			"polygon with revision",
+			SpatialPolygonRequest{Polygon: json.RawMessage(`{"type":"Polygon","coordinates":[]}`), MinRevisionField: MinRevisionField{MinRevision: 3}},
+			func() any { return &SpatialPolygonRequest{} },
+			`{"polygon":{"type":"Polygon","coordinates":[]},"limit":0,"min_revision":3}`,
+		},
 	}
 	for _, tc := range cases {
 		got, err := json.Marshal(tc.value)
@@ -171,6 +183,32 @@ func TestRequestsDecodeStrictly(t *testing.T) {
 		}
 		if string(got) != tc.want {
 			t.Errorf("%s = %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestSpatialDataCarriesItsCounts proves a spatial reply always carries truncated and
+// unusable_locations, 0 and false included: together with the envelope's damaged count they are
+// the answer that nothing was left out, so neither may be omitted when it is zero.
+func TestSpatialDataCarriesItsCounts(t *testing.T) {
+	for _, tc := range []struct {
+		value SpatialData
+		want  string
+	}{
+		{SpatialData{Results: []SpatialHit{}}, `{"results":[],"truncated":false,"unusable_locations":0}`},
+		{SpatialData{Results: []SpatialHit{{EntityID: "a.b.c.d.e.f", Lat: 1.5, Lon: -2}}, Truncated: true, UnusableLocations: 4},
+			`{"results":[{"entity_id":"a.b.c.d.e.f","lat":1.5,"lon":-2}],"truncated":true,"unusable_locations":4}`},
+	} {
+		got, err := json.Marshal(tc.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("SpatialData = %s, want %s", got, tc.want)
+		}
+		var back SpatialData
+		if err := decodeStrictly(tc.want, &back); err != nil {
+			t.Errorf("strict decode of %s: %v", tc.want, err)
 		}
 	}
 }

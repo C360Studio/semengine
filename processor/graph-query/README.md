@@ -16,7 +16,8 @@ left alone, so a consumer can serve its own verb there.
 The table below is what graph-query serves. The semantic search (`semantic`, `similar`) is answered by
 graph-embedding when the `embedding_enabled` option is true, and refused `not_enabled` otherwise, which is what a
 tier 0 composition gets. The area and time-range searches (`spatial`, `temporal`) are refused `not_enabled` in the
-same way unless `spatial_enabled` or `temporal_enabled` is true; their responders are not in the tree yet.
+same way unless `spatial_enabled` or `temporal_enabled` is true. `processor/graph-index-spatial` answers `spatial`;
+the temporal responder is not in the tree yet.
 `MIGRATION.md` lists what a consumer changes at its cutover.
 
 ## Verbs
@@ -39,9 +40,9 @@ same way unless `spatial_enabled` or `temporal_enabled` is true; their responder
 
 The first five, and `semantic`, `similar`, `spatial` and `temporal`, are forwards: the request and reply bytes pass
 unchanged, neither decoded nor checked, so `min_revision` reaches graph-index on `byName` and `predicate`, and an
-authority read on `entity`, `batch` and `prefix` ignores it. The embedding responder is in this tree (graph-embedding);
-the spatial and temporal ones are not in the tree yet. A verb whose enable key is true and whose responder is not
-running is refused transient `internal`, naming the subject.
+authority read on `entity`, `batch` and `prefix` ignores it. The embedding responder is in this tree (graph-embedding),
+and so is the spatial one (graph-index-spatial); the temporal one is not in the tree yet. A verb whose enable key is
+true and whose responder is not running is refused transient `internal`, naming the subject.
 
 Each of these four verbs forwards only when its enable key is true, which it is not when the key is left out:
 `embedding_enabled` for `semantic` and `similar`, `spatial_enabled` for `spatial`, `temporal_enabled` for `temporal`.

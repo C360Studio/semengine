@@ -57,6 +57,10 @@ const (
 	// index holds: an entity's revision is applied once its text is in the index, its offloaded
 	// body included or given up for that revision.
 	KeyGraphLexical = "graph-lexical"
+	// KeyGraphIndexSpatial is graph-index-spatial's status key, the responder its spatial verbs
+	// name (graph.ResponderGraphIndexSpatial). Its indexed revision counts what the in-memory
+	// spatial index holds.
+	KeyGraphIndexSpatial = "graph-index-spatial"
 	// KeyGraphIngest is graph-ingest's status key. Its envelope is a BACKLOG
 	// envelope (ComputeBacklogStatus): Lag is in MESSAGES, and the revision
 	// fields are absent because graph-ingest consumes multiple streams whose

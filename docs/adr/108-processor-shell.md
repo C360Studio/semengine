@@ -20,6 +20,14 @@ reasons. The follower decodes no value: the plug-in decodes and reports. The `re
 envelope's `code` and `reason` fields are removed. In the Context below, the *validating phase* and the *reset latch*
 describe the decision as first accepted.
 
+**Amendment, 2026-12-07 (`port-869-graph-index-spatial`, #869, design D1).** Decision 6 keeps spatial and temporal as
+two component types, with no `workers`, under their names and subjects, but not spatial's bucket or ports:
+graph-index-spatial holds its index in memory and rebuilds it from `ENTITY_STATES` on every start, as graph-lexical
+does, so `SPATIAL_INDEX` and its catalog row are removed and the component declares no output; it declares its query
+verbs as the required input `spatial_queries`, so a second instance is refused at boot. The owner's rule on #869
+(2026-12-07) makes an index internal to the graph family: callers outside it use the query verbs, never an index bucket,
+so the choice can be reversed with no change a caller sees. Temporal decides its own bucket in its own design.
+
 **Amendment, 2026-11-10 (`setup-04a-07-substrate-seam-graph-clustering`, draft PR #582).** Decision 5's sentence
 "graph-clustering and graph-query have no follower" describes the pin's timer loop. The PR #483 ruling replaced that
 loop with changes-only maintenance, so `processor/graph-clustering` is a follower plug-in (key `graph-clustering`).

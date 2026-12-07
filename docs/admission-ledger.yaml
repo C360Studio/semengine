@@ -4547,7 +4547,8 @@
     as forwards to graph.embedding.query.search and similar, graph.spatial.query.bounds and graph.temporal.query.range;
     each is refused invalid not_enabled, naming the verb and its key and sending nothing, unless its enable key
     (false when left out) is true: embedding_enabled for semantic and similar (#579), spatial_enabled and
-    temporal_enabled for spatial and temporal, whose responders are not in the tree yet (#840). localSearch and globalSearch
+    temporal_enabled for spatial and temporal (#840); processor/graph-index-spatial answers spatial's forward, and the
+    temporal responder is not in the tree yet. localSearch and globalSearch
     (and searchGraph, its own row served by the same handler, its data equal to globalSearch's for the same request)
     find entities by the words of their text. Each makes one request to graph.lexical.query.search (localSearch
     scoped to the group of entity_id at level 0 to 2, globalSearch over every entity), passing query, limit and
@@ -6102,4 +6103,58 @@
     (FuzzUnmarshalGeometry, FuzzUnmarshalFeature, FuzzUnmarshalFeatureCollection, with testdata/fuzz seeds); the
     change's notes record failing-first output, mutation checks, the generated run and fuzz exploration
   owner: port-868-geojson developer
+  disposition: adapt
+
+- source_path: processor/graph-index-spatial
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the spatial index behind graph-query's spatial verb (graph.query.spatial forwards to graph.spatial.query.bounds
+    when spatial_enabled is true) and semconnect's area searches, which call graph.spatial.query.bounds and
+    graph.spatial.query.polygon as required request ports (gateway/cs-api/spatial.go) and compose the component with
+    graphspatial.Register (cmd/cs-graph-backend/main.go)
+  destination: processor/graph-index-spatial
+  contract: >-
+    the graph-index-spatial spec: a graph/follower plug-in on component.Lifecycle under the readiness key
+    graph-index-spatial, equal to graph.ResponderGraphIndexSpatial; the index is held in memory and rebuilt from
+    ENTITY_STATES on every start, writes no bucket and declares no output; a delivery at or below the revision held
+    for its key is ignored, a move replaces, a delete or a damaged value removes. An entity is located with exactly
+    one finite vocabulary.GeoLocationLatitude in [-90, 90] and one finite GeoLocationLongitude in [-180, 180] and at
+    most one finite GeoLocationAltitude; one with none of the three is not located; every other has an unusable
+    location, left out and counted. bounds and polygon decode with graph.DecodeQueryRequest and check the request
+    before follower.QueryPosition; limit 0 means 100, 1 to 1,000 is used, else refused; a box needs finite edges,
+    latitudes in [-90, 90], south at most north and east - west (plus 360 when negative) not negative, and crosses
+    the antimeridian either way callers write it; a polygon is a Polygon with at least one ring, each closed and of
+    four positions or more, 1,000 positions at most in all, matched by geojson containment after Normalize;
+    results are the smallest entity IDs ascending, truncated when more matched, unusable_locations always present,
+    damaged_entities from the follower; a handler stops at 5 s, refused transient internal. Configuration keys
+    ports, startup_attempts and startup_interval_ms only; a required nats-request input spatial_queries on
+    graph.spatial.query.* (graph.spatial v1), so composition refuses a second instance; gauges located and
+    unusable_locations on the injected registry. Changed from the pin: the copied shell, watch loop, SPATIAL_INDEX
+    and its geohash cells, workers, batch_size, geohash_precision, the test hook that swapped the transport and the
+    bare-array replies are gone (design D1-D7)
+  dependencies_and_side_effects: >-
+    component, graph, graph/follower, graph/geo/geojson, graph/readiness, message, metric, natsclient, pkg/errs,
+    vocabulary (in-set); prometheus/client_golang; reads ENTITY_STATES through the follower's one watch, publishes its
+    GRAPH_STATUS envelope, subscribes graph.spatial.query.bounds and graph.spatial.query.polygon; one goroutine, the
+    follower's Run, under the run context Start creates and Stop ends
+  known_risks: >-
+    two marked shortcuts: memory holds one revision per ENTITY_STATES key delivered since start and a start replays
+    every stored value (upgrade: a stored index built keys-only when a measured time to ready delays readiness); a
+    query scans every located entity and holds deliveries back while it scans (upgrade: a grid, or a scan that does
+    not hold deliveries back, when a measured delivery wait delays readiness). Measurements are in the change's
+    notes/3.2.md. Not carried: radius queries, MultiPolygon, polygons across the antimeridian (read as drawn, on a
+    plane), a graph-query polygon forward. Pin data in a live SPATIAL_INDEX is ignored; deployments wipe and rebuild
+  proving_tests: >-
+    processor/graph-index-spatial config_test.go (TestConfigRefusesUnknownKey, TestConfigRefusesKeyInAnotherCase,
+    TestConfigRefusesOutputs, TestConfigRefusesNegativeStartupWait, TestDeclarePortsNoOutputs,
+    TestConfigRequiresQueriesPort), index_test.go (TestLocationRules, TestOlderDeliveryIgnored,
+    TestMovedEntityLeavesOldPosition, TestDeleteRemovesEntity), bounds_prop_test.go (TestBoundsMatchesOracle, rapid),
+    request_test.go (TestBoundsRequestRefusals, TestPolygonRequestRefusals), fuzz_test.go (FuzzSpatialRequests);
+    integration: query_integration_test.go (TestChecksBeforePosition, TestQueryWithheldUntilBuilt,
+    TestMinRevisionBoundary, TestReplyProducerIsResponder, TestQueryRefusedPastItsDeadline,
+    TestReplyOrderLimitTruncated, TestBoundsAcrossAntimeridian, TestPolygonQuery), component_integration_test.go
+    (TestIndexGauges, TestRestartRebuildsSameAnswers, TestUnusableLocationsCounted,
+    TestDamagedEntityLeftOutAndCounted), lifecycle_integration_test.go (TestGraphIndexSpatialLifecycleSuite);
+    composition/spatial_test.go (TestTwoSpatialInstancesRefused); internal/smoke's checkSpatial
+  owner: port-869-graph-index-spatial developer
   disposition: adapt

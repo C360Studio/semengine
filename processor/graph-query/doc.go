@@ -34,7 +34,8 @@
 // runs the index behind it: embedding_enabled for semantic and similar, spatial_enabled for spatial,
 // temporal_enabled for temporal. Unless its key is true, the verb refuses every request invalid with
 // code not_enabled, naming the verb and the key, before anything is sent, and the refusal counts as an
-// input, not an error. The spatial and temporal responders are not in the tree yet.
+// input, not an error. processor/graph-index-spatial answers spatial's forward; the temporal responder is
+// not in the tree yet.
 //
 // localSearch searches one group of entities, the entities that share the first 4, 3 or 2 parts of an ID
 // (level 0, 1 or 2). It asks graph-lexical's word search, scoped to the group's ID, passing the query, the

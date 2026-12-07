@@ -9,12 +9,15 @@
 package keycase
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 )
+
+var unmarshalerType = reflect.TypeFor[json.Unmarshaler]()
 
 // Check walks value, a document decoded into any, beside t, the type it will be
 // decoded into, and returns an error naming the first key (in sorted order at each
@@ -25,10 +28,16 @@ import (
 // The walk follows struct fields, pointers and map values. Map keys are names a
 // deployment chooses and are not checked. A value that is not an object, a key no
 // field declares in any case, a slice or array, an embedded struct's promoted
-// fields, and a type that decodes itself are left to the decoder.
-func Check(value any, t reflect.Type, path string) error {
+// fields, and a type that decodes itself (a json.Unmarshaler) are left to the
+// decoder. walk names the self-decoding types the walk enters anyway, because
+// their decoder reads the same tagged fields.
+func Check(value any, t reflect.Type, path string, walk ...reflect.Type) error {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
+	}
+	if (t.Implements(unmarshalerType) || reflect.PointerTo(t).Implements(unmarshalerType)) &&
+		!slices.Contains(walk, t) {
+		return nil
 	}
 	obj, ok := value.(map[string]any)
 	if !ok || (t.Kind() != reflect.Map && t.Kind() != reflect.Struct) {
@@ -58,7 +67,7 @@ func Check(value any, t reflect.Type, path string) error {
 			elem, declared = t.Elem(), true
 		}
 		if declared {
-			if err := Check(obj[key], elem, next); err != nil {
+			if err := Check(obj[key], elem, next, walk...); err != nil {
 				return err
 			}
 			continue

@@ -17,6 +17,21 @@ type decodeConfigPort struct {
 	Port int `json:"port"`
 }
 
+// selfDecodingPort decodes itself, by pointer receiver, through an alias of the same field.
+type selfDecodingPort struct {
+	Port int `json:"port"`
+}
+
+func (p *selfDecodingPort) UnmarshalJSON(data []byte) error {
+	type plain selfDecodingPort
+	return json.Unmarshal(data, (*plain)(p))
+}
+
+type selfDecodingTarget struct {
+	Custom selfDecodingPort `json:"custom"`
+	Ports  *PortConfig      `json:"ports"`
+}
+
 // TestDecodeConfig proves DecodeConfig's refusals, each of the invalid class, and its stated boundary: no case check
 // inside a slice element, where encoding/json matches a field name in any letter case.
 func TestDecodeConfig(t *testing.T) {
@@ -79,6 +94,22 @@ func TestDecodeConfig(t *testing.T) {
 		}
 		if target.Port != 7 || target.Name != "kept" {
 			t.Fatalf("target = %+v, want port 7 and name kept", target)
+		}
+	})
+
+	t.Run("a key in another letter case inside a self-decoding value is left to its decoder", func(t *testing.T) {
+		var target selfDecodingTarget
+		if err := DecodeConfig(json.RawMessage(`{"custom":{"Port":7},"ports":{"Inputs":[]}}`), &target); err != nil {
+			t.Fatalf("DecodeConfig = %v, want each value's own decoder to match the key", err)
+		}
+		if target.Custom.Port != 7 || target.Ports == nil || target.Ports.Inputs == nil || len(target.Ports.Inputs) != 0 {
+			t.Fatalf("target = %+v, ports %+v; want custom port 7 and an empty inputs list", target, target.Ports)
+		}
+		// The self-decoding value's own key, at an ordinary field, is still checked.
+		err := DecodeConfig(json.RawMessage(`{"Custom":{"port":7}}`), &target)
+		requireInvalid(t, err)
+		if !strings.Contains(err.Error(), "Custom") || !strings.Contains(err.Error(), "custom") {
+			t.Fatalf("error %q does not name Custom and custom", err)
 		}
 	})
 

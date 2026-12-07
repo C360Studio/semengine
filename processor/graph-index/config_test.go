@@ -347,3 +347,27 @@ func TestConfigRefusesInputsTheFollowerDoesNotRead(t *testing.T) {
 		})
 	}
 }
+
+// TestConfigPortsKeysKeepTheirDecoder: the letter-case check stops at the ports block, which decodes itself, so a
+// key inside it in another letter case is matched by that decoder as before: the default configuration with
+// "Inputs" for "inputs" builds and declares the default input.
+func TestConfigPortsKeysKeepTheirDecoder(t *testing.T) {
+	raw, err := json.Marshal(DefaultConfig())
+	if err != nil {
+		t.Fatalf("marshal default config: %v", err)
+	}
+	if !strings.Contains(string(raw), `"inputs"`) {
+		t.Fatalf("default config %s has no inputs key to respell", raw)
+	}
+	respelled := strings.Replace(string(raw), `"inputs"`, `"Inputs"`, 1)
+	if _, err := createFromJSON(t, respelled); err != nil {
+		t.Fatalf("build(%s) = %v, want the ports block's own decoder to match Inputs", respelled, err)
+	}
+	ports, err := DeclarePorts(json.RawMessage(respelled), "")
+	if err != nil {
+		t.Fatalf("DeclarePorts(%s) = %v, want the ports block's own decoder to match Inputs", respelled, err)
+	}
+	if len(ports.Inputs) == 0 || ports.Inputs[0].Name != "entity_watch" {
+		t.Fatalf("DeclarePorts(%s) inputs = %+v, want the default entity_watch first", respelled, ports.Inputs)
+	}
+}

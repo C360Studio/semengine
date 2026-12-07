@@ -57,7 +57,8 @@ Every component in the tree has the same parts. Check each one off:
 - [ ] A `Config` struct, and its schema generated from it: `component.GenerateConfigSchema(reflect.TypeOf(Config{}))`.
       The default configuration carries a `ports` block (`*component.PortConfig`); ports never come from a scalar
       field.
-- [ ] A factory that decodes the configuration with unknown fields refused, naming the key, and does no I/O.
+- [ ] A factory that decodes the configuration with `component.DecodeConfig` (unknown keys and keys in another
+      letter case refused, naming them), then applies defaults, then validates, and does no I/O.
 - [ ] An exported `DeclarePorts`, given as the registration's `Ports`, that derives the ports from the same raw
       configuration; the ports the component reports equal the ones it declares.
 - [ ] Every catalog bucket the component alone writes declared as a `KVWritePort` output from `DeclarePorts` and
@@ -67,6 +68,10 @@ Every component in the tree has the same parts. Check each one off:
       `DataFlow` ("Lifecycle: the part every component shares" below).
 - [ ] An exported `Register(*component.Registry) error`, and a `RegisterPayloads` in the package of any payload type it
       adds; no `init` registers anything.
+- [ ] A follower: its default input is `follower.InputPort()` and `Validate` checks inputs with
+      `follower.CheckInputs`; a zero `startup_attempts` and `startup_interval_ms` pass to `follower.Open` as zero, which
+      takes the follower's default wait. Query verbs are served with `follower.ServeQueries`, storing the subscriptions
+      before checking its error, and requests decoded with `graph.DecodeQueryRequest`.
 - [ ] Reads of the graph by an admitted route (the `query-pattern` skill), entity writes through graph-ingest (the
       `entity-or-bucket` skill, "How to write an entity").
 - [ ] Tests: the unknown-key refusal through the production JSON path, and the shared lifecycle floor

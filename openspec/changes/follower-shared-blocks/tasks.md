@@ -7,8 +7,11 @@ to build) before the code.
 
 - [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
-- [ ] 1.2 Merge `origin/main` once #879 and #880 have merged; re-read every premise below against the merged tree and
-  correct its line numbers here. Check: `task spec:check`.
+- [x] 1.2 Merge `origin/main` once #879 and #880 have merged; re-read every premise below against the merged tree and
+  correct its line numbers here. Merged at `0f0d1516` (no conflict); 3.2 and 3.3's premises are its line numbers.
+  #879 had moved graph-index's and graph-embedding's outputs into code (`ownedOutputs`) and refused `ports.outputs`,
+  which this change leaves as it is; their input checks, defaults and verb loops were unchanged. Check:
+  `task spec:check`.
 
 ## 2. Shared pieces
 
@@ -44,23 +47,23 @@ to build) before the code.
   `TestConfigRefusesDataAfterTheObject`, `TestConfigRefusesPortsItDoesNotRead`,
   `TestGraphLexicalServesExactlyTheDeclaredVerbs`. Premises: `processor/graph-lexical/query.go:19-51,137-153`,
   `config.go:39-40,64-69,73-145`, `component.go:184-191`. Check: `task verify`.
-- [ ] 3.2 graph-index onto `ServeQueries`, `DecodeConfig`, `CheckInputs`, `InputPort` and the wait default. Tests
+- [x] 3.2 graph-index onto `ServeQueries`, `DecodeConfig`, `CheckInputs`, `InputPort` and the wait default. Tests
   first: `TestConfigRefusesKeyInAnotherCase`; `TestConfigRefusesInputsTheFollowerDoesNotRead` gains a second full
-  watch; `TestConfigPresentPortsUsedAsWritten` takes `CheckInputs`'s message. Kept passing:
-  `TestGraphIndexServesExactlyTheDeclaredVerbs`. Premises: `processor/graph-index/query.go:35-74`,
-  `config.go:26-57,117-135`, `component.go:106-152,245-252`. Check: `task verify`.
-- [ ] 3.3 graph-embedding onto all five pieces, `admit` accepting a store read. Tests first:
+  watch; `TestConfigPresentPortsUsedAsWritten` takes `CheckInputs`'s message; `TestConfigDefaults` reads an unset wait as
+  zero. Kept passing: `TestGraphIndexServesExactlyTheDeclaredVerbs`. Premises: `processor/graph-index/query.go:35-74`,
+  `config.go:23-26,30-60,71-95`, `component.go:105-150,246-253,298-300`. Check: `task verify`.
+- [x] 3.3 graph-embedding onto all five pieces, `admit` accepting a store read. Tests first:
   `TestConfigRefusesKeyInAnotherCase`; `TestConfigRefusesInputsTheFollowerDoesNotRead` gains a second full watch;
   `TestConfigStartupWait` asserts the set values pass through and zero stays zero. Kept passing:
   `TestHandlersDecodeStrictly`, `TestVerbsServeTableSubjects`. Premises: `processor/graph-embedding/query.go:19-52,
-  220-264`, `config.go:41-42,78-145`, `component.go:124-158,324-331`. Check: `task verify`.
+  220-232`, `config.go:40-42,47-107,110-145`, `component.go:124-158,334-341,444-446`. Check: `task verify`.
 
 ## 4. Docs, issues, review, archive
 
-- [ ] 4.1 `component/README.md` § New component checklist and the developer contract's shared-helper table (both from
+- [x] 4.1 `component/README.md` § New component checklist and the developer contract's shared-helper table (both from
   #880) name the pieces; `docs/repository-map.md:73,90,92,93`; the three components' README configuration sections
   name the letter-case refusal. Check: `task docs:check`; `task verify`.
-- [ ] 4.2 File, linked from a PR comment without a closing keyword: the adoption tracking issue (graph-clustering
+- [x] 4.2 File, linked from a PR comment without a closing keyword: the adoption tracking issue (graph-clustering
   `config.go:88-108,134-139,181-190`; rule `config.go:70-71,218-225`; graph-query `query.go:116-140,361-371`;
   graph-ingest `component.go:218-236`, `query.go:40-64`, `canonical_mutations.go:469-480`; graph-gateway
   `config.go:111-126`; objectstore `component.go:205-218`), and the defect: graph-index's six and graph-ingest's four
@@ -68,7 +71,7 @@ to build) before the code.
   `processor/graph-ingest/query.go:74,118,290`, `applied_sequence.go:29`). Also, once #879 has settled how a
   configuration that still lists a code-declared port is handled, the code-declared follower-input question (design
   Open Question 2); filing it authorizes no implementation and does not widen the milestone. Check: all three issue
-  URLs in the comment.
+  URLs in the comment. Filed in `backlog`: #887 (lenient decodes), #888 (adoption), #889 (code-declared inputs).
 - [ ] 4.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
 - [ ] 4.4 Archive: `openspec archive follower-shared-blocks` and spec sync in one documents-only commit. Check:
   `task spec:check`.

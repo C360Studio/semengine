@@ -145,6 +145,10 @@ Question 1 most often finds one of these shared helpers. Use it; never write a c
 | Process work in parallel while keeping per-key order | `internal/dispatch` (`KeyedPool`) |
 | Compare-and-set a KV entry when the update needs the revision it read | `natsclient.KVStore.UpdateWithRetryRead` |
 | Follow `ENTITY_STATES` (replay, then live writes) for a derived index | `graph/follower` |
+| Declare and check a follower's `ENTITY_STATES` input | `follower.InputPort`, `follower.CheckInputs` |
+| Subscribe a component's declared query verbs | `follower.ServeQueries` |
+| Decode a component configuration strictly, before defaults and `Validate` | `component.DecodeConfig` |
+| Decode a query verb's request strictly (`invalid_request`) | `graph.DecodeQueryRequest` |
 | Make a classified NATS request | `natsclient` `RequestClassified`, `RequestWithRetryClassified` |
 | Register a metric collector | `metric.RegisterOrGet` |
 

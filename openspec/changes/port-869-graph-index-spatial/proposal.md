@@ -29,9 +29,11 @@ index write leaves an entity out of every answer while the index reports ready, 
 Approving accepts the recommended option of each decision unless you name another.
 
 - **The spatial index lives in memory and is rebuilt at every start** (recommended), instead of in its own storage
-  bucket. Nothing reads that bucket, every start already replays all entities, and with no stored index a write
-  cannot fail, a moved entity cannot linger at its old place, and a deleted one cannot stay. This changes the
-  earlier note on #869 that the port declares the bucket, and one line of the processor-shell decision record (D1).
+  bucket. Indexes are internal to the graph family, and callers outside it use the query verbs, never an index
+  bucket (your rule of 2026-12-07). On internal grounds: every start already replays all entities, and with no
+  stored index a write cannot fail, a moved entity cannot linger at its old place, and a deleted one cannot stay.
+  This changes the earlier note on #869 that the port declares the bucket, and one line of the processor-shell
+  decision record (D1).
 - **An answer counts what it left out, by cause** (recommended): a flag when the limit cut it, the count of entities
   whose stored value does not decode, and a new count of entities whose location cannot be used. That answers the
   last item of #111 (D2). An entity given two latitudes or two longitudes, which two sources can write, is counted

@@ -15,13 +15,13 @@ probes: `notes/probes.md`.
   limit pass (P9). `geohash_precision` 1-3 and 9-12 bin as 7 (P7); `workers` and `batch_size` do nothing.
 - **Already here**: the `bounds` row (`graph/query_verbs.go:106-107`), `SpatialHit`, `SpatialData` (`results`,
   `truncated`) and `SpatialBoundsRequest` (`graph/query_search_types.go:72-121`), the `SPATIAL_INDEX` constant and
-  catalog row (`graph/constants.go:24`, `graph/kvcatalog/kvcatalog.go:181`) with no reader, graph-query's forward
+  catalog row (`graph/constants.go:24`, `graph/kvcatalog/kvcatalog.go:181`), graph-query's forward
   behind `spatial_enabled` (`processor/graph-query/query.go:36`, `:162-163`), `graph/geo/geojson`, and the follower
   pieces (`graph/follower/query.go:32`, `:53`; `serve.go`; `inputs.go`). No spatial readiness key
   (`graph/readiness/watcher.go:47-65`). The location predicates are `vocabulary/predicates.go:31-36`; the owner ruled
   the port reads those constants (#9, PR #48 surface-audit ruling 1).
 - **Consumer** (`inventory.md` §9): semconnect calls `bounds` and `polygon` as required ports, already must move to
-  the enveloped reply, never reads `SPATIAL_INDEX`, and composes the component with keys this port refuses.
+  the enveloped reply, and composes the component with keys this port refuses.
 
 ## Goals / Non-Goals
 
@@ -30,7 +30,10 @@ antimeridian support; a graph-query `polygon` forward (the pin has none); tempor
 
 ## Decisions
 
-**D1. Where the index lives.** **(in memory, rebuilt on every start, recommended)** As graph-lexical's word index: a
+**D1. Where the index lives.** The owner's rule (2026-12-07, on #869): an index is internal to the graph family;
+callers outside it reach spatial data only through the query verbs (`bounds`, `polygon`), never by reading an index
+bucket. So who reads the bucket has no bearing here; the choice rests on internal merits.
+**(in memory, rebuilt on every start, recommended)** As graph-lexical's word index: a
 map of entity to position, filled from the follower's deliveries (it applies `Entry.Value`, ignores a delivery at or
 below the revision it holds for the key), removed on a delete or a damaged value. `SPATIAL_INDEX`, its catalog row and
 `graph.BucketSpatialIndex` go; `DeclarePorts` returns no output and `ports.outputs` is refused, as graph-lexical does.
@@ -42,7 +45,8 @@ ADR-108 Decision 6's "buckets unchanged" and the owner-recorded note on #869 tha
 `SPATIAL_INDEX` (owner question 1). **(carry `SPATIAL_INDEX`, fixed)** Writes through `UpdateWithRetryRead`
 (ADR-110 Q1), an entity-to-cell map to clear the old cell, a sweep of rows the replay did not see, graph-index's
 failed set with a repair loop, and `kv-write` output plus the `component-registration` bucket requirements; each
-query reads up to 10,000 cells. About twice the code, for a bucket nothing reads. **(nothing)** P2-P9 carried.
+query reads up to 10,000 cells. About twice the code, and a stored copy that can drift from `ENTITY_STATES`, to
+rebuild what each start replays anyway. **(nothing)** P2-P9 carried.
 The `ports.outputs` refusal lives in the `graph-index-spatial` spec, as graph-lexical's does: the bucket requirement
 the #869 note named covers bucket writers, and its aim (no config advertising an unmade write) is met by refusing every
 output. Seam: none for a caller; a config listing `ports.outputs` fails at boot naming the remedy.
@@ -125,6 +129,7 @@ antimeridian boxes. Listed in the PR body; consumers migrate (owner).
 
 ## Open Questions
 
-1. **Owner:** in memory (D1, recommended) or carry `SPATIAL_INDEX`? Recommended: memory; the bucket has no reader.
+1. **Owner:** in memory (D1, recommended) or carry `SPATIAL_INDEX`? Recommended: memory; each start replays
+   anyway, nothing can drift, half the code.
 2. **Owner:** does `withheld` plus `damaged_entities` plus `truncated` close #111 item 4? Recommended: yes.
 3. Limit ceiling 1,000 (recommended) or none, as at the pin?

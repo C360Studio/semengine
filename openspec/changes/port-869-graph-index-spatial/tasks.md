@@ -1,0 +1,80 @@
+# Tasks: port-869-graph-index-spatial
+
+One PR. Gates per code task: `task verify` on a clean tree. Each new test is seen to fail (a new symbol's test fails
+to build) before the code it covers. Premises are at base `211a3d58`; pin cites at `8b99efe9`.
+
+## 1. Approval
+
+- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.2 A Fable session reads the design before implementation (owner ruling on #740: new exported surface in
+  `graph` and `graph/readiness`); its findings are written into `design.md` before 1.1's digest. Check: `design.md`
+  § Context names the read.
+
+## 2. Shared surface
+
+- [ ] 2.1 `graph`: the `polygon` row (`graph.spatial.query.polygon`, responder `graph-index-spatial`, enveloped,
+  `SpatialData`), `SpatialPolygonRequest` (`polygon` raw JSON, `limit`, `MinRevisionField`), `SpatialData.Withheld`
+  (`withheld`, not `omitempty`); doc comments stop calling the responder absent. `TestQueryVerbsDeclareEachRespondersVerbs`
+  updated first. The ledger `graph` contract names them. Premises: `graph/query_verbs.go:36-38,106-107`,
+  `graph/query_search_types.go:7-8,79-83,108-121`. Check: `task verify`.
+- [ ] 2.2 `graph/readiness.KeyGraphIndexSpatial` = `"graph-index-spatial"`; remove `graph.BucketSpatialIndex`
+  (`graph/constants.go:24`), its catalog row (`graph/kvcatalog/kvcatalog.go:181`) and test row
+  (`kvcatalog_test.go:191`). Check: `git grep -n 'BucketSpatialIndex\|"SPATIAL_INDEX"' -- '*.go'` finds only
+  `natsclient/kv_retention_test.go`; `task verify`.
+
+## 3. The component (`processor/graph-index-spatial`)
+
+- [ ] 3.1 Config and factory (D5): `component.DecodeConfig`; keys `ports`, `startup_attempts`,
+  `startup_interval_ms`; default input `follower.InputPort()`; `Validate` calls `follower.CheckInputs`, refuses
+  `ports.outputs` and negative waits; `DeclarePorts` returns the inputs and no output. Tests first:
+  `TestConfigRefusesUnknownKey` (`workers`, `batch_size`, `geohash_precision`, each named),
+  `TestConfigRefusesKeyInAnotherCase`, `TestConfigRefusesOutputs`, `TestConfigRefusesNegativeStartupWait`,
+  `TestDeclarePortsNoOutputs`. Premises: `processor/graph-lexical/config.go:42-105`. Check: `task verify`.
+- [ ] 3.2 The index (D1, D2): located, withheld and not-located entities by the spec's rule, reading the
+  `vocabulary.GeoLocation*` constants; a delivery at or below the held revision ignored; a move replaces, a delete
+  or damaged value removes. Tests first: `TestLocationRules` (table, every withheld cause), `TestOlderDeliveryIgnored`,
+  `TestMovedEntityLeavesOldPosition` (P2), `TestDeleteRemovesEntity` (P3), and `TestBoundsMatchesOracle` (rapid,
+  generated boxes and points including crossing and wide boxes, against an oracle that walks east from `west` in
+  whole-degree steps plus the exact endpoint; seed and completed checks recorded). A note in `notes/3.2.md` records
+  the heap size and one bounds query's time at 100,000 located entities. Premises: `vocabulary/predicates.go:31-36`,
+  `graph/follower/follower.go:62-79`. Check: `task verify`.
+- [ ] 3.3 Lifecycle (D5): `component.Lifecycle`; `follower.Open` with `Key: readiness.KeyGraphIndexSpatial`,
+  `Failed` returning (0, nil); one run context ended in cleanup; `follower.ServeQueries(...,
+  graph.ResponderGraphIndexSpatial, ...)` last, subscriptions stored before the error check; `Health` over `Stuck`;
+  gauges `entities` and `withheld` on the injected registry (`TestIndexGauges`). Premises:
+  `processor/graph-lexical/component.go:175-288`. Check: `task verify`.
+- [ ] 3.4 Handlers (D3, D4): `graph.DecodeQueryRequest`, the request checks, then `QueryPosition(ctx,
+  req.MinRevision, nil)`, then the read, then `Position.Reply`. Tests first: `TestBoundsRequestRefusals`,
+  `TestPolygonRequestRefusals` (other kind named, short ring, open ring), `TestChecksBeforePosition` (each verb, a
+  malformed request on a follower not yet ready is `invalid_request`), `TestReplyOrderLimitTruncated` (smallest IDs
+  ascending; `truncated` exactly when more matched; P5), `TestBoundsAcrossAntimeridian` (P6, both spellings). The
+  review record confirms each handler's `QueryPosition` precedes its first index read. Premises:
+  `graph/follower/query.go:32-63`, `processor/graph-lexical/query.go:26-76`. Check: `task verify`.
+- [ ] 3.5 Integration (`integration` tag, shared server): `TestQueryWithheldUntilBuilt`, `TestMinRevisionBoundary`,
+  `TestReplyProducerIsResponder` (producer equals `graph.ResponderGraphIndexSpatial` and the `GRAPH_STATUS` key the
+  component publishes), `TestDamagedEntityLeftOutAndCounted`, `TestWithheldCounted`,
+  `TestRestartRebuildsSameAnswers`, `TestPolygonQuery`. Check: `task verify`.
+- [ ] 3.6 The shared lifecycle floor (`internal/harness/lifecycletest`) passes for the component. Premises:
+  `processor/graph-lexical/lifecycle_integration_test.go`. Check: `task verify`.
+- [ ] 3.7 graph-query reaches it: the smoke stack (`internal/smoke/stack_integration_test.go:129-137`) registers the
+  component and sets `spatial_enabled`; a located entity is answered through `graph.query.spatial`. Check:
+  `task verify`.
+
+## 4. Ledger and docs
+
+- [ ] 4.1 Ledger row `processor/graph-index-spatial` (`adapt`, `source_sha` the pin, contract from the spec,
+  consumer purpose naming semconnect and graph-query); package `README.md` carrying the pin concept guide's location
+  contract (`docs/concepts/30-spatial-temporal-queries.md:32-58`, bare predicates dropped) and the limits D4 declares.
+  Check: `task verify`.
+- [ ] 4.2 `docs/repository-map.md:13,74,92`, `graph/README.md:65-67`, `processor/graph-query/doc.go:37`,
+  `.agents/skills/query-pattern/SKILL.md:37-38` stop calling the responder absent; ADR-108's Status gains an
+  amendment note for D1. Check: `task docs:check`.
+
+## 5. Issues, review, archive
+
+- [ ] 5.1 Comments on #141, #109, #196, #195, #892 and #870 as design § Issues says; URLs recorded here.
+- [ ] 5.2 Another agent's review approves the head; its record is on the PR and confirms 3.4's position check.
+  Check: the record's URL.
+- [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
+  Check: `task spec:check`.

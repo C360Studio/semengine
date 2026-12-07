@@ -55,6 +55,7 @@ to build) before the code.
   graph-ingest's inline copies (`processor/graph-ingest/query.go:77-78,101-102`) to its adoption list.
   Check: the comment's URL here.
   <https://github.com/C360Studio/semengine/issues/888#issuecomment-7484378174>
-- [ ] 4.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 4.4 Archive: `openspec archive follower-query-reply` and spec sync in one documents-only commit. Check:
+- [x] 4.3 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `1c53fa5e` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/898#issuecomment-7485462626>
+- [x] 4.4 Archive: `openspec archive follower-query-reply` and spec sync in one documents-only commit. Check:
   `task spec:check`.

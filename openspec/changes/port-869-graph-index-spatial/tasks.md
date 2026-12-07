@@ -13,20 +13,20 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
 
 ## 2. Shared surface
 
-- [ ] 2.1 `graph`: the `polygon` row (`graph.spatial.query.polygon`, responder `graph-index-spatial`, enveloped,
+- [x] 2.1 `graph`: the `polygon` row (`graph.spatial.query.polygon`, responder `graph-index-spatial`, enveloped,
       `SpatialData`), `SpatialPolygonRequest` (`polygon` raw JSON, `limit`, `MinRevisionField`),
       `SpatialData.UnusableLocations` (`unusable_locations`, not `omitempty`); doc comments stop calling the responder
       absent. `TestQueryVerbsDeclareEachRespondersVerbs` updated first. The ledger `graph` contract names them.
       Premises: `graph/query_verbs.go:36-38,106-107`, `graph/query_search_types.go:7-8,79-83,108-121`. Check: `task
       verify`.
-- [ ] 2.2 `graph/readiness.KeyGraphIndexSpatial` = `"graph-index-spatial"`; remove `graph.BucketSpatialIndex`
+- [x] 2.2 `graph/readiness.KeyGraphIndexSpatial` = `"graph-index-spatial"`; remove `graph.BucketSpatialIndex`
   (`graph/constants.go:24`), its catalog row (`graph/kvcatalog/kvcatalog.go:181`) and test row
   (`kvcatalog_test.go:191`). Check: `git grep -n 'BucketSpatialIndex\|"SPATIAL_INDEX"' -- '*.go'` finds only
   `natsclient/kv_retention_test.go`; `task verify`.
 
 ## 3. The component (`processor/graph-index-spatial`)
 
-- [ ] 3.1 Config and factory (D5): `component.DecodeConfig`; keys `ports`, `startup_attempts`, `startup_interval_ms`;
+- [x] 3.1 Config and factory (D5): `component.DecodeConfig`; keys `ports`, `startup_attempts`, `startup_interval_ms`;
       default inputs `follower.InputPort()` and the required `nats-request` input `spatial_queries` on
       `graph.spatial.query.*` (`graph.spatial` v1, shaped as `processor/graph-query/config.go:43-54`); `Validate`
       calls `follower.CheckInputs` with an admit function accepting that port alone, refuses a configuration without
@@ -37,7 +37,7 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
       `composition` `TestTwoSpatialInstancesRefused` (two instances give a `request_subject_conflict` error, one gives
       none; #885's fix shape, `composition/analyze.go:245-310`). Premises: `processor/graph-lexical/config.go:42-105`.
       Check: `task verify`.
-- [ ] 3.2 The index (D1, D2): located, unusable and not-located entities by the spec's rule, reading the
+- [x] 3.2 The index (D1, D2): located, unusable and not-located entities by the spec's rule, reading the
       `vocabulary.GeoLocation*` constants; a delivery at or below the held revision ignored; a move replaces, a delete
       or damaged value removes. Tests first: `TestLocationRules` (table, every unusable cause),
       `TestOlderDeliveryIgnored`, `TestMovedEntityLeavesOldPosition` (P2), `TestDeleteRemovesEntity` (P3, an older
@@ -48,12 +48,12 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
       heap, time to ready from start, one bounds query's time, one polygon query's time at 1,000 positions over
       100,000 entities in its box, and how long a delivery waits while that query runs (D1's and D4's `// shortcut:`
       triggers). Premises: `vocabulary/predicates.go:31-36`, `graph/follower/follower.go:62-79`. Check: `task verify`.
-- [ ] 3.3 Lifecycle (D5): `component.Lifecycle`; `follower.Open` with `Key: readiness.KeyGraphIndexSpatial`, `Failed`
+- [x] 3.3 Lifecycle (D5): `component.Lifecycle`; `follower.Open` with `Key: readiness.KeyGraphIndexSpatial`, `Failed`
       returning (0, nil); one run context ended in cleanup; `follower.ServeQueries(...,
       graph.ResponderGraphIndexSpatial, ...)` last, subscriptions stored before the error check; `Health` over
       `Stuck`; gauges `located` and `unusable_locations` on the injected registry (`TestIndexGauges`). Premises:
       `processor/graph-lexical/component.go:175-288`. Check: `task verify`.
-- [ ] 3.4 Handlers (D3, D4): `graph.DecodeQueryRequest`, the request checks, then `QueryPosition(ctx, req.MinRevision,
+- [x] 3.4 Handlers (D3, D4): `graph.DecodeQueryRequest`, the request checks, then `QueryPosition(ctx, req.MinRevision,
       nil)`, then the read, then `Position.Reply`. Tests first: `TestBoundsRequestRefusals` (each rule, `east` -
       `west` below -360 among them), `TestPolygonRequestRefusals` (other kind named, `coordinates` `[]`, short ring,
       open ring, 1,001 positions refused and 1,000 answered), `TestQueryRefusedPastItsDeadline` (after the build, a
@@ -63,23 +63,23 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
       `truncated` exactly when more matched; P5), `TestBoundsAcrossAntimeridian` (P6, both spellings). The review
       record confirms each handler's `QueryPosition` precedes its first index read. Premises:
       `graph/follower/query.go:32-63`, `processor/graph-lexical/query.go:26-76`. Check: `task verify`.
-- [ ] 3.5 Integration (`integration` tag, shared server): `TestQueryWithheldUntilBuilt`, `TestMinRevisionBoundary`,
+- [x] 3.5 Integration (`integration` tag, shared server): `TestQueryWithheldUntilBuilt`, `TestMinRevisionBoundary`,
       `TestReplyProducerIsResponder` (producer equals `graph.ResponderGraphIndexSpatial` and the `GRAPH_STATUS` key
       the component publishes), `TestDamagedEntityLeftOutAndCounted`, `TestUnusableLocationsCounted`,
       `TestRestartRebuildsSameAnswers`, `TestPolygonQuery`. Check: `task verify`.
-- [ ] 3.6 The shared lifecycle floor (`internal/harness/lifecycletest`) passes for the component. Premises:
+- [x] 3.6 The shared lifecycle floor (`internal/harness/lifecycletest`) passes for the component. Premises:
       `processor/graph-lexical/lifecycle_integration_test.go`. Check: `task verify`.
-- [ ] 3.7 graph-query reaches it: the smoke stack (`internal/smoke/stack_integration_test.go:129-137`) registers the
+- [x] 3.7 graph-query reaches it: the smoke stack (`internal/smoke/stack_integration_test.go:129-137`) registers the
       component and sets `spatial_enabled`; a located entity is answered through `graph.query.spatial`. Check: `task
       verify`.
 
 ## 4. Ledger and docs
 
-- [ ] 4.1 Ledger row `processor/graph-index-spatial` (`adapt`, `source_sha` the pin, contract from the spec,
+- [x] 4.1 Ledger row `processor/graph-index-spatial` (`adapt`, `source_sha` the pin, contract from the spec,
   consumer purpose naming semconnect and graph-query); package `README.md` carrying the pin concept guide's location
   contract (`docs/concepts/30-spatial-temporal-queries.md:32-58`, bare predicates dropped) and the limits D4 declares.
   Check: `task verify`.
-- [ ] 4.2 `docs/repository-map.md:13,74,92`, `graph/README.md:65-67`, `processor/graph-query/doc.go:37`,
+- [x] 4.2 `docs/repository-map.md:13,74,92`, `graph/README.md:65-67`, `processor/graph-query/doc.go:37`,
       `processor/graph-query/README.md:19,43`, `docs/admission-ledger.yaml:4543`,
       `.agents/skills/query-pattern/SKILL.md:37-38` stop calling the responder absent;
       `processor/graph-query/revision_integration_test.go:198-217` says why the four forwards are stubbed (not that

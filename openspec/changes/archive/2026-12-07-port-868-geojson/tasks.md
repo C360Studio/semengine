@@ -47,7 +47,8 @@ One PR. Gates per code task: `task verify` on a clean tree. Each new test is see
 
 ## 6. Land
 
-- [ ] 6.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
-  approving record, `reviewed-by:`; it closes #868.
-- [ ] 6.2 Sync `specs/geojson/spec.md` to `openspec/specs/geojson/spec.md`, checked against the code, and archive the
+- [x] 6.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
+  approving record, `reviewed-by:`; it closes #868. Local `task verify` at `abf16164`: `verify: ok`; approving record
+  by codex (gpt-6-astra, high) at `abf16164`.
+- [x] 6.2 Sync `specs/geojson/spec.md` to `openspec/specs/geojson/spec.md`, checked against the code, and archive the
   change as the last content commit. Check: `task spec:check`.

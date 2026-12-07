@@ -61,8 +61,8 @@ wrapping call taking the read as a closure)** the order cannot be got wrong, but
 becomes a closure, and refusals mid-read (`alias_ambiguous`, `resource_exhausted`, a damaged refusal) pass through
 `(any, error)`. **(nothing)** #869 and #870 write the whole order from a comment. What D1 enforces: one
 filter for both counts, the revision fixed when the position is taken, and readiness before the `min_revision`
-check. What it cannot: that the handler asks before its first read. The doc comment states it, and review checks where the call sits; no ordinary test
-catches a late call, since the floor rarely moves during one read. Seam: after the request checks and before
+check. What it cannot: that the handler asks before its first read. The doc comment states it, and review checks
+where the call sits; no ordinary test catches a late call, since the floor rarely moves during one read. Seam: after the request checks and before
 the first read, `at, err := f.QueryPosition(ctx, req.MinRevision, keep)`; answer `at.Reply(graph.ResponderX, data)`.
 Doing nothing: a new responder that reads the revision after its read claims more than it read, and one that counts
 damage once misses an entity damaged or repaired during the read; neither shows in an ordinary test.

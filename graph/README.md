@@ -146,6 +146,11 @@ This interface defines how payloads transform into graph-compatible data.
 
 ```go
 type PositionPayload struct {
+    // The deployment's own authority, copied by the producing component from
+    // component.Dependencies.Platform: graph-ingest refuses an ID whose first
+    // two parts name another deployment.
+    Org       string  `json:"org"`
+    Platform  string  `json:"platform"`
     SystemID  uint8   `json:"system_id"`
     Latitude  float64 `json:"latitude"`
     Longitude float64 `json:"longitude"`
@@ -153,7 +158,7 @@ type PositionPayload struct {
 }
 
 func (p *PositionPayload) EntityID() string {
-    return fmt.Sprintf("acme.telemetry.robotics.mavlink.drone.%d", p.SystemID)
+    return fmt.Sprintf("%s.%s.mavlink.robotics.drone.%d", p.Org, p.Platform, p.SystemID)
 }
 
 func (p *PositionPayload) Triples() []message.Triple {
@@ -173,7 +178,8 @@ func (p *PositionPayload) Triples() []message.Triple {
 `Graphable` → `EntityState` is a one-way transformation at message ingestion time:
 
 1. Domain payload implements `Graphable` interface
-2. `Graphable.Triples()` generates triples at runtime from payload fields
+2. `Graphable.Triples()` returns the statements the producer chose: built from the payload's fields, as above, or
+   held ready-made, as `objectstore.StoredMessage` holds the statements of the message it stored
 3. `EntityState` persists those triples in NATS KV storage
 4. No reverse transformation (storage → payload) is supported or needed
 

@@ -23,10 +23,10 @@ func NewForTest(tb testing.TB) *payloadregistry.Registry {
 
 // NewWithSubset returns a fresh Registry populated by calling each
 // supplied registration function in order. Useful when a test needs a
-// subset of builtin payloads — e.g., only `agentic` types — without
+// subset of builtin payloads — e.g., only `pkg/lifecycle` types — without
 // pulling in the full first-party set.
 //
-//	reg := payloadregistry.NewWithSubset(t, agentic.RegisterPayloads)
+//	reg := payloadfixture.NewWithSubset(t, lifecycle.RegisterPayloads)
 //
 // Aggregates registration errors via errors.Join; calls tb.Fatal on
 // any error so the test terminates immediately.

@@ -27,9 +27,11 @@ func HarnessMessageType() message.Type {
 // The harness's triples come from the registered workflow schema
 // (Manager.Register), so the carrier holds them as facts rather than deriving
 // them: EntityID() is the field and Triples() returns the facts unchanged.
-// Registering it makes the fact-lane merge path reachable for lifecycle
-// entities: a marshalled harness entity arriving on a Graphable input merges
-// by predicate replacement like any other Graphable.
+// Lifecycle entities reach graph-ingest only on the mutation lane: Manager
+// stamps HarnessMessageType on the create it sends, and graph-ingest refuses
+// that create unless the type is registered (RegisterPayloads). The stream
+// lane refuses lifecycle's reserved source, so a harness entity published on
+// a Graphable input is not stored.
 type HarnessEntity struct {
 	ID    string           `json:"id"`
 	Facts []message.Triple `json:"facts"`

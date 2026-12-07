@@ -11,6 +11,36 @@ Start from the type the user names. A payload is the typed body of a `message.Ba
 (`payloadregistry`) maps each type's name, `domain.category.version`, to a factory, so a decoder can rebuild the
 payload from the wire.
 
+## Which shape a type takes
+
+Wire shape and registration are two questions. The reader decides the wire shape:
+
+| Who reads it | Wire shape | Examples |
+| --- | --- | --- |
+| An input that reads without knowing the type | A `message.BaseMessage` with a registered payload: this skill | graph-ingest's stream lane, the object store's input, the rule message input |
+| A subject whose type the subject fixes | An exported struct declared beside the subject, published as plain JSON | the query verbs in `graph/query_verbs.go`, the mutation operations, notifications |
+| A KV record | Its bucket owner's struct | the records of a `graph/kvcatalog` bucket |
+
+A request/reply verb or a mutation operation is not wrapped: its subject already says what the body is, so its
+request and reply structs need no envelope and no registration.
+
+## When a type is registered
+
+Register a type, following the rest of this skill, in either of two cases:
+
+- **It travels in a `BaseMessage`** to a reader that does not know which type will arrive (the table's first row).
+  The decoder rebuilds it from its registered factory.
+- **It is an entity's message type.** Every entity carries a `message_type`, and graph-ingest refuses a create, on
+  the mutation lane or in process, whose type its registry does not hold (`message_type_unregistered`). The
+  registration also carries the indexing profile and projection contracts for entities of that type. Two framework
+  types are registered for this reason alone and are never published as messages: `pkg/lifecycle` stamps
+  `HarnessMessageType` on every entity it creates (`lifecycle.RegisterPayloads`), and graph-ingest births hierarchy
+  containers as `graph.hierarchy_container.v1` (`inference.RegisterPayloads`, which `enable_hierarchy` requires at
+  construction).
+
+The `entity.create` request that carries such an entity stays a plain, unregistered struct; the type named inside
+it is what must be registered.
+
 ## Step 1: Define the type
 
 The struct implements `message.Payload` (`Schema() message.Type`, `Validate() error`, `json.Marshaler`,
@@ -50,8 +80,9 @@ func (m *YourMessage) Validate() error {
 ```
 
 If the payload is a graph fact and not only a transport envelope, it also implements `graph.Graphable`
-(`EntityID() string`, `Triples() []message.Triple`). `inference.ContainerEntity` (`graph/inference/container_entity.go`)
-is a worked example in this tree.
+(`EntityID() string`, `Triples() []message.Triple`). `objectstore.StoredMessage`
+(`storage/objectstore/stored_message.go`), which the object store publishes for every body it stores, is a worked
+example in this tree.
 
 ## Step 2: MarshalJSON and UnmarshalJSON
 
@@ -121,7 +152,7 @@ no such helper.
 A `RegisterPayloads` that nothing calls never runs, and an import does not call it. No package of this module calls
 two packages' registrations (`TestNoAggregatorPackage`): the consumer's `main` package, its composition root, calls
 each package's `RegisterPayloads` itself. This module has no binary of its own. Its packages that register payloads
-today are `message`, `graph/inference` and `pkg/lifecycle`.
+today are `message`, `graph/inference`, `pkg/lifecycle` and `storage/objectstore`.
 
 A type registered in one of a consumer's binaries but not another fails to decode in the second. Check every binary
 (Step 6).

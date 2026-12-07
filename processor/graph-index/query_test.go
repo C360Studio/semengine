@@ -3,6 +3,7 @@ package graphindex
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/c360studio/semengine/graph"
-	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -225,11 +225,11 @@ func TestEntitiesWithValueEmptyResultEncodesEmptyArray(t *testing.T) {
 	if got == nil {
 		t.Fatal("entitiesWithValue returned nil slice, want empty non-nil []string{}")
 	}
-	raw, err := reply(position{follower: &follower.Follower{}, revision: 1}, graph.PredicateData{Entities: limited(got, 0)})
+	raw, err := json.Marshal(graph.PredicateData{Entities: limited(got, 0)})
 	if err != nil {
-		t.Fatalf("reply: %v", err)
+		t.Fatalf("marshal: %v", err)
 	}
 	if !strings.Contains(string(raw), `"entities":[]`) {
-		t.Fatalf("reply JSON = %s, want \"entities\":[]", raw)
+		t.Fatalf("predicate data JSON = %s, want \"entities\":[]", raw)
 	}
 }

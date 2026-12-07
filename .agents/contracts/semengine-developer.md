@@ -149,6 +149,8 @@ Question 1 most often finds one of these shared helpers. Use it; never write a c
 | Subscribe a component's declared query verbs | `follower.ServeQueries` |
 | Decode a component configuration strictly, before defaults and `Validate` | `component.DecodeConfig` |
 | Decode a query verb's request strictly (`invalid_request`) | `graph.DecodeQueryRequest` |
+| Refuse a bad query request or an internal failure | `graph.InvalidQueryRequest`, `graph.InternalQueryError` |
+| Check readiness and `min_revision` before a query's read, and answer with the revision and damaged count | `follower.QueryPosition`, `Position.Reply` |
 | Make a classified NATS request | `natsclient` `RequestClassified`, `RequestWithRetryClassified` |
 | Register a metric collector | `metric.RegisterOrGet` |
 

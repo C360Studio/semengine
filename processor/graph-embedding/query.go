@@ -36,7 +36,7 @@ func (c *Component) handleSearch(ctx context.Context, data []byte) ([]byte, erro
 		return nil, err
 	}
 	if strings.TrimSpace(req.Query) == "" {
-		return nil, invalidRequest(errors.New("query is blank"))
+		return nil, graph.InvalidQueryRequest(errors.New("query is blank"))
 	}
 	// "" is an explicit match-all (graph.MatchesAnyIDPrefix); any other element is a prefix.
 	for i, prefix := range req.Scope {
@@ -44,7 +44,7 @@ func (c *Component) handleSearch(ctx context.Context, data []byte) ([]byte, erro
 			continue
 		}
 		if err := semtypes.ValidateEntityIDPrefix(prefix); err != nil {
-			return nil, invalidRequest(fmt.Errorf("scope[%d]: %w", i, err))
+			return nil, graph.InvalidQueryRequest(fmt.Errorf("scope[%d]: %w", i, err))
 		}
 	}
 
@@ -53,10 +53,10 @@ func (c *Component) handleSearch(ctx context.Context, data []byte) ([]byte, erro
 	}
 	vectors, err := c.embedder.GenerateQuery(ctx, []string{req.Query})
 	if err != nil {
-		return nil, internalError(fmt.Errorf("embed the query: %w", err))
+		return nil, graph.InternalQueryError(fmt.Errorf("embed the query: %w", err))
 	}
 	if len(vectors) != 1 {
-		return nil, internalError(fmt.Errorf("embed the query: %d vectors for one text", len(vectors)))
+		return nil, graph.InternalQueryError(fmt.Errorf("embed the query: %d vectors for one text", len(vectors)))
 	}
 	var keep func(string) bool
 	if len(req.Scope) > 0 {
@@ -88,7 +88,7 @@ func (c *Component) handleSimilar(ctx context.Context, data []byte) ([]byte, err
 		return nil, err
 	}
 	if err := semtypes.ValidateEntityID(req.EntityID); err != nil {
-		return nil, invalidRequest(fmt.Errorf("entity_id: %w", err))
+		return nil, graph.InvalidQueryRequest(fmt.Errorf("entity_id: %w", err))
 	}
 
 	if err := c.queryReady(ctx); err != nil {
@@ -108,7 +108,7 @@ func (c *Component) handleSimilar(ctx context.Context, data []byte) ([]byte, err
 		if errs.IsInvalid(err) {
 			return nil, err
 		}
-		return nil, internalError(fmt.Errorf("read the source embedding: %w", err))
+		return nil, graph.InternalQueryError(fmt.Errorf("read the source embedding: %w", err))
 	}
 	// A vector made under another identity is not comparable with the cache's, and is answered
 	// as no embedding until the running embedder regenerates it.
@@ -177,7 +177,7 @@ func (c *Component) rank(exclude string, query []float32, keep func(string) bool
 			return nil, 0, errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeIndexNotReady,
 				fmt.Errorf("index not ready: the vector cache cannot answer: %w", err))
 		}
-		return nil, 0, internalError(err)
+		return nil, 0, graph.InternalQueryError(err)
 	}
 	results := make([]graph.SimilarityHit, 0, len(scored))
 	for _, hit := range scored {
@@ -193,14 +193,14 @@ func (c *Component) rank(exclude string, query []float32, keep func(string) bool
 // min_revision is class invalid, so no caller retries it.
 func checkCommon(minRevision uint64, limit int) (int, error) {
 	if minRevision > 0 {
-		return 0, invalidRequest(fmt.Errorf(
+		return 0, graph.InvalidQueryRequest(fmt.Errorf(
 			"min_revision %d: the embedding verbs claim no ENTITY_STATES revision; send 0", minRevision))
 	}
 	switch {
 	case limit == 0:
 		return graph.DefaultSimilarityLimit, nil
 	case limit < 0 || limit > graph.MaxSimilarityLimit:
-		return 0, invalidRequest(fmt.Errorf("limit %d is outside 0 to %d", limit, graph.MaxSimilarityLimit))
+		return 0, graph.InvalidQueryRequest(fmt.Errorf("limit %d is outside 0 to %d", limit, graph.MaxSimilarityLimit))
 	}
 	return limit, nil
 }
@@ -210,16 +210,8 @@ func checkCommon(minRevision uint64, limit int) (int, error) {
 func reply[T any](damaged int, data T) ([]byte, error) {
 	response, err := graph.NewQueryResponse(graph.ResponderGraphEmbedding, 0, data)
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	response.DamagedEntities = damaged
 	return json.Marshal(response)
-}
-
-func invalidRequest(err error) error {
-	return errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeInvalidRequest, fmt.Errorf("invalid request: %w", err))
-}
-
-func internalError(err error) error {
-	return errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeInternal, fmt.Errorf("internal error: %w", err))
 }

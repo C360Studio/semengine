@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/graph"
-	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	semtypes "github.com/c360studio/semengine/pkg/types"
@@ -47,55 +46,6 @@ func (c *Component) queryHandlers() map[string]func(context.Context, []byte) ([]
 	}
 }
 
-// position is what a handler read before its first bucket read: the revision the reply
-// carries and the damaged entities recorded then.
-type position struct {
-	follower *follower.Follower
-	revision uint64
-	damaged  int
-}
-
-// queryRevision refuses the query while the follower withholds readiness (QueryReady) or
-// has not reached minRevision (zero means none), and otherwise returns the position the
-// reply carries. It is read here, before the handler's first bucket read, so every revision
-// at or below it is reflected in what the handler then reads.
-func (c *Component) queryRevision(ctx context.Context, minRevision uint64) (position, error) {
-	f := c.follower.Load()
-	if err := f.QueryReady(ctx); err != nil {
-		return position{}, err
-	}
-	revision := f.Indexed()
-	if minRevision > revision {
-		return position{}, errs.ClassifiedCodeDetail(errs.ErrorTransient, graph.ErrorCodeRevisionNotReached,
-			map[string]any{"indexed_revision": revision},
-			fmt.Errorf("min_revision %d is above the indexed revision %d", minRevision, revision))
-	}
-	return position{follower: f, revision: revision, damaged: f.DamagedCount(nil)}, nil
-}
-
-// reply is a successful reply: data in the graph.QueryResponse envelope, producer
-// graph-index, carrying the position's revision and the damaged entities it may have left out.
-// The count is the larger of the record before the handler's reads and after them: a lane
-// records an entity before it removes the entity's rows, and clears it only after writing its
-// valid rows, so rows a read missed are counted by one of the two, unless the entity was
-// damaged and repaired again while the handler read.
-func reply[T any](at position, data T) ([]byte, error) {
-	response, err := graph.NewQueryResponse(graph.ResponderGraphIndex, at.revision, data)
-	if err != nil {
-		return nil, internalError(err)
-	}
-	response.DamagedEntities = max(at.damaged, at.follower.DamagedCount(nil))
-	return json.Marshal(response)
-}
-
-func invalidRequest(err error) error {
-	return errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeInvalidRequest, fmt.Errorf("invalid request: %w", err))
-}
-
-func internalError(err error) error {
-	return errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeInternal, fmt.Errorf("internal error: %w", err))
-}
-
 // entityRequest is the request of the outgoing and incoming verbs.
 type entityRequest struct {
 	EntityID string `json:"entity_id"`
@@ -106,13 +56,13 @@ type entityRequest struct {
 func decodeEntityRequest(data []byte) (entityRequest, error) {
 	var req entityRequest
 	if err := json.Unmarshal(data, &req); err != nil {
-		return entityRequest{}, invalidRequest(err)
+		return entityRequest{}, graph.InvalidQueryRequest(err)
 	}
 	if req.EntityID == "" {
-		return entityRequest{}, invalidRequest(errors.New("empty entity_id"))
+		return entityRequest{}, graph.InvalidQueryRequest(errors.New("empty entity_id"))
 	}
 	if err := validateEntityLiteralKey(req.EntityID); err != nil {
-		return entityRequest{}, invalidRequest(fmt.Errorf("entity_id: %w", err))
+		return entityRequest{}, graph.InvalidQueryRequest(fmt.Errorf("entity_id: %w", err))
 	}
 	return req, nil
 }
@@ -127,29 +77,30 @@ func (c *Component) handleQueryOutgoing(ctx context.Context, data []byte) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	f := c.follower.Load()
+	at, err := f.QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
 	entry, err := c.outgoingBucket.Get(ctx, req.EntityID)
 	if natsclient.IsKVNotFoundError(err) {
 		// A damaged entity's row is removed: say why it is absent rather than answer none.
-		if refusal := at.follower.DamagedRefusal(req.EntityID); refusal != nil {
+		if refusal := f.DamagedRefusal(req.EntityID); refusal != nil {
 			return nil, refusal
 		}
-		return reply(at, graph.OutgoingRelationshipsData{Relationships: []graph.OutgoingEntry{}})
+		return at.Reply(graph.OutgoingRelationshipsData{Relationships: []graph.OutgoingEntry{}})
 	}
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	var entries []graph.OutgoingEntry
 	if err := json.Unmarshal(entry.Value, &entries); err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
-	if refusal := at.follower.DamagedRefusal(req.EntityID); refusal != nil {
+	if refusal := f.DamagedRefusal(req.EntityID); refusal != nil {
 		return nil, refusal
 	}
-	return reply(at, graph.OutgoingRelationshipsData{Relationships: entries})
+	return at.Reply(graph.OutgoingRelationshipsData{Relationships: entries})
 }
 
 // handleQueryIncoming answers the edges that point at an entity, read from the
@@ -163,15 +114,15 @@ func (c *Component) handleQueryIncoming(ctx context.Context, data []byte) ([]byt
 	}
 	prefix := req.EntityID + "."
 	if err := validateKVPrefix(prefix); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	at, err := c.follower.Load().QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
 	keys, err := c.incomingBucket.KeysByPrefix(ctx, prefix)
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	entries := make([]graph.IncomingEntry, 0, len(keys))
 	skipped := 0
@@ -190,7 +141,7 @@ func (c *Component) handleQueryIncoming(ctx context.Context, data []byte) ([]byt
 		return cmp.Or(strings.Compare(a.FromEntityID, b.FromEntityID), strings.Compare(a.Predicate, b.Predicate))
 	})
 	entries = slices.Compact(entries)
-	return reply(at, graph.IncomingRelationshipsData{Relationships: entries, UnreadableRecords: skipped})
+	return at.Reply(graph.IncomingRelationshipsData{Relationships: entries, UnreadableRecords: skipped})
 }
 
 // incomingEntryFromKey reads an INCOMING_INDEX key, target.source6.hex(predicate), whose
@@ -241,23 +192,23 @@ func (c *Component) handleQueryAlias(ctx context.Context, data []byte) ([]byte, 
 		graph.MinRevisionField
 	}
 	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
 	// Unlike a name, an alias empty after trimming is refused (ADR-114 §5).
 	if strings.TrimSpace(req.Alias) == "" {
-		return nil, invalidRequest(errors.New("empty alias"))
+		return nil, graph.InvalidQueryRequest(errors.New("empty alias"))
 	}
 	prefix := nameIndexKey(req.Alias) + "."
 	if err := validateKVPrefix(prefix); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	at, err := c.follower.Load().QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
 	keys, err := c.aliasBucket.KeysByPrefix(ctx, prefix)
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	holders := make(map[string]struct{}, 1)
 	skipped := 0
@@ -275,9 +226,9 @@ func (c *Component) handleQueryAlias(ctx context.Context, data []byte) ([]byte, 
 			fmt.Errorf("alias %q is held by %d entities", req.Alias, len(holders)))
 	}
 	for canonicalID := range holders {
-		return reply(at, graph.AliasData{CanonicalID: &canonicalID, UnreadableRecords: skipped})
+		return at.Reply(graph.AliasData{CanonicalID: &canonicalID, UnreadableRecords: skipped})
 	}
-	return reply(at, graph.AliasData{UnreadableRecords: skipped})
+	return at.Reply(graph.AliasData{UnreadableRecords: skipped})
 }
 
 // handleQueryPredicate answers the entities carrying a predicate, sorted; with a value,
@@ -287,18 +238,18 @@ func (c *Component) handleQueryPredicate(ctx context.Context, data []byte) ([]by
 	defer cancel()
 	var req graph.PredicateRequest
 	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
 	if _, err := predicateExactFilter(req.Predicate); err != nil {
 		return nil, invalidPredicateQuery(err)
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	at, err := c.follower.Load().QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
 	entities, skipped, err := c.predicateEntities(ctx, req.Predicate)
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	if req.Value != nil {
 		entities, err = c.entitiesWithValue(ctx, entities, req.Predicate, *req.Value, req.Limit)
@@ -306,10 +257,10 @@ func (c *Component) handleQueryPredicate(ctx context.Context, data []byte) ([]by
 			return nil, err
 		}
 		if err != nil {
-			return nil, internalError(err)
+			return nil, graph.InternalQueryError(err)
 		}
 	}
-	return reply(at, graph.PredicateData{Entities: limited(entities, req.Limit), UnreadableRecords: skipped})
+	return at.Reply(graph.PredicateData{Entities: limited(entities, req.Limit), UnreadableRecords: skipped})
 }
 
 // limited returns the first limit values; a limit of zero or less keeps them all.
@@ -409,7 +360,7 @@ func (c *Component) handleQueryPredicateList(ctx context.Context, data []byte) (
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&req); err != nil {
-			return nil, invalidRequest(err)
+			return nil, graph.InvalidQueryRequest(err)
 		}
 	}
 	filter := ""
@@ -419,7 +370,7 @@ func (c *Component) handleQueryPredicateList(ctx context.Context, data []byte) (
 			return nil, invalidPredicateQuery(err)
 		}
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	at, err := c.follower.Load().QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -430,13 +381,13 @@ func (c *Component) handleQueryPredicateList(ctx context.Context, data []byte) (
 		keys, err = c.predicateBucket.KeysByFilter(ctx, filter)
 	}
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	predicates, malformed := predicateSummaries(keys)
 	for _, key := range malformed {
 		c.skipMalformedRow("predicate", key, "key is not predicate.entity")
 	}
-	return reply(at, graph.PredicateListData{
+	return at.Reply(graph.PredicateListData{
 		Predicates: predicates, Total: len(predicates), UnreadableRecords: len(malformed),
 	})
 }
@@ -452,7 +403,7 @@ func (c *Component) handleQueryPredicateStats(ctx context.Context, data []byte) 
 		graph.MinRevisionField
 	}
 	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
 	if _, err := predicateExactFilter(req.Predicate); err != nil {
 		return nil, invalidPredicateQuery(err)
@@ -460,15 +411,15 @@ func (c *Component) handleQueryPredicateStats(ctx context.Context, data []byte) 
 	if req.SampleLimit <= 0 {
 		req.SampleLimit = 10
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	at, err := c.follower.Load().QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
 	entities, skipped, err := c.predicateEntities(ctx, req.Predicate)
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
-	return reply(at, graph.PredicateStatsData{
+	return at.Reply(graph.PredicateStatsData{
 		Predicate:         req.Predicate,
 		EntityCount:       len(entities),
 		SampleEntities:    limited(entities, req.SampleLimit),
@@ -483,10 +434,10 @@ func (c *Component) handleQueryPredicateCompound(ctx context.Context, data []byt
 	defer cancel()
 	var req graph.CompoundPredicateQuery
 	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
 	if len(req.Predicates) == 0 {
-		return nil, invalidRequest(errors.New("empty predicates"))
+		return nil, graph.InvalidQueryRequest(errors.New("empty predicates"))
 	}
 	for _, predicate := range req.Predicates {
 		if _, err := predicateExactFilter(predicate); err != nil {
@@ -494,9 +445,9 @@ func (c *Component) handleQueryPredicateCompound(ctx context.Context, data []byt
 		}
 	}
 	if req.Operator != "AND" && req.Operator != "OR" {
-		return nil, invalidRequest(errors.New("operator must be AND or OR"))
+		return nil, graph.InvalidQueryRequest(errors.New("operator must be AND or OR"))
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	at, err := c.follower.Load().QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -505,7 +456,7 @@ func (c *Component) handleQueryPredicateCompound(ctx context.Context, data []byt
 	for _, predicate := range req.Predicates {
 		entities, n, err := c.predicateEntities(ctx, predicate)
 		if err != nil {
-			return nil, internalError(err)
+			return nil, graph.InternalQueryError(err)
 		}
 		skipped += n
 		for _, entityID := range entities {
@@ -521,7 +472,7 @@ func (c *Component) handleQueryPredicateCompound(ctx context.Context, data []byt
 		}
 	}
 	slices.Sort(entities)
-	return reply(at, graph.CompoundPredicateData{
+	return at.Reply(graph.CompoundPredicateData{
 		Entities:          limited(entities, req.Limit),
 		Operator:          req.Operator,
 		Matched:           len(entities),
@@ -621,22 +572,22 @@ func (c *Component) handleQueryByName(ctx context.Context, data []byte) ([]byte,
 		graph.MinRevisionField
 	}
 	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
 	if req.Name == "" {
-		return nil, invalidRequest(errors.New("empty name"))
+		return nil, graph.InvalidQueryRequest(errors.New("empty name"))
 	}
 	prefix := nameIndexKey(req.Name) + "."
 	if err := validateKVPrefix(prefix); err != nil {
-		return nil, invalidRequest(err)
+		return nil, graph.InvalidQueryRequest(err)
 	}
-	at, err := c.queryRevision(ctx, req.MinRevision)
+	at, err := c.follower.Load().QueryPosition(ctx, req.MinRevision, nil)
 	if err != nil {
 		return nil, err
 	}
 	keys, err := c.nameBucket.KeysByPrefix(ctx, prefix)
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	// Deduplicate before the budget, so a repeated key cannot exhaust it.
 	slices.Sort(keys)
@@ -659,7 +610,7 @@ func (c *Component) handleQueryByName(ctx context.Context, data []byte) ([]byte,
 			continue // deleted since the listing
 		}
 		if err != nil {
-			return nil, internalError(err)
+			return nil, graph.InternalQueryError(err)
 		}
 		var v nameCompositeValue
 		if err := json.Unmarshal(entry.Value, &v); err != nil {
@@ -669,7 +620,7 @@ func (c *Component) handleQueryByName(ctx context.Context, data []byte) ([]byte,
 		}
 		items = append(items, graph.NameIndexItem{EntityID: entityID, Name: v.Name, Predicate: predicate, Priority: v.Priority})
 	}
-	return reply(at, graph.NameData{Matches: rankNameMatches(items, req.Name, req.Limit), UnreadableRecords: skipped})
+	return at.Reply(graph.NameData{Matches: rankNameMatches(items, req.Name, req.Limit), UnreadableRecords: skipped})
 }
 
 // nameRank pairs a match with its label-predicate priority for ordering.

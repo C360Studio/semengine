@@ -11,8 +11,9 @@
 //
 // The package also holds what every follower-style component writes the same way: InputPort and
 // CheckInputs, the one definition and check of its ENTITY_STATES input; ServeQueries, which serves
-// the query verbs graph.QueryVerbs declares for it; and the default startup wait, 30 attempts 500 ms
-// apart, that a zero Config.StartupAttempts or Config.StartupInterval takes.
+// the query verbs graph.QueryVerbs declares for it; QueryPosition and Position.Reply, the steps a query
+// handler takes before and after its own read; and the default startup wait, 30 attempts 500 ms apart,
+// that a zero Config.StartupAttempts or Config.StartupInterval takes.
 //
 // A damaged entity never stops the follower: it is recorded per key, named in Stuck and counted in
 // the envelope, read through DamagedCount and DamagedRefusal, and cleared when a valid write of the

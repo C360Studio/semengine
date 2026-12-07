@@ -1,6 +1,7 @@
 # Proposal: port-868-geojson
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:178733795e1d
 
 Track: `design` (adds the `geojson` capability). Closes #868. Milestone `v0.1.0-alpha.14`, second unit
 (#840 -> #868 -> #890 -> #891 -> #869 -> #111).

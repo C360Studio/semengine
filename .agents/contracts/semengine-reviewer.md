@@ -314,7 +314,8 @@ Carried with `message`, `payloadregistry` and graph-ingest from SemStreams' revi
 - A type's shape follows who reads it ([new-payload](../skills/new-payload/SKILL.md), "Which shape a type takes"):
   an input that reads without knowing the type takes a `message.BaseMessage` with a registered payload, even when
   the one known consumer reads it raw; a subject whose type the subject fixes takes an exported struct declared
-  beside the subject; a KV record is its bucket owner's struct.
+  beside the subject; a KV record is its bucket owner's struct. An entity's message type is registered whatever its
+  wire shape: graph-ingest refuses a create whose type is unregistered.
 - A new payload has a factory, alias-based `MarshalJSON` and `UnmarshalJSON` over its own fields, and a
   `RegisterPayloads` in its own package that the consumer's composition root calls. An import is not registration
   evidence; trace the call ([new-payload](../skills/new-payload/SKILL.md)). A package of this module that calls two

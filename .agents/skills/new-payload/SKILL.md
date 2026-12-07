@@ -13,17 +13,33 @@ payload from the wire.
 
 ## Which shape a type takes
 
-Decide first whether the type is a registered payload at all. The reader decides:
+Wire shape and registration are two questions. The reader decides the wire shape:
 
-| Who reads it | Shape | Examples |
+| Who reads it | Wire shape | Examples |
 | --- | --- | --- |
 | An input that reads without knowing the type | A `message.BaseMessage` with a registered payload: this skill | graph-ingest's stream lane, the object store's input, the rule message input |
 | A subject whose type the subject fixes | An exported struct declared beside the subject, published as plain JSON | the query verbs in `graph/query_verbs.go`, the mutation operations, notifications |
 | A KV record | Its bucket owner's struct | the records of a `graph/kvcatalog` bucket |
 
-A request/reply verb or a mutation operation is not a payload: its subject already says what the body is, so it
-needs no envelope and no registration. Register a type only when some reader takes it without knowing which type
-will arrive. The rest of this skill is for that case.
+A request/reply verb or a mutation operation is not wrapped: its subject already says what the body is, so its
+request and reply structs need no envelope and no registration.
+
+## When a type is registered
+
+Register a type, following the rest of this skill, in either of two cases:
+
+- **It travels in a `BaseMessage`** to a reader that does not know which type will arrive (the table's first row).
+  The decoder rebuilds it from its registered factory.
+- **It is an entity's message type.** Every entity carries a `message_type`, and graph-ingest refuses a create, on
+  the mutation lane or in process, whose type its registry does not hold (`message_type_unregistered`). The
+  registration also carries the indexing profile and projection contracts for entities of that type. Two framework
+  types are registered for this reason alone and are never published as messages: `pkg/lifecycle` stamps
+  `HarnessMessageType` on every entity it creates (`lifecycle.RegisterPayloads`), and graph-ingest births hierarchy
+  containers as `graph.hierarchy_container.v1` (`inference.RegisterPayloads`, which `enable_hierarchy` requires at
+  construction).
+
+The `entity.create` request that carries such an entity stays a plain, unregistered struct; the type named inside
+it is what must be registered.
 
 ## Step 1: Define the type
 

@@ -81,7 +81,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `review` | A component keeps its lifecycle state in `component.Lifecycle`, a service in `internal/lifecycleguard`, never its own copy | `dev`, `rev`; `component/lifecycle_type.go`, `internal/lifecycleguard` |
 | `review` | Consumers call `CreateComponent`, `SealComposition`, `Snapshots` only via `service.ComponentManager` (#91) | `component/registry.go`; `dev` |
 | `verify+review` | Ported components whose failed `Start` cannot clean up report both errors and keep handles for `Stop` | `lifecycle-suite` spec |
-| `review` | An input reading unknown types takes a registered payload in a `message.BaseMessage`; a subject-fixed type, a struct beside it; a KV record, its owner's struct | `dev`, `rev`; `new-payload` skill |
+| `review` | Wire shape: an input reading unknown types takes a registered payload in a `message.BaseMessage`; a subject-fixed type, a struct beside it; a KV record, its owner's struct | `dev`, `rev`; `new-payload` skill |
 | `verify+review` | Payload packages export `RegisterPayloads`, component packages `Register`; imports register nothing, only `main` aggregates; tests decode via `message.NewDecoder` | `component-registration`, `harness-boundaries` specs; `dev`, `rev` |
 | `verify+review` | Every `SchemaRef` type in a service's OpenAPI spec is in its `ResponseTypes` or `RequestBodyTypes`; the composition root registers the spec, never `init` | `dev`, `rev`; `operator-surface` spec |
 | `review` | Failure paths fail closed; any skip, drop, or degrade is declared | `dev` |
@@ -166,7 +166,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `review` | A defect in repo code the change does not fix is filed as an issue (`status:blocked`, linked without a closing keyword on a PR branch), never a residual or comment (#212, #193) | `protocol`; `rev` |
 | `review` | A finding needing an unchosen condition (library timing/ordering, OS/network state, fault injection, test-only calls) is `BLOCKING`/`HIGH` only with a named real-world trigger, else `MEDIUM` at most (#185) | `rev`, `dev`; `protocol` |
 | `review` | A new rule names what enforces it and adds its row to `AGENTS.md` and `.agents/rules-index.md` | `rev` |
-| `review` | Before claiming, mutating state, or spawning role subagents on a vague prompt, run the Clarify gate below (#224) | `protocol`; `.agents/README.md` |
+| `review` | Before claiming, mutating state, or spawning role subagents, run the Clarify gate below (#224) | `protocol`; `.agents/README.md` |
 | `review` | Role-agent briefs carry the owner's intent and the artifact, not a paraphrase; resume for continuity, fresh for mechanics | `.agents/README.md` |
 | `verify+review` | Architect/developer/reviewer: frontier tier, effort `medium`/`medium`/`high` (the first two `high` for cross-cutting concurrency/boundary work or failed reviews); writer: `sonnet`/`flash`, `low`/`medium`; adapters pin both (#224, #225) | `.agents/README.md`; `harness-boundaries` spec |
 | `verify+review` | `AGENTS.md` < 24,000 bytes, matching `.agents/rules-index.md` in domains and row counts (`verify`), row for row (`review`); adapters match contracts (#224, #225) | `task ateam:doctor`; `.agents/README.md`; `harness-boundaries` spec |

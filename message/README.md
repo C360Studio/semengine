@@ -12,8 +12,9 @@ import "github.com/c360studio/semengine/message"
 Only an input that reads without knowing which type will arrive takes a `BaseMessage`: graph-ingest's stream lane,
 the object store's input, the rule message input. A subject whose type the subject fixes, such as a query verb or a
 mutation operation, carries an exported struct declared beside the subject as plain JSON, and a KV record is its
-bucket owner's struct. The `new-payload` skill (`.agents/skills/new-payload/SKILL.md`) has the rule and the steps for
-adding a payload type.
+bucket owner's struct. Registration is a separate question: an entity's message type is registered even when no
+message carries it, because graph-ingest refuses to create an entity whose type its registry does not hold. The
+`new-payload` skill (`.agents/skills/new-payload/SKILL.md`) has both rules and the steps for adding a payload type.
 
 ## Core Concepts
 

@@ -314,7 +314,9 @@ Carried with `message`, `payloadregistry` and graph-ingest from SemStreams' deve
   input that reads without knowing the type (graph-ingest's stream lane, the object store's input, the rule message
   input) takes a `message.BaseMessage` with a registered payload. A subject whose type the subject fixes (a query
   verb, a mutation operation, a notification) takes an exported struct declared beside the subject. A KV record is
-  its bucket owner's struct.
+  its bucket owner's struct. Registration is a separate question: an entity's message type is registered whatever
+  its wire shape, since graph-ingest refuses a create whose type is unregistered (new-payload, "When a type is
+  registered").
 - A new payload type has a factory, a `MarshalJSON` and `UnmarshalJSON` that marshal only its own fields through a
   type alias, and a `RegisterPayloads(*payloadregistry.Registry) error` in its own package. An import never registers
   a payload, and no package of this module calls two packages' registrations (`TestNoAggregatorPackage`): the

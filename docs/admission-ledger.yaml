@@ -6054,11 +6054,12 @@
   contract: >-
     the geojson spec: UnmarshalGeometry decodes the seven geometry kinds by their type member and refuses malformed
     JSON, a missing or unknown type, a missing coordinates member outside GeometryCollection, a position of fewer
-    than two numbers and GeometryCollection objects nested more than eight deep; geometries and features marshal in
+    than two numbers or with a null element, and GeometryCollection objects nested more than eight deep; feature
+    property numbers decode as json.Number and marshal back with their JSON text; geometries and features marshal in
     RFC 7946 shape, empty collections as [], and values within the decoder's shape and nesting limit round-trip with
     equivalent JSON content; Polygon.Contains counts the outer boundary in and hole boundaries out; ComputeBBox and
-    Normalize as at the pin. Changed from the pin: the nesting limit, the [] arrays, and Feature and
-    FeatureCollection no longer implement Geometry
+    Normalize as at the pin. Changed from the pin: the nesting limit, the null refusal, json.Number properties, the
+    [] arrays, and Feature and FeatureCollection no longer implement Geometry
   dependencies_and_side_effects: encoding/json, fmt, math; no goroutine, no I/O, no package state
   known_risks: >-
     not carried: Position.Alt and Has3D, NormalizePosition, BBox.Has3D, Polygon.OuterRing and Holes, Type and
@@ -6066,12 +6067,15 @@
     index or in any consumer); Position.Valid is unexported. Retained limits: rings are not checked for closure or
     length and Contains treats any ring as closed; containment and bounding boxes are planar, so a polygon crossing
     the antimeridian must be split by the caller; a collection nested more than eight deep is refused though RFC 7946
-    allows it
+    allows it; member names match in any letter case, as encoding/json matches struct fields ("TYPE" reads as
+    "type")
   proving_tests: >-
     graph/geo/geojson position_test.go, geometry_test.go (TestUnmarshalGeometry_RejectsBadInput checks the error
     names what it refused), feature_test.go, bbox_test.go (TestComputeBBox_NestedCollection), contains_test.go (carried
     tables), json_test.go (TestUnmarshalGeometry_RefusesDeepNesting, TestMarshal_EmptyCollections),
-    contains_prop_test.go (TestPolygonContainsMatchesRectangle, rapid); the change's notes record failing-first
-    output, mutation checks and the generated run
+    contains_prop_test.go (TestPolygonContainsMatchesRectangle, rapid), decode_test.go
+    (TestUnmarshal_RefusesNullCoordinates, TestFeature_PreservesPropertyNumbers), fuzz_test.go
+    (FuzzUnmarshalGeometry, FuzzUnmarshalFeature, FuzzUnmarshalFeatureCollection, with testdata/fuzz seeds); the
+    change's notes record failing-first output, mutation checks, the generated run and fuzz exploration
   owner: port-868-geojson developer
   disposition: adapt

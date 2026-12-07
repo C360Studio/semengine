@@ -115,15 +115,23 @@ func wrapLongitude(lon float64) float64 {
 // least longitude and latitude). Extra elements past index 2 are
 // preserved (RFC §3.1.1 leaves their semantics implementation-
 // defined; downstream consumers wanting strict 2D/3D should check
-// len(p) explicitly).
+// len(p) explicitly). Rejects a null element, which encoding/json
+// would otherwise decode as zero, a real coordinate.
 func (p *Position) UnmarshalJSON(data []byte) error {
-	var raw []float64
+	var raw []*float64
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("geojson: position must be a JSON array of numbers: %w", err)
 	}
 	if len(raw) < 2 {
 		return fmt.Errorf("geojson: position must have at least 2 elements (lon, lat), got %d", len(raw))
 	}
-	*p = raw
+	out := make(Position, len(raw))
+	for i, v := range raw {
+		if v == nil {
+			return fmt.Errorf("geojson: position element %d is null, want a number", i)
+		}
+		out[i] = *v
+	}
+	*p = out
 	return nil
 }

@@ -1,6 +1,7 @@
 package geojson
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 )
@@ -13,6 +14,10 @@ import (
 // The Geometry field is nilable: RFC 7946 §3.2 permits a Feature
 // to carry a null geometry, used to attach properties to an
 // implicit feature without spatial extent.
+//
+// UnmarshalFeature decodes property numbers as json.Number, so each
+// keeps its JSON text (an integer past 2^53 has no exact float64)
+// and marshals back unchanged.
 type Feature struct {
 	Geometry   Geometry        `json:"-"`
 	Properties map[string]any  `json:"properties,omitempty"`
@@ -73,7 +78,11 @@ func UnmarshalFeature(data []byte) (Feature, error) {
 		Properties map[string]any  `json:"properties"`
 		ID         json.RawMessage `json:"id,omitempty"`
 	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	// The probe above has already refused trailing data, so one
+	// Decode reads the whole document.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&envelope); err != nil {
 		return Feature{}, fmt.Errorf("geojson: decode feature envelope: %w", err)
 	}
 	if envelope.Type != TypeFeature {

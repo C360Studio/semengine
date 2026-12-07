@@ -69,8 +69,9 @@ func TestFeatureCollection_RoundTrip(t *testing.T) {
 	if len(got.Features) != 2 {
 		t.Fatalf("expected 2 features, got %d", len(got.Features))
 	}
-	if got.Features[0].Properties["i"] != float64(1) {
-		t.Errorf("first feature property i: got %v, want 1", got.Features[0].Properties["i"])
+	// Property numbers decode as json.Number, keeping their JSON text.
+	if got.Features[0].Properties["i"] != json.Number("1") {
+		t.Errorf("first feature property i: got %#v, want json.Number(\"1\")", got.Features[0].Properties["i"])
 	}
 }
 

@@ -29,9 +29,19 @@ One PR. Gates per code task: `task verify` on a clean tree. Each new test is see
 - [x] 3.1 `docs/repository-map.md`: `graph/geo/geojson` moves from "Not yet present" to the present packages, and the
   spec list gains `geojson`. Check: `task docs:check`.
 
-## 4. Land
+## 4. Review round 1 (record at `4f25594c`, PR comment 7484614721)
 
-- [ ] 4.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
+- [x] 4.0a B1: `Position.UnmarshalJSON` refuses a null element, naming its index; `TestUnmarshal_RefusesNullCoordinates`
+  first (direct position, altitude, point, multipoint, polygon, polygon in a collection, feature, feature collection).
+- [x] 4.0b B2: `UnmarshalFeature` decodes properties with `UseNumber`; `TestFeature_PreservesPropertyNumbers` first
+  (2^53+1, nested `1.50`, direct and in a collection); the carried collection test expects `json.Number`.
+- [x] 4.0c B3: native fuzz targets `FuzzUnmarshalGeometry`, `FuzzUnmarshalFeature`, `FuzzUnmarshalFeatureCollection`,
+  seeds for every accepted and refused class, the generic decoder as oracle; seed replay and exploration reported
+  apart in `notes/review-1.md`.
+
+## 5. Land
+
+- [ ] 5.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
   approving record, `reviewed-by:`; it closes #868.
-- [ ] 4.2 Sync `specs/geojson/spec.md` to `openspec/specs/geojson/spec.md`, checked against the code, and archive the
+- [ ] 5.2 Sync `specs/geojson/spec.md` to `openspec/specs/geojson/spec.md`, checked against the code, and archive the
   change as the last content commit. Check: `task spec:check`.

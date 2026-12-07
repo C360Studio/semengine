@@ -16,6 +16,19 @@ GeometryCollection, a missing coordinates member is an error.
 - **THEN** it returns an error naming `Hyperbola`
 - **AND** the test that verifies this is `TestUnmarshalGeometry_RejectsBadInput`
 
+### Requirement: A null coordinate is refused
+
+Decoding a position SHALL return an error for a null element, which would otherwise read as zero, a real coordinate.
+This holds wherever a position is decoded: directly, in any geometry kind, inside a collection, and in a feature or a
+feature collection.
+
+#### Scenario: A null coordinate is refused
+
+- **WHEN** a position, a geometry, a geometry in a collection, a feature or a feature collection holds a null where a
+  coordinate belongs (`[null,2]`, `[1,2,null]`)
+- **THEN** decoding returns an error saying the element is null
+- **AND** the test that verifies this is `TestUnmarshal_RefusesNullCoordinates`
+
 ### Requirement: Geometry collections nest at most eight deep
 
 `geojson.UnmarshalGeometry` SHALL decode a `GeometryCollection` nested up to eight levels and SHALL refuse one nested
@@ -44,6 +57,18 @@ equality is not promised.
 - **AND** each decodes back, through `UnmarshalGeometry` or `UnmarshalFeatureCollection`, to a collection with no
   members, which marshals to the same JSON
 - **AND** the test that verifies this is `TestMarshal_EmptyCollections`
+
+### Requirement: Feature property numbers keep their JSON text
+
+`UnmarshalFeature` and `UnmarshalFeatureCollection` SHALL decode property numbers, nested ones included, as
+`json.Number`, so each keeps its JSON text and marshals back unchanged.
+
+#### Scenario: Property numbers keep their text
+
+- **WHEN** a feature, alone or in a collection, whose properties hold `9007199254740993` and, nested, `1.50` is
+  decoded and marshalled again
+- **THEN** its properties are written with the same number text
+- **AND** the test that verifies this is `TestFeature_PreservesPropertyNumbers`
 
 ### Requirement: Polygon.Contains tests a point against the outer ring and its holes
 

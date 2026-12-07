@@ -35,6 +35,13 @@ Gates per task: `task docs:check` for Markdown; `task verify` on a clean tree fo
   `message/rule_readable.go`, `internal/harness/payloadfixture/testing.go`, `gateway/graph-gateway/component.go`.
   Check: `task verify`.
 
+## 4a. Review round 1
+
+- [x] 4a.1 Separate wire shape from registration: the `new-payload` skill's "When a type is registered" names an
+  entity's message type as a second reason to register (`HarnessMessageType`, `graph.hierarchy_container.v1`), and
+  the `AGENTS.md` and `rules-index.md` rows, both contracts and `message/README.md` say the same. Check:
+  `task verify`.
+
 ## 5. Land
 
 - [ ] 5.1 After the approving review record, archive the change in one documents-only commit. Check:

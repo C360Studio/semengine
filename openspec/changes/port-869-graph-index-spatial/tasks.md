@@ -5,11 +5,12 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`.
-- [ ] 1.2 A Fable session reads the design before implementation (owner ruling on #740: new exported surface in
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Done: `Judged-by: codex (gpt-6-astra, high) sha256:c7898b607d02`, committed at d644e4a7 (ruling
+  <https://github.com/C360Studio/semengine/pull/901#issuecomment-7494164680>).
+- [x] 1.2 A Fable session reads the design before implementation (owner ruling on #740: new exported surface in
   `graph` and `graph/readiness`); its findings are written into `design.md` before 1.1's digest. Check: `design.md`
-  § Context names the read.
+  § Context names the read. Done: PR #901 comment 7493609157, folded in at fa82853a.
 
 ## 2. Shared surface
 
@@ -89,7 +90,13 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
 
 ## 5. Issues, review, archive
 
-- [ ] 5.1 Comments on #141, #109, #196, #195, #892 and #870 as design § Issues says; URLs recorded here.
+- [x] 5.1 Comments on #141, #109, #196, #195, #892 and #870 as design § Issues says; URLs recorded here.
+  Done: [#141](https://github.com/C360Studio/semengine/issues/141#issuecomment-7495527163),
+  [#109](https://github.com/C360Studio/semengine/issues/109#issuecomment-7495527834),
+  [#196](https://github.com/C360Studio/semengine/issues/196#issuecomment-7495528533),
+  [#195](https://github.com/C360Studio/semengine/issues/195#issuecomment-7495529290),
+  [#892](https://github.com/C360Studio/semengine/issues/892#issuecomment-7495530021),
+  [#870](https://github.com/C360Studio/semengine/issues/870#issuecomment-7495530629).
 - [ ] 5.2 Another agent's review approves the head; its record is on the PR and confirms 3.4's position check.
   Check: the record's URL.
 - [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.

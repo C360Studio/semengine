@@ -67,10 +67,10 @@ float64 (`component.go:881-899`); semconnect writes one. **(report as damaged)**
 for a value that decodes. **(withhold the verb, graph-index's way)** One bad latitude stops every query. Seam:
 `unusable_locations`, `truncated` and `damaged_entities` all zero means nothing was left out.
 
-**D3. The polygon verb is carried** (recommended): semconnect calls it as a required port
-(`gateway/cs-api/component.go:271`) and it is why `graph/geo/geojson` was ported (#868). New: a `polygon` row on
-`graph.spatial.query.polygon` (enveloped, `SpatialData`) and `graph.SpatialPolygonRequest` (`polygon` as raw JSON,
-`limit`, `min_revision`). Not forwarded by graph-query. **(drop it)** semconnect would filter a `bounds` answer itself.
+**D3. The polygon verb is carried** (recommended): semconnect requires it (`gateway/cs-api/component.go:271`); it is
+why `graph/geo/geojson` was ported (#868). New: a `polygon` row on `graph.spatial.query.polygon` (enveloped,
+`SpatialData`) and `graph.SpatialPolygonRequest` (`polygon` as raw JSON, `limit`, `min_revision`). Not forwarded by
+graph-query. **(drop it)** semconnect would filter a `bounds` answer itself.
 
 **D4. Request rules.** Both verbs decode with `graph.DecodeQueryRequest`; `limit` 0 means 100, 1 to 1,000 is used,
 anything else is refused `invalid_request` (semconnect's default maximum is 1,000). Results are the matches with the
@@ -85,22 +85,24 @@ than four positions or not closed refused naming the ring (RFC 7946 §3.1.6; the
 across all rings is refused `invalid_request` naming the ceiling (a drawn area has tens to hundreds; 1,000 edges by
 100,000 entities in the box is about 10^8 edge tests); each candidate meets `geojson.ComputeBBox`'s box before
 `Contains`. Handlers stop at 5 s, as graph-index's (`processor/graph-index/query.go:26`; pin 10 s, `query.go:76`),
-refused transient `internal`. A query does not hold deliveries back: they are applied between its scan steps of at
-most 1,000 entities, and the reply claims only its position's revision, a lower bound.
+refused transient `internal`. A query can delay deliveries for up to its own duration; task 3.2 measures that wait on
+the worst polygon query (`// shortcut:`, trigger: a measured wait that delays readiness). The reply claims only its
+position's revision, a lower bound.
 
 **D5. Component shape.** As `component/README.md` § New component: `component.Lifecycle`, `follower.Open` with `Key:
 readiness.KeyGraphIndexSpatial` (new, equal to `graph.ResponderGraphIndexSpatial`; ADR-108 owner question 2 ruled that
 spatial publishes its own key), `Failed` (0, nil), `follower.ServeQueries` with the responder constant,
-`component.DecodeConfig`, default inputs `follower.InputPort()` and `spatial_queries`, negative startup waits refused.
-`spatial_queries` is a required `nats-request` input on `graph.spatial.query.*` (`graph.spatial` v1), declared as
-graph-query declares its own (`processor/graph-query/config.go:43-54`); `Validate` calls `follower.CheckInputs` with
-an admit function that accepts that port alone, and refuses a configuration without it. The second-responder check
-reads declared `nats-request` inputs (`composition/analyze.go:245-310`; error by default, `findings.go:78-91`), so a
-second instance is refused at boot, not left to overwrite one readiness key and answer twice (#885). Config: `ports`,
-`startup_attempts`, `startup_interval_ms`; `workers`, `batch_size` and `geohash_precision` are refused by name. #891's
-two rules: `TestReplyProducerIsResponder` (producer = responder = published key) and `TestChecksBeforePosition` (a
-malformed request while not ready is `invalid_request`); position-before-read is confirmed in the review record.
-Gauges `located` and `unusable_locations`.
+`component.DecodeConfig`, default inputs `follower.InputPort()` and `spatial_queries` (operator-listed until #889
+rules), negative startup waits refused. `spatial_queries` is a required `nats-request` input on
+`graph.spatial.query.*` (`graph.spatial` v1), declared as graph-query declares its own
+(`processor/graph-query/config.go:43-54`); `Validate` calls `follower.CheckInputs` with an admit function that accepts
+that port alone, and refuses a configuration without it. The second-responder check reads declared `nats-request`
+inputs (`composition/analyze.go:245-310`; error by default, `findings.go:78-91`), so a second instance is refused at
+boot, not left to overwrite one readiness key and answer twice (#885). Config: `ports`, `startup_attempts`,
+`startup_interval_ms`; `workers`, `batch_size` and `geohash_precision` are refused by name. #891's two rules:
+`TestReplyProducerIsResponder` (producer = responder = published key) and `TestChecksBeforePosition` (a malformed
+request while not ready is `invalid_request`); position-before-read is confirmed in the review record. Gauges
+`located` and `unusable_locations`.
 
 **D6. Decision records.** ADR-108 Decision 6 kept (two types, no `workers`, names and subjects) but its bucket
 (owner question 1; an amendment note in its Status). ADR-110 Decision 7's spatial site (`component.go:944`) goes with
@@ -123,13 +125,15 @@ owner. It closes #869 and #111. No open PR overlaps (#901 is this claim).
 
 Closed by this PR: #869 and #111 (tasks 3-5). Comments (task 5.1): #141, spatial's site retired by D1, open for
 temporal; #109, #196 and #195, spatial's part done by D5 (#109 closes with #870); #892, spatial owns no bucket under
-D1; #870, D1 and D2 as precedent for its own design. #885 stays open, graph-lexical's; this port applies its fix (D5).
+D1; #870, D1 and D2 as precedent only. #885 stays open, graph-lexical's; this port applies its fix (D5), as posted
+on #885 (<https://github.com/C360Studio/semengine/issues/885#issuecomment-7494017960>).
 
 ## Risks / Trade-offs
 
-- Memory grows with every `ENTITY_STATES` key delivered since start (deleted ones too) until restart, per instance;
-  the start grows with the store; a scan per query. Task 3.2 measures heap, time to ready and query time at 100,000
-  located among 1,000,000 keys. The revision guard is graph-lexical's written again (#888's list).
+- Memory per `ENTITY_STATES` key seen since start (deleted ones too), per instance; the start grows with the store; a
+  scan per query. Task 3.2 measures them at 100,000 located among 1,000,000 keys. The revision guard is
+  graph-lexical's written again (posted on #888,
+  <https://github.com/C360Studio/semengine/issues/888#issuecomment-7493849880>).
 - `unusable_locations` counts every such entity, not only those near the box: an unknown position cannot be placed.
 - Pin data in a live `SPATIAL_INDEX` is ignored; deployments wipe and rebuild (owner, 2026-10-11).
 

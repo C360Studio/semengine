@@ -27,14 +27,16 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
 ## 3. The component (`processor/graph-index-spatial`)
 
 - [ ] 3.1 Config and factory (D5): `component.DecodeConfig`; keys `ports`, `startup_attempts`, `startup_interval_ms`;
-      default input `follower.InputPort()`; `Validate` calls `follower.CheckInputs`, refuses `ports.outputs` and
-      negative waits; `DeclarePorts` returns the inputs and no output. Tests first: `TestConfigRefusesUnknownKey`
-      (`workers`, `batch_size`, `geohash_precision`, each named), `TestConfigRefusesKeyInAnotherCase`,
-      `TestConfigRefusesOutputs`, `TestConfigRefusesNegativeStartupWait`, `TestDeclarePortsNoOutputs`,
-      `TestConfigRequiresQueriesPort` (missing, altered; default holds it), and in `composition`
-      `TestTwoSpatialInstancesRefused` (two instances give a `request_subject_conflict` error, one gives none; #885's
-      fix shape, `composition/analyze.go:245-310`). Premises: `processor/graph-lexical/config.go:42-105`. Check: `task
-      verify`.
+      default inputs `follower.InputPort()` and the required `nats-request` input `spatial_queries` on
+      `graph.spatial.query.*` (`graph.spatial` v1, shaped as `processor/graph-query/config.go:43-54`); `Validate`
+      calls `follower.CheckInputs` with an admit function accepting that port alone, refuses a configuration without
+      it or with it changed, `ports.outputs` and negative waits; `DeclarePorts` returns the inputs and no output.
+      Tests first: `TestConfigRefusesUnknownKey` (`workers`, `batch_size`, `geohash_precision`, each named),
+      `TestConfigRefusesKeyInAnotherCase`, `TestConfigRefusesOutputs`, `TestConfigRefusesNegativeStartupWait`,
+      `TestDeclarePortsNoOutputs`, `TestConfigRequiresQueriesPort` (missing, altered; default holds it), and in
+      `composition` `TestTwoSpatialInstancesRefused` (two instances give a `request_subject_conflict` error, one gives
+      none; #885's fix shape, `composition/analyze.go:245-310`). Premises: `processor/graph-lexical/config.go:42-105`.
+      Check: `task verify`.
 - [ ] 3.2 The index (D1, D2): located, unusable and not-located entities by the spec's rule, reading the
       `vocabulary.GeoLocation*` constants; a delivery at or below the held revision ignored; a move replaces, a delete
       or damaged value removes. Tests first: `TestLocationRules` (table, every unusable cause),
@@ -42,34 +44,34 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
       write after the delete ignored), and `TestBoundsMatchesOracle` (rapid, generated boxes and points including
       crossing boxes, spans of 360 or more, `east` - `west` below -360 (refused) and longitudes west of `west` (a mod
       taken in [0, 360)), against an oracle that walks east from `west` in whole-degree steps plus the exact endpoint;
-      seed and completed checks recorded), and `TestDeliveryAppliedDuringScan` (a scan held after its first step; a
-      move is applied before it resumes; ordered by channels, no clock). A note in `notes/3.2.md` records, at 100,000
-      located among 1,000,000 keys: heap, time to ready from start, one bounds query's time, and one polygon query's
-      time at 1,000 positions over 100,000 entities in its box (D1's `// shortcut:` trigger and D4's cost bound).
-      Premises: `vocabulary/predicates.go:31-36`, `graph/follower/follower.go:62-79`. Check: `task verify`.
-- [ ] 3.3 Lifecycle (D5): `component.Lifecycle`; `follower.Open` with `Key: readiness.KeyGraphIndexSpatial`,
-  `Failed` returning (0, nil); one run context ended in cleanup; `follower.ServeQueries(...,
-  graph.ResponderGraphIndexSpatial, ...)` last, subscriptions stored before the error check; `Health` over `Stuck`;
-  gauges `located` and `unusable_locations` on the injected registry (`TestIndexGauges`). Premises:
-  `processor/graph-lexical/component.go:175-288`. Check: `task verify`.
-- [ ] 3.4 Handlers (D3, D4): `graph.DecodeQueryRequest`, the request checks, then `QueryPosition(ctx,
-  req.MinRevision, nil)`, then the read, then `Position.Reply`. Tests first: `TestBoundsRequestRefusals` (each
-  rule, `east` - `west` below -360 among them), `TestPolygonRequestRefusals` (other kind named, `coordinates` `[]`,
-  short ring, open ring, 1,001 positions refused and 1,000 answered), `TestQueryRefusedPastItsDeadline` (a context
-  that ends between scan steps: transient `internal`, no results), `TestChecksBeforePosition` (each verb, a
-  malformed request on a follower not yet ready is `invalid_request`), `TestReplyOrderLimitTruncated` (smallest IDs
-  ascending; `truncated` exactly when more matched; P5), `TestBoundsAcrossAntimeridian` (P6, both spellings). The
-  review record confirms each handler's `QueryPosition` precedes its first index read. Premises:
-  `graph/follower/query.go:32-63`, `processor/graph-lexical/query.go:26-76`. Check: `task verify`.
+      seed and completed checks recorded). A note in `notes/3.2.md` records, at 100,000 located among 1,000,000 keys:
+      heap, time to ready from start, one bounds query's time, one polygon query's time at 1,000 positions over
+      100,000 entities in its box, and how long a delivery waits while that query runs (D1's and D4's `// shortcut:`
+      triggers). Premises: `vocabulary/predicates.go:31-36`, `graph/follower/follower.go:62-79`. Check: `task verify`.
+- [ ] 3.3 Lifecycle (D5): `component.Lifecycle`; `follower.Open` with `Key: readiness.KeyGraphIndexSpatial`, `Failed`
+      returning (0, nil); one run context ended in cleanup; `follower.ServeQueries(...,
+      graph.ResponderGraphIndexSpatial, ...)` last, subscriptions stored before the error check; `Health` over
+      `Stuck`; gauges `located` and `unusable_locations` on the injected registry (`TestIndexGauges`). Premises:
+      `processor/graph-lexical/component.go:175-288`. Check: `task verify`.
+- [ ] 3.4 Handlers (D3, D4): `graph.DecodeQueryRequest`, the request checks, then `QueryPosition(ctx, req.MinRevision,
+      nil)`, then the read, then `Position.Reply`. Tests first: `TestBoundsRequestRefusals` (each rule, `east` -
+      `west` below -360 among them), `TestPolygonRequestRefusals` (other kind named, `coordinates` `[]`, short ring,
+      open ring, 1,001 positions refused and 1,000 answered), `TestQueryRefusedPastItsDeadline` (after the build, a
+      context already ended: transient `internal` from the scan, not `index_not_ready` from `QueryReady`,
+      `graph/follower/follower.go:487-500`; no results), `TestChecksBeforePosition` (each verb, a malformed request on
+      a follower not yet ready is `invalid_request`), `TestReplyOrderLimitTruncated` (smallest IDs ascending;
+      `truncated` exactly when more matched; P5), `TestBoundsAcrossAntimeridian` (P6, both spellings). The review
+      record confirms each handler's `QueryPosition` precedes its first index read. Premises:
+      `graph/follower/query.go:32-63`, `processor/graph-lexical/query.go:26-76`. Check: `task verify`.
 - [ ] 3.5 Integration (`integration` tag, shared server): `TestQueryWithheldUntilBuilt`, `TestMinRevisionBoundary`,
-  `TestReplyProducerIsResponder` (producer equals `graph.ResponderGraphIndexSpatial` and the `GRAPH_STATUS` key the
-  component publishes), `TestDamagedEntityLeftOutAndCounted`, `TestUnusableLocationsCounted`,
-  `TestRestartRebuildsSameAnswers`, `TestPolygonQuery`. Check: `task verify`.
+      `TestReplyProducerIsResponder` (producer equals `graph.ResponderGraphIndexSpatial` and the `GRAPH_STATUS` key
+      the component publishes), `TestDamagedEntityLeftOutAndCounted`, `TestUnusableLocationsCounted`,
+      `TestRestartRebuildsSameAnswers`, `TestPolygonQuery`. Check: `task verify`.
 - [ ] 3.6 The shared lifecycle floor (`internal/harness/lifecycletest`) passes for the component. Premises:
-  `processor/graph-lexical/lifecycle_integration_test.go`. Check: `task verify`.
+      `processor/graph-lexical/lifecycle_integration_test.go`. Check: `task verify`.
 - [ ] 3.7 graph-query reaches it: the smoke stack (`internal/smoke/stack_integration_test.go:129-137`) registers the
-  component and sets `spatial_enabled`; a located entity is answered through `graph.query.spatial`. Check:
-  `task verify`.
+      component and sets `spatial_enabled`; a located entity is answered through `graph.query.spatial`. Check: `task
+      verify`.
 
 ## 4. Ledger and docs
 

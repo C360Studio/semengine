@@ -20,8 +20,7 @@ index write leaves an entity out of every answer while the index reports ready, 
 - The index is kept in memory and rebuilt on every start, as graph-lexical's is, so `SPATIAL_INDEX` and its catalog
   row go (D1). A moved entity leaves its old position, a deleted one leaves the index.
 - A reply says what it left out (D2): `truncated` for a limit cut, the envelope's damaged count, and a new
-  `unusable_locations` count of entities whose location cannot be used. Results are ordered by entity ID before the
-  limit.
+  `unusable_locations` count. Results are ordered by entity ID before the limit.
 - A box across the antimeridian is answered; a polygon with a malformed ring is refused (D4).
 - `graph` gains the `polygon` verb row and its request type (D3); `graph/readiness` gains the spatial key (D5).
 
@@ -44,12 +43,11 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **The polygon search is kept** (recommended): semconnect calls it, and it is why the GeoJSON package was ported (D3).
 - **A box may cross the 180th meridian**, written either way callers write it today, and a polygon with no ring, or
   a ring not closed or too short, is refused instead of searched (D4).
-- **At most 1,000 results per answer** (recommended), 100 when the caller names none; a larger request is refused
-  (D4).
+- **At most 1,000 results per answer** (recommended), 100 when none is named; more is refused (D4).
 - **Three old settings are refused at start** (the worker count, the batch size and the cell precision), since none
   changes what the index does (D5).
-- **A search is bounded** (recommended): a polygon of more than 1,000 corners is refused, and a search that runs
-  past 5 seconds is refused; a running search never holds back new entity updates (D4).
+- **A search is bounded** (recommended): a polygon of more than 1,000 corners is refused, and a search past 5
+  seconds is refused. A search can delay new entity updates for as long as it runs; the port measures that (D4).
 - **Two copies of the spatial index in one configuration are refused at start** (recommended), instead of both
   running and overwriting each other's readiness; the index declares its search subjects as graph-query does (D5).
 
@@ -57,5 +55,5 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 New package (about 650 production and 1,300 test lines), one admission-ledger row, the `graph-index-spatial` spec,
 `graph` (one verb row, one request type, one reply field, one constant removed), `graph/readiness` (one constant),
-`graph/kvcatalog` (one row removed), docs naming the responder as absent. semconnect drops four config keys. No
+`graph/kvcatalog` (one row removed), docs naming the responder as absent. semconnect edits two config files. No
 `go.mod` change. Merge order: no open overlap. #870 (temporal) decides its own index home in its own design.

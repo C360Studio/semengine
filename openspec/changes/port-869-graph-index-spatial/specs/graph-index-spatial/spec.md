@@ -156,22 +156,15 @@ accepts; one that lacks it or changes it SHALL be refused class invalid naming t
 - **AND** the tests that verify this are `TestTwoSpatialInstancesRefused` in `composition` and
   `TestConfigRequiresQueriesPort`
 
-### Requirement: A query is bounded and does not hold deliveries back
+### Requirement: A query is bounded in time
 
-Each spatial handler SHALL stop at 5 s, refusing transient `internal` naming the bound. While a query scans the index,
-deliveries SHALL still be applied between its scan steps of at most 1,000 entities; the reply SHALL claim only the
-revision read at its position.
+Each spatial handler SHALL stop at 5 s, refusing transient `internal` naming the bound, and SHALL send no results
+once refused. A reply SHALL claim only the revision read at its position.
 
-#### Scenario: A delivery during a scan
+#### Scenario: A query whose context has ended
 
-- **WHEN** a scan is held after its first step and an entity is moved
-- **THEN** the move is applied before the scan resumes
-- **AND** the test that verifies this is `TestDeliveryAppliedDuringScan`
-
-#### Scenario: A query past its deadline
-
-- **WHEN** a handler's context ends between scan steps
-- **THEN** it is refused transient `internal` and sends no results
+- **WHEN** a handler is called, after the initial build, with a context that has already ended
+- **THEN** its scan refuses it transient `internal` (not the follower's `index_not_ready`) and it sends no results
 - **AND** the test that verifies this is `TestQueryRefusedPastItsDeadline`
 
 ### Requirement: The index's size is visible

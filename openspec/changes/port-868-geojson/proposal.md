@@ -18,8 +18,8 @@ no SemStreams imports), so it comes over on its own, ahead of the index.
 - Pieces nothing calls are dropped (design D2). What stays is what the spatial port calls plus what semconnect, a named
   consumer, calls in its own code: features, feature collections, 3D positions and the `Lon`/`Lat` accessors.
 - Two defects found while reading are fixed (D3, D4): a request nesting geometry collections thousands deep made the
-  decoder spend seconds of CPU (measured: 3.5 s for a 180 KB request), and an empty collection was written without
-  the member RFC 7946 requires.
+  decoder take seconds (measured: 3.47 s elapsed for a 180,036-byte request), and an empty collection was written
+  without the member RFC 7946 requires.
 - Comments that tell port history are rewritten as plain reasons.
 
 ## Decisions you are making by approving
@@ -33,8 +33,8 @@ Approving accepts the recommended option of each decision unless you name anothe
   spatial port can say "expected Polygon, got LineString" instead of "unknown type" (D2).
 - **Features stop counting as geometries** (recommended). Today a feature can be put inside a geometry collection,
   which writes GeoJSON no reader accepts; nothing does this on purpose (D2).
-- **Refuse geometry collections nested more than 8 deep** (recommended), so one request cannot cost seconds of CPU.
-  The standard already asks writers not to nest them at all (D3).
+- **Refuse geometry collections nested more than 8 deep** (recommended), so one request cannot take seconds to
+  decode. The limit is this package's; the standard only asks writers not to nest them (D3).
 - **Write an empty collection as `[]`** (recommended), as the standard requires, instead of leaving the member out or
   writing `null` (D4).
 - **Port neither of the pin's decision records** (ADR-044, ADR-075). Recommended: the one rule that binds this package

@@ -36,10 +36,10 @@ Run in a scratch module holding the pin's seven files (`/tmp/probe868`, local on
 `notes/probes.md`).
 
 - **P1.** `go vet` clean; `go test -race` passes; coverage 73.4%.
-- **P2. Nested collections cost.** `UnmarshalGeometry` on a GeometryCollection nested *n* deep around one point:
-  n=100 (4.5 KB) 2.5 ms; n=1,000 (45 KB) 263 ms; n=4,000 (180 KB) 3.5 s; n=9,000 refused by `encoding/json`'s nesting
-  limit in 0.6 ms (output in `notes/probes.md`). Each level parses everything beneath it again (`json.go:76-84`,
-  `:151-166`), so cost grows with the square of the depth.
+- **P2. Nested collections cost.** `UnmarshalGeometry` on a GeometryCollection nested *n* deep around one point: elapsed
+  time n=100 (4,536 bytes) 2.5 ms; n=1,000 (45,036 bytes) 263 ms; n=4,000 (180,036 bytes) 3.47 s; n=9,000 refused by
+  `encoding/json`'s nesting limit in 0.6 ms (output in `notes/probes.md`; CPU time was not measured). Each level parses
+  everything beneath it again (`json.go:76-84`, `:151-166`), so cost grows with the square of the depth.
 - **P3. Empty collections.** `json.Marshal(GeometryCollection{})` writes `{"type":"GeometryCollection"}` (no
   `geometries`, `json.go:49-50` `omitempty`); `json.Marshal(FeatureCollection{})` writes `"features":null`. An empty
   `Polygon` writes `"coordinates":null` or `[]` and decodes back.
@@ -67,7 +67,8 @@ Not recommended: the issue's literal "only what the spatial port calls", which w
 `FeatureCollection`, `Point`, `NewPositionAlt`, `Lon` and `Lat` that semconnect calls in production.
 
 **D3. Collections nest at most 8 deep.** `UnmarshalGeometry` refuses a `GeometryCollection` whose nesting exceeds 8
-levels, naming the limit; RFC 7946 §3.1.8 already asks writers not to nest them at all. With the limit, each byte of
+levels, naming the limit. The limit is this package's, not the RFC's: RFC 7946 §3.1.8 asks writers not to nest
+them but does not forbid it. With the limit, each byte of
 a request is parsed at most about 2 × 8 times (P2). Trigger: once #869 lands, any NATS client of the polygon verb
 (and semconnect's HTTP polygon parameter, `spatial.go:244`) can send the request. Not recommended: decoding the tree in
 one pass (a recursive raw struct), which keeps unlimited depth but changes how a non-collection with a stray
@@ -106,11 +107,12 @@ No `GenericJSON` is built from known fields, so no `adapt` item for #9's rule.
 The 24 carried tests stay, minus those of dropped surface (`TestPolygon_OuterRing_Holes`,
 `TestComputeBBox_FeatureCollection`, the `Alt`/`Has3D` parts of `TestPosition_*`). Added, each failing first:
 `TestUnmarshalGeometry_RefusesDeepNesting` (8 levels decode, 9 are refused naming the limit; a mutation of the
-comparison is run through `task mutate:check`), `TestMarshal_EmptyCollections` (`geometries: []`, `features: []`, and
-both decode back), and one generated check, `TestPolygonContainsMatchesRectangle` (rapid): for a random axis-aligned
-rectangle, with or without a smaller rectangular hole, `Contains` agrees with the coordinate comparison, boundaries
-included as the spec states. Generated checks are used because containment is a stated law over interacting inputs
-(ring, hole, point, boundary); the seed and completed checks are recorded.
+comparison is run through `task mutate:check`), `TestMarshal_EmptyCollections` (`geometries: []`, `features: []` from
+nil and from empty slices, each decoding back to a collection with no members that marshals to the same JSON), and one
+generated check, `TestPolygonContainsMatchesRectangle` (rapid): for a random axis-aligned rectangle, with or without a
+smaller rectangular hole, `Contains` agrees with the coordinate comparison, boundaries included as the spec states.
+Generated checks are used because containment is a stated law over interacting inputs (ring, hole, point, boundary); the
+seed and completed checks are recorded.
 
 ## Adoption
 

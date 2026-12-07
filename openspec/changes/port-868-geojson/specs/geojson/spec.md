@@ -7,7 +7,8 @@
 `geojson.UnmarshalGeometry` SHALL decode a JSON object into the geometry kind its `type` member names (`Point`,
 `MultiPoint`, `LineString`, `MultiLineString`, `Polygon`, `MultiPolygon`, `GeometryCollection`), returned as that
 kind's value type. It SHALL return an error for malformed JSON, a missing or unknown `type` (`Feature` and
-`FeatureCollection` included), a missing `coordinates` member, and a position with fewer than two numbers.
+`FeatureCollection` included), and a position with fewer than two numbers. For geometry kinds other than
+GeometryCollection, a missing coordinates member is an error.
 
 #### Scenario: An unknown type is refused
 
@@ -31,14 +32,17 @@ deeper with an error naming the limit, so a request's decoding cost stays propor
 
 Marshalling a geometry SHALL write its `type` and its `coordinates`, or for a `GeometryCollection` its `geometries` as
 a JSON array; a `FeatureCollection` SHALL write `features` as a JSON array. Both arrays SHALL be written as `[]` when
-empty. What is written SHALL decode back, through `UnmarshalGeometry`, `UnmarshalFeature` or
-`UnmarshalFeatureCollection`, to an equal value.
+empty. Values whose geometry data meet the decoder's accepted shape and eight-level nesting limit round-trip with
+equivalent JSON content; nil and empty collection slices both represent an empty collection. Exact Go representation
+equality is not promised.
 
 #### Scenario: Empty collections
 
-- **WHEN** an empty `GeometryCollection` and an empty `FeatureCollection` are marshalled
-- **THEN** they carry `"geometries":[]` and `"features":[]`
-- **AND** each decodes back without error
+- **WHEN** a `GeometryCollection` and a `FeatureCollection` are marshalled, each once with a nil slice and once with an
+  empty one
+- **THEN** all four carry `"geometries":[]` or `"features":[]`
+- **AND** each decodes back, through `UnmarshalGeometry` or `UnmarshalFeatureCollection`, to a collection with no
+  members, which marshals to the same JSON
 - **AND** the test that verifies this is `TestMarshal_EmptyCollections`
 
 ### Requirement: Polygon.Contains tests a point against the outer ring and its holes

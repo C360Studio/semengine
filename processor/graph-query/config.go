@@ -31,6 +31,14 @@ type Config struct {
 	// request not_enabled without sending it: tier 0 runs no graph-embedding, and a tier 1 product
 	// sets the key true.
 	EmbeddingEnabled bool `json:"embedding_enabled" schema:"type:bool,description:Whether graph-embedding runs; when false semantic and similar are refused not_enabled,default:false,category:basic"`
+	// SpatialEnabled says the composition runs the spatial index. When false, which is what a
+	// configuration that leaves the key out or sets it null reads, spatial refuses every request
+	// not_enabled without sending it.
+	SpatialEnabled bool `json:"spatial_enabled" schema:"type:bool,description:Whether the spatial index runs; when false spatial is refused not_enabled,default:false,category:basic"`
+	// TemporalEnabled says the composition runs the temporal index. When false, which is what a
+	// configuration that leaves the key out or sets it null reads, temporal refuses every request
+	// not_enabled without sending it.
+	TemporalEnabled bool `json:"temporal_enabled" schema:"type:bool,description:Whether the temporal index runs; when false temporal is refused not_enabled,default:false,category:basic"`
 }
 
 // queriesPort is the one input graph-query serves.

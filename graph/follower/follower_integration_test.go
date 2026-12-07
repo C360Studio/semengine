@@ -1006,3 +1006,97 @@ func TestServeQueriesRefusesAMissingHandler(t *testing.T) {
 		t.Errorf("request on %s = %v; want no responders", declared[0].Subject, err)
 	}
 }
+
+// TestServeQueriesRefusesAnUnknownResponder: a responder no declared verb names is refused, class invalid and naming
+// it, rather than served with nothing.
+func TestServeQueriesRefusesAnUnknownResponder(t *testing.T) {
+	client := fixtureClient(t)
+	const unknown = "graph-index-spatail" // graph.ResponderGraphIndexSpatial, misspelled
+	handlers := map[string]func(context.Context, []byte) ([]byte, error){
+		"spatial": func(context.Context, []byte) ([]byte, error) { return nil, nil },
+	}
+
+	subs, err := ServeQueries(t.Context(), client, slog.New(slog.DiscardHandler), unknown, handlers)
+	drainOnCleanup(t, subs)
+	if err == nil || len(subs) != 0 {
+		t.Fatalf("ServeQueries = %d subscriptions, %v; want a refusal and none", len(subs), err)
+	}
+	if !errs.IsInvalid(err) || !strings.Contains(err.Error(), unknown) {
+		t.Errorf("refusal %v: want class invalid, naming %q", err, unknown)
+	}
+}
+
+// TestServeQueriesRefusesAnUndeclaredHandler: a handler under a name that is not one of the responder's verbs is
+// refused, class invalid and naming the handler and the responder, before any subscription, so a request on a
+// declared subject finds no responder.
+func TestServeQueriesRefusesAnUndeclaredHandler(t *testing.T) {
+	client := fixtureClient(t)
+	handlers := verbHandlers(graph.ResponderGraphIndex)
+	if len(handlers) == 0 {
+		t.Fatal("graph-index declares no verbs; this test needs one")
+	}
+	const extra = "spatial" // a verb of another responder, not of graph-index
+	handlers[extra] = func(context.Context, []byte) ([]byte, error) { return nil, nil }
+
+	subs, err := ServeQueries(t.Context(), client, slog.New(slog.DiscardHandler), graph.ResponderGraphIndex, handlers)
+	drainOnCleanup(t, subs)
+	if err == nil || len(subs) != 0 {
+		t.Fatalf("ServeQueries = %d subscriptions, %v; want a refusal and none", len(subs), err)
+	}
+	if !errs.IsInvalid(err) || !strings.Contains(err.Error(), `"`+extra+`"`) ||
+		!strings.Contains(err.Error(), graph.ResponderGraphIndex) {
+		t.Errorf("refusal %v: want class invalid, naming handler %q and responder %s", err, extra, graph.ResponderGraphIndex)
+	}
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder != graph.ResponderGraphIndex {
+			continue
+		}
+		if _, err := client.RequestClassified(t.Context(), verb.Subject, []byte(`{}`), waitBound); !natsclient.IsNoResponders(err) {
+			t.Errorf("request on %s = %v; want no responders", verb.Subject, err)
+		}
+		break
+	}
+}
+
+// TestFollowerOpenReturnsTheContextsEnd: when Open's context has ended before ENTITY_STATES exists, Open returns no
+// follower and the context's own error, cancellation and expired deadline told apart, still transient, and does not
+// report the bucket as unavailable. The wait is long enough that only the context can end it.
+func TestFollowerOpenReturnsTheContextsEnd(t *testing.T) {
+	client := fixtureClient(t)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, cancelExpired := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want error
+	}{
+		{"cancelled", cancelled, context.Canceled},
+		{"deadline expired", expired, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := Open(tc.ctx, Config{
+				Client:          client,
+				Key:             readiness.KeyGraphIndex,
+				StartupAttempts: 1000,
+				StartupInterval: time.Hour,
+				Deliver:         func(context.Context, Entry) {},
+				Failed:          noFailures,
+			})
+			if err == nil || f != nil {
+				t.Fatalf("Open = %v, %v; want a refusal", f, err)
+			}
+			if !errors.Is(err, tc.want) {
+				t.Errorf("Open error %v: want one matching %v", err, tc.want)
+			}
+			if !errs.IsTransient(err) {
+				t.Errorf("Open error %v is not transient", err)
+			}
+			if strings.Contains(err.Error(), "not available") {
+				t.Errorf("Open error %q reports the bucket as unavailable", err)
+			}
+		})
+	}
+}

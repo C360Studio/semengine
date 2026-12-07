@@ -465,3 +465,19 @@ func TestConfigPortsKeysKeepTheirDecoder(t *testing.T) {
 		t.Fatalf("DeclarePorts(%s) inputs = %+v, want the default entity_watch first", respelled, ports.Inputs)
 	}
 }
+
+// TestConfigRefusesNegativeStartupWait: a negative startup_attempts or startup_interval_ms is
+// refused at construction, class invalid and naming the key, rather than at Start.
+func TestConfigRefusesNegativeStartupWait(t *testing.T) {
+	for _, key := range []string{"startup_attempts", "startup_interval_ms"} {
+		t.Run(key, func(t *testing.T) {
+			_, err := createFromJSON(t, `{"`+key+`": -1}`)
+			if err == nil {
+				t.Fatalf("construction accepted %s -1", key)
+			}
+			if !errs.IsInvalid(err) || !strings.Contains(err.Error(), key) {
+				t.Fatalf("construction error %v: want class invalid, naming %s", err, key)
+			}
+		})
+	}
+}

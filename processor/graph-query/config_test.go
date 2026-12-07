@@ -110,29 +110,36 @@ func TestConfigTimeout(t *testing.T) {
 	}
 }
 
-// TestConfigEmbeddingEnabled: embedding_enabled is off when left out or null (tier 0 runs no
-// graph-embedding), reads what is written when it is a boolean, and is refused when it is anything else.
-func TestConfigEmbeddingEnabled(t *testing.T) {
-	for raw, want := range map[string]bool{
-		``:                            false,
-		`{}`:                          false,
-		`{"embedding_enabled":null}`:  false,
-		`{"embedding_enabled":true}`:  true,
-		`{"embedding_enabled":false}`: false,
-		`{"ports":{"inputs":[` + requiredPort + `]}}`: false,
-	} {
-		c, err := createFromJSON(t, raw)
-		if err != nil {
-			t.Errorf("CreateGraphQuery(%q): %v", raw, err)
-			continue
-		}
-		if c.config.EmbeddingEnabled != want {
-			t.Errorf("CreateGraphQuery(%q) embedding_enabled = %v, want %v", raw, c.config.EmbeddingEnabled, want)
-		}
+// TestConfigEnableKeys: each enable key is off when left out or null (tier 0 runs no derived index),
+// reads what is written when it is a boolean, and is refused when it is anything else.
+func TestConfigEnableKeys(t *testing.T) {
+	read := map[string]func(Config) bool{
+		"embedding_enabled": func(c Config) bool { return c.EmbeddingEnabled },
+		"spatial_enabled":   func(c Config) bool { return c.SpatialEnabled },
+		"temporal_enabled":  func(c Config) bool { return c.TemporalEnabled },
 	}
-	for _, raw := range []string{`{"embedding_enabled":"false"}`, `{"embedding_enabled":0}`} {
-		if _, err := createFromJSON(t, raw); err == nil {
-			t.Errorf("CreateGraphQuery accepted %s", raw)
+	for key, got := range read {
+		for raw, want := range map[string]bool{
+			``:                      false,
+			`{}`:                    false,
+			`{"` + key + `":null}`:  false,
+			`{"` + key + `":true}`:  true,
+			`{"` + key + `":false}`: false,
+			`{"ports":{"inputs":[` + requiredPort + `]}}`: false,
+		} {
+			c, err := createFromJSON(t, raw)
+			if err != nil {
+				t.Errorf("CreateGraphQuery(%q): %v", raw, err)
+				continue
+			}
+			if got(c.config) != want {
+				t.Errorf("CreateGraphQuery(%q) %s = %v, want %v", raw, key, got(c.config), want)
+			}
+		}
+		for _, raw := range []string{`{"` + key + `":"false"}`, `{"` + key + `":0}`} {
+			if _, err := createFromJSON(t, raw); err == nil {
+				t.Errorf("CreateGraphQuery accepted %s", raw)
+			}
 		}
 	}
 }

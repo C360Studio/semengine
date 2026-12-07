@@ -134,9 +134,10 @@ func serve(t *testing.T, client *natsclient.Client, subject string, handler quer
 	}
 }
 
-// tierOneConfig is the configuration of a composition that runs graph-embedding: semantic and similar
-// forward only when embedding_enabled is true, and the tests that drive every forward need them to.
-const tierOneConfig = `{"embedding_enabled": true}`
+// tierOneConfig is the configuration of a composition that runs graph-embedding and the spatial and
+// temporal indexes: semantic, similar, spatial and temporal forward only when their enable key is
+// true, and the tests that drive every forward need them to.
+const tierOneConfig = `{"embedding_enabled": true, "spatial_enabled": true, "temporal_enabled": true}`
 
 // startComponent starts graph-query and stops it when the test ends. A held stub's release, if the
 // test registers it after this call, runs before the Stop.

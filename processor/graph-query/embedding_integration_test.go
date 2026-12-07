@@ -116,10 +116,12 @@ func TestSemanticForwardsMinRevision(t *testing.T) {
 	}
 }
 
-// TestNotEnabledRefusesBeforeForwarding: with embedding_enabled false, graph-query refuses semantic
-// and similar invalid not_enabled, naming the verb, while a real graph-embedding is serving, so a
-// forward would have been answered. Each request is one input in DataFlow and no error in Health
-// (graph-query spec, "Embedding verbs can be turned off", "Refusals that are not errors").
+// TestNotEnabledRefusesBeforeForwarding: with every enable key false, graph-query refuses semantic,
+// similar, spatial and temporal invalid not_enabled, naming the verb and its key, while a real
+// graph-embedding and stand-ins on the spatial and temporal subjects are serving, so a forward would
+// have been answered. Each request is one input in DataFlow and no error in Health (graph-query spec,
+// "Derived-index verbs can be turned off", "Refusals that are not errors"). The same stand-ins answer
+// a forward when the keys are true: TestForwardPassesBytesBothWays.
 func TestNotEnabledRefusesBeforeForwarding(t *testing.T) {
 	client := fixtureClient(t)
 	if _, err := kvcatalog.EnsureCatalogBucket(t.Context(), client, graph.BucketEntityStates); err != nil {
@@ -141,24 +143,38 @@ func TestNotEnabledRefusesBeforeForwarding(t *testing.T) {
 		t.Fatalf("graph-embedding search: %v, %v", err, direct)
 	}
 
-	c := startComponent(t, client, `{"embedding_enabled": false}`)
+	// Stand-ins for the spatial and temporal indexes, answering every request.
+	for _, row := range []graph.QueryVerb{
+		verbRow(t, graph.ResponderGraphIndexSpatial, "bounds"),
+		verbRow(t, graph.ResponderGraphIndexTemporal, "range"),
+	} {
+		serve(t, client, row.Subject, func(_ context.Context, data []byte) ([]byte, error) {
+			return replyBytes(row.Subject, data), nil
+		})
+	}
+
+	c := startComponent(t, client, `{"embedding_enabled": false, "spatial_enabled": false, "temporal_enabled": false}`)
 	var messages, bytes int64
 	// Requests graph-embedding would answer: a search, and a similar it would refuse
-	// embedding_unavailable, an answer of its own.
+	// embedding_unavailable, an answer of its own; and requests the stand-ins would answer.
 	for verb, request := range map[string][]byte{
 		"semantic": []byte(`{"query":"widget"}`),
 		"similar":  []byte(`{"entity_id":"c360.test.robotics.drone.unit.1"}`),
+		"spatial":  []byte(`{"north":1,"south":0,"east":1,"west":0}`),
+		"temporal": []byte(`{"start_time":"2026-01-01T00:00:00Z","end_time":"2026-01-02T00:00:00Z"}`),
 	} {
 		reply, err := client.RequestClassified(t.Context(), verbRow(t, graph.ResponderGraphQuery, verb).Subject, request, requestTimeout)
 		if err == nil {
-			t.Fatalf("%s with embedding_enabled false answered %s", verb, reply)
+			t.Fatalf("%s with its enable key false answered %s", verb, reply)
 		}
 		refusal := refusalOf(t, err)
 		if refusal.Class != errs.ErrorInvalid || refusal.Code != graph.ErrorCodeNotEnabled {
 			t.Errorf("%s: class, code = %v, %q (%v), want invalid, %q", verb, refusal.Class, refusal.Code, err, graph.ErrorCodeNotEnabled)
 		}
-		if !strings.Contains(err.Error(), verb+" is not enabled") {
-			t.Errorf("%s: refusal %q does not name the verb", verb, err)
+		key := map[string]string{"semantic": "embedding_enabled", "similar": "embedding_enabled",
+			"spatial": "spatial_enabled", "temporal": "temporal_enabled"}[verb]
+		if !strings.Contains(err.Error(), verb+" is not enabled") || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: refusal %q does not name the verb and its key", verb, err)
 		}
 		messages++
 		bytes += int64(len(request))

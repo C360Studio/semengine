@@ -29,19 +29,19 @@ written, moved or deleted before.
 - **THEN** the same queries give the same answers as before the restart
 - **AND** the test that verifies this is `TestRestartRebuildsSameAnswers`
 
-### Requirement: An entity is located, withheld or not located
+### Requirement: An entity is located, has an unusable location, or has none
 
 An entity SHALL be located when its triples hold exactly one `geo.location.latitude` and exactly one
 `geo.location.longitude`, each a finite number, the latitude in [-90, 90] and the longitude in [-180, 180], and at
 most one `geo.location.altitude`, a finite number when present. An entity holding none of the three predicates SHALL
-be not located and counted nowhere. Any other entity SHALL be withheld: left out of every answer and counted in each
-reply's `withheld`.
+be not located and counted nowhere. Any other entity SHALL have an unusable location: left out of every answer and
+counted in each reply's `unusable_locations`.
 
 #### Scenario: Each cause
 
 - **WHEN** entities hold only a latitude, a latitude that is a string, a latitude of 95, a longitude that is NaN, two
   latitudes, or a valid pair with an altitude that is a string
-- **THEN** each is withheld, and an entity with a valid pair and no altitude is located with altitude 0
+- **THEN** each has an unusable location, and an entity with a valid pair and no altitude is located with altitude 0
 - **AND** the test that verifies this is `TestLocationRules`
 
 ### Requirement: A spatial request is checked before the index is asked
@@ -86,24 +86,24 @@ is 360 or more or (longitude - `west`) mod 360, taken in [0, 360), is at most sp
 ### Requirement: A polygon matches by containment
 
 The polygon verb SHALL refuse class invalid a request without `polygon`, a geometry that is not a `Polygon` (naming
-the kind it is), a `Polygon` with no ring, and a ring with fewer than four positions or whose first and last positions
-differ (naming the ring). It SHALL match a located entity whose position `geojson.Polygon.Contains` accepts after
+the kind it is), a `Polygon` with no ring, a ring with fewer than four positions or whose first and last positions
+differ (naming the ring), and a polygon of more than 1,000 positions across its rings (naming the ceiling). It SHALL
+match a located entity whose position `geojson.Polygon.Contains` accepts after
 `Normalize`.
 
 #### Scenario: Refused polygons
 
-- **WHEN** the request holds a `LineString`, a `Polygon` with `coordinates` `[]`, a ring of three positions, or a
-  ring that is not closed
-- **THEN** each is refused invalid, naming `LineString`, the missing ring or the ring
+- **WHEN** the request holds a `LineString`, a `Polygon` with `coordinates` `[]`, a ring of three positions, a ring
+  that is not closed, or 1,001 positions
+- **THEN** each is refused invalid, naming `LineString`, the missing ring, the ring or the ceiling, and 1,000
+  positions are answered
 - **AND** the test that verifies this is `TestPolygonRequestRefusals`
 
-### Requirement: A reply is ordered, limited and counts what it left out
+### Requirement: A reply is ordered and limited
 
 A `limit` of 0 SHALL mean 100; 1 to 1,000 SHALL be used as given; any other value SHALL be refused class invalid.
 `results` SHALL be the `limit` matches with the smallest entity IDs, in ascending order, each with its indexed
-latitude, longitude and altitude. `truncated` SHALL be true exactly when more entities matched. `withheld` SHALL be the
-number of withheld entities, whatever the request. The envelope's `damaged_entities` SHALL count the damaged
-entities the follower has recorded.
+latitude, longitude and altitude. `truncated` SHALL be true exactly when more entities matched.
 
 #### Scenario: A limit cut
 
@@ -112,12 +112,17 @@ entities the follower has recorded.
   `truncated` false
 - **AND** the test that verifies this is `TestReplyOrderLimitTruncated`
 
-#### Scenario: Withheld and damaged entities
+### Requirement: A reply counts the entities it left out
+
+`unusable_locations` SHALL be the number of entities with an unusable location, whatever the request. The envelope's
+`damaged_entities` SHALL count the damaged entities the follower has recorded.
+
+#### Scenario: Unusable locations and damaged entities
 
 - **WHEN** one entity holds a latitude of 95 and another is stored with bytes that do not decode
-- **THEN** a reply that answers neither has `withheld` 1 and `damaged_entities` 1, and each count returns to 0 once
-  a valid value is written
-- **AND** the tests that verify this are `TestWithheldCounted` and `TestDamagedEntityLeftOutAndCounted`
+- **THEN** a reply that answers neither has `unusable_locations` 1 and `damaged_entities` 1, and each count returns to
+  0 once a valid value is written
+- **AND** the tests that verify this are `TestUnusableLocationsCounted` and `TestDamagedEntityLeftOutAndCounted`
 
 ### Requirement: Configuration is strict and declares no output
 
@@ -137,15 +142,47 @@ any `ports.outputs`. `DeclarePorts` and `OutputPorts` SHALL report no output.
 - **THEN** construction fails with an invalid-class error saying to remove `ports.outputs`
 - **AND** the tests that verify this are `TestConfigRefusesOutputs` and `TestDeclarePortsNoOutputs`
 
+### Requirement: A second instance is refused at composition
+
+graph-index-spatial's inputs SHALL include the required `nats-request` input `spatial_queries` on
+`graph.spatial.query.*`, interface `graph.spatial` v1, in its default configuration and in every configuration it
+accepts; one that lacks it or changes it SHALL be refused class invalid naming the port.
+
+#### Scenario: Two instances
+
+- **WHEN** a composition holds two graph-index-spatial instances
+- **THEN** analysis reports a `request_subject_conflict` error on the second, which refuses boot, and one instance
+  alone reports none
+- **AND** the tests that verify this are `TestTwoSpatialInstancesRefused` in `composition` and
+  `TestConfigRequiresQueriesPort`
+
+### Requirement: A query is bounded and does not hold deliveries back
+
+Each spatial handler SHALL stop at 5 s, refusing transient `internal` naming the bound. While a query scans the index,
+deliveries SHALL still be applied between its scan steps of at most 1,000 entities; the reply SHALL claim only the
+revision read at its position.
+
+#### Scenario: A delivery during a scan
+
+- **WHEN** a scan is held after its first step and an entity is moved
+- **THEN** the move is applied before the scan resumes
+- **AND** the test that verifies this is `TestDeliveryAppliedDuringScan`
+
+#### Scenario: A query past its deadline
+
+- **WHEN** a handler's context ends between scan steps
+- **THEN** it is refused transient `internal` and sends no results
+- **AND** the test that verifies this is `TestQueryRefusedPastItsDeadline`
+
 ### Requirement: The index's size is visible
 
-graph-index-spatial SHALL report the number of located and of withheld entities as the gauges `located` and
-`withheld` on the injected metrics registry.
+graph-index-spatial SHALL report the number of located entities and of entities with an unusable location as the
+gauges `located` and `unusable_locations` on the injected metrics registry.
 
-#### Scenario: After writes, a withheld entity and a delete
+#### Scenario: After writes, an unusable location and a delete
 
-- **WHEN** three entities are located, one is withheld and one located entity is deleted
-- **THEN** the located gauge reads 2 and the withheld gauge 1
+- **WHEN** three entities are located, one has an unusable location and one located entity is deleted
+- **THEN** the located gauge reads 2 and `unusable_locations` 1
 - **AND** the test that verifies this is `TestIndexGauges`
 
 ### Requirement: graph-query reaches the spatial index

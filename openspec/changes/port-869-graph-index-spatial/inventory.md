@@ -79,6 +79,9 @@ keys and any limit accepted). No `GenericJSON` is built (`grep -n GenericJSON` e
   (`ReportDamaged`).
 - Readiness keys: `graph/readiness/watcher.go:47-65`; no spatial key (`grep -n -i spatial graph/readiness/*.go` empty).
 - Vocabulary: `vocabulary/predicates.go:31-36` (`GeoLocationLatitude`, `GeoLocationLongitude`, `GeoLocationAltitude`).
+- Composition: the second-responder check reads declared `nats-request` inputs only
+  (`composition/analyze.go:245-310`), an error finding by default (`composition/findings.go:78-91`); graph-query
+  declares its verbs that way (`processor/graph-query/config.go:43-54`).
 - Models: `processor/graph-lexical` (in-memory index, no output; `config.go:42-69`, `component.go:184-228`,
   `query.go:26-76`); `processor/graph-index` (buckets, failed set and repair loop; `component.go:81-86`,
   `index.go:335-420`).
@@ -99,9 +102,12 @@ keys and any limit accepted). No `GenericJSON` is built (`grep -n GenericJSON` e
 ## 6. Open issues naming the package
 
 `gh issue list --state open --search "graph-index-spatial"` and `--search "spatial"`, each hit read. Kept: issues #869
-(this port), #111 (item 4), #141 (`component.go:944`), #109 (spatial half), #196 (`component.go:187`), #195
-(spatial's 3 test clients), #892 (names spatial as a coming bucket owner), #870 (temporal, same shape). Names the
-word, not the package: #110, #486, #36, #844, #894, #9. Dispositions: design § Issues.
+(this port), #111 (item 4), #141 (`component.go:944`), #109 (spatial half), #196 (`component.go:187`), #195 (spatial's
+3 test clients), #892 (names spatial as a coming bucket owner), #870 (temporal, same shape). Names the word, not the
+package: #110, #486, #36, #844, #894, #9. Not found by those searches, named by the design read: #885 (two
+graph-lexical instances pass composition, since a component that declares no bucket and no request input is invisible
+to the second-responder check, `composition/analyze.go:245-310`); it names the model this port copies. Dispositions:
+design § Issues.
 
 ## 7. Overlapping pull requests
 

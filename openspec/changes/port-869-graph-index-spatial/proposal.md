@@ -19,8 +19,9 @@ index write leaves an entity out of every answer while the index reports ready, 
   readiness key, with strict configuration (`workers`, `batch_size` and `geohash_precision` refused).
 - The index is kept in memory and rebuilt on every start, as graph-lexical's is, so `SPATIAL_INDEX` and its catalog
   row go (D1). A moved entity leaves its old position, a deleted one leaves the index.
-- A reply says what it left out (D2): `truncated` for a limit cut, the envelope's damaged count, and a new `withheld`
-  count of entities whose location cannot be used. Results are ordered by entity ID before the limit.
+- A reply says what it left out (D2): `truncated` for a limit cut, the envelope's damaged count, and a new
+  `unusable_locations` count of entities whose location cannot be used. Results are ordered by entity ID before the
+  limit.
 - A box across the antimeridian is answered; a polygon with a malformed ring is refused (D4).
 - `graph` gains the `polygon` verb row and its request type (D3); `graph/readiness` gains the spatial key (D5).
 
@@ -30,10 +31,12 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **The spatial index lives in memory and is rebuilt at every start** (recommended), instead of in its own storage
   bucket. Indexes are internal to the graph family, and callers outside it use the query verbs, never an index
-  bucket (your rule of 2026-12-07). On internal grounds: every start already replays all entities, and with no
-  stored index a write cannot fail, a moved entity cannot linger at its old place, and a deleted one cannot stay.
-  This changes the earlier note on #869 that the port declares the bucket, and one line of the processor-shell
-  decision record (D1).
+  bucket (your rule of 2026-12-07), so this can be reversed later with no change callers see. With no stored index a
+  write cannot fail, a moved entity cannot linger at its old place, and a deleted one cannot stay, for about half the
+  code. The cost: every start reads every stored entity again, so time to ready grows with the store, and memory
+  grows with every entity key seen since start; a stored index built as graph-index's is would start faster on a
+  large store. This changes the earlier note on #869 that the port declares the bucket, and one line of the
+  processor-shell decision record (D1).
 - **An answer counts what it left out, by cause** (recommended): a flag when the limit cut it, the count of entities
   whose stored value does not decode, and a new count of entities whose location cannot be used. That answers the
   last item of #111 (D2). An entity given two latitudes or two longitudes, which two sources can write, is counted
@@ -45,10 +48,14 @@ Approving accepts the recommended option of each decision unless you name anothe
   (D4).
 - **Three old settings are refused at start** (the worker count, the batch size and the cell precision), since none
   changes what the index does (D5).
+- **A search is bounded** (recommended): a polygon of more than 1,000 corners is refused, and a search that runs
+  past 5 seconds is refused; a running search never holds back new entity updates (D4).
+- **Two copies of the spatial index in one configuration are refused at start** (recommended), instead of both
+  running and overwriting each other's readiness; the index declares its search subjects as graph-query does (D5).
 
 ## Impact
 
 New package (about 650 production and 1,300 test lines), one admission-ledger row, the `graph-index-spatial` spec,
 `graph` (one verb row, one request type, one reply field, one constant removed), `graph/readiness` (one constant),
 `graph/kvcatalog` (one row removed), docs naming the responder as absent. semconnect drops four config keys. No
-`go.mod` change. Merge order: no open overlap; #870 follows and takes D1's answer.
+`go.mod` change. Merge order: no open overlap. #870 (temporal) decides its own index home in its own design.

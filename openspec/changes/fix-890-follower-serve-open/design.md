@@ -23,7 +23,8 @@ Read at `16a633e1`.
   `Validate`; `processor/graph-index/config.go:31-56` and `processor/graph-embedding/config.go:48-76` do not, and
   `follower.Open` refuses them at `Start` (`graph/follower/follower.go:180-183`).
 - No open pull request touches these files: #895 changes graph-query's spec only so far; #896 has no files yet.
-  #891, next in the milestone, edits the follower's query pieces; this change merges first.
+  #891, next in the milestone, claimed by #898 (no files yet), edits the follower's query pieces; this change merges
+  first.
 
 ## Goals / Non-Goals
 
@@ -34,17 +35,19 @@ Non-goals: the watcher's "entering fallback mode" log line (natsclient's `client
 
 ## Decisions
 
-**D1. What ServeQueries does with a mismatch.** (a, recommended) Refuse, class invalid, before any subscription: a
-responder no verb names (the message names the responder), and a handler name not among that responder's verbs (the
-message names it and the responder); the handler check runs over the map's keys in sorted order so the message is
-stable. Cost: a few lines; forecloses passing a shared handler map to several responders, which no caller does.
+**D1. What ServeQueries does with a mismatch.** (a, recommended) Before subscribing, refuse, class invalid, an unknown
+responder and any handler key absent from that responder's verbs, naming the responder and the offending key. When
+several keys are invalid, which one is reported is unspecified: the check walks the map directly. Cost: a few lines;
+forecloses passing a shared handler map to several responders, which no caller does.
 (b) Log a warning and serve what matches: the component still boots answering nothing, the defect #890 names.
 Adopter seam: a new responder (spatial, temporal) that passes the wrong constant or a misspelled handler key fails
 `Start` with an invalid error naming it; doing nothing else is correct.
 
 **D2. What Open returns when its wait ended with the context.** (a, recommended) After a false wait, when `ctx.Err()`
-is set, return it wrapped with `errs.Wrap` ("wait for ENTITY_STATES"), so `errors.Is(err, context.Canceled)` holds and
-`errs.IsTransient` stays true; otherwise today's transient error naming the bucket. A wait that ran out of attempts
+is set, return it wrapped with `errs.Wrap` ("wait for ENTITY_STATES"): an error matching the context's error with
+`errors.Is`, `context.Canceled` for cancellation and `context.DeadlineExceeded` for an expired deadline, for which
+`errs.IsTransient` stays true; no follower, and no report that the bucket is unavailable. Otherwise today's transient
+error naming the bucket. A wait that ran out of attempts
 and saw the context end in its last check reads as the context's end, which is what stopped the process.
 (b) Keep today's error and join the context's error to it: the message still blames the bucket. Adopter seam: none;
 callers read only the class, which does not change.
@@ -58,8 +61,9 @@ for components that build `follower.Config` without a configuration (rule, graph
 
 - D1 changes `ServeQueries`' contract for a caller with an extra key; none exists in the tree or in a consumer, since
   the function is new in `v0.1.0-alpha.13`.
-- D2's test cancels the context before `Open`; the wait's cancellation between attempts is the same branch of
-  `WaitForStartup` (`internal/resource/watcher.go:127-131`) and is not driven separately.
+- D2's test hands `Open` a context already cancelled and one whose deadline has already passed; a context ending
+  between attempts takes the same branch of `WaitForStartup` (`internal/resource/watcher.go:127-131`) and is not
+  driven separately.
 
 ## Migration Plan
 

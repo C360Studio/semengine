@@ -23,9 +23,10 @@ negative wait, class invalid, before any wait. The gauges' Prometheus subsystem 
 
 #### Scenario: The context ends during the wait
 
-- **WHEN** `Open`'s context ends while `ENTITY_STATES` does not exist
-- **THEN** `Open` returns an error for which `errors.Is(err, context.Canceled)` holds and which does not say the bucket
-  is unavailable, and no watcher exists
+- **WHEN** `Open`'s context is cancelled, or its deadline expires, while `ENTITY_STATES` does not exist
+- **THEN** `Open` returns no follower and an error matching the context's error with `errors.Is`, `context.Canceled`
+  for cancellation and `context.DeadlineExceeded` for the expired deadline, for which `errs.IsTransient` holds and
+  which does not report the bucket as unavailable
 - **AND** the test that verifies this is `TestFollowerOpenReturnsTheContextsEnd`
 
 #### Scenario: A zero wait takes the default
@@ -81,5 +82,6 @@ registered" record listing the subjects.
 - **WHEN** `ServeQueries` is called with a handler for each verb of a responder and one more handler under a name that
   is not one of that responder's verbs
 - **THEN** it returns an invalid-class error naming that handler and the responder, and no subscription, and a request
-  on a declared subject of that responder gets no responder
+  on a declared subject of that responder gets no responder; when several handler names are not the responder's
+  verbs, which one the error names is unspecified
 - **AND** the test that verifies this is `TestServeQueriesRefusesAnUndeclaredHandler`

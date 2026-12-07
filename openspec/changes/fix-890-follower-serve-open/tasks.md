@@ -15,8 +15,10 @@ One PR. Gates per code task: `task verify` on a clean tree. Each test is seen to
   `TestServeQueriesRefusesAnUndeclaredHandler` (spec delta scenarios), each failing on today's code; the doc comment
   states both refusals. Premises: `graph/follower/serve.go:13-58`, `graph/query_verbs.go:38,42`. Check: `task verify`.
 - [ ] 2.2 `Open` returns the context's error when its wait ended with the context (D2). Test first:
-  `TestFollowerOpenReturnsTheContextsEnd` in `graph/follower/follower_integration_test.go`, failing on today's code;
-  `TestFollowerOpenRefusesAbsentBucket` still passes; the doc comment says so. Premises:
+  `TestFollowerOpenReturnsTheContextsEnd` in `graph/follower/follower_integration_test.go`, failing on today's code,
+  with two already-ended contexts and no bucket: a cancelled one (`errors.Is` `context.Canceled`) and one past its
+  deadline (`errors.Is` `context.DeadlineExceeded`); each returns no follower, `errs.IsTransient` holds, and the error
+  does not say the bucket is unavailable. `TestFollowerOpenRefusesAbsentBucket` still passes; the doc comment says so. Premises:
   `graph/follower/follower.go:165-198`, `internal/resource/watcher.go:111-142`, `pkg/errs/errs.go:165-171`. Check:
   `task verify`.
 - [ ] 2.3 graph-index's and graph-embedding's `Validate` refuse a negative `startup_attempts` or `startup_interval_ms`,

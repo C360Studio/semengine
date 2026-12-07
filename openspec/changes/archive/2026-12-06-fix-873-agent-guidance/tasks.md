@@ -44,5 +44,5 @@ Gates per task: `task docs:check` for Markdown; `task verify` on a clean tree fo
 
 ## 5. Land
 
-- [ ] 5.1 After the approving review record, archive the change in one documents-only commit. Check:
+- [x] 5.1 After the approving review record, archive the change in one documents-only commit. Check:
   `task spec:check`.

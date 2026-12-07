@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"type\":\"FeatureCollection\",\"feAtures\":[{\"tYpe\":\"Feature\",\"geometry\":null,\"properties\":{\"0\":0.0}}]}")

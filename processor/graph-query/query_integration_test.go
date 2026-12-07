@@ -134,9 +134,10 @@ func serve(t *testing.T, client *natsclient.Client, subject string, handler quer
 	}
 }
 
-// tierOneConfig is the configuration of a composition that runs graph-embedding: semantic and similar
-// forward only when embedding_enabled is true, and the tests that drive every forward need them to.
-const tierOneConfig = `{"embedding_enabled": true}`
+// tierOneConfig is the configuration of a composition that runs graph-embedding and the spatial and
+// temporal indexes: semantic, similar, spatial and temporal forward only when their enable key is
+// true, and the tests that drive every forward need them to.
+const tierOneConfig = `{"embedding_enabled": true, "spatial_enabled": true, "temporal_enabled": true}`
 
 // startComponent starts graph-query and stops it when the test ends. A held stub's release, if the
 // test registers it after this call, runs before the Stop.
@@ -321,7 +322,7 @@ func TestHandlerBudgetEndsAForward(t *testing.T) {
 	const budget = 300 * time.Millisecond
 	t.Setenv("SEMENGINE_NATS_REQUEST_HANDLER_TIMEOUT", budget.String()) // read when the client is built
 	client := fixtureClient(t)
-	c := startComponent(t, client, `{"embedding_enabled": true, "query_timeout_ms": 600000}`)
+	c := startComponent(t, client, `{"embedding_enabled": true, "spatial_enabled": true, "temporal_enabled": true, "query_timeout_ms": 600000}`)
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) }) // before the Stop and the fixture's Close
@@ -519,7 +520,7 @@ func TestNoRespondersIsTransient(t *testing.T) {
 func TestQueryTimeoutIsRead(t *testing.T) {
 	const configured = 300 * time.Millisecond
 	client := fixtureClient(t)
-	startComponent(t, client, fmt.Sprintf(`{"embedding_enabled": true, "query_timeout_ms": %d}`, configured.Milliseconds()))
+	startComponent(t, client, fmt.Sprintf(`{"embedding_enabled": true, "spatial_enabled": true, "temporal_enabled": true, "query_timeout_ms": %d}`, configured.Milliseconds()))
 
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) }) // before the Stop and the fixture's Close

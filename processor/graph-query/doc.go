@@ -30,11 +30,11 @@
 // more: total_entities is the whole group as listed, and truncated, entities_scanned and next_cursor say
 // whether the rest is a later page. summary also asks graph-index's predicateList verb unless
 // exclude_predicates is set. semantic, similar, spatial and temporal forward to the embedding, spatial
-// and temporal verbs. The spatial and temporal responders are not in the tree; until they are, those two
-// are refused transient internal, naming the subject. The embedding_enabled key (false when left out) says
-// whether graph-embedding runs: unless it is true, semantic and similar refuse every request invalid with
-// code not_enabled, naming the verb, before anything is sent, and the refusal counts as an input, not an
-// error.
+// and temporal verbs. Each has an enable key, false when left out, that says whether the composition
+// runs the index behind it: embedding_enabled for semantic and similar, spatial_enabled for spatial,
+// temporal_enabled for temporal. Unless its key is true, the verb refuses every request invalid with
+// code not_enabled, naming the verb and the key, before anything is sent, and the refusal counts as an
+// input, not an error. The spatial and temporal responders are not in the tree yet.
 //
 // localSearch searches one group of entities, the entities that share the first 4, 3 or 2 parts of an ID
 // (level 0, 1 or 2). It asks graph-lexical's word search, scoped to the group's ID, passing the query, the

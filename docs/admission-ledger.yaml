@@ -4538,9 +4538,9 @@
     page that cannot be counted is refused transient internal; summary refuses when its predicate index cannot answer,
     exclude_predicates asks without it and reports indexed_revision 0); and semantic, similar, spatial and temporal
     as forwards to graph.embedding.query.search and similar, graph.spatial.query.bounds and graph.temporal.query.range;
-    spatial and temporal are refused transient internal until change 7 brings their responders, and semantic and
-    similar are refused invalid not_enabled, naming the verb and sending nothing, unless the embedding_enabled key
-    (false when left out) is true (#579). localSearch and globalSearch
+    each is refused invalid not_enabled, naming the verb and its key and sending nothing, unless its enable key
+    (false when left out) is true: embedding_enabled for semantic and similar (#579), spatial_enabled and
+    temporal_enabled for spatial and temporal, whose responders are not in the tree yet (#840). localSearch and globalSearch
     (and searchGraph, its own row served by the same handler, its data equal to globalSearch's for the same request)
     find entities by the words of their text. Each makes one request to graph.lexical.query.search (localSearch
     scoped to the group of entity_id at level 0 to 2, globalSearch over every entity), passing query, limit and
@@ -6058,4 +6058,41 @@
     repository's
   proving_tests: n/a (task docs:check lints it)
   owner: rule-core-03-context technical writer
+  disposition: adapt
+
+- source_path: graph/geo/geojson
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    RFC 7946 GeoJSON types for the spatial index's polygon query (processor/graph-index-spatial, #869:
+    UnmarshalGeometry, Polygon.Normalize and Contains, NewPosition, ComputeBBox and the BBox bounds) and for
+    semconnect's sensor gateway and observation messages (Feature, FeatureCollection, UnmarshalFeature,
+    UnmarshalGeometry, Point, Polygon, NewPosition, NewPositionAlt, Position.Lon and Lat, and the MarshalJSON methods)
+  destination: graph/geo/geojson
+  contract: >-
+    the geojson spec: UnmarshalGeometry decodes the seven geometry kinds by their type member and refuses malformed
+    JSON, a missing or unknown type, a missing coordinates member outside GeometryCollection, a position of fewer
+    than two numbers or with a null element, and GeometryCollection objects nested more than eight deep; feature
+    property numbers decode as json.Number and marshal back with their JSON text; geometries and features marshal in
+    RFC 7946 shape, empty collections as [], and values within the decoder's shape and nesting limit round-trip with
+    equivalent JSON content; Polygon.Contains counts the outer boundary in and hole boundaries out; ComputeBBox and
+    Normalize as at the pin. Changed from the pin: the nesting limit, the null refusal, json.Number properties, the
+    [] arrays, and Feature and FeatureCollection no longer implement Geometry
+  dependencies_and_side_effects: encoding/json, fmt, math; no goroutine, no I/O, no package state
+  known_risks: >-
+    not carried: Position.Alt and Has3D, NormalizePosition, BBox.Has3D, Polygon.OuterRing and Holes, Type and
+    Normalize on Feature and FeatureCollection, and ComputeBBox's feature cases (no reader at the pin, in the spatial
+    index or in any consumer); Position.Valid is unexported. Retained limits: rings are not checked for closure or
+    length and Contains treats any ring as closed; containment and bounding boxes are planar, so a polygon crossing
+    the antimeridian must be split by the caller; a collection nested more than eight deep is refused though RFC 7946
+    allows it; member names match in any letter case, as encoding/json matches struct fields ("TYPE" reads as
+    "type")
+  proving_tests: >-
+    graph/geo/geojson position_test.go, geometry_test.go (TestUnmarshalGeometry_RejectsBadInput checks the error
+    names what it refused), feature_test.go, bbox_test.go (TestComputeBBox_NestedCollection), contains_test.go (carried
+    tables), json_test.go (TestUnmarshalGeometry_RefusesDeepNesting, TestMarshal_EmptyCollections),
+    contains_prop_test.go (TestPolygonContainsMatchesRectangle, rapid), decode_test.go
+    (TestUnmarshal_RefusesNullCoordinates, TestFeature_PreservesPropertyNumbers), fuzz_test.go
+    (FuzzUnmarshalGeometry, FuzzUnmarshalFeature, FuzzUnmarshalFeatureCollection, with testdata/fuzz seeds); the
+    change's notes record failing-first output, mutation checks, the generated run and fuzz exploration
+  owner: port-868-geojson developer
   disposition: adapt

@@ -1,11 +1,9 @@
 package graphembedding
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"slices"
 	"sync"
@@ -121,25 +119,13 @@ func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, er
 	return component.PortConfigFrom(inputs, outputs), nil
 }
 
-// resolveConfig parses rawConfig, applies defaults, validates, and resolves the effective
-// ports. It is the one derivation DeclarePorts and the factory share.
+// resolveConfig decodes rawConfig strictly (component.DecodeConfig; empty is the zero Config,
+// which ApplyDefaults resolves to DefaultConfig's values), applies defaults, validates, and
+// resolves the effective ports. It is the one derivation DeclarePorts and the factory share.
 func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, []component.Port, error) {
 	var config Config
-	if len(rawConfig) > 0 {
-		// Strict decoding: a key Config does not define is refused, naming the key, where
-		// encoding/json would drop it. A port definition decodes through its own UnmarshalJSON.
-		decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&config); err != nil {
-			return Config{}, nil, nil, errs.WrapInvalid(err, "graphembedding", "factory", "config unmarshal")
-		}
-		// Data after the object is refused, as json.Unmarshal refuses it.
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return Config{}, nil, nil, errs.WrapInvalid(errors.New("data after the configuration object"),
-				"graphembedding", "factory", "config unmarshal")
-		}
-	} else {
-		config = DefaultConfig()
+	if err := component.DecodeConfig(rawConfig, &config); err != nil {
+		return Config{}, nil, nil, errs.Wrap(err, "graphembedding", "factory", "config unmarshal")
 	}
 	config.ApplyDefaults()
 	if err := config.Validate(); err != nil {
@@ -442,8 +428,10 @@ func (c *Component) start(ctx context.Context) error {
 		}
 	}()
 	// Last, so a request is served only once everything a handler reads is set; a failed
-	// subscription is the last step that can fail, and its rollback drains those made.
-	return c.subscribeQueries(ctx)
+	// subscription is the last step that can fail, and its rollback drains those made, so they
+	// are stored before the error is checked.
+	c.subscriptions, err = follower.ServeQueries(ctx, c.natsClient, c.logger, graph.ResponderGraphEmbedding, c.queryHandlers())
+	return err
 }
 
 // ownedOutputs declares, as kv-write outputs, every catalog bucket graph-embedding alone writes:

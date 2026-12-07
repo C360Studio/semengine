@@ -19,6 +19,8 @@ start.
 - **Any unknown key is refused**, `cache_ttl` included (SemStreams refused that one by name; the rest it dropped
   silently). *Do:* delete the key. The kept keys are `ports`, `workers`, `max_text_len`, `text_suffixes`,
   `startup_attempts`, `startup_interval_ms` and `coalesce_ms`.
+- **A key in another letter case is refused**, naming both spellings (`Workers` for `workers`); SemStreams decoded
+  it into the field. *Do:* write the key in lower case as listed.
 - **`embedder_type` is refused**, whatever its value, naming the key. SemStreams chose the embedder by this key
   (`bm25` in process, or `http`); SemEngine has no embedder of its own. *Do:* delete the key, and see the next item.
 - **`graphembedding.Register` refuses construction**, class invalid, naming `RegisterWithEmbedder` and tier 1.
@@ -40,7 +42,7 @@ start.
   component without a registry. *Do:* register with `RegisterWithEmbedder` and create the component through the
   component manager.
 - **Ports are checked.** An input other than a `kv-watch` of every `ENTITY_STATES` key with no history, or a
-  `store-read`, is refused naming the port, and one such watch is required. Any declared output is refused: the
+  `store-read`, is refused naming the port, and exactly one such watch is required. Any declared output is refused: the
   component declares its `EMBEDDING_INDEX` and `EMBEDDING_DEDUP` writes itself. A `ports` block that is present is
   used as written; SemStreams filled in an empty input list with the entity watch, this does not. *Do:* leave `ports`
   out to take the defaults, or declare the watch yourself.

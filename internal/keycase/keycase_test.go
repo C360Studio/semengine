@@ -37,14 +37,15 @@ type caseValueDecoding struct {
 func (caseValueDecoding) UnmarshalJSON([]byte) error { return nil }
 
 type caseTarget struct {
-	Port    int                  `json:"port"`
-	Self    caseSelfDecoding     `json:"self"`
-	SelfPtr *caseSelfDecoding    `json:"self_ptr"`
-	Value   caseValueDecoding    `json:"value"`
-	Info    caseInfo             `json:"server_info"`
-	Pointer *caseInfo            `json:"pointer"`
-	Entries map[string]caseEntry `json:"entries"`
-	Plain   string               // no tag: the field name is the key
+	Port    int                         `json:"port"`
+	Self    caseSelfDecoding            `json:"self"`
+	SelfPtr *caseSelfDecoding           `json:"self_ptr"`
+	Value   caseValueDecoding           `json:"value"`
+	SelfMap map[string]caseSelfDecoding `json:"self_map"`
+	Info    caseInfo                    `json:"server_info"`
+	Pointer *caseInfo                   `json:"pointer"`
+	Entries map[string]caseEntry        `json:"entries"`
+	Plain   string                      // no tag: the field name is the key
 }
 
 // TestCheckRefusesEachShapeItWalks has one case per shape the walk visits. Each key
@@ -68,6 +69,7 @@ func TestCheckRefusesEachShapeItWalks(t *testing.T) {
 		{"inside a self-decoding struct", `{"self":{"Title":"t"}}`, ""},
 		{"inside a self-decoding struct behind a pointer", `{"self_ptr":{"Title":"t"}}`, ""},
 		{"inside a value-receiver self-decoding struct", `{"value":{"Title":"t"}}`, ""},
+		{"inside a self-decoding map value", `{"self_map":{"a":{"Title":"t"}}}`, ""},
 		{"a self-decoding struct's own key", `{"Self":{"title":"t"}}`, "config key Self must be written self"},
 	}
 	for _, tc := range cases {

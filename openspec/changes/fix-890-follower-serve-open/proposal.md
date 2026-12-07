@@ -1,6 +1,7 @@
 # Proposal: fix-890-follower-serve-open
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:cdeca5f03712
 
 Track: `design` (changes existing requirements of three capabilities, `entity-state-follower`, `graph-index` and
 `graph-embedding`; none is added). Closes #890. Milestone `v0.1.0-alpha.14`.

@@ -77,9 +77,10 @@ func spatialQueries() component.PortDefinition {
 	}
 }
 
-// TestConfigRefusesUnknownKey: the three settings the pin read and that change nothing the index
-// does are refused at construction and at port declaration, each by name, as is any other key the
-// component does not define. The keys it does define build.
+// TestConfigRefusesUnknownKey: worker count, batch size and cell precision, which configurations
+// written for a cell-based spatial index carry and which change nothing this index does, are refused
+// at construction and at port declaration, each by name, as is any other key the component does not
+// define. The keys it does define build.
 func TestConfigRefusesUnknownKey(t *testing.T) {
 	for _, k := range []string{"workers", "batch_size", "geohash_precision"} {
 		requireRefused(t, `{"`+k+`": 4}`, `"`+k+`"`)
@@ -101,8 +102,8 @@ func TestConfigRefusesKeyInAnotherCase(t *testing.T) {
 	requireRefused(t, `{"Startup_Attempts": 2}`, "Startup_Attempts", "startup_attempts")
 }
 
-// TestConfigRefusesOutputs: the index lives in memory, so a configuration listing an output, the
-// pin's kv-write on SPATIAL_INDEX among them, is refused, saying to remove ports.outputs.
+// TestConfigRefusesOutputs: the index lives in memory, so a configuration listing an output, a
+// kv-write on a SPATIAL_INDEX bucket among them, is refused, saying to remove ports.outputs.
 func TestConfigRefusesOutputs(t *testing.T) {
 	raw := portsJSON(t, []component.PortDefinition{follower.InputPort(), spatialQueries()},
 		[]component.PortDefinition{{Name: "spatial_index", Config: component.KVWritePort{Bucket: "SPATIAL_INDEX"}}})

@@ -16,11 +16,17 @@ import (
 // package's types, and that writing is stable (decode then encode again gives
 // the same bytes). An input the decoder refuses must only not panic.
 //
-// encoding/json matches a member name to a struct field without regard to
-// letter case ("go doc encoding/json Unmarshal": "preferring an exact match
-// but also accepting a case-insensitive match"), so the decoders read "TYPE"
-// as "type"; the generic oracle does not. An input naming a GeoJSON member in
-// another letter case is therefore checked for stability only.
+// Two kinds of accepted input are outside the oracle's domain and are
+// checked for stability only, because the typed decoders and the generic one
+// read them differently:
+//   - a member name in another letter case: encoding/json matches a name to a
+//     struct field "preferring an exact match but also accepting a
+//     case-insensitive match" ("go doc encoding/json Unmarshal"), so the
+//     decoders read "TYPE" as "type" and the generic map does not;
+//   - an object repeating a member name: the seeds below show a later
+//     "type":null ignored by the typed decoder, and a repeated "properties"
+//     object merged into the typed map where the generic decoder keeps only
+//     the last.
 
 func geometrySeeds(f *testing.F) {
 	for _, s := range []string{
@@ -44,6 +50,7 @@ func geometrySeeds(f *testing.F) {
 		string(nestedCollection(9)),
 		`{"type":"Feature","geometry":null,"properties":{}}`,
 		`{"type":"Hyperbola","coordinates":[0,0]}`,
+		`{"type":"Point","type":null,"coordinates":[1,2]}`,
 		`{"type":"Point","coordinates":[1e400,0]}`,
 		`{"type":`,
 		`[]`,
@@ -61,7 +68,7 @@ func FuzzUnmarshalGeometry(f *testing.F) {
 			return
 		}
 		out := stableMarshal(t, g, func(b []byte) (any, error) { return UnmarshalGeometry(b) })
-		if foldsMemberName(data) {
+		if outsideOracleDomain(data) {
 			return
 		}
 		if want, got := geometryContent(t, data), geometryContent(t, out); !reflect.DeepEqual(want, got) {
@@ -80,6 +87,8 @@ func FuzzUnmarshalFeature(f *testing.F) {
 		`{"type":"Feature","geometry":null}`,
 		`{"type":"Point","coordinates":[0,0]}`,
 		`{"type":"Feature","geometry":null,"properties":[]}`,
+		`{"type":"Feature","geometry":null,"properties":{"a":1},"properties":{}}`,
+		`{"type":"Feature","properties":{"n":1e400},"geometry":{"tYpe":"Point","coordinates":[1,2]}}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -89,7 +98,7 @@ func FuzzUnmarshalFeature(f *testing.F) {
 			return
 		}
 		out := stableMarshal(t, feat, func(b []byte) (any, error) { return UnmarshalFeature(b) })
-		if foldsMemberName(data) {
+		if outsideOracleDomain(data) {
 			return
 		}
 		checkFeatureContent(t, data, out)
@@ -105,6 +114,7 @@ func FuzzUnmarshalFeatureCollection(f *testing.F) {
 			`"coordinates":[[0,0],[null,1]]},"properties":null}]}`,
 		`{"type":"FeatureCollection","features":[{"type":"Point","coordinates":[0,0]}]}`,
 		`{"type":"Feature","geometry":null,"properties":{}}`,
+		`{"type":"FeatureCollection","features":[{"type":"Feature","geometry":null,"properties":{"a":1},"properties":{}}]}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -114,7 +124,7 @@ func FuzzUnmarshalFeatureCollection(f *testing.F) {
 			return
 		}
 		out := stableMarshal(t, fc, func(b []byte) (any, error) { return UnmarshalFeatureCollection(b) })
-		if foldsMemberName(data) {
+		if outsideOracleDomain(data) {
 			return
 		}
 		in, written := genericMember(t, data, "features"), genericMember(t, out, "features")
@@ -131,26 +141,63 @@ func FuzzUnmarshalFeatureCollection(f *testing.F) {
 	})
 }
 
-// foldsMemberName reports whether any string in data differs from a GeoJSON
-// member name only in letter case. It reads values as well as names, which
-// only widens what is excluded.
-func foldsMemberName(data []byte) bool {
+// outsideOracleDomain reports whether data holds an object that repeats a
+// member name, or a member name that differs from a GeoJSON one only in
+// letter case. It reads numbers as text, so a number no float64 holds does
+// not end the scan early.
+func outsideOracleDomain(data []byte) bool {
 	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	type frame struct {
+		object, wantKey bool
+		keys            map[string]bool
+	}
+	var stack []*frame
+	valueDone := func() {
+		if n := len(stack); n > 0 && stack[n-1].object {
+			stack[n-1].wantKey = true
+		}
+	}
 	for {
 		tok, err := dec.Token()
 		if err != nil {
 			return false
 		}
-		s, ok := tok.(string)
-		if !ok {
-			continue
-		}
-		for _, name := range []string{"type", "coordinates", "geometries", "geometry", "properties", "features", "id"} {
-			if s != name && strings.EqualFold(s, name) {
-				return true
+		switch t := tok.(type) {
+		case json.Delim:
+			switch t {
+			case '{':
+				stack = append(stack, &frame{object: true, wantKey: true, keys: map[string]bool{}})
+			case '[':
+				stack = append(stack, &frame{})
+			default:
+				stack = stack[:len(stack)-1]
+				valueDone()
 			}
+		case string:
+			if n := len(stack); n > 0 && stack[n-1].object && stack[n-1].wantKey {
+				f := stack[n-1]
+				if f.keys[t] || foldsMemberName(t) {
+					return true
+				}
+				f.keys[t] = true
+				f.wantKey = false
+				continue
+			}
+			valueDone()
+		default:
+			valueDone()
 		}
 	}
+}
+
+func foldsMemberName(name string) bool {
+	for _, member := range []string{"type", "coordinates", "geometries", "geometry", "properties", "features", "id"} {
+		if name != member && strings.EqualFold(name, member) {
+			return true
+		}
+	}
+	return false
 }
 
 // stableMarshal marshals v, decodes the result with decode and marshals

@@ -39,9 +39,15 @@ One PR. Gates per code task: `task verify` on a clean tree. Each new test is see
   seeds for every accepted and refused class, the generic decoder as oracle; seed replay and exploration reported
   apart in `notes/review-1.md`.
 
-## 5. Land
+## 5. Review round 2 (record at `7b74aae9`)
 
-- [ ] 5.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
+- [x] 5.0a The fuzz oracle checks content only inside its domain: an object repeating a member name, or a name in
+  another letter case, is checked for stability only, found by a token scan that reads numbers as text; the
+  reviewer's four witnesses are seeds. Evidence in `notes/review-2.md`.
+
+## 6. Land
+
+- [ ] 6.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
   approving record, `reviewed-by:`; it closes #868.
-- [ ] 5.2 Sync `specs/geojson/spec.md` to `openspec/specs/geojson/spec.md`, checked against the code, and archive the
+- [ ] 6.2 Sync `specs/geojson/spec.md` to `openspec/specs/geojson/spec.md`, checked against the code, and archive the
   change as the last content commit. Check: `task spec:check`.

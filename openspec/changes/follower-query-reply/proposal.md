@@ -1,6 +1,7 @@
 # Proposal: follower-query-reply
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:25be63586323
 
 Track: `design` (new exported surface in `graph/follower` and `graph`; changes `entity-state-follower` and
 `graph-transport-boundary`). Closes #891. Milestone `v0.1.0-alpha.14`.

@@ -6,7 +6,7 @@ to build) before the code.
 ## 1. Approval and order
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+  `Judged-by:`.
 - [x] 1.2 A Fable session reads the design before any implementation, as the owner ruled for new exported surface in
   `graph/follower` (#891 comment 7482392508); its findings are written into `design.md` before 1.1's digest. Read at
   `07e2246e` (PR comment 7483097625): sound; producer from `Config.Key`, `Position.DamagedRefusal` dropped, marshal

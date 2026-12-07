@@ -77,6 +77,20 @@ func TestUnknownConfigKeyIsRefused(t *testing.T) {
 	}
 }
 
+// TestConfigRefusesKeyInAnotherCase: a top-level key that matches one of graph-index's only in letter case is refused
+// at construction and at port declaration, naming both spellings, rather than decoded into the field.
+func TestConfigRefusesKeyInAnotherCase(t *testing.T) {
+	raw := `{"Workers": 2}`
+	if _, err := createFromJSON(t, raw); !errs.IsInvalid(err) ||
+		!strings.Contains(err.Error(), "Workers") || !strings.Contains(err.Error(), "workers") {
+		t.Fatalf("CreateGraphIndex(%s) = %v, want an invalid error naming Workers and workers", raw, err)
+	}
+	if _, err := DeclarePorts(json.RawMessage(raw), ""); !errs.IsInvalid(err) ||
+		!strings.Contains(err.Error(), "Workers") || !strings.Contains(err.Error(), "workers") {
+		t.Fatalf("DeclarePorts(%s) = %v, want an invalid error naming Workers and workers", raw, err)
+	}
+}
+
 // TestConfigRefusesDataAfterTheObject: strict decoding keeps json.Unmarshal's refusal of
 // anything after the configuration object.
 func TestConfigRefusesDataAfterTheObject(t *testing.T) {
@@ -131,15 +145,16 @@ func TestConfigWorkersRange(t *testing.T) {
 	}
 }
 
-// TestConfigDefaults: the startup wait defaults to 30 attempts 500 ms apart, coalescing
-// is off, and each set value is kept.
+// TestConfigDefaults: an unset startup wait stays zero, which the follower reads as its
+// default (graph/follower's TestStartupWaitDefaults), coalescing is off, and each set value
+// is kept.
 func TestConfigDefaults(t *testing.T) {
 	c, err := createFromJSON(t, `{}`)
 	if err != nil {
 		t.Fatalf("CreateGraphIndex({}): %v", err)
 	}
-	if c.config.StartupAttempts != 30 || c.config.StartupInterval != 500 || c.config.CoalesceMs != 0 {
-		t.Fatalf("defaults: startup_attempts %d, startup_interval_ms %d, coalesce_ms %d; want 30, 500, 0",
+	if c.config.StartupAttempts != 0 || c.config.StartupInterval != 0 || c.config.CoalesceMs != 0 {
+		t.Fatalf("defaults: startup_attempts %d, startup_interval_ms %d, coalesce_ms %d; want 0, 0, 0",
 			c.config.StartupAttempts, c.config.StartupInterval, c.config.CoalesceMs)
 	}
 
@@ -282,7 +297,7 @@ func TestConfigPresentPortsUsedAsWritten(t *testing.T) {
 	if err == nil {
 		t.Fatalf("CreateGraphIndex(%s) built with inputs %+v, want only the configured ports, refused", raw, c.InputPorts())
 	}
-	if want := "at least one input port required"; !errs.IsInvalid(err) || !strings.Contains(err.Error(), want) {
+	if want := "an input port watching every " + graph.BucketEntityStates; !errs.IsInvalid(err) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("CreateGraphIndex(%s) = %v, want an invalid-configuration error naming %q", raw, err, want)
 	}
 }
@@ -307,10 +322,16 @@ func TestConfigRefusesInputsTheFollowerDoesNotRead(t *testing.T) {
 		"history":        component.KVWatchPort{Bucket: graph.BucketEntityStates, History: true},
 		"a KV read":      component.KVReadPort{Bucket: graph.BucketEntityStates},
 		"a NATS subject": component.NATSPort{Subject: "graph.ingest.events"},
+		// Beside the default watch: the follower reads one feed, so a second watch advertises one nothing reads.
+		"a second full watch": component.KVWatchPort{Bucket: graph.BucketEntityStates},
 	}
+	watch := component.PortDefinition{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}}
 	for name, portConfig := range cases {
 		t.Run(name, func(t *testing.T) {
 			inputs := []component.PortDefinition{{Name: "unread_feed", Config: portConfig}}
+			if name == "a second full watch" {
+				inputs = append([]component.PortDefinition{watch}, inputs...)
+			}
 			raw := defaultConfigWith(t, "ports", map[string]any{"inputs": inputs})
 			if c, err := createFromJSON(t, raw); err == nil {
 				t.Fatalf("CreateGraphIndex(%s) built advertising %+v, though the follower reads only a full watch of %s",

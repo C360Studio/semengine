@@ -7,7 +7,7 @@ description: >-
 
 # How to read the graph
 
-Start from the reader the user names. In this tree the graph is read seven ways, and only these.
+Start from the reader the user names. In this tree the graph is read the ways in the table below, and only these.
 
 ## What exists
 
@@ -16,19 +16,21 @@ Start from the reader the user names. In this tree the graph is read seven ways,
 | graph-gateway's GraphQL route | Remote apps and web front ends, over HTTP: an entity, a prefix page, the entities with a predicate, the entities within reach of one | Exactly the fields the request selected, checked against the schema (`gateway/graph-gateway/schema.graphql`) |
 | `output/websocket` with its default applied-state input | An application kept current as entities change, over a WebSocket on the component's own port (ADR-115); never the message logger's debug SSE watch | A `put` per current entity, `synced`, then `put`, `delete` and `poisoned` frames converging to each key's latest value, not every revision (`output/websocket/README.md`) |
 | `graph.NewExactEntityReader` | One entity by ID, from embedded code | The validated entity and its `ENTITY_STATES` revision (`graph.ExactEntity`) |
-| graph-ingest's `batch` and `prefix` verbs | Several entities by ID, or a page of entities under an ID prefix | `graph.EntityBatchResponse`, `graph.PrefixQueryResponse` |
+| graph-ingest's `batch`, `prefix` and `prefixIDs` verbs | Several entities by ID, a page of entities under an ID prefix, or only the IDs of that page | `graph.EntityBatchResponse`, `graph.PrefixQueryResponse`, `graph.PrefixIDsResponse` |
 | graph-ingest's `appliedSequence` verb | Whether graph-ingest has applied an input you published, before you act on it (a delete, say) | `graph.AppliedSequenceResponse`: `reached`, true only in the stream's current generation |
-| graph-query's verbs | One front door for application code: an entity, a batch, a prefix page, a name, the entities with a predicate, an alias, the links of an entity, the entities within reach of one, counts of a group, a summary of the graph, a keyword search inside one community | The answer of the component behind the verb; every verb but `entity`, `batch`, `prefix` and `hierarchyStats` is a `graph.QueryResponse` |
+| graph-query's verbs | One front door for application code: an entity, a batch, a prefix page, a name, the entities with a predicate, an alias, the links of an entity, the entities within reach of one, counts of a group, a summary of the graph, a keyword search inside one community | The answer of the component behind the verb; every verb but `entity`, `batch`, `prefix`, `prefixIDs` and `hierarchyStats` is a `graph.QueryResponse` |
 | graph-index's eight verbs | Relationships in or out of an entity, an alias, the entities with a predicate or a name | A `graph.QueryResponse`: the result in `data`, the revision it reflects in `indexed_revision`, and `producer` |
+| `graph/follower` | A component that keeps a derived index of every entity (graph-index, graph-lexical, graph-clustering, graph-embedding, the rule processor's entity input) | One watch on `ENTITY_STATES`: the stored entities replayed, then live writes in order, with readiness, a watermark of applied revisions and damaged-entity records kept for it |
+| `pkg/graphview` | Many local subscribers to one bucket's current state, such as the clients of `output/websocket` | One watch decoded once, a snapshot then deltas for each subscriber |
 | Direct bucket access | The bucket's declared owner, and operator diagnostics | Raw entries; no query contract |
 
 Every verb graph-query, graph-ingest and graph-index serve is declared once, in `graph.QueryVerbs()` (`graph/query_verbs.go`),
 with its subject and its responder; the function's doc comment names each verb's request and reply types. Each
 component serves exactly its own verbs. graph-index's are `outgoing`, `incoming`, `alias`, `predicate`,
 `predicateList`, `predicateStats`, `predicateCompound` and `byName`, on `graph.index.query.*`. graph-query's, on
-`graph.query.*`, are `entity`, `batch`, `prefix`, `byName`, `predicate`, `entityByAlias`, `relationships`,
+`graph.query.*`, are `entity`, `batch`, `prefix`, `prefixIDs`, `byName`, `predicate`, `entityByAlias`, `relationships`,
 `pathSearch`, `hierarchyStats`, `summary`, `localSearch`, `globalSearch`, `searchGraph`, `mergedSearch`, `semantic`, `similar`,
-`spatial` and `temporal`; the first five forward to
+`spatial` and `temporal`; the first six forward to
 the verb of the same name behind them, and `semantic`, `similar`, `spatial` and `temporal` forward to the embedding,
 spatial and
 temporal verbs. `spatial` and `temporal` have no responder in the tree yet and are refused transient `internal` until
@@ -62,8 +64,9 @@ serves now), so a verb not in the table has no responder yet.
    includes that write, the `alias` verb included. The `alias` verb also refuses with class invalid and code
    `alias_ambiguous` when two or more entities carry the alias; do not retry it until a holder drops the alias.
 6. **Anything else:** there is no admitted read. Raw KV access and subjects are not a fallback for an application;
-   direct bucket access is for the declared owner (`natsclient.OpenFrameworkBucket` with the descriptor from
-   `graph/kvcatalog`) and for operator diagnostics.
+   direct bucket access is for the declared owner (`kvcatalog.EnsureCatalogBucket`) and for operator diagnostics;
+   other framework code that must read a catalog bucket opens it with `kvcatalog.OpenCatalogReader`, which has no
+   write methods.
 
 ## The path and count verbs
 
@@ -104,8 +107,8 @@ serves now), so a verb not in the table has no responder yet.
     `ranking`, `classification`. Each hint says whether it was `honoured`; only `entity` and `path` ever are, and then
     `data.entity` or `data.path` holds the answer. A hint never refuses the search. A keyword classifier reads ordinary
     words as hints ("max retries" is an aggregation), so check `honoured` before trusting that a hint was applied.
-  - One damaged hit refuses a search until it is fixed (issue #656): the `batch` read refuses every entity when one is
-    damaged.
+  - A hit whose stored value cannot be read is left out, named in the reply's `damaged` list and not counted in
+    `missing`; the search answers the rest. The `batch` read behind it names the damaged entity and returns the others.
   - A refusal from graph-lexical (`index_not_ready` while it rebuilds, `revision_not_reached`) or from `batch` reaches
     the caller as it arrived; no word index running is a transient `internal`.
   - To read a known entity, prefer `entity` or `entityByAlias`; search is for words you cannot route yourself.

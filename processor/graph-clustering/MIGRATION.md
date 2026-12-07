@@ -37,8 +37,8 @@ the configuration before the first start.
   default (30 tries, 500 ms apart).
 - **Ports are checked.** The one input must be a `kv-watch` of every `ENTITY_STATES` key with no history; a second
   input, a kv-read, a filtered or history watch, or no input is refused naming the port. The pin's default also read
-  `OUTGOING_INDEX` and `INCOMING_INDEX`; they are no longer read. Any declared output is refused: the component writes
-  `COMMUNITY_INDEX` itself. *Do:* leave `ports` out to take the default, or declare the one watch yourself. semboids
+  `OUTGOING_INDEX` and `INCOMING_INDEX`; they are no longer read. Any declared output is refused: the component declares
+  its `COMMUNITY_INDEX` write itself. *Do:* leave `ports` out to take the default, or declare the one watch yourself. semboids
   declares input and output ports, so its output ports must go.
 
 ## Changes that do not stop boot (silent)

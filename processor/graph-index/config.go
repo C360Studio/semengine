@@ -3,11 +3,9 @@ package graphindex
 import (
 	"fmt"
 	"reflect"
-	"strings"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
-	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -36,8 +34,11 @@ func (c *Config) Validate() error {
 	if len(c.Ports.Inputs) == 0 {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "at least one input port required")
 	}
-	if len(c.Ports.Outputs) == 0 {
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "at least one output port required")
+	// graph-index declares every bucket it writes itself (ownedOutputs), whatever the
+	// configuration says, so a configuration lists no outputs.
+	if len(c.Ports.Outputs) > 0 {
+		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
+			"graph-index declares the buckets it writes itself; remove ports.outputs")
 	}
 
 	// graph-index reads one fixed source: the follower watches every key of ENTITY_STATES,
@@ -53,49 +54,6 @@ func (c *Config) Validate() error {
 			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
 				fmt.Sprintf("input port %q must be a kv-watch of every %s key with no history, the one source graph-index reads",
 					input.Name, graph.BucketEntityStates))
-		}
-	}
-
-	// The four graph-index-owned buckets are all required and the only outputs permitted.
-	// An output outside the set is refused whether it is off the catalog (a typo that
-	// would otherwise become a stray bucket) or a catalog bucket another component owns
-	// (which would route graph-index through the owner seam for a bucket it does not own).
-	requiredBuckets := map[string]bool{
-		graph.BucketOutgoingIndex:  false,
-		graph.BucketIncomingIndex:  false,
-		graph.BucketAliasIndex:     false,
-		graph.BucketPredicateIndex: false,
-	}
-	for _, definition := range c.Ports.Outputs {
-		output, err := definition.Resolve(component.DirectionOutput)
-		if err != nil {
-			return errs.WrapInvalid(err, "Config", "Validate", "resolve output port")
-		}
-		facts, err := output.Facts()
-		if err != nil {
-			return errs.WrapInvalid(err, "Config", "Validate", "project output port facts")
-		}
-		if facts.Kind() != component.PortKindKVWrite {
-			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-				fmt.Sprintf("output port %q kind %q is not a KV writer", output.Name, facts.Kind()))
-		}
-		bucket := strings.TrimPrefix(facts.ResourceID(), "kv:")
-		if _, required := requiredBuckets[bucket]; !required {
-			if owner := kvcatalog.OwnerOf(bucket); owner != "" {
-				return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-					fmt.Sprintf("output port %q subject %q is a framework bucket owned by %s, not graph-index",
-						output.Name, bucket, owner))
-			}
-			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-				fmt.Sprintf("output port %q subject %q does not resolve to a graph-index-owned framework KV catalog bucket",
-					output.Name, bucket))
-		}
-		requiredBuckets[bucket] = true
-	}
-	for bucket, found := range requiredBuckets {
-		if !found {
-			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-				fmt.Sprintf("required output bucket missing: %s", bucket))
 		}
 	}
 
@@ -133,12 +91,6 @@ func DefaultConfig() Config {
 		Ports: &component.PortConfig{
 			Inputs: []component.PortDefinition{
 				{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
-			},
-			Outputs: []component.PortDefinition{
-				{Name: "outgoing_index", Config: component.KVWritePort{Bucket: graph.BucketOutgoingIndex}},
-				{Name: "incoming_index", Config: component.KVWritePort{Bucket: graph.BucketIncomingIndex}},
-				{Name: "alias_index", Config: component.KVWritePort{Bucket: graph.BucketAliasIndex}},
-				{Name: "predicate_index", Config: component.KVWritePort{Bucket: graph.BucketPredicateIndex}},
 			},
 		},
 		Workers: 1,

@@ -136,8 +136,9 @@ func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, []compo
 		}
 		inputs = append(inputs, port)
 	}
-	outputs := make([]component.Port, 0, len(config.Ports.Outputs))
-	for _, definition := range config.Ports.Outputs {
+	owned := ownedOutputs()
+	outputs := make([]component.Port, 0, len(owned))
+	for _, definition := range owned {
 		port, err := definition.Resolve(component.DirectionOutput)
 		if err != nil {
 			return Config{}, nil, nil, errs.WrapInvalid(err, "CreateGraphIndex", "factory", "resolve output port")

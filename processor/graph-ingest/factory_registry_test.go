@@ -65,7 +65,8 @@ func TestFactoryRejectsNilPayloadRegistry(t *testing.T) {
 
 // TestInProcessCreateRejectsUnregisteredType: Component.CreateEntity (the
 // hierarchy container lane) is gated by the same helper — the classified
-// error is returned to the caller, nothing is written, nothing is metered.
+// error, naming the registration call that fixes it, is returned to the
+// caller, nothing is written, nothing is metered.
 func TestInProcessCreateRejectsUnregisteredType(t *testing.T) {
 	c := newRegistryMockKVComponent(t, payloadfixture.NewForTest(t))
 	// The component's own collector.
@@ -85,6 +86,9 @@ func TestInProcessCreateRejectsUnregisteredType(t *testing.T) {
 	assert.Equal(t, graph.ErrorCodeMessageTypeUnregistered, ce.Code)
 	assert.Equal(t, "test.unknown.v1", ce.Detail["message_type"])
 	assert.True(t, errs.IsInvalid(err))
+	// The refusal names the fix, so a caller who forgot a registration learns which call to make.
+	assert.Contains(t, err.Error(), "call RegisterPayloads of the package that declares it")
+	assert.Contains(t, err.Error(), "lifecycle.RegisterPayloads")
 
 	_, getErr := c.entityBucket.Get(context.Background(), id)
 	require.Error(t, getErr, "nothing may be written for the rejected in-process birth")

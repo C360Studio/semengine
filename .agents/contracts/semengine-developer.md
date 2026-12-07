@@ -135,6 +135,19 @@ If question 1 finds no owner and what you are adding is meant for reuse across p
 pattern. List in the handoff every other package or seam that should adopt it, each at `file:line`. Listing is the
 whole obligation; migrating them is not part of this slice (architect contract, the adoption sweep).
 
+Question 1 most often finds one of these shared helpers. Use it; never write a copy of its job:
+
+| Job | Helper |
+| --- | --- |
+| Retry a transient failure with exponential backoff | `pkg/retry` (`Do`, `DoWithResult`) |
+| Stop a KV watch and wait until its delivery has closed | `internal/kvwatch` |
+| Fold a KV watch's writes per key into one piece of work per window, keeping each key's greatest revision | `internal/revcoalesce` |
+| Process work in parallel while keeping per-key order | `internal/dispatch` (`KeyedPool`) |
+| Compare-and-set a KV entry when the update needs the revision it read | `natsclient.KVStore.UpdateWithRetryRead` |
+| Follow `ENTITY_STATES` (replay, then live writes) for a derived index | `graph/follower` |
+| Make a classified NATS request | `natsclient` `RequestClassified`, `RequestWithRetryClassified` |
+| Register a metric collector | `metric.RegisterOrGet` |
+
 ## Semantic identity and graph contracts
 
 Carried with `graph`, `pkg/types`, `vocabulary` and graph-ingest from SemStreams' developer contract at the pin
@@ -297,7 +310,13 @@ rest govern graph state, not yet ported.
 Carried with `message`, `payloadregistry` and graph-ingest from SemStreams' developer contract at the pin
 (§ Payload registry). The steps are in [new-payload](../skills/new-payload/SKILL.md).
 
-- Every polymorphic payload is published inside a `message.BaseMessage`.
+- Pick a type's shape by who reads it ([new-payload](../skills/new-payload/SKILL.md), "Which shape a type takes"). An
+  input that reads without knowing the type (graph-ingest's stream lane, the object store's input, the rule message
+  input) takes a `message.BaseMessage` with a registered payload. A subject whose type the subject fixes (a query
+  verb, a mutation operation, a notification) takes an exported struct declared beside the subject. A KV record is
+  its bucket owner's struct. Registration is a separate question: an entity's message type is registered whatever
+  its wire shape, since graph-ingest refuses a create whose type is unregistered (new-payload, "When a type is
+  registered").
 - A new payload type has a factory, a `MarshalJSON` and `UnmarshalJSON` that marshal only its own fields through a
   type alias, and a `RegisterPayloads(*payloadregistry.Registry) error` in its own package. An import never registers
   a payload, and no package of this module calls two packages' registrations (`TestNoAggregatorPackage`): the
@@ -318,8 +337,14 @@ to register every OpenAPI `SchemaRef` type is the first bullet below.
   registers its spec by hand. `TestOpenAPIDocumentResolvesEverySchemaRef` checks the services `RegisterAll`
   registers; a service registered anywhere else is review only.
 
-- Only graph-ingest writes domain entities to `ENTITY_STATES`. Other code emits a `graph.Graphable` payload or uses a
-  bucket it owns, declared in `graph/kvcatalog` when the framework guarantees its ownership or retention.
+- Only graph-ingest writes domain entities to `ENTITY_STATES`. Other code emits a `graph.Graphable` payload, writes
+  through the mutation protocol, or uses a bucket it owns, declared in `graph/kvcatalog` when the framework
+  guarantees its ownership or retention; a component declares each catalog bucket it alone writes as a `kv-write`
+  output from `DeclarePorts` ([`component/README.md`](../../component/README.md), "Ports"). Framework code that
+  writes under a reserved source (`pkg/lifecycle`, the rule processor, the projection client) uses the mutation
+  protocol, because the stream lane refuses those sources;
+  code outside the repository calls it through `pkg/projection.MutationClient`
+  ([entity-or-bucket](../skills/entity-or-bucket/SKILL.md), "How to write an entity").
 - A single-valued fact, such as a lifecycle phase, replaces the old triple; it never appends a competing value
   (`graph-entity-writes` spec, "One rule per write mode").
 - State travels as an argument, a field or a stored entry, never as a `context` value (`context.WithValue`,
@@ -327,6 +352,9 @@ to register every OpenAPI `SchemaRef` type is the first bullet below.
   (`ContextWithTrace`, `TraceContextFromContext`): between the handler wrapper that sets it and the outgoing call
   that reads it runs a consumer's handler code, which SemEngine cannot give an extra argument (#605). Nothing else
   rides with it.
+- A new component starts from one of the reference components in
+  [`component/README.md`](../../component/README.md), "New component", never from graph-ingest, the least typical
+  component in the tree.
 - A component package exports `Register(*component.Registry) error`. A consumer creates components, seals the
   composition and reads admitted components through the component manager (`service.ComponentManager`, change 3),
   never by calling `Registry.CreateComponent`, `SealComposition` or `Snapshots` itself (their doc comments; ruling

@@ -1,27 +1,20 @@
 # Message Package
 
-Polymorphic message handling for SemEngine data flows with behavior-based processing and type-safe payload management.
-
-## Overview
-
-The message package provides the foundation for type-safe, extensible message processing in SemEngine. Messages flow
-through components as polymorphic envelopes (BaseMessage) containing typed payloads that can be type-asserted to
-behavioral interfaces for specialized processing.
-
-Key design principles:
-
-- **Polymorphic by default**: A `Decoder` deserializes messages to the concrete payload types its registry holds
-- **Behavior-based processing**: Type-assert to capabilities (RuleReadable, Storable, etc.) not concrete types
-- **Registry-driven**: A payload registry, created by the application and passed to `message.NewDecoder`, adds
-  payload types without changing this package
-- **Type-safe**: Compile-time type checking with runtime polymorphism
-- **Immutable**: Messages are read-only after creation (safe for concurrent access)
-
-## Installation
+The message codec: `BaseMessage`, the envelope that carries a typed payload with its type name, and `Decoder`,
+which rebuilds the payload from the wire through a payload registry.
 
 ```go
 import "github.com/c360studio/semengine/message"
 ```
+
+## When a type travels in a BaseMessage
+
+Only an input that reads without knowing which type will arrive takes a `BaseMessage`: graph-ingest's stream lane,
+the object store's input, the rule message input. A subject whose type the subject fixes, such as a query verb or a
+mutation operation, carries an exported struct declared beside the subject as plain JSON, and a KV record is its
+bucket owner's struct. Registration is a separate question: an entity's message type is registered even when no
+message carries it, because graph-ingest refuses to create an entity whose type its registry does not hold. The
+`new-payload` skill (`.agents/skills/new-payload/SKILL.md`) has both rules and the steps for adding a payload type.
 
 ## Core Concepts
 
@@ -51,14 +44,12 @@ Every SemEngine message consists of:
 
 Payloads are identified by "domain.category.version" strings:
 
-- `core.json.v1` - Generic JSON (built-in type, registered by `RegisterPayloads`)
-- `robotics.mavlink.v1` - MAVLink messages (domain-specific)
-- `iot.sensor.v2` - IoT sensor data (domain-specific)
+- `core.json.v1` - Generic JSON, the one type this package registers (`RegisterPayloads`)
+- every other type is registered by the package that declares it, such as `storage/objectstore` or `pkg/lifecycle`,
+  or by a consumer for its own domain
 
 In Go, a payload's `Schema()` returns `message.Type`, an alias of `types.Type` from `pkg/types`, so payload code does
 not import that package. Entity identifiers are `types.EntityID`; `message.ParseEntityID` returns one.
-
-Components declare accepted types in their configuration, and the flow engine validates compatibility before deployment.
 
 ### Behavioral Interfaces
 
@@ -151,43 +142,11 @@ if readable, ok := msg.Payload().(message.RuleReadable); ok {
 }
 ```
 
-## Architecture
-
-### Message Flow
-
-```text
-┌─────────────┐     ┌────────────────┐     ┌─────────────┐     ┌─────────────┐
-│   Input     │────▶│   Processor    │────▶│  Processor  │────▶│   Output    │
-│ (UDP/File)  │     │  (Filter/Map)  │     │(Transform)  │     │(File/WS)    │
-└─────────────┘     └────────────────┘     └─────────────┘     └─────────────┘
-      │                     │                      │                    │
-      ▼                     ▼                      ▼                    ▼
- BaseMessage          BaseMessage            BaseMessage          BaseMessage
-  (Payload)            (Payload)              (Payload)            (Payload)
-```
-
-Each component:
-
-1. Receives `BaseMessage` from NATS
-2. Type-checks the payload type
-3. Type-asserts to required behavioral interfaces
-4. Processes the payload
-5. Creates new `BaseMessage` with transformed payload
-6. Publishes to next component
-
-### Payload Registry
+## Payload Registry
 
 There is no global registry. The application creates a `payloadregistry.Registry` (`payloadregistry.New()`),
 registers its payload types on it, and builds a `message.Decoder` from it. The registry maps type identifiers to
 factory functions:
-
-```go
-Registry: {
-  "core.json.v1" → func() any { return &GenericJSONPayload{} }
-  "robotics.position.v1" → func() any { return &PositionPayload{} }
-  "iot.sensor.v2" → func() any { return &SensorPayload{} }
-}
-```
 
 When `Decoder.Decode` reads a message whose type is `core.json.v1`, it:
 
@@ -198,98 +157,7 @@ When `Decoder.Decode` reads a message whose type is `core.json.v1`, it:
 
 This enables polymorphic deserialization without reflection or code generation.
 
-### Integration Points
-
-**NATS**: Messages serialize to JSON for NATS pub/sub:
-
-- Subjects: `sensors.temperature`, `robots.position`, etc.
-- Payload: Complete `BaseMessage` JSON
-
-**Component Registry**: Components declare type compatibility:
-
-- `input_types`: ["core.json.v1", "iot.sensor.v2"]
-- `output_types`: ["core.json.v1"]
-
-**Flow Engine**: Validates type compatibility in flow graphs before deployment
-
-**Metrics**: Message counts tracked by type (via `Schema().String()`)
-
-## Usage Patterns
-
-### Creating Custom Payload Types
-
-```go
-package myapp
-
-import (
-    "time"
-    "github.com/c360studio/semengine/component"
-    "github.com/c360studio/semengine/message"
-)
-
-// Define your payload
-type RobotPositionPayload struct {
-    RobotID   string    `json:"robot_id"`
-    Latitude  float64   `json:"latitude"`
-    Longitude float64   `json:"longitude"`
-    Timestamp time.Time `json:"timestamp"`
-}
-
-// Implement Payload interface
-// PayloadType() is not part of the Payload interface
-// Use Schema().String() to get the type identifier
-// Schema() method is implemented above
-
-func (p *RobotPositionPayload) Validate() error {
-    // Structural validation: required fields
-    if p.RobotID == "" {
-        return errors.WrapInvalid(errors.ErrInvalidData, "RobotPositionPayload", "Validate", "robot_id is required")
-    }
-
-    // Semantic validation: value ranges
-    if p.Latitude < -90 || p.Latitude > 90 {
-        return errors.WrapInvalid(errors.ErrInvalidData, "RobotPositionPayload", "Validate",
-            fmt.Sprintf("latitude must be between -90 and 90, got: %.6f", p.Latitude))
-    }
-    if p.Longitude < -180 || p.Longitude > 180 {
-        return errors.WrapInvalid(errors.ErrInvalidData, "RobotPositionPayload", "Validate",
-            fmt.Sprintf("longitude must be between -180 and 180, got: %.6f", p.Longitude))
-    }
-    return nil
-}
-
-// Implement behavioral interfaces
-func (p *RobotPositionPayload) EntityID() string {
-    return p.RobotID
-}
-
-func (p *RobotPositionPayload) EntityType() string {
-    return "robot"
-}
-
-// RegisterPayloads registers the type with the application's registry, the
-// pattern message.RegisterPayloads follows; the application calls it at startup
-// on the registry it passes to message.NewDecoder.
-func RegisterPayloads(reg *payloadregistry.Registry) error {
-    return reg.Register(&payloadregistry.Registration{
-        Domain:      "robotics",
-        Category:    "position",
-        Version:     "v1",
-        Description: "Robot geographic position with timestamp",
-        Factory: func() any {
-            return &RobotPositionPayload{}
-        },
-        Example: RobotPositionPayload{
-            RobotID:   "robot-001",
-            Latitude:  40.7128,
-            Longitude: -74.0060,
-            Timestamp: time.Now(),
-        },
-    })
-}
-```
-
-### GenericJSON as the Fallback
+## GenericJSON as the Fallback
 
 `GenericJSONPayload` (`core.json.v1`) is the fallback for JSON whose shape is not known when the code is written:
 outside input, or a transform the user configures. Code that builds a shape it knows registers a payload type
@@ -375,9 +243,7 @@ func TestMessageRoundTrip(t *testing.T) {
 }
 ```
 
-## Implementation Notes
-
-### Thread Safety
+## Thread Safety
 
 **Messages are immutable after creation**:
 
@@ -391,149 +257,6 @@ func TestMessageRoundTrip(t *testing.T) {
 - `payloadregistry.Registry` uses internal synchronization
 - Safe to register types concurrently (at startup, before decoding)
 - Safe to create payloads, and to share one `Decoder`, across goroutines
-
-### Performance
-
-**Polymorphic deserialization overhead**:
-
-- Registry lookup: O(1) map access (~10ns)
-- Type assertion: Zero-cost Go interface check
-- JSON unmarshaling: Standard library performance
-
-**For high-throughput scenarios** (>10K msg/sec):
-
-- Use typed payloads (avoid `map[string]any`)
-- Pool `BaseMessage` instances if needed
-- Consider binary serialization (protobuf, msgpack)
-
-**Benchmarks** (typical hardware):
-
-```shell
-BenchmarkBaseMessage_Marshal       1000000   1200 ns/op
-BenchmarkBaseMessage_Unmarshal     800000    1500 ns/op
-BenchmarkTypedPayload_Marshal      2000000    600 ns/op
-BenchmarkTypedPayload_Unmarshal    1500000    900 ns/op
-```
-
-### Error Handling
-
-Uses the `pkg/errs` error classification:
-
-```go
-import "github.com/c360studio/semengine/pkg/errs"
-
-// Invalid input (malformed JSON, unknown type)
-errors.WrapInvalid(err, "BaseMessage", "UnmarshalJSON", "validate type format")
-
-// Programming errors (factory returns wrong type)
-errors.WrapFatal(err, "BaseMessage", "UnmarshalJSON", "factory contract violation")
-
-// General errors (JSON marshaling)
-errors.Wrap(err, "BaseMessage", "MarshalJSON", "marshal payload")
-```
-
-Error classification enables retry logic and proper error handling in components.
-
-### Security Considerations
-
-**Input Validation**:
-
-- Payload types validated against "domain.category.version" format
-- Unknown types rejected (must be registered)
-- Factory contract enforced (must return Payload instance)
-- Payload-specific validation via `Validate()` method
-
-**GenericJSON Limitations**:
-
-- No built-in size limits (enforce at transport layer)
-- No depth limits (enforce at transport layer)
-- No schema validation (use typed payloads for strict schemas)
-
-**Best Practices**:
-
-- Validate payloads in components before processing
-- Enforce message size limits at NATS/transport level
-- Use typed payloads for production systems
-- Implement `Validate()` thoroughly for custom payloads
-
-## Common Patterns
-
-### Enrichment Pattern
-
-```go
-// Add metadata to existing message
-func enrichMessage(msg *message.BaseMessage) (*message.BaseMessage, error) {
-    // Extract original data
-    original, ok := msg.Payload().(*message.GenericJSONPayload)
-    if !ok {
-        return nil, fmt.Errorf("enrich: payload is %T, want core.json.v1", msg.Payload())
-    }
-
-    // Create enriched payload
-    enriched := message.NewGenericJSON(map[string]any{
-        "original": original.Data,
-        "enriched_at": time.Now().UTC().Format(time.RFC3339Nano), // time.Time is not JSON-shaped
-        "enrichment_version": "v1",
-    })
-
-    return message.NewBaseMessage(enriched.Schema(), enriched, msg.Meta().Source()), nil
-}
-```
-
-### Filtering Pattern
-
-```go
-// Filter messages based on behavioral capabilities
-func filterStorableOnly(msgs []*message.BaseMessage) []*message.BaseMessage {
-    var result []*message.BaseMessage
-    for _, msg := range msgs {
-        if _, ok := msg.Payload().(message.Storable); ok {
-            result = append(result, msg)
-        }
-    }
-    return result
-}
-```
-
-## Migration from Legacy Systems
-
-If migrating from string-based message types:
-
-```go
-// Old: Type in payload
-type OldMessage struct {
-    Type    string
-    Payload json.RawMessage
-}
-
-// New: Use BaseMessage
-// decoder is built from a registry holding the new payload types
-func migrateOldMessage(decoder *message.Decoder, old *OldMessage) (*message.BaseMessage, error) {
-    // Map old types to new type identifiers
-    typeMap := map[string]message.Type{
-        "temperature": {Domain: "iot", Category: "sensor", Version: "v1"},
-        "position":    {Domain: "robotics", Category: "position", Version: "v1"},
-    }
-
-    newType, ok := typeMap[old.Type]
-    if !ok {
-        // Fall back to GenericJSON
-        var data map[string]any
-        if err := json.Unmarshal(old.Payload, &data); err != nil {
-            return nil, err
-        }
-        payload := message.NewGenericJSON(data)
-        return message.NewBaseMessage(payload.Schema(), payload, "migration"), nil
-    }
-
-    // Reconstruct as BaseMessage: the wire's type is an object, not a dotted string
-    envelope, err := json.Marshal(map[string]any{"type": newType, "payload": old.Payload})
-    if err != nil {
-        return nil, err
-    }
-    return decoder.Decode(envelope)
-}
-```
 
 ## Troubleshooting
 
@@ -599,30 +322,6 @@ type MyPayload struct {
 
 ## Examples
 
-See `*_test.go` files for comprehensive examples:
-
-- `base_message_test.go` - Round-trip serialization, behavioral interfaces
+- `base_message_test.go` - round-trip serialization, behavioral interfaces
 - `generic_json_test.go` - GenericJSON usage, nested structures
-- `behaviors.go` - Behavioral interface definitions with documentation
-
-## References
-
-- [NATS Client](../natsclient/) - Message transport layer
-
-## Contributing
-
-When adding new behavioral interfaces:
-
-1. Keep interfaces small (1-3 methods)
-2. Document use cases clearly
-3. Provide example implementations
-4. Add tests demonstrating usage
-5. Update this README with the new interface
-
-When adding new payload types:
-
-1. Implement `Payload` interface
-2. Implement relevant behavioral interfaces
-3. Add a `RegisterPayloads(reg *payloadregistry.Registry) error` function that registers it
-4. Add comprehensive tests
-5. Document type identifier format
+- `behaviors.go` - behavioral interface definitions with documentation

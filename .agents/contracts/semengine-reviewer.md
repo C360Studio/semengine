@@ -311,7 +311,11 @@ cutover, not yet ported).
 Carried with `message`, `payloadregistry` and graph-ingest from SemStreams' reviewer contract at the pin
 (§ Payload registry).
 
-- Every polymorphic publish wraps `message.BaseMessage`, even when the one known consumer reads it raw.
+- A type's shape follows who reads it ([new-payload](../skills/new-payload/SKILL.md), "Which shape a type takes"):
+  an input that reads without knowing the type takes a `message.BaseMessage` with a registered payload, even when
+  the one known consumer reads it raw; a subject whose type the subject fixes takes an exported struct declared
+  beside the subject; a KV record is its bucket owner's struct. An entity's message type is registered whatever its
+  wire shape: graph-ingest refuses a create whose type is unregistered.
 - A new payload has a factory, alias-based `MarshalJSON` and `UnmarshalJSON` over its own fields, and a
   `RegisterPayloads` in its own package that the consumer's composition root calls. An import is not registration
   evidence; trace the call ([new-payload](../skills/new-payload/SKILL.md)). A package of this module that calls two
@@ -323,8 +327,10 @@ Carried with `message`, `payloadregistry` and graph-ingest from SemStreams' revi
 Carried with graph-ingest and the rule processor from SemStreams' reviewer contract at the pin (§ Graph and state
 ownership).
 
-- Only graph-ingest writes domain entities to `ENTITY_STATES`. Operational state belongs in a bucket its owner
-  declares (`graph/kvcatalog` for a bucket whose ownership or retention the framework guarantees).
+- Only graph-ingest writes domain entities to `ENTITY_STATES`. Other code reaches it through a `graph.Graphable`
+  payload or the mutation protocol; framework code writing under a reserved source must use the mutation protocol,
+  which the stream lane leaves as its only route. Operational state belongs in a bucket its owner declares
+  (`graph/kvcatalog` for a bucket whose ownership or retention the framework guarantees).
 - A lifecycle phase or other single-valued predicate replaces the old triple. An append is a finding: a reader may
   pick the first value or the last.
 - A rule's `$entity.triple.*` and other reference substitutions are checked against the production stamper. An

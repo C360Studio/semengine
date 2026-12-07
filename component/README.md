@@ -41,84 +41,36 @@ Explicit registration keeps package imports free of side effects: a test builds 
 it needs, and the host decides what is registered and in which order. The cost is that a new component package must
 be added to the host's list of `Register` calls.
 
-## Implementing a component
+## New component
 
-```go
-package mycomponent
+Start a new component from the one of these three that matches its shape, not from graph-ingest, which is the least
+typical component in the tree:
 
-import (
-    "encoding/json"
+| Reference | Shape | Read it for |
+| --- | --- | --- |
+| `processor/graph-lexical` | A follower with query verbs: keeps a derived index of every entity through `graph/follower` and answers its own verbs | Following `ENTITY_STATES`, readiness, serving a verb from `graph.QueryVerbs()` |
+| `processor/graph-clustering` | A follower that writes its own catalog bucket | Owning a `graph/kvcatalog` bucket beside a follower, declared as a `kv-write` output in code (`ownedOutputs`) |
+| `processor/graph-query` | A responder that keeps no store of its own and forwards to the components behind it | Classified request and reply, refusals passed on as they arrived |
 
-    "github.com/c360studio/semengine/component"
-)
+Every component in the tree has the same parts. Check each one off:
 
-// Config is this component's configuration; its factory decodes it.
-type Config struct {
-    Subject string `json:"subject"`
-}
-
-var schema = component.ConfigSchema{
-    Properties: map[string]component.PropertySchema{
-        "subject": {Type: "string", Description: "NATS subject the input publishes on"},
-    },
-    Required: []string{"subject"},
-}
-
-// outputPorts derives the ports from the configuration. The port declarer and
-// the component both call it, so the declared and the reported ports agree.
-func outputPorts(cfg Config) []component.Port {
-    return []component.Port{{
-        Name:      "output",
-        Direction: component.DirectionOutput,
-        Required:  true,
-        Config:    component.NATSPort{Subject: cfg.Subject},
-    }}
-}
-
-// declarePorts is the port declarer: no dependencies, no I/O.
-func declarePorts(raw json.RawMessage, _ string) (component.PortConfig, error) {
-    var cfg Config
-    if err := component.SafeUnmarshal(raw, &cfg); err != nil {
-        return component.PortConfig{}, err
-    }
-    return component.PortConfigFrom(nil, outputPorts(cfg)), nil
-}
-
-type Input struct {
-    cfg  Config
-    deps component.Dependencies
-}
-
-func (c *Input) InputPorts() []component.Port    { return nil }
-func (c *Input) OutputPorts() []component.Port   { return outputPorts(c.cfg) }
-func (c *Input) Health() component.HealthStatus  { return component.HealthStatus{Healthy: true} }
-func (c *Input) DataFlow() component.FlowMetrics { return component.FlowMetrics{} }
-
-// create is the factory.
-func create(raw json.RawMessage, deps component.Dependencies) (component.Discoverable, error) {
-    var cfg Config
-    if err := component.SafeUnmarshal(raw, &cfg); err != nil {
-        return nil, err
-    }
-    return &Input{cfg: cfg, deps: deps}, nil
-}
-
-// Register adds this package's factory to a registry. The host calls it.
-// The registration is the one home of the schema, description and version.
-func Register(registry *component.Registry) error {
-    return registry.Register(component.Registration{
-        Name:        "my-input",
-        Factory:     create,
-        Ports:       declarePorts,
-        Schema:      schema,
-        Type:        "input",
-        Protocol:    "nats",
-        Domain:      "example",
-        Description: "Example input",
-        Version:     "1.0.0",
-    })
-}
-```
+- [ ] A `Config` struct, and its schema generated from it: `component.GenerateConfigSchema(reflect.TypeOf(Config{}))`.
+      The default configuration carries a `ports` block (`*component.PortConfig`); ports never come from a scalar
+      field.
+- [ ] A factory that decodes the configuration with unknown fields refused, naming the key, and does no I/O.
+- [ ] An exported `DeclarePorts`, given as the registration's `Ports`, that derives the ports from the same raw
+      configuration; the ports the component reports equal the ones it declares.
+- [ ] Every catalog bucket the component alone writes declared as a `KVWritePort` output from `DeclarePorts` and
+      `OutputPorts`, whatever the configuration says, and a configuration listing `ports.outputs` refused; never
+      `GRAPH_STATUS` or `RULE_STATE` ("Ports" below).
+- [ ] A `component.Lifecycle` field, through which the component answers `Initialize`, `Start`, `Stop`, `Health` and
+      `DataFlow` ("Lifecycle: the part every component shares" below).
+- [ ] An exported `Register(*component.Registry) error`, and a `RegisterPayloads` in the package of any payload type it
+      adds; no `init` registers anything.
+- [ ] Reads of the graph by an admitted route (the `query-pattern` skill), entity writes through graph-ingest (the
+      `entity-or-bucket` skill, "How to write an entity").
+- [ ] Tests: the unknown-key refusal through the production JSON path, and the shared lifecycle floor
+      (`internal/harness/lifecycletest`).
 
 A component that does work also implements `LifecycleComponent`: `Initialize() error`, `Start(ctx) error` and
 `Stop(ctx) error` beside `Discoverable`. `Start` and `Stop` refuse a nil context, and `Stop` joins the work `Start`
@@ -249,6 +201,13 @@ component.NetworkPort{Protocol: "udp", Host: "0.0.0.0", Port: 14550}
 
 The other port types are `NATSRequestPort` (request and reply), `KVReadPort`, `HTTPClientPort`, `FilePort`,
 `TimerPort`, `StoreReadPort` and `StoreProvidePort`, each in a `port_*.go` file.
+
+A component that writes a bucket of the framework KV catalog (`graph/kvcatalog`) declares each bucket it alone writes
+as a `KVWritePort` output in code, from its port declarer and its `OutputPorts`, whatever its configuration says, and
+refuses a configuration that lists `ports.outputs`. The composition check refuses a bucket that two components declare
+they write, two instances of one component included, so a declaration is what lets it see a second writer.
+`GRAPH_STATUS` and `RULE_STATE` are not declared: several components write each by design. graph-ingest, graph-index,
+graph-clustering and graph-embedding follow this rule (`component-registration` spec).
 
 ## Registry
 

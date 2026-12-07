@@ -111,8 +111,9 @@ running without one.
 The configuration is decoded strictly: a key not listed here is refused at construction, naming it. This includes
 `batch_size`, `cache_ttl` and `embedder_type` (the embedder is named when it is registered). The inputs must be a
 `kv-watch` of every `ENTITY_STATES` key with no history (at least one is required) and, optionally, `store-read`
-inputs; the store registry is used only when a `store-read` input is declared. The component declares no outputs and
-refuses a configuration that does. Registering the factory asks boot for no model registry: the product owns its
+inputs; the store registry is used only when a `store-read` input is declared. A configuration that lists
+`ports.outputs` is refused, saying to remove the block: the component declares the buckets it writes itself (Ports
+below). Registering the factory asks boot for no model registry: the product owns its
 embedder and whatever the embedder connects to. `MIGRATION.md` lists what a SemStreams configuration changes.
 
 ## Ports
@@ -121,8 +122,11 @@ embedder and whatever the embedder connects to. `MIGRATION.md` lists what a SemS
 | --- | --- | --- | --- |
 | input | `entity_watch` | kv-watch | `ENTITY_STATES` |
 | input | `content_store` | store-read | `MESSAGES` |
+| output | `embedding_index` | kv-write | `EMBEDDING_INDEX` |
+| output | `embedding_dedup` | kv-write | `EMBEDDING_DEDUP` |
 
-The component writes `EMBEDDING_INDEX` and `EMBEDDING_DEDUP` itself and declares no output port for them.
+The component declares these outputs itself, one for each bucket it alone writes, whatever the configuration says, so
+the composition check refuses a second writer of either, a second graph-embedding included.
 
 ## Health and readiness
 

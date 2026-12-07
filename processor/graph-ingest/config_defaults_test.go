@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -38,7 +39,7 @@ func portNames(ports []component.Port) []string {
 }
 
 // TestConfigWithoutPortsTakesDefaultPorts: a configuration that omits ports builds
-// with DefaultConfig's input and output ports.
+// with DefaultConfig's input ports.
 func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 	defaults := DefaultConfig()
 	for _, raw := range []string{`{}`, `{"enable_hierarchy":true}`, `{"ports":null}`} {
@@ -54,9 +55,6 @@ func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 			if got := portNames(c.InputPorts()); !slices.Equal(got, wantInputs) {
 				t.Fatalf("CreateGraphIngest(%s) inputs = %v, want %v", raw, got, wantInputs)
 			}
-			if got := portNames(c.OutputPorts()); !slices.Equal(got, []string{"entity_states"}) {
-				t.Fatalf("CreateGraphIngest(%s) outputs = %v, want [entity_states]", raw, got)
-			}
 		})
 	}
 }
@@ -67,8 +65,7 @@ func TestConfigWithoutPortsTakesDefaultPorts(t *testing.T) {
 func TestConfigPresentPortsUsedAsWritten(t *testing.T) {
 	mutationsOnly := `{"ports":{` +
 		`"inputs":[{"name":"mutations","required":true,"config":{"kind":"nats-request","subject":"graph.mutation.>",` +
-		`"interface":{"type":"semengine.graph.mutation","version":"v1"}}}],` +
-		`"outputs":[{"name":"entity_states","config":{"kind":"kv-write","bucket":"ENTITY_STATES"}}]}}`
+		`"interface":{"type":"semengine.graph.mutation","version":"v1"}}}]}}`
 	c, err := createFromJSON(t, mutationsOnly)
 	if err != nil {
 		t.Fatalf("CreateGraphIngest(mutations-only ports): %v", err)
@@ -105,5 +102,60 @@ func TestConfigApplyDefaultsClampsLanes(t *testing.T) {
 		if config.IngestLanes != want {
 			t.Errorf("ApplyDefaults: ingest_lanes %d became %d, want %d", lanes, config.IngestLanes, want)
 		}
+	}
+}
+
+// ownedBuckets are the catalog buckets graph-ingest alone writes (component-registration spec,
+// "Each owner's buckets"), in declaration order.
+var ownedBuckets = []string{graph.BucketEntityStates, graph.BucketGraphIngestAppliedSeq}
+
+// kvWriteBuckets returns the bucket of each port config, failing the test on one that is not
+// a kv-write.
+func kvWriteBuckets(t *testing.T, configs ...component.Portable) []string {
+	t.Helper()
+	buckets := make([]string, 0, len(configs))
+	for _, config := range configs {
+		write, ok := config.(component.KVWritePort)
+		if !ok {
+			t.Fatalf("output %+v is %T, want a kv-write", config, config)
+		}
+		buckets = append(buckets, write.Bucket)
+	}
+	return buckets
+}
+
+// TestDeclarePortsOwnedBuckets: graph-ingest declares a kv-write output on each bucket it alone
+// writes, and no other output, whatever the configuration says: the default configuration
+// and one whose ports block holds only its mutation input declare the same two, and the built
+// component reports what DeclarePorts predicts.
+func TestDeclarePortsOwnedBuckets(t *testing.T) {
+	mutationsOnly := `{"ports":{` +
+		`"inputs":[{"name":"mutations","required":true,"config":{"kind":"nats-request","subject":"graph.mutation.>",` +
+		`"interface":{"type":"semengine.graph.mutation","version":"v1"}}}]}}`
+	for _, raw := range []string{`{}`, mutationsOnly} {
+		t.Run(raw, func(t *testing.T) {
+			declared, err := DeclarePorts(json.RawMessage(raw), "graph-ingest")
+			if err != nil {
+				t.Fatalf("DeclarePorts(%s): %v", raw, err)
+			}
+			var configs []component.Portable
+			for _, definition := range declared.Outputs {
+				configs = append(configs, definition.Config)
+			}
+			if got := kvWriteBuckets(t, configs...); !slices.Equal(got, ownedBuckets) {
+				t.Fatalf("DeclarePorts(%s) outputs on %v, want %v", raw, got, ownedBuckets)
+			}
+			c, err := createFromJSON(t, raw)
+			if err != nil {
+				t.Fatalf("CreateGraphIngest(%s): %v", raw, err)
+			}
+			configs = configs[:0]
+			for _, port := range c.OutputPorts() {
+				configs = append(configs, port.Config)
+			}
+			if got := kvWriteBuckets(t, configs...); !slices.Equal(got, ownedBuckets) {
+				t.Fatalf("CreateGraphIngest(%s) OutputPorts on %v, want %v", raw, got, ownedBuckets)
+			}
+		})
 	}
 }

@@ -23,7 +23,7 @@ package message
 //   - EXPOSE structural facts — identifiers, roles, outcomes, states,
 //     classifications, counts, routing addresses, timestamps.
 //   - WITHHOLD LLM-authored and user content — prompts, message text, model
-//     output, tool-result bodies (ADR-036), and open caller-populated maps
+//     output, tool-result bodies, and open caller-populated maps
 //     whose contents the payload's author does not control.
 //
 // The reason is not privacy alone. A rule cannot make a quality judgement over
@@ -42,9 +42,9 @@ package message
 //     than present-and-false. Test for absence (or condition on the true case);
 //     a condition comparing it to `false` matches nothing, silently. The same
 //     applies to any zero-valued `omitempty` field.
-//   - FIELD NAMES ARE NOT GLOBALLY UNIQUE. `$message.type` means the context
-//     event kind on ContextEvent, the control-signal verb on UserSignal, and
-//     the response kind on UserResponse. A rule subscribed to more than one
+//   - FIELD NAMES ARE NOT GLOBALLY UNIQUE. `$message.type` can mean an event
+//     kind on one payload, a signal verb on a second and a response kind on a
+//     third. A rule subscribed to more than one
 //     subject must pin the payload with a second condition, because the engine
 //     resolves the path, not the type.
 //   - PROJECTED VALUES FEED SUBJECT TEMPLATES. `$message.*` resolves in action

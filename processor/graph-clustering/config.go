@@ -64,12 +64,11 @@ func (c *Config) Validate() error {
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")
 	}
-	// The component writes COMMUNITY_INDEX itself, not through a declared output, so a
-	// declared output would advertise a write it never performs.
+	// graph-clustering declares every bucket it writes itself (ownedOutputs), whatever the
+	// configuration says, so a configuration lists no outputs.
 	if len(c.Ports.Outputs) > 0 {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-			fmt.Sprintf("graph-clustering declares no output ports; it writes %s itself; remove ports.outputs",
-				graph.BucketCommunityIndex))
+			"graph-clustering declares the buckets it writes itself; remove ports.outputs")
 	}
 	if err := validateInputs(c.Ports.Inputs); err != nil {
 		return err

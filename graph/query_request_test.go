@@ -46,3 +46,34 @@ func TestDecodeQueryRequest(t *testing.T) {
 		}
 	})
 }
+
+// TestQueryRefusals proves the two shared refusals: each has its class, code and message prefix and keeps the
+// error it was given in the chain.
+func TestQueryRefusals(t *testing.T) {
+	cause := errors.New("the cause")
+	for _, tc := range []struct {
+		name   string
+		err    error
+		class  errs.ErrorClass
+		code   string
+		prefix string
+	}{
+		{name: "a bad request", err: InvalidQueryRequest(cause), class: errs.ErrorInvalid, code: ErrorCodeInvalidRequest,
+			prefix: "invalid request: the cause"},
+		{name: "an internal failure", err: InternalQueryError(cause), class: errs.ErrorTransient, code: ErrorCodeInternal,
+			prefix: "internal error: the cause"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var classified *errs.ClassifiedError
+			if !errors.As(tc.err, &classified) || classified.Class != tc.class || classified.Code != tc.code {
+				t.Fatalf("%v: want class %v, code %s", tc.err, tc.class, tc.code)
+			}
+			if !strings.Contains(tc.err.Error(), tc.prefix) {
+				t.Errorf("message %q does not contain %q", tc.err, tc.prefix)
+			}
+			if !errors.Is(tc.err, cause) {
+				t.Errorf("%v does not keep its cause in the chain", tc.err)
+			}
+		})
+	}
+}

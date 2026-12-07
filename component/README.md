@@ -71,7 +71,9 @@ Every component in the tree has the same parts. Check each one off:
 - [ ] A follower: its default input is `follower.InputPort()` and `Validate` checks inputs with
       `follower.CheckInputs`; a zero `startup_attempts` and `startup_interval_ms` pass to `follower.Open` as zero, which
       takes the follower's default wait. Query verbs are served with `follower.ServeQueries`, storing the subscriptions
-      before checking its error, and requests decoded with `graph.DecodeQueryRequest`.
+      before checking its error, and requests decoded with `graph.DecodeQueryRequest`. A query handler takes
+      `follower.QueryPosition` after its request checks and before its first read, answers with `Position.Reply`, and
+      refuses with `graph.InvalidQueryRequest` and `graph.InternalQueryError`.
 - [ ] Reads of the graph by an admitted route (the `query-pattern` skill), entity writes through graph-ingest (the
       `entity-or-bucket` skill, "How to write an entity").
 - [ ] Tests: the unknown-key refusal through the production JSON path, and the shared lifecycle floor

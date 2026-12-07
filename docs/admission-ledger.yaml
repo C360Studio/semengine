@@ -2216,7 +2216,10 @@
     CheckGenericWrite refuses it and update_kv cannot write it (ADR-110 amendment 2026-11-30; the pin had no row);
     and, in follower-shared-blocks (#874): (30) DecodeQueryRequest, the one strict decode of a query verb's
     request: an unknown key, malformed JSON, a wrong type and data after the object are class invalid, code
-    invalid_request (graph/query_request.go, TestDecodeQueryRequest)
+    invalid_request (graph/query_request.go, TestDecodeQueryRequest); and, in follower-query-reply (#891): (31)
+    InvalidQueryRequest (class invalid, invalid_request, "invalid request: ...") and InternalQueryError (class
+    transient, internal, "internal error: ..."), the two refusals every query responder gives, the cause kept in the
+    chain; DecodeQueryRequest refuses through the first (graph/query_request.go, TestQueryRefusals)
   dependencies_and_side_effects: >-
     message, pkg/errs, pkg/types, vocabulary (in-set); stdlib; no NATS import in graph root;
     graph/kvcatalog imports natsclient and nats.go/jetstream
@@ -3760,7 +3763,11 @@
     and returns the subscriptions made with a subscribe failure. In fix-890-follower-serve-open (#890): ServeQueries
     also refuses, class invalid and before subscribing, a responder no verb names and a handler name not among its
     verbs; Open returns the context's error (context.Canceled or context.DeadlineExceeded, still transient) when the
-    context ended its wait, instead of reporting the bucket unavailable
+    context ended its wait, instead of reporting the bucket unavailable. In follower-query-reply (#891):
+    (*Follower).QueryPosition, a query handler's first step before its read (QueryReady, then the indexed revision,
+    then the min_revision refusal, then the damaged count under one filter), and Position.Reply, which answers in
+    graph.QueryResponse with the follower's status key as producer, the position's revision, and the larger of the
+    damaged count before and after the read; a Position QueryPosition did not make is refused internal
   dependencies_and_side_effects: >-
     component, graph, graph/kvcatalog, graph/readiness, internal/damage, internal/resource, internal/revlag, metric, natsclient,
     pkg/errs (in-set); nats.go/jetstream; one KV watch on ENTITY_STATES, status reads on its stream, writes to GRAPH_STATUS,
@@ -3788,7 +3795,8 @@
     serve_test.go (TestServeQueriesReturnsSubscriptionsMadeBeforeAFailure), follower_integration_test.go
     (TestServeQueriesServesTheDeclaredVerbs, TestServeQueriesRefusesAMissingHandler); fix-890-follower-serve-open:
     follower_integration_test.go (TestServeQueriesRefusesAnUnknownResponder,
-    TestServeQueriesRefusesAnUndeclaredHandler, TestFollowerOpenReturnsTheContextsEnd)
+    TestServeQueriesRefusesAnUndeclaredHandler, TestFollowerOpenReturnsTheContextsEnd); follower-query-reply:
+    query_test.go (TestQueryPositionOrder, TestQueryPositionRefuses)
   owner: setup-04a-04-graph-roots-graph-index developer
   disposition: adapt
 

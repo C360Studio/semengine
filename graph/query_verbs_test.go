@@ -12,15 +12,16 @@ import (
 // and each entry names its subject and responder. There is no suffix verb.
 // graph-index's eight verbs
 // follow on graph.index.query.*. graph-query's forwards follow on
-// graph.query.*, with the derived-index verbs four of them forward to, and
-// graph-lexical's search on graph.lexical.query.*; no other entry exists.
+// graph.query.*, with the derived-index verbs four of them forward to, the
+// spatial index's polygon, which nothing forwards, and graph-lexical's search
+// on graph.lexical.query.*; no other entry exists.
 func TestQueryVerbsDeclareEachRespondersVerbs(t *testing.T) {
 	// The marks are literals per verb, read from what each handler replies with
 	// (graph-transport-boundary, "The verb table declares each reply's shape"):
 	// graph-ingest's replies are bare, graph-index's are enveloped, a forward
 	// answers as the verb it forwards to, and the two verbs graph-query composes
-	// from an index reply are enveloped. The spatial and temporal verbs have no
-	// handler in the tree yet; their marks are the shapes the table declares for them.
+	// from an index reply are enveloped. The temporal verb has no handler in the
+	// tree yet; its mark is the shape the table declares for it.
 	want := []QueryVerb{
 		{Name: "entity", Subject: "graph.ingest.query.entity", Responder: "graph-ingest",
 			Enveloped: false, Reply: reflect.TypeFor[ExactEntity]()},
@@ -53,6 +54,8 @@ func TestQueryVerbsDeclareEachRespondersVerbs(t *testing.T) {
 		{Name: "similar", Subject: "graph.embedding.query.similar", Responder: "graph-embedding",
 			Enveloped: true, Reply: reflect.TypeFor[SimilarData]()},
 		{Name: "bounds", Subject: "graph.spatial.query.bounds", Responder: "graph-index-spatial",
+			Enveloped: true, Reply: reflect.TypeFor[SpatialData]()},
+		{Name: "polygon", Subject: "graph.spatial.query.polygon", Responder: "graph-index-spatial",
 			Enveloped: true, Reply: reflect.TypeFor[SpatialData]()},
 		{Name: "range", Subject: "graph.temporal.query.range", Responder: "graph-index-temporal",
 			Enveloped: true, Reply: reflect.TypeFor[TemporalData]()},

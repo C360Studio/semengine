@@ -33,8 +33,8 @@ const ResponderGraphQuery = "graph-query"
 // processor/graph-embedding.
 const ResponderGraphEmbedding = "graph-embedding"
 
-// ResponderGraphIndexSpatial is the Responder of the spatial verb, whose
-// component arrives with a later change.
+// ResponderGraphIndexSpatial is the Responder of the spatial verbs, answered by
+// processor/graph-index-spatial.
 const ResponderGraphIndexSpatial = "graph-index-spatial"
 
 // ResponderGraphIndexTemporal is the Responder of the temporal verb, whose
@@ -62,7 +62,7 @@ var entityVerb = QueryVerb{
 // in the stream's current generation.
 // Each entry declares its reply: graph-ingest's are bare, and graph-index's are a
 // QueryResponse whose Data is the entry's Reply, as are the derived-index verbs'
-// (search, similar, bounds, range), of which only search and similar have a responder in
+// (search, similar, bounds, polygon, range), of which all but range have a responder in
 // the tree, and graph-lexical's search, which takes a LexicalSearchRequest. On graph.query.*,
 // graph-query's forwards answer as the verb they forward to does, and
 // entityByAlias, relationships, pathSearch, summary, localSearch, globalSearch, searchGraph and
@@ -71,7 +71,8 @@ var entityVerb = QueryVerb{
 // graph.query.* is not in this table. A Name is unique only within its Responder. pathSearch takes a
 // PathSearchRequest, hierarchyStats a HierarchyStatsRequest, summary a SummaryRequest, localSearch a
 // LocalSearchRequest, globalSearch and searchGraph a GlobalSearchRequest, and mergedSearch a
-// LexicalSearchRequest; bounds takes a SpatialBoundsRequest and range a TemporalRangeRequest.
+// LexicalSearchRequest; bounds takes a SpatialBoundsRequest, polygon a SpatialPolygonRequest and
+// range a TemporalRangeRequest.
 func QueryVerbs() []QueryVerb {
 	return []QueryVerb{
 		entityVerb,
@@ -104,6 +105,8 @@ func QueryVerbs() []QueryVerb {
 		{Name: "similar", Subject: "graph.embedding.query.similar", Responder: ResponderGraphEmbedding,
 			Enveloped: true, Reply: reflect.TypeFor[SimilarData]()},
 		{Name: "bounds", Subject: "graph.spatial.query.bounds", Responder: ResponderGraphIndexSpatial,
+			Enveloped: true, Reply: reflect.TypeFor[SpatialData]()},
+		{Name: "polygon", Subject: "graph.spatial.query.polygon", Responder: ResponderGraphIndexSpatial,
 			Enveloped: true, Reply: reflect.TypeFor[SpatialData]()},
 		{Name: "range", Subject: "graph.temporal.query.range", Responder: ResponderGraphIndexTemporal,
 			Enveloped: true, Reply: reflect.TypeFor[TemporalData]()},

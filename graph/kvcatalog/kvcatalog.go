@@ -177,8 +177,7 @@ var catalog = func() []natsclient.BucketSpec {
 		derived(graph.BucketGraphIndexRecords, "graph-index",
 			"Per-entity record of the index rows graph-index wrote for the entity"),
 
-		// Spatial / temporal tier.
-		derived(graph.BucketSpatialIndex, "graph-index-spatial", "Spatial index for geospatial queries"),
+		// Temporal tier. The spatial index keeps no bucket: it is held in memory.
 		derived(graph.BucketTemporalIndex, "graph-index-temporal", "Temporal index for time-based queries"),
 		derived(graph.BucketTemporalIndexReverse, "graph-index-temporal",
 			"Temporal index reverse map (entity -> current time bucket) for stale-entry cleanup"),

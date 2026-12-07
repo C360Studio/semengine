@@ -2219,7 +2219,12 @@
     invalid_request (graph/query_request.go, TestDecodeQueryRequest); and, in follower-query-reply (#891): (31)
     InvalidQueryRequest (class invalid, invalid_request, "invalid request: ...") and InternalQueryError (class
     transient, internal, "internal error: ..."), the two refusals every query responder gives, the cause kept in the
-    chain; DecodeQueryRequest refuses through the first (graph/query_request.go, TestQueryRefusals)
+    chain; DecodeQueryRequest refuses through the first (graph/query_request.go, TestQueryRefusals); and, in
+    port-869-graph-index-spatial (#869): (32) the polygon row of QueryVerbs on graph.spatial.query.polygon, responder
+    ResponderGraphIndexSpatial, enveloped with a SpatialData, never forwarded by graph-query; SpatialPolygonRequest
+    (polygon as raw GeoJSON, limit, min_revision; strict); SpatialData gains unusable_locations, always present, the
+    count of entities whose location the index cannot use (TestSpatialDataCarriesItsCounts); BucketSpatialIndex and
+    its kvcatalog row removed, since graph-index-spatial keeps its index in memory (design D1)
   dependencies_and_side_effects: >-
     message, pkg/errs, pkg/types, vocabulary (in-set); stdlib; no NATS import in graph root;
     graph/kvcatalog imports natsclient and nats.go/jetstream
@@ -2238,7 +2243,7 @@
     graph/query_response_test.go (TestQueryResponseCarriesIndexedRevisionAndProducer,
     TestNewQueryResponseRefusesEmptyProducer), graph/query_global_search_types_test.go (TestGlobalSearchTypesWire), graph/query_verbs_test.go
     (TestQueryVerbsDeclareEachRespondersVerbs),
-    graph/query_search_types_test.go (TestSearchRequestTypesWire),
+    graph/query_search_types_test.go (TestSearchRequestTypesWire, TestSpatialDataCarriesItsCounts),
     internal/harness/contract/graphtransport_test.go; graph/kvcatalog/kvcatalog_test.go
     (TestKVCatalog_DeclaredPolicies and TestKVCatalog_EveryRowValidates cover the RULE_STATE row; a
     TestCheckGenericWrite row refuses it)
@@ -2275,7 +2280,9 @@
     graph.ComputeIndexStatus does, without the legacy fields; (12) NewRevisionGauges(subsystem) is
     NewGauges plus the indexed_revision and target_revision gauges (a constructor in place of the pin's
     WithRevisionGauges option); and, in rule-core-10-entity-input: (13) the KeyRule constant, which had no reader,
-    becomes RuleKey(packID), the GRAPH_STATUS key rule.<pack_id>, so each rule pack publishes its own envelope
+    becomes RuleKey(packID), the GRAPH_STATUS key rule.<pack_id>, so each rule pack publishes its own envelope; and, in
+    port-869-graph-index-spatial: (14) KeyGraphIndexSpatial, "graph-index-spatial", equal to
+    graph.ResponderGraphIndexSpatial (TestSpatialKeyIsTheResponder)
   dependencies_and_side_effects: >-
     graph, internal/kvwatch (in-set; no exported signature names it), metric, natsclient (in-set); nats.go/jetstream,
     prometheus/client_golang; KV reads/writes on GRAPH_STATUS; Watcher.Run runs on caller goroutine and
@@ -2292,7 +2299,7 @@
     graph/readiness/index_status_test.go (TestComputeIndexStatus_Staleness,
     TestComputeIndexStatus_PreExistingFieldsUnchanged, TestComputeIndexStatus_FailedCountDegrades),
     gauges_test.go (TestRevisionGaugesExportTheRevisions, TestRevisionGaugesWriteTheRegisteredCollector),
-    rule_key_test.go (TestRuleKeyIsOnePerPack)
+    rule_key_test.go (TestRuleKeyIsOnePerPack), spatial_key_test.go (TestSpatialKeyIsTheResponder)
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 

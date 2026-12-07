@@ -13,10 +13,10 @@ carries no legacy fields.
 ### Requirement: Reserved request subjects have one declaration
 
 Each reserved request subject SHALL be declared once: graph-ingest's (`graph.ingest.query.*`), graph-index's
-(`graph.index.query.*`), graph-query's (`graph.query.*`, only the verbs it serves), the derived-index verbs
-graph-query forwards to and graph-lexical's (`graph.lexical.query.*`) in the `graph` verb table, and the mutation
-family (`graph.mutation.>`) in `internal/graphmutation`. A verb a consumer serves under `graph.query.*` that the table
-does not declare SHALL not be reserved.
+(`graph.index.query.*`), graph-query's (`graph.query.*`, only the verbs it serves), every derived-index verb
+(embedding, spatial, temporal) and graph-lexical's (`graph.lexical.query.*`) in the `graph` verb table, and the
+mutation family (`graph.mutation.>`) in `internal/graphmutation`. A verb a consumer serves under `graph.query.*` that
+the table does not declare SHALL not be reserved.
 
 #### Scenario: graph-ingest's verbs are in the table
 
@@ -44,9 +44,10 @@ does not declare SHALL not be reserved.
 #### Scenario: The forwarded derived-index verbs are in the table
 
 - **WHEN** `graph.QueryVerbs()` is read
-- **THEN** it holds `search` and `similar` on `graph.embedding.query.*` with responder `graph-embedding`, `bounds` on
-  `graph.spatial.query.*` with responder `graph-index-spatial`, and `range` on `graph.temporal.query.*` with responder
-  `graph-index-temporal` (`TestQueryVerbsDeclareEachRespondersVerbs`)
+- **THEN** it holds `search` and `similar` on `graph.embedding.query.*` with responder `graph-embedding`, `bounds` and
+  `polygon` on `graph.spatial.query.*` with responder `graph-index-spatial`, each enveloped with a `graph.SpatialData`,
+  and `range` on `graph.temporal.query.*` with responder `graph-index-temporal`
+  (`TestQueryVerbsDeclareEachRespondersVerbs`)
 
 #### Scenario: graph-lexical's verb is in the table
 
@@ -448,8 +449,8 @@ content.
 
 #### Scenario: The table matches the wire
 
-- **WHEN** each declared verb of graph-query answers a request, from a real responder where one exists and from literal
-  JSON on a stub for the four verbs whose responders are not yet in the tree
+- **WHEN** each declared verb of graph-query answers a request, from a real responder where its test stack composes
+  one and from literal JSON on a stub for the four forwards to the embedding, spatial and temporal verbs
 - **THEN** its reply decodes by its entry with unknown fields refused
 - **AND** `entity` and `hierarchyStats` decode bare and `entityByAlias` enveloped
   (`TestGraphQueryRepliesDecodeByTheTable`)

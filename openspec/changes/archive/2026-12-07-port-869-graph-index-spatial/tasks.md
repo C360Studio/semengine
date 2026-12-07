@@ -97,9 +97,12 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
   [#195](https://github.com/C360Studio/semengine/issues/195#issuecomment-7495529290),
   [#892](https://github.com/C360Studio/semengine/issues/892#issuecomment-7495530021),
   [#870](https://github.com/C360Studio/semengine/issues/870#issuecomment-7495530629).
-- [ ] 5.2 Another agent's review approves the head; its record is on the PR and confirms 3.4's position check.
-  Check: the record's URL.
-- [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
+- [x] 5.2 Another agent's review approves the head; its record is on the PR and confirms 3.4's position check.
+  Check: the record's URL. Done: codex (gpt-6-astra, high), `Verdict: APPROVE` at `d483d7b2`
+  (<https://github.com/C360Studio/semengine/pull/901#issuecomment-7498373025>), after REQUEST CHANGES at `03960751`
+  and `7e3c587a`; round 1's record confirms the order request checks, `QueryPosition`, first index read,
+  `Position.Reply` on both verbs, and round 2's confirms it still holds.
+- [x] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
   Check: `task spec:check`.
 
 ## 6. Review round 1 (record at `03960751`, PR comment 7496494791)

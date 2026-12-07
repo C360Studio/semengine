@@ -1,6 +1,7 @@
 # Proposal: port-869-graph-index-spatial
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:c7898b607d02
 
 Track: `design` (adds the `graph-index-spatial` capability; changes `component-registration` and
 `graph-transport-boundary`). Closes #869 and #111. Milestone `v0.1.0-alpha.14`, fifth unit

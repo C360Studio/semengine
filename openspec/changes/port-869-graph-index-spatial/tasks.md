@@ -6,7 +6,7 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
 ## 1. Approval
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+  `Judged-by:`.
 - [ ] 1.2 A Fable session reads the design before implementation (owner ruling on #740: new exported surface in
   `graph` and `graph/readiness`); its findings are written into `design.md` before 1.1's digest. Check: `design.md`
   § Context names the read.

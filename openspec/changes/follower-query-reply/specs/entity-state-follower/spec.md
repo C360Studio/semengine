@@ -20,8 +20,8 @@ count.
 
 - **WHEN** a position is asked with `min_revision` above the indexed revision while `QueryReady` refuses
 - **THEN** it returns `QueryReady`'s refusal (`index_not_ready`), not `revision_not_reached`
-- **AND** the tests that verify this are `TestQueryPositionRefuses` and graph-index's
-  `TestQueryDuringStartupReplayIsIndexNotReady`
+- **AND** the tests that verify this are `TestQueryPositionRefuses` and graph-index's `TestMinRevisionBoundary`
+  (`not-ready-first`)
 
 ### Requirement: A query reply claims only what it read
 

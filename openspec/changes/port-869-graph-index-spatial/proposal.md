@@ -34,10 +34,11 @@ Approving accepts the recommended option of each decision unless you name anothe
   earlier note on #869 that the port declares the bucket, and one line of the processor-shell decision record (D1).
 - **An answer counts what it left out, by cause** (recommended): a flag when the limit cut it, the count of entities
   whose stored value does not decode, and a new count of entities whose location cannot be used. That answers the
-  last item of #111 (D2).
+  last item of #111 (D2). An entity given two latitudes or two longitudes, which two sources can write, is counted
+  there rather than placed at the last value as before.
 - **The polygon search is kept** (recommended): semconnect calls it, and it is why the GeoJSON package was ported (D3).
-- **A box may cross the 180th meridian**, written either way callers write it today, and a polygon whose ring is not
-  closed or too short is refused instead of searched (D4).
+- **A box may cross the 180th meridian**, written either way callers write it today, and a polygon with no ring, or
+  a ring not closed or too short, is refused instead of searched (D4).
 - **At most 1,000 results per answer** (recommended), 100 when the caller names none; a larger request is refused
   (D4).
 - **Three old settings are refused at start** (the worker count, the batch size and the cell precision), since none

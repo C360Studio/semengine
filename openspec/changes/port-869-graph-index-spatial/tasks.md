@@ -14,10 +14,10 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
 ## 2. Shared surface
 
 - [ ] 2.1 `graph`: the `polygon` row (`graph.spatial.query.polygon`, responder `graph-index-spatial`, enveloped,
-  `SpatialData`), `SpatialPolygonRequest` (`polygon` raw JSON, `limit`, `MinRevisionField`), `SpatialData.Withheld`
-  (`withheld`, not `omitempty`); doc comments stop calling the responder absent. `TestQueryVerbsDeclareEachRespondersVerbs`
-  updated first. The ledger `graph` contract names them. Premises: `graph/query_verbs.go:36-38,106-107`,
-  `graph/query_search_types.go:7-8,79-83,108-121`. Check: `task verify`.
+      `SpatialData`), `SpatialPolygonRequest` (`polygon` raw JSON, `limit`, `MinRevisionField`),
+      `SpatialData.Withheld` (`withheld`, not `omitempty`); doc comments stop calling the responder absent.
+      `TestQueryVerbsDeclareEachRespondersVerbs` updated first. The ledger `graph` contract names them. Premises:
+      `graph/query_verbs.go:36-38,106-107`, `graph/query_search_types.go:7-8,79-83,108-121`. Check: `task verify`.
 - [ ] 2.2 `graph/readiness.KeyGraphIndexSpatial` = `"graph-index-spatial"`; remove `graph.BucketSpatialIndex`
   (`graph/constants.go:24`), its catalog row (`graph/kvcatalog/kvcatalog.go:181`) and test row
   (`kvcatalog_test.go:191`). Check: `git grep -n 'BucketSpatialIndex\|"SPATIAL_INDEX"' -- '*.go'` finds only
@@ -32,21 +32,24 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
   `TestConfigRefusesKeyInAnotherCase`, `TestConfigRefusesOutputs`, `TestConfigRefusesNegativeStartupWait`,
   `TestDeclarePortsNoOutputs`. Premises: `processor/graph-lexical/config.go:42-105`. Check: `task verify`.
 - [ ] 3.2 The index (D1, D2): located, withheld and not-located entities by the spec's rule, reading the
-  `vocabulary.GeoLocation*` constants; a delivery at or below the held revision ignored; a move replaces, a delete
-  or damaged value removes. Tests first: `TestLocationRules` (table, every withheld cause), `TestOlderDeliveryIgnored`,
-  `TestMovedEntityLeavesOldPosition` (P2), `TestDeleteRemovesEntity` (P3), and `TestBoundsMatchesOracle` (rapid,
-  generated boxes and points including crossing and wide boxes, against an oracle that walks east from `west` in
-  whole-degree steps plus the exact endpoint; seed and completed checks recorded). A note in `notes/3.2.md` records
-  the heap size and one bounds query's time at 100,000 located entities. Premises: `vocabulary/predicates.go:31-36`,
-  `graph/follower/follower.go:62-79`. Check: `task verify`.
+      `vocabulary.GeoLocation*` constants; a delivery at or below the held revision ignored; a move replaces, a delete
+      or damaged value removes. Tests first: `TestLocationRules` (table, every withheld cause),
+      `TestOlderDeliveryIgnored`, `TestMovedEntityLeavesOldPosition` (P2), `TestDeleteRemovesEntity` (P3, an older
+      write after the delete ignored), and `TestBoundsMatchesOracle` (rapid, generated boxes and points including
+      crossing boxes, spans of 360 or more, `east` - `west` below -360 (refused) and longitudes west of `west` (a mod
+      taken in [0, 360)), against an oracle that walks east from `west` in whole-degree steps plus the exact endpoint;
+      seed and completed checks recorded). A note in `notes/3.2.md` records the heap size and one bounds query's time
+      at 100,000 located entities. Premises: `vocabulary/predicates.go:31-36`, `graph/follower/follower.go:62-79`.
+      Check: `task verify`.
 - [ ] 3.3 Lifecycle (D5): `component.Lifecycle`; `follower.Open` with `Key: readiness.KeyGraphIndexSpatial`,
   `Failed` returning (0, nil); one run context ended in cleanup; `follower.ServeQueries(...,
   graph.ResponderGraphIndexSpatial, ...)` last, subscriptions stored before the error check; `Health` over `Stuck`;
-  gauges `entities` and `withheld` on the injected registry (`TestIndexGauges`). Premises:
+  gauges `located` and `withheld` on the injected registry (`TestIndexGauges`). Premises:
   `processor/graph-lexical/component.go:175-288`. Check: `task verify`.
 - [ ] 3.4 Handlers (D3, D4): `graph.DecodeQueryRequest`, the request checks, then `QueryPosition(ctx,
-  req.MinRevision, nil)`, then the read, then `Position.Reply`. Tests first: `TestBoundsRequestRefusals`,
-  `TestPolygonRequestRefusals` (other kind named, short ring, open ring), `TestChecksBeforePosition` (each verb, a
+  req.MinRevision, nil)`, then the read, then `Position.Reply`. Tests first: `TestBoundsRequestRefusals` (each
+  rule, `east` - `west` below -360 among them), `TestPolygonRequestRefusals` (other kind named, `coordinates` `[]`,
+  short ring, open ring), `TestChecksBeforePosition` (each verb, a
   malformed request on a follower not yet ready is `invalid_request`), `TestReplyOrderLimitTruncated` (smallest IDs
   ascending; `truncated` exactly when more matched; P5), `TestBoundsAcrossAntimeridian` (P6, both spellings). The
   review record confirms each handler's `QueryPosition` precedes its first index read. Premises:
@@ -68,8 +71,12 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
   contract (`docs/concepts/30-spatial-temporal-queries.md:32-58`, bare predicates dropped) and the limits D4 declares.
   Check: `task verify`.
 - [ ] 4.2 `docs/repository-map.md:13,74,92`, `graph/README.md:65-67`, `processor/graph-query/doc.go:37`,
-  `.agents/skills/query-pattern/SKILL.md:37-38` stop calling the responder absent; ADR-108's Status gains an
-  amendment note for D1. Check: `task docs:check`.
+  `processor/graph-query/README.md:19,43`, `docs/admission-ledger.yaml:4543`,
+  `.agents/skills/query-pattern/SKILL.md:37-38` stop calling the responder absent;
+  `processor/graph-query/revision_integration_test.go:198-217` says why the four forwards are stubbed (not that
+  their responders are absent) and its bounds stub reply carries `"withheld"`; ADR-108's Status gains an amendment
+  note for D1. Check: `git grep -n -i 'not in the tree\|not yet in the tree'` names no spatial responder;
+  `task docs:check`; `task verify`.
 
 ## 5. Issues, review, archive
 

@@ -111,12 +111,17 @@ word, not the package: #110, #486, #36, #844, #894, #9. Dispositions: design § 
 
 Pin ADRs naming the package or its bucket: ADR-044 (`044-ogc-connected-systems-framework-split.md:44`, `:120`,
 `:167`), ADR-060 (`060-unified-rpc-error-contract.md:268`, the spatial seam left out of the error contract), ADR-068
-(`068-graph-retention-deletion-lifecycle.md:197`, `:207-214`: live buckets carry no TTL; spatial's delete is a
-no-op), ADR-073 (`:144`, spatial keyed by geohash cannot clean on a bare delete), ADR-077 (`:44`), ADR-081 (`:44`, stays
-on a raw watch). Here: ADR-108 Decision 6 (`docs/adr/108-processor-shell.md:147-150`: names, ports, buckets and
-subjects unchanged; `workers` removed) and owner question 2 (`:207-210`, ruled: spatial publishes its own key);
-ADR-110 Decision 7 and Q1 (`docs/adr/110-write-seam.md:158-165`, `:181-184`, ruled: spatial's read-modify-write uses
-`UpdateWithRetryRead`); ADR-109 (readiness after boot).
+(`068-graph-retention-deletion-lifecycle.md:197`, `:207-214`: live buckets carry no TTL; spatial's delete is a no-op),
+ADR-073 (`:144`, spatial keyed by geohash cannot clean on a bare delete), ADR-077 (`:44`), ADR-081 (`:44`, stays on a
+raw watch), ADR-084 (`084-readiness-licenses-health-not-absence.md:116`, here `docs/adr/084-...:146`: spatial's
+readiness means its responder is up), ADR-075 (`075-framework-package-admission-and-composition.md:75`: GeoJSON and
+spatial primitives are framework-owned), and `060-pr-d-breaking-change-summary.md:142` (the spatial seam out of the
+error contract's scope, as ADR-060). Searches: `grep -l -i -e graph-index-spatial -e SPATIAL_INDEX -e geohash -e
+'spatial index'` and `git grep -l -i spatial 8b99efe9 -- docs/adr`, each hit read. Here: ADR-108 Decision 6
+(`docs/adr/108-processor-shell.md:147-150`: names, ports, buckets and subjects unchanged; `workers` removed) and owner
+question 2 (`:207-210`, ruled: spatial publishes its own key); ADR-110 Decision 7 and Q1
+(`docs/adr/110-write-seam.md:158-165`, `:181-184`, ruled: spatial's read-modify-write uses `UpdateWithRetryRead`);
+ADR-109 (readiness after boot).
 
 ## 9. Consumer seam (semconnect at `dff1265`)
 
@@ -125,6 +130,9 @@ ADR-110 Decision 7 and Q1 (`docs/adr/110-write-seam.md:158-165`, `:181-184`, rul
 - Decodes a bare top-level array (`spatial.go:316-327`): the enveloped `SpatialData` reply here already breaks it.
 - Refuses antimeridian boxes itself (`spatial.go:213-220`) and checks polygon rings itself (`spatial.go:261`).
 - Sends limits up to its `max_list_limit`, 1,000 by default (`gateway/cs-api/config.go:163-164`).
-- Composes the component with `ports.outputs` on `SPATIAL_INDEX`, `geohash_precision`, `workers`, `batch_size`
-  (`deploy/semstreams.json:67-80`); never reads `SPATIAL_INDEX` (`git grep -n SPATIAL_INDEX -- '*.go'` empty).
-- Reads the location predicates through `vocabulary.GeoLocation*` (`gateway/cs-api/projection_contracts.go:84-98`).
+- Composes the component with `ports.outputs` on `SPATIAL_INDEX`, `geohash_precision`, `workers`, `batch_size` in two
+  files (`deploy/semstreams.json:67-80`, `conformance/compose.semstreams.config.json:67-80`); registers it with
+  `graphspatial.Register` (`cmd/cs-graph-backend/main.go:126`); never reads `SPATIAL_INDEX` (`git grep -n
+  SPATIAL_INDEX -- '*.go'` empty).
+- Reads the location predicates through `vocabulary.GeoLocation*` (`gateway/cs-api/projection_contracts.go:84-98`)
+  and writes one value of each (`gateway/cs-api/spatial_projection_test.go:86-89`).

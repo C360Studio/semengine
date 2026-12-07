@@ -18,8 +18,9 @@ written, moved or deleted before.
 
 #### Scenario: A deleted entity
 
-- **WHEN** a located entity is deleted and its tombstone's revision is applied
-- **THEN** no query answers it
+- **WHEN** a located entity is deleted, its tombstone's revision is applied, and an older write of the key is
+  delivered after it
+- **THEN** no query answers it: the deleted key keeps the delete's revision
 - **AND** the test that verifies this is `TestDeleteRemovesEntity`
 
 #### Scenario: A restart rebuilds the index
@@ -72,8 +73,9 @@ After its checks, each spatial verb SHALL take the follower's query position, wh
 ### Requirement: A box matches by latitude and by eastward longitude
 
 The bounds verb SHALL refuse class invalid a box with a value that is not finite, a latitude outside [-90, 90], or
-`south` above `north`. With span = `east` - `west`, plus 360 when that is negative, it SHALL match a located entity
-whose latitude is in [`south`, `north`] and either span is 360 or more or (longitude - `west`) mod 360 is at most span.
+`south` above `north`. Let span be `east` - `west`, plus 360 when that is negative; a box whose span is still negative
+SHALL be refused class invalid. It SHALL match a located entity whose latitude is in [`south`, `north`] and either span
+is 360 or more or (longitude - `west`) mod 360, taken in [0, 360), is at most span.
 
 #### Scenario: A box across the antimeridian
 
@@ -84,13 +86,15 @@ whose latitude is in [`south`, `north`] and either span is 360 or more or (longi
 ### Requirement: A polygon matches by containment
 
 The polygon verb SHALL refuse class invalid a request without `polygon`, a geometry that is not a `Polygon` (naming
-the kind it is), and a ring with fewer than four positions or whose first and last positions differ (naming the
-ring). It SHALL match a located entity whose position `geojson.Polygon.Contains` accepts after `Normalize`.
+the kind it is), a `Polygon` with no ring, and a ring with fewer than four positions or whose first and last positions
+differ (naming the ring). It SHALL match a located entity whose position `geojson.Polygon.Contains` accepts after
+`Normalize`.
 
 #### Scenario: Refused polygons
 
-- **WHEN** the request holds a `LineString`, a ring of three positions, or a ring that is not closed
-- **THEN** each is refused invalid, naming `LineString` or the ring
+- **WHEN** the request holds a `LineString`, a `Polygon` with `coordinates` `[]`, a ring of three positions, or a
+  ring that is not closed
+- **THEN** each is refused invalid, naming `LineString`, the missing ring or the ring
 - **AND** the test that verifies this is `TestPolygonRequestRefusals`
 
 ### Requirement: A reply is ordered, limited and counts what it left out
@@ -135,8 +139,8 @@ any `ports.outputs`. `DeclarePorts` and `OutputPorts` SHALL report no output.
 
 ### Requirement: The index's size is visible
 
-graph-index-spatial SHALL report the number of located and of withheld entities as gauges on the injected metrics
-registry.
+graph-index-spatial SHALL report the number of located and of withheld entities as the gauges `located` and
+`withheld` on the injected metrics registry.
 
 #### Scenario: After writes, a withheld entity and a delete
 

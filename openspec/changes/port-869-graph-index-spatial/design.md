@@ -43,17 +43,22 @@ ADR-108 Decision 6's "buckets unchanged" and the owner-recorded note on #869 tha
 (ADR-110 Q1), an entity-to-cell map to clear the old cell, a sweep of rows the replay did not see, graph-index's
 failed set with a repair loop, and `kv-write` output plus the `component-registration` bucket requirements; each
 query reads up to 10,000 cells. About twice the code, for a bucket nothing reads. **(nothing)** P2-P9 carried.
-Seam: none for a caller; a config listing `ports.outputs` fails at boot naming the remedy.
+The `ports.outputs` refusal lives in the `graph-index-spatial` spec, as graph-lexical's does: the bucket requirement
+the #869 note named covers bucket writers, and its aim (no config advertising an unmade write) is met by refusing every
+output. Seam: none for a caller; a config listing `ports.outputs` fails at boot naming the remedy.
 
 **D2. What a reply declares (#111 item 4).** **(recommended)** Three counts, each with one cause: `truncated` when
-more matched than `limit`; the envelope's `damaged_entities` (values that do not decode, through `Position.Reply`,
-no filter); and a new `SpatialData.Withheld` (`withheld`): entities that carry a location predicate the index cannot
-use (a missing partner, a non-number, not finite, out of range, or more than one value), whatever the box. It is
-the exported-surface change #111 asks for, as graph-lexical's `bodies_not_indexed`. Under D1's second option it
+more matched than `limit`; the envelope's `damaged_entities` (values that do not decode, through `Position.Reply`, no
+filter); and a new `SpatialData.Withheld` (`withheld`): entities that carry a location predicate the index cannot use
+(a missing partner, a non-number, not finite, out of range, or more than one value), whatever the box. It is the
+exported-surface change #111 asks for, as graph-lexical's `bodies_not_indexed`; the verb stays ready while it counts,
+as ADR-084 reads spatial readiness (responder up, pin `:116`, here `:146`). Pin behaviour change: two values of one
+location predicate, which two sources can write (`openspec/specs/graph-entity-writes/spec.md:28-29`), are withheld;
+the pin used the last float64 (`component.go:881-899`). semconnect writes one of each. Under D1's second option it
 would count failed writes instead. **(report a bad location as damaged)** No new field, but `Stuck` would tell the
 operator to rewrite a value that decodes, and the entity's other indexes are fine. **(graph-index's withholding)**
-Refuse every query while any entity is withheld: one bad latitude stops the verb. Seam: a caller reads `withheld`
-and `truncated`; zero in both and in `damaged_entities` means nothing was left out.
+Refuse every query while any entity is withheld: one bad latitude stops the verb. Seam: a caller reads `withheld` and
+`truncated`; zero in both and in `damaged_entities` means nothing was left out.
 
 **D3. The polygon verb is carried** (recommended): semconnect calls it as a required port
 (`gateway/cs-api/component.go:271`) and it is why `graph/geo/geojson` was ported (#868). New: a `polygon` row on
@@ -64,11 +69,11 @@ and `truncated`; zero in both and in `damaged_entities` means nothing was left o
 anything else is refused `invalid_request` (semconnect's default maximum is 1,000). Results are the matches with the
 smallest entity IDs, ascending. **Bounds:** all four finite, latitudes in [-90, 90], `south` <= `north`, else refused.
 Longitude, with span = `east` - `west`, plus 360 when negative (RFC 7946 §5.2 writes a crossing box with `west` >
-`east`): every longitude matches when span >= 360, else a longitude matches when (lon - `west`) mod 360 <= span. So
-P6's box and the classifier's `east` above 180 both work. **Polygon:** `polygon` required; a kind other than
-`Polygon` refused naming it; a ring with fewer than four positions or not closed refused naming the ring (RFC 7946
-§3.1.6; the #868 design left this here); then `Normalize` and `Contains`. A polygon crossing the antimeridian is read
-as drawn, planar, as `geojson` documents.
+`east`), refused when still negative: every longitude matches when span >= 360, else one matches when (lon - `west`)
+mod 360, taken in [0, 360), is at most span. So P6's box and the classifier's `east` above 180 both work. **Polygon:**
+`polygon` required; a kind other than `Polygon` refused naming it; a polygon with no ring refused; a ring with fewer
+than four positions or not closed refused naming the ring (RFC 7946 §3.1.6; the #868 design left this here); then
+`Normalize` and `Contains`. A polygon crossing the antimeridian is read as drawn, planar, as `geojson` documents.
 
 **D5. Component shape.** As `component/README.md` § New component: `component.Lifecycle`, `follower.Open` with `Key:
 readiness.KeyGraphIndexSpatial` (new, equal to `graph.ResponderGraphIndexSpatial`; ADR-108 owner question 2 ruled
@@ -78,19 +83,24 @@ startup waits refused. Config: `ports`, `startup_attempts`, `startup_interval_ms
 `geohash_precision` are refused by name. Two rules from #891 become checks: `TestReplyProducerIsResponder` (the
 reply's `producer` equals the responder constant and the published key) and, per handler, a malformed request on a
 follower that is not ready is refused `invalid_request`, not `index_not_ready` (checks before the position); that
-the position is taken before the index read is a line the reviewer's record confirms. Gauges: located and withheld.
+the position is taken before the index read is a line the reviewer's record confirms. Gauges `located` and `withheld`.
 
 **D6. Decision records.** ADR-108 Decision 6 kept (two types, `workers` removed, names and subjects kept) except its
 bucket, dropped under D1 (owner question 1; an amendment note in its Status). ADR-110 Decision 7's spatial site
 (`component.go:944`) disappears with the write. ADR-068 D1 (pin; no TTL on live buckets; spatial's delete a no-op)
 and ADR-073 (`:144`, reverse index) are answered by D1: a delete removes the entity. ADR-060's out-of-scope spatial
-seam (pin `:268`) ends: refusals are classified. ADR-044 not ported, as #868 D5 ruled. ADR-081: stays on the follower.
+seam (pin `:268`) ends: refusals are classified. ADR-044 and ADR-075 not ported, as #868 D5 ruled (the
+index stays framework-owned, as ADR-075 `:75` says). ADR-081: on the follower. ADR-084 kept (D2).
 
 **D7. Shape sweep** (`inventory.md` §3). Required: predicate literals become the vocabulary constants (owner ruling);
 the copied shell and its test hook go (ADR-108, back-door rule); dead config and `SpatialResult` go (surface audit);
 the advertised-absent precision, batching and bare-predicate text is not carried. Moot under D1: the bin rule's two
-spellings and the two cell fetchers. No pin test is carried as written: they test the shell, the cells or a fake
-transport, and use `time.Sleep` or `t.Skip` (P1); `filterEntitiesByPolygon`'s cases come back as polygon tests.
+spellings and the two cell fetchers. Kept exports, as every component: `Register` (semconnect
+`cmd/cs-graph-backend/main.go:126`), `CreateGraphIndexSpatial`, `DeclarePorts`, `Config`, `DefaultConfig`,
+`Component`. Pin `README.md` becomes the package README (4.1); `INTEGRATION_TEST_REQUIREMENTS.md`,
+`TEST_DELIVERABLES.md` plan uncarried tests and are dropped. No pin test is carried as written: they test the shell,
+the cells or a fake transport, and use `time.Sleep` or `t.Skip` (P1); `filterEntitiesByPolygon`'s cases come back as
+polygon tests.
 
 **D8. One pull request.** About 650 production and 1,300 test lines after D1, well inside the guide, one lifecycle
 owner. It closes #869 and #111. No open PR overlaps (#901 is this claim); #870 follows.
@@ -110,7 +120,8 @@ D1; #870, D1 and D2 are its precedent.
 ## Migration Plan
 
 semconnect: decode the envelope (already required), drop `ports.outputs`, `geohash_precision`, `workers` and
-`batch_size`, and may stop refusing antimeridian boxes. Listed in the PR body; consumers migrate (owner).
+`batch_size` from `deploy/semstreams.json` and `conformance/compose.semstreams.config.json`, and may stop refusing
+antimeridian boxes. Listed in the PR body; consumers migrate (owner).
 
 ## Open Questions
 

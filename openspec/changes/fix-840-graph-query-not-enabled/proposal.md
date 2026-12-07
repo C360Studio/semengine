@@ -1,6 +1,7 @@
 # Proposal: fix-840-graph-query-not-enabled
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:70161618894f
 
 Track: `quick` (changes existing requirements of one capability, `graph-query`; one is renamed, none is added).
 Closes #840. Milestone `v0.1.0-alpha.14`.

@@ -99,6 +99,13 @@ match a located entity whose position `geojson.Polygon.Contains` accepts after
   positions are answered
 - **AND** the test that verifies this is `TestPolygonRequestRefusals`
 
+#### Scenario: Points at the boundary
+
+- **WHEN** a point lies on, or one representable value either side of, an edge or vertex of the outer ring or a hole
+- **THEN** the polygon verb matches it exactly when `Contains` accepts it after `Normalize`; the bounding-box test
+  that turns far-away entities away never changes the answer
+- **AND** the test that verifies this is `TestPolygonPrefilterKeepsContainment`
+
 ### Requirement: A reply is ordered and limited
 
 A `limit` of 0 SHALL mean 100; 1 to 1,000 SHALL be used as given; any other value SHALL be refused class invalid.
@@ -158,14 +165,22 @@ accepts; one that lacks it or changes it SHALL be refused class invalid naming t
 
 ### Requirement: A query is bounded in time
 
-Each spatial handler SHALL stop at 5 s, refusing transient `internal` naming the bound, and SHALL send no results
-once refused. A reply SHALL claim only the revision read at its position.
+A spatial handler SHALL NOT answer with results once 5 s have passed since it was called, nor once its caller's
+context has ended; it SHALL refuse transient `internal`, naming the bound. The scan SHALL check at least every 4,096
+located entities and once after the sort, so a refused search runs past the bound by at most one such stride and the
+sort. A reply SHALL claim only the revision read at its position.
 
 #### Scenario: A query whose context has ended
 
 - **WHEN** a handler is called, after the initial build, with a context that has already ended
 - **THEN** its scan refuses it transient `internal` (not the follower's `index_not_ready`) and it sends no results
 - **AND** the test that verifies this is `TestQueryRefusedPastItsDeadline`
+
+#### Scenario: A context that ends during the scan
+
+- **WHEN** a search's context ends after the scan's last check, while it tests the last located entity
+- **THEN** the search is refused with that context's error and answers nothing
+- **AND** the test that verifies this is `TestSearchRefusedWhenContextEndsDuringScan`
 
 ### Requirement: The index's size is visible
 

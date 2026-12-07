@@ -101,3 +101,14 @@ to build) before the code it covers. Premises are at base `211a3d58`; pin cites 
   Check: the record's URL.
 - [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
   Check: `task spec:check`.
+
+## 6. Review round 1 (record at `03960751`, PR comment 7496494791)
+
+- [x] 6.1 HIGH `index.go:223`: a context that ends during the scan's last stride or the sort is refused, never
+  answered; the 5 s bound counts from when the handler is called; the spec and README state what the bound covers.
+  Check: `TestSearchRefusedWhenContextEndsDuringScan` failed first (`search answered 1 hits, err <nil>`), passes
+  after; `task mutate:check` dropping the check after the sort: detection.
+- [x] 6.2 HIGH `query.go:222`: the bounding-box test never changes the polygon answer (the box is widened past
+  geojson's boundary tolerance). Check: `TestPolygonPrefilterKeepsContainment` (witnesses, then generated) failed
+  first (`lon -1e-13 … matched false; Contains after Normalize says true`), passes after, 20,000 checks at
+  `-rapid.seed=901`; `task mutate:check` with the margin at 0 and at 5e-13: detection both.

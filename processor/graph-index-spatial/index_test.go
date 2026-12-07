@@ -249,3 +249,18 @@ func TestDamagedValueRefusedAndRemoved(t *testing.T) {
 		t.Fatalf("an older write after removal = %+v; want it ignored", hits)
 	}
 }
+
+// TestSearchRefusedWhenContextEndsDuringScan: a context that ends after the search's last check
+// inside the scan, here from the match function itself while it tests the only located entity,
+// still refuses the search with that context's error instead of answering. The match function
+// runs inside the scan, so the cancel is ordered before search returns.
+func TestSearchRefusedWhenContextEndsDuringScan(t *testing.T) {
+	x := newTestIndex(t)
+	mustApply(t, x, stateEntry(t, droneA, 1, at(droneA, 10, 10)))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got, err := x.search(ctx, func(float64, float64) bool { cancel(); return true }, maxLimit)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("search answered %d hits, err %v, after its context ended; want context.Canceled", len(got.hits), err)
+	}
+}

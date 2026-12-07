@@ -190,7 +190,10 @@ const scanCheckEvery = 4096
 
 // search answers every located entity match accepts, read at one moment of the index: the limit
 // with the smallest entity IDs, in ascending order, and whether more matched. It refuses with
-// ctx's error, checked before the scan and every scanCheckEvery entities, once ctx has ended.
+// ctx's error once ctx has ended: checked before the scan, every scanCheckEvery entities, and once
+// more after the sort, so a context that ends at any point before search returns is never
+// answered. Taking the read lock and sorting do not watch ctx; a refused search can run past the
+// end of ctx by up to one stride of the scan and the sort.
 //
 // shortcut: a search tests every located entity, with no spatial grid, and holds deliveries back
 // for as long as it scans. Add a grid when a measured delivery wait during the worst polygon query
@@ -232,6 +235,9 @@ func (x *index) search(ctx context.Context, match func(lat, lon float64) bool, l
 	result.hits = make([]graph.SpatialHit, 0, len(matched))
 	for _, m := range matched {
 		result.hits = append(result.hits, graph.SpatialHit{EntityID: m.id, Lat: m.at.lat, Lon: m.at.lon, Alt: m.at.alt})
+	}
+	if err := ctx.Err(); err != nil {
+		return found{}, err
 	}
 	return result, nil
 }

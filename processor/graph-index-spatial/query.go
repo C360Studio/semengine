@@ -21,12 +21,16 @@ const (
 	// maxPolygonPositions bounds a polygon's positions across all its rings: a drawn area has
 	// tens to hundreds, and each position is an edge every candidate entity is tested against.
 	maxPolygonPositions = 1000
-	// queryBound is how long one handler may run before it refuses.
+	// queryBound is how long one handler may run, counted from when it is called, before it
+	// refuses: a handler never answers with results once its bound has passed.
 	//
 	// shortcut: a query holds deliveries back for up to this long. Lower it, or scan without
 	// holding deliveries back, when a measured delivery wait during the worst polygon query delays
 	// readiness.
 	queryBound = 5 * time.Second
+	// boxMargin widens a polygon's bounding box before it turns candidates away, in degrees: about
+	// a tenth of a millimetre, a thousand times geojson's boundary tolerance.
+	boxMargin = 1e-9
 )
 
 // queryHandlers maps each verb graph-index-spatial answers, by its name in graph.QueryVerbs, to
@@ -51,6 +55,8 @@ type spatialQuery struct {
 // min_revision against the floor), read before the index: every revision at or below it is in the
 // index the search reads, so the reply's indexed_revision is a lower bound on what it reflects.
 func (c *Component) handleBounds(ctx context.Context, data []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryBound)
+	defer cancel()
 	q, err := parseBounds(data)
 	if err != nil {
 		return nil, err
@@ -61,6 +67,8 @@ func (c *Component) handleBounds(ctx context.Context, data []byte) ([]byte, erro
 // handlePolygon answers the located entities inside a GeoJSON polygon, checked (parsePolygon) and
 // ordered as handleBounds is.
 func (c *Component) handlePolygon(ctx context.Context, data []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryBound)
+	defer cancel()
 	q, err := parsePolygon(data)
 	if err != nil {
 		return nil, err
@@ -104,16 +112,14 @@ func parsePolygon(data []byte) (spatialQuery, error) {
 	return spatialQuery{match: match, limit: limit, minRevision: req.MinRevision}, nil
 }
 
-// answer takes the follower's position, then searches the index under queryBound, then replies
-// at the position. A search the bound or the caller ended is refused transient internal, with no
-// results.
+// answer takes the follower's position, then searches the index, then replies at the position.
+// ctx carries the handler's queryBound. A search the bound or the caller ended is refused transient
+// internal, with no results.
 func (c *Component) answer(ctx context.Context, q spatialQuery) ([]byte, error) {
 	at, err := c.follower.Load().QueryPosition(ctx, q.minRevision, nil)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, queryBound)
-	defer cancel()
 	result, err := c.idx.search(ctx, q.match, q.limit)
 	if err != nil {
 		return nil, graph.InternalQueryError(fmt.Errorf("the search did not finish within its %s bound: %w", queryBound, err))
@@ -184,8 +190,8 @@ func boundsMatch(req graph.SpatialBoundsRequest) (func(lat, lon float64) bool, e
 // polygonMatch checks a GeoJSON polygon and returns its test. It must be present and a Polygon,
 // with at least one ring; each ring needs four positions or more, its first and last equal
 // (RFC 7946 §3.1.6); and all rings together hold at most maxPolygonPositions. The polygon is
-// normalized and then read as drawn, on a plane, as geojson documents: a candidate is first held
-// to the polygon's bounding box, then tested for containment.
+// normalized and then read as drawn, on a plane, as geojson documents: a candidate well outside
+// the polygon's bounding box is turned away, and any other is tested for containment.
 func polygonMatch(raw []byte) (func(lat, lon float64) bool, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, graph.InvalidQueryRequest(errors.New("polygon is required"))
@@ -217,7 +223,11 @@ func polygonMatch(raw []byte) (func(lat, lon float64) bool, error) {
 	}
 	normalized, _ := polygon.Normalize().(geojson.Polygon)
 	box := geojson.ComputeBBox(normalized)
-	west, south, east, north := box.West(), box.South(), box.East(), box.North()
+	// Contains accepts a point within a small tolerance of the boundary, so it can accept a point
+	// just outside the exact box. The box is widened by boxMargin, far more than that tolerance and
+	// the rounding of its arithmetic, so turning a point away here never changes the answer.
+	west, south := box.West()-boxMargin, box.South()-boxMargin
+	east, north := box.East()+boxMargin, box.North()+boxMargin
 	return func(lat, lon float64) bool {
 		if lon < west || lon > east || lat < south || lat > north {
 			return false

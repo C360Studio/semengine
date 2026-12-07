@@ -21,7 +21,7 @@ type Config struct {
 	Workers int `json:"workers" schema:"type:int,description:Index lane count (1-16; 0 = default 1),category:advanced"`
 
 	// StartupAttempts and StartupInterval bound the wait for ENTITY_STATES at Start; zero takes the
-	// follower's default, 30 attempts 500 ms apart, and a negative value fails Start.
+	// follower's default, 30 attempts 500 ms apart, and construction refuses a negative value.
 	StartupAttempts int `json:"startup_attempts,omitempty" schema:"type:int,description:Max attempts to wait for dependencies at startup,category:advanced"`
 	StartupInterval int `json:"startup_interval_ms,omitempty" schema:"type:int,description:Interval between startup attempts in milliseconds,category:advanced"`
 	CoalesceMs      int `json:"coalesce_ms,omitempty" schema:"type:int,description:Debounce window for entity updates in ms. 0=immediate processing,category:advanced"`
@@ -51,6 +51,12 @@ func (c *Config) Validate() error {
 	if c.Workers > maxWorkers {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
 			fmt.Sprintf("workers cannot exceed %d", maxWorkers))
+	}
+	if c.StartupAttempts < 0 {
+		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "startup_attempts cannot be negative")
+	}
+	if c.StartupInterval < 0 {
+		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "startup_interval_ms cannot be negative")
 	}
 	return nil
 }

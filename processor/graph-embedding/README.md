@@ -104,8 +104,8 @@ running without one.
 | `workers` | int | 5 | Concurrent Worker goroutines; negative is refused |
 | `max_text_len` | int | 4000 | Characters of text embedded per entity, 0 to 1,000,000. A change takes effect at the restart that applies it: every stored vector is embedded again from the new text (see "Changing the embedder") |
 | `text_suffixes` | array | `.title .content .description .summary .text .name .body .abstract .subject` | Predicate suffixes whose string values are embedded |
-| `startup_attempts` | int | 30 | Tries to find `ENTITY_STATES` at startup |
-| `startup_interval_ms` | int | 500 | Pause between those tries |
+| `startup_attempts` | int | 30 | Tries to find `ENTITY_STATES` at startup; negative is refused |
+| `startup_interval_ms` | int | 500 | Pause between those tries; negative is refused |
 | `coalesce_ms` | int | 0 | Window in milliseconds for merging updates to one entity; 0 applies each at once |
 
 The configuration is decoded strictly: a key not listed here is refused at construction, naming it, and so is a

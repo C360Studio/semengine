@@ -24,6 +24,7 @@ import (
 	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/fusion"
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
@@ -730,7 +731,7 @@ func TestSmoke_OneConfigAnswers(t *testing.T) {
 	o := newObserver(t, url)
 	s := startStack(t, o, url)
 	f := fixture{platform: s.platform}
-	// StartAll has returned, so the composition is fixed: the seven components are listed.
+	// StartAll has returned, so the composition is fixed: the eight components are listed.
 	requireComponentsListed(t, s)
 
 	inputs := f.fixedEntities()
@@ -741,11 +742,12 @@ func TestSmoke_OneConfigAnswers(t *testing.T) {
 	o.awaitAcknowledged(t, s, last)
 	revision := o.awaitIndexed(t, s)
 	requireComponentsHealthy(t, s)
-	// awaitIndexed read graph-ingest's, graph-index's, graph-clustering's and graph-lexical's
-	// entries, written by this child on a server the reset emptied, so the listing is complete for
-	// the four; no component runs that writes another, graph-embedding's least of all.
+	// awaitIndexed read graph-ingest's, graph-index's, graph-clustering's, graph-lexical's and
+	// graph-index-spatial's entries, written by this child on a server the reset emptied, so the
+	// listing is complete for the five; no component runs that writes another, graph-embedding's
+	// least of all.
 	if keys, want := o.graphStatusKeys(t), []string{readiness.KeyGraphClustering, readiness.KeyGraphIndex,
-		readiness.KeyGraphIngest, readiness.KeyGraphLexical}; !slices.Equal(keys, want) {
+		readiness.KeyGraphIndexSpatial, readiness.KeyGraphIngest, readiness.KeyGraphLexical}; !slices.Equal(keys, want) {
 		t.Fatalf("%s holds keys %v, want %v (no %s)", graph.BucketGraphStatus, keys, want, readiness.KeyGraphEmbedding)
 	}
 	checkAnswers(t, o, s, f, wantOf(inputs...), revision)
@@ -773,7 +775,49 @@ func TestSmoke_OneConfigAnswers(t *testing.T) {
 	checkGateway(t, s, f, edited)
 	checkWebsocket(t, o, ws, streamed, streamedThrough, revision, edited)
 
+	checkSpatial(t, o, s, f)
 	stopStack(t, s)
+}
+
+// checkSpatial publishes one entity with a location, last, so no earlier check sees it, and asks
+// graph-query's spatial verb, which forwards to graph-index-spatial: a box around the entity answers
+// it at its published position, as the verb table's reply, and a box elsewhere answers nothing.
+func checkSpatial(t *testing.T, o observer, s stack, f fixture) {
+	t.Helper()
+	id := f.id("drone.010")
+	payload := &smokeEntity{ID: id}
+	for _, st := range []struct {
+		predicate string
+		object    any
+	}{{namePredicate, "Hobby Two"}, {vocabulary.GeoLocationLatitude, 47.25}, {vocabulary.GeoLocationLongitude, -122.5}} {
+		payload.Statements = append(payload.Statements, message.Triple{Subject: id, Predicate: st.predicate, Object: st.object,
+			Source: producerSource, Timestamp: inputTime, Confidence: 1})
+	}
+	data, err := json.Marshal(message.NewBaseMessage(payload.Schema(), payload, producerSource))
+	if err != nil {
+		t.Fatalf("marshal %s: %v", id, err)
+	}
+	ack, err := o.client.PublishToStreamWithAck(t.Context(), "entity."+id, data)
+	if err != nil {
+		t.Fatalf("publish %s: %v", id, err)
+	}
+	o.awaitAcknowledged(t, s, ack.Sequence)
+	revision := o.awaitIndexed(t, s)
+
+	for _, tc := range []struct {
+		box  graph.SpatialBoundsRequest
+		want []graph.SpatialHit
+	}{
+		{graph.SpatialBoundsRequest{North: 48, South: 47, East: -122, West: -123}, []graph.SpatialHit{{EntityID: id, Lat: 47.25, Lon: -122.5}}},
+		{graph.SpatialBoundsRequest{North: 1, South: -1, East: 1, West: -1}, []graph.SpatialHit{}},
+	} {
+		tc.box.MinRevision = revision
+		var got graph.SpatialData
+		o.askData(t, "spatial", tc.box, &got)
+		if !slices.Equal(got.Results, tc.want) || got.Truncated || got.UnusableLocations != 0 {
+			t.Errorf("spatial %+v = %+v, want %+v", tc.box, got, tc.want)
+		}
+	}
 }
 
 // deleteEntity deletes id through graph-ingest's mutation verb, at the revision its entity read
@@ -1089,7 +1133,7 @@ func TestSmoke_BrokerRestartBetweenRuns(t *testing.T) {
 // TestSmoke_BrokerRestartUnderRunningStack holds composed-stack, "Restart the broker under the
 // running stack": the NATS server restarts on the same URL with its file storage while the stack
 // keeps running, and the same process, never restarted, applies a new entity, an edit and a delete
-// published after it, answers what it did before plus those writes, and lists its seven components
+// published after it, answers what it did before plus those writes, and lists its eight components
 // healthy, with no envelope reporting a lost feed.
 func TestSmoke_BrokerRestartUnderRunningStack(t *testing.T) {
 	// Own server: restarts the NATS server under the running stack, which the shared one must not.

@@ -197,7 +197,9 @@ func replyMatchesEntry(verb graph.QueryVerb, raw []byte) error {
 // TestGraphQueryRepliesDecodeByTheTable: every row the verb table declares for graph-query, not a
 // list kept here, gets a reply naming the entity written, and that reply has the row's shape and
 // type. The reply is real, from real ingest and index, except on the four forwards to the
-// embedding, time-range and bounds verbs: there a stub sends the literal JSON the row declares.
+// embedding, time-range and bounds verbs: a forward passes the reply's bytes on unchanged, so a stub
+// sending the literal JSON the row declares, every field set, tests the row without composing the
+// index behind it.
 // relationships is read both ways, its two reply paths.
 func TestGraphQueryRepliesDecodeByTheTable(t *testing.T) {
 	stack := startCommunityStack(t)
@@ -214,7 +216,7 @@ func TestGraphQueryRepliesDecodeByTheTable(t *testing.T) {
 	for _, stub := range []struct{ responder, name, reply string }{
 		{graph.ResponderGraphEmbedding, "search", `{"data":{"results":[{"entity_id":"c360.test.query.system.drone.001","similarity":0.75}],"embedder_type":"word-count","unreadable_records":1,"failed_records":2},"indexed_revision":0,"producer":"graph-embedding","timestamp":"2026-11-04T10:00:00Z"}`},
 		{graph.ResponderGraphEmbedding, "similar", `{"data":{"results":[{"entity_id":"c360.test.query.system.drone.001","similarity":0.5}],"unreadable_records":1,"failed_records":2},"indexed_revision":0,"producer":"graph-embedding","timestamp":"2026-11-04T10:00:00Z"}`},
-		{graph.ResponderGraphIndexSpatial, "bounds", `{"data":{"results":[{"entity_id":"c360.test.query.system.drone.001","lat":48.25,"lon":11.5,"alt":310.5}],"truncated":true},"indexed_revision":9,"producer":"graph-index-spatial","timestamp":"2026-11-04T10:00:00Z"}`},
+		{graph.ResponderGraphIndexSpatial, "bounds", `{"data":{"results":[{"entity_id":"c360.test.query.system.drone.001","lat":48.25,"lon":11.5,"alt":310.5}],"truncated":true,"unusable_locations":3},"indexed_revision":9,"producer":"graph-index-spatial","timestamp":"2026-11-04T10:00:00Z"}`},
 		{graph.ResponderGraphIndexTemporal, "range", `{"data":{"results":[{"entity_id":"c360.test.query.system.drone.001"}],"truncated":false},"indexed_revision":9,"producer":"graph-index-temporal","timestamp":"2026-11-04T10:00:00Z"}`},
 	} {
 		serve(t, stack.client, verbRow(t, stub.responder, stub.name).Subject, func(context.Context, []byte) ([]byte, error) {

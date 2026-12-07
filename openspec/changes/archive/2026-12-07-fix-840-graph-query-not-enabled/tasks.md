@@ -33,6 +33,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Tests first, each se
   the refusal; so do `graph/README.md`, `docs/repository-map.md` and the `query-pattern` skill, which repeated the
   transient refusal. Premises: `processor/graph-query/doc.go:32-37`, `README.md:37-47,396-404`, `MIGRATION.md:148-150,211-212`,
   `docs/admission-ledger.yaml:4524-4528`. Check: `task docs:check`; `task verify`.
-- [ ] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.3 Archive: `openspec archive fix-840-graph-query-not-enabled` and spec sync in one documents-only commit.
+- [x] 2.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `a0b83cfb` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/895#issuecomment-7486775780>
+- [x] 2.3 Archive: `openspec archive fix-840-graph-query-not-enabled` and spec sync in one documents-only commit.
   Check: `task spec:check`.

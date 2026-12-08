@@ -242,9 +242,13 @@ registers two counters:
   semembed's `"truncated": true` reply mark; a product's own embedder reports it by implementing
   `embedding.TruncationMarker`. A vector reused from the dedup bucket is not counted again as a provider cut.
 
-The follower adds `readiness`, `lag`,
-`bootstrap_complete`, `readiness_state`, `status_publish_failures_total`, `indexed_revision` and `target_revision`
-under the same prefix.
+The follower adds `readiness`, `lag`, `staleness_seconds`, `bootstrap_complete`, `readiness_state`,
+`status_publish_failures_total`, `indexed_revision` and `target_revision` under the same prefix.
+
+`readiness` is 1 when the latest heartbeat observation reports caught-up coverage, otherwise 0, and it may
+remain 0 under continuous load. `staleness_seconds` is the age of the producer's view at that observation: 0 when
+caught up, NaN when not known. To judge keeping up, check that a present sample stays under a bound you choose over a
+period you choose; NaN or a missing sample is not a pass.
 
 ## Known limits
 

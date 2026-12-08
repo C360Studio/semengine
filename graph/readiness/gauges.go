@@ -1,6 +1,8 @@
 package readiness
 
 import (
+	"math"
+
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/metric"
 	"github.com/prometheus/client_golang/prometheus"
@@ -17,6 +19,7 @@ type Gauges struct {
 
 	readiness         prometheus.Gauge
 	lag               prometheus.Gauge
+	staleness         prometheus.Gauge
 	bootstrapComplete prometheus.Gauge
 	state             *prometheus.GaugeVec
 	publishFailures   prometheus.Counter
@@ -39,19 +42,25 @@ const metricNamespace = "semengine"
 // The emitted metric NAMES are an external contract (ADR-066): dashboards and operator
 // alerts read them, and a test compares them against the live registry.
 func NewGauges(subsystem string) *Gauges {
-	return &Gauges{
+	g := &Gauges{
 		subsystem: subsystem,
 		readiness: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: metricNamespace,
 			Subsystem: subsystem,
 			Name:      "readiness",
-			Help:      "1 when the readiness envelope is Ready (producer caught up), else 0 (ADR-066)",
+			Help:      "1 when the latest producer observation reports caught-up coverage, otherwise 0. It may remain 0 under continuous load; use staleness_seconds to assess lag in time (ADR-066)",
 		}),
 		lag: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: metricNamespace,
 			Subsystem: subsystem,
 			Name:      "lag",
 			Help:      "Outstanding work in the producer's OWN unit — ENTITY_STATES revisions for a revision-lag producer, messages for a backlog producer; 0 = caught up",
+		}),
+		staleness: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: metricNamespace,
+			Subsystem: subsystem,
+			Name:      "staleness_seconds",
+			Help:      "Age of the producer's view in seconds at the latest observation: 0 when caught up, NaN when not known. NaN does not satisfy staleness_seconds < bound; a consumer accepts only a present sample under its bound",
 		}),
 		bootstrapComplete: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: metricNamespace,
@@ -72,6 +81,9 @@ func NewGauges(subsystem string) *Gauges {
 			Help:      "Readiness heartbeat writes to the GRAPH_STATUS KV key that failed (ADR-083): consumers go status_unknown and fail closed while this rises",
 		}),
 	}
+	// Nothing has been observed yet, and a gauge's default 0 would read as caught up.
+	g.staleness.Set(math.NaN())
+	return g
 }
 
 // NewRevisionGauges builds the gauge set for a revision-lag producer (graph-index's
@@ -129,6 +141,9 @@ func (g *Gauges) registerShared(registry *metric.MetricsRegistry) error {
 	if g.lag, err = metric.RegisterOrGet(registry, g.subsystem, "lag", g.lag); err != nil {
 		return err
 	}
+	if g.staleness, err = metric.RegisterOrGet(registry, g.subsystem, "staleness_seconds", g.staleness); err != nil {
+		return err
+	}
 	if g.bootstrapComplete, err = metric.RegisterOrGet(registry, g.subsystem, "bootstrap_complete", g.bootstrapComplete); err != nil {
 		return err
 	}
@@ -152,6 +167,7 @@ func (g *Gauges) registerShared(registry *metric.MetricsRegistry) error {
 func (g *Gauges) Set(resp graph.IndexStatusResponse) {
 	g.readiness.Set(boolGauge(resp.Ready))
 	g.lag.Set(float64(resp.Lag))
+	g.staleness.Set(stalenessSeconds(resp))
 	g.bootstrapComplete.Set(boolGauge(resp.BootstrapComplete))
 	if g.indexedRevision != nil {
 		g.indexedRevision.Set(float64(resp.IndexedRevision))
@@ -166,6 +182,20 @@ func (g *Gauges) Set(resp graph.IndexStatusResponse) {
 // RecordPublishFailure counts one failed GRAPH_STATUS heartbeat write (ADR-083).
 func (g *Gauges) RecordPublishFailure() {
 	g.publishFailures.Inc()
+}
+
+// stalenessSeconds carries the envelope's presence encoding across to the gauge. The
+// envelope's StalenessMs is 0 both when the producer is caught up and when the age is not
+// known; Ready tells the two apart. Not known becomes NaN, never 0, which would read as fresh.
+func stalenessSeconds(resp graph.IndexStatusResponse) float64 {
+	switch {
+	case resp.Ready:
+		return 0
+	case resp.StalenessMs > 0:
+		return float64(resp.StalenessMs) / 1000
+	default:
+		return math.NaN()
+	}
 }
 
 func boolGauge(b bool) float64 {

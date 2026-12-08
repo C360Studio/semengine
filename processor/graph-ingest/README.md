@@ -243,9 +243,14 @@ runs two on one registry.
 | `semengine_graph_ingest_duplicate_triples_suppressed_total` | counter | `lane` |
 | `semengine_graph_ingest_poisoned_entities` | gauge | |
 
-The readiness gauges of `graph/readiness` (`readiness`, `lag`, `bootstrap_complete`, `readiness_state` and
-`status_publish_failures_total`, under the `graph_ingest` subsystem) and the ingest pool's `dispatch_*` collectors are
-registered on the same registry.
+The readiness gauges of `graph/readiness` (`readiness`, `lag`, `staleness_seconds`, `bootstrap_complete`,
+`readiness_state` and `status_publish_failures_total`, under the `graph_ingest` subsystem) and the ingest pool's
+`dispatch_*` collectors are registered on the same registry.
+
+`readiness` is 1 when the latest heartbeat observation reports caught-up coverage, otherwise 0, and it may
+remain 0 under continuous load. `staleness_seconds` is the age of the producer's view at that observation: 0 when
+caught up, NaN when not known. To judge keeping up, check that a present sample stays under a bound you choose over a
+period you choose; NaN or a missing sample is not a pass.
 
 ## Health
 

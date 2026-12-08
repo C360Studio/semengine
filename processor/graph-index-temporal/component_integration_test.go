@@ -190,14 +190,14 @@ func remove(t *testing.T, kv jetstream.KeyValue, key string) uint64 {
 const requestBound = time.Hour
 
 // subject is the subject the verb table declares for graph-index-temporal's range verb.
-func subject(t *testing.T) string {
-	t.Helper()
+func subject(tb testing.TB) string {
+	tb.Helper()
 	for _, v := range graph.QueryVerbs() {
 		if v.Responder == graph.ResponderGraphIndexTemporal && v.Name == "range" {
 			return v.Subject
 		}
 	}
-	t.Fatalf("graph.QueryVerbs declares no range verb for graph-index-temporal")
+	tb.Fatalf("graph.QueryVerbs declares no range verb for graph-index-temporal")
 	return ""
 }
 

@@ -53,7 +53,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       `TestConfigRefusesOutputs`, `TestConfigRefusesNegativeStartupWait`, `TestDeclarePortsNoOutputs`,
       `TestConfigRequiresQueriesPort`, `TestKeyIsResponder`, and in `composition` `TestTwoTemporalInstancesRefused`
       (`composition/analyze.go:245-310`). Check: `task verify`.
-- [ ] 4.2 The index and the time rule (D1, D2): indexed, unusable and timeless entities by the spec's rule, reading
+- [x] 4.2 The index and the time rule (D1, D2): indexed, unusable and timeless entities by the spec's rule, reading
       `vocabulary.TimeObservationRecorded`; a delivery at or below the held revision ignored; a move replaces, a delete
       or damaged value removes. Tests first: `TestTimeRules` (table: RFC 3339 with offset and fraction, Unix seconds
       with fraction, NaN, infinities, 1e19, a five-digit year, `true`, `null`, a date-only string, two usable values

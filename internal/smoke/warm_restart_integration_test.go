@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"testing"
 	"time"
@@ -17,15 +18,17 @@ import (
 )
 
 // The large store TestSmoke_WarmRestartOverALargeStore restarts over: cargoEntities entities, each
-// carrying one literal of cargoManifestBytes, about 142 MB stored in ENTITY_STATES, twice
-// defaultMaxPending. At the server's default max_pending this store failed the restart on Linux and
-// on a Mac; at half its size the boot's replays stayed under the default on a Mac, so the test
-// would have passed over the very fault it is for.
+// carrying one literal of cargoManifestBytes, about 134 MB stored in ENTITY_STATES, twice
+// defaultMaxPending. At the server's default max_pending a store this size fails the restart; at
+// half the size the boot's replays stayed under the default on a Mac, so the test would have passed
+// over the very fault it is for. The fault depends on the bytes the boot replays, the test's cost on
+// the entity count: graph-index indexes each new entity before the first stack stops, which is most
+// of the test's time. So the bytes stay and the entities are few and large.
 const (
-	cargoEntities      = 16000
-	cargoManifestBytes = 8 * 1024
+	cargoEntities      = 4000
+	cargoManifestBytes = 32 * 1024
 	// cargoBatch is how many inputs are published before graph-ingest must acknowledge them all.
-	cargoBatch = 1000
+	cargoBatch = 250
 	// cargoPredicate ends in no suffix graph/entitytext reads as text, so graph-lexical indexes no
 	// words of the manifest: the test measures the replay, not a word index of filler.
 	cargoPredicate = "fleet.cargo.manifest"
@@ -130,6 +133,14 @@ func (o observer) slowConsumers(t *testing.T) int {
 	return 0
 }
 
+// progress writes one line on this test's progress to the test binary's stderr, at once and with
+// the wall time. go test -timeout ends the package without printing a running test's t.Logf
+// output, so these lines are what tell a timed-out run where its time went: whether the restarted
+// stack's StartAll returned, and when.
+func progress(format string, args ...any) {
+	log.Printf("TestSmoke_WarmRestartOverALargeStore: "+format, args...)
+}
+
 // awaitBootstrapped waits until key's GRAPH_STATUS envelope is one this child wrote (its entry
 // revision above before, read before the child started), reports the initial build done
 // (BootstrapComplete, which a new process publishes false until its snapshot is applied) and is
@@ -165,6 +176,7 @@ func (o observer) awaitBootstrapped(t *testing.T, s stack, key string, before, r
 // connection as a slow consumer during the boot. The slow-consumer count is compared before and
 // after the restart, never against zero.
 func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
+	progress("started")
 	// Own server: runs with the max_pending docs/boot.md requires; the shared one keeps the defaults.
 	broker := natsfixture.New(t, natsfixture.WithMaxPending(requiredMaxPending))
 	ctx, cancel := context.WithTimeout(t.Context(), brokerBudget)
@@ -175,6 +187,7 @@ func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
 	url := broker.URL()
 	o := newObserver(t, url)
 	first := startStack(t, o, url)
+	progress("the first stack's StartAll returned")
 	f := fixture{platform: first.platform}
 	requireComponentsListed(t, first)
 
@@ -189,16 +202,17 @@ func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
 		// acknowledged before the next is published: an input it discards is one already applied.
 		o.awaitAcknowledged(t, first, last)
 	}
-	t.Logf("graph-ingest acknowledged %d inputs in %s", cargoEntities, time.Since(seeding).Round(time.Millisecond))
+	progress("graph-ingest acknowledged %d inputs in %s", cargoEntities, time.Since(seeding).Round(time.Millisecond))
 	revision := o.awaitIndexed(t, first)
 	stored := o.entityStatesBytes(t)
-	t.Logf("seeded %d entities, %d bytes in %s at revision %d, in %s", cargoEntities, stored,
+	progress("seeded %d entities, %d bytes in %s at revision %d, in %s", cargoEntities, stored,
 		graph.BucketEntityStates, revision, time.Since(seeding).Round(time.Millisecond))
 	if stored < defaultMaxPending {
 		t.Fatalf("%s stores %d bytes, want at least the server's default max_pending, %d", graph.BucketEntityStates,
 			stored, defaultMaxPending)
 	}
 	stopStack(t, first)
+	progress("the first stack stopped")
 
 	// Read before the second child exists, so an envelope above these revisions is its own.
 	before := map[string]uint64{}
@@ -208,15 +222,17 @@ func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
 	slowBefore := o.slowConsumers(t)
 
 	restarting := time.Now()
+	progress("starting the restarted stack")
 	// A failed Start exits the child, which fails this wait.
 	second := restartStack(t, o, url, first)
+	progress("the restarted stack's StartAll returned in %s", time.Since(restarting).Round(time.Millisecond))
 	// graph-ingest's envelope from this process, and the websocket view: a client it accepts reads
 	// the snapshot through revision, then the output's health reads healthy.
 	o.awaitIndexed(t, second)
 	for _, key := range second.composition.indexKeys {
 		o.awaitBootstrapped(t, second, key, before[key], revision)
 	}
-	t.Logf("the restarted stack applied every snapshot in %s", time.Since(restarting).Round(time.Millisecond))
+	progress("the restarted stack applied every snapshot in %s", time.Since(restarting).Round(time.Millisecond))
 	// Ordered by the waits above: the server counts a slow consumer when it closes the connection,
 	// and a reader whose connection was closed mid-replay reconnects and resumes before its
 	// snapshot is applied, so every close during the boot is counted before the last wait returned.

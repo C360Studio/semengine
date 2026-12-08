@@ -4,11 +4,13 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6-astra, high) at `sha256:2390b2bdc5b8`:
+  <https://github.com/C360Studio/semengine/pull/907#issuecomment-7533409588>
 
 ## 1. The fix
 
-- [ ] 1.1 `cargoEntities`, `cargoManifestBytes` and `cargoBatch` in
+- [x] 1.1 `cargoEntities`, `cargoManifestBytes` and `cargoBatch` in
   `internal/smoke/warm_restart_integration_test.go` become 4000, 32 KiB and 250, and the comment above them says the
   fault depends on bytes and the test's cost on the entity count. A `progress` helper writes each phase to stderr
   with the wall time, replacing the test's three `t.Logf` calls. Premises: `warm_restart_integration_test.go:18-40`,

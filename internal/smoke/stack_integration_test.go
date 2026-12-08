@@ -41,6 +41,7 @@ import (
 	graphclustering "github.com/c360studio/semengine/processor/graph-clustering"
 	graphindex "github.com/c360studio/semengine/processor/graph-index"
 	graphindexspatial "github.com/c360studio/semengine/processor/graph-index-spatial"
+	graphindextemporal "github.com/c360studio/semengine/processor/graph-index-temporal"
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
 	graphlexical "github.com/c360studio/semengine/processor/graph-lexical"
 	graphquery "github.com/c360studio/semengine/processor/graph-query"
@@ -65,14 +66,14 @@ func run(m *testing.M) int {
 	return code
 }
 
-// stackConfig is the one configuration the eight-component stack boots from, as a product at tier 0
+// stackConfig is the one configuration the nine-component stack boots from, as a product at tier 0
 // would write it: no graph-embedding, since tier 0 has no embedder, so word questions answer from
 // graph-lexical. The child fills the placeholders from its environment: the NATS URL and the three
 // ports the test picked, and graph-ingest's configuration, {} (its defaults) unless the test passes
 // one. Every other component takes its defaults, except that graph-clustering publishes the changed
 // groups every second rather than every 30 s, so a community wait lasts about a second, graph-query
-// forwards its spatial verb to graph-index-spatial, which tier 0 runs since it needs no provider, and
-// the websocket output streams applied ENTITY_STATES on the loopback port the test picked.
+// forwards its spatial verb to graph-index-spatial and its temporal verb to graph-index-temporal,
+// which tier 0 runs since neither needs a provider, and the websocket output streams applied ENTITY_STATES on the loopback port the test picked.
 const stackConfig = `{
   "version": "1.0.0",
   "platform": {"org": "c360", "id": "smoke", "type": "test", "environment": "test"},
@@ -92,7 +93,9 @@ const stackConfig = `{
       "config": {"detection_interval": "1s"}},
     "graph-lexical": {"type": "processor", "name": "graph-lexical", "enabled": true, "config": {}},
     "graph-index-spatial": {"type": "processor", "name": "graph-index-spatial", "enabled": true, "config": {}},
-    "graph-query": {"type": "processor", "name": "graph-query", "enabled": true, "config": {"spatial_enabled": true}},
+    "graph-index-temporal": {"type": "processor", "name": "graph-index-temporal", "enabled": true, "config": {}},
+    "graph-query": {"type": "processor", "name": "graph-query", "enabled": true,
+      "config": {"spatial_enabled": true, "temporal_enabled": true}},
     "graph-gateway": {"type": "gateway", "name": "graph-gateway", "enabled": true, "config": {}},
     "websocket": {"type": "output", "name": "websocket", "enabled": true, "config": {"ports": {
       "inputs": [{"name": "entity_watch", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}],
@@ -122,23 +125,24 @@ type composition struct {
 // symbol lens resolves by name, so namePredicate is a display name.
 var tierZeroStack = composition{
 	config: stackConfig,
-	components: []string{"graph-clustering", "graph-gateway", "graph-index", "graph-index-spatial", "graph-ingest",
-		"graph-lexical", "graph-query", "websocket"},
+	components: []string{"graph-clustering", "graph-gateway", "graph-index", "graph-index-spatial",
+		"graph-index-temporal", "graph-ingest", "graph-lexical", "graph-query", "websocket"},
 	indexKeys: []string{readiness.KeyGraphIndex, readiness.KeyGraphClustering, readiness.KeyGraphLexical,
-		readiness.KeyGraphIndexSpatial},
+		readiness.KeyGraphIndexSpatial, readiness.KeyGraphIndexTemporal},
 	labels: []string{namePredicate},
 }
 
 // componentFactories are the factories a composition can name, by component name.
 var componentFactories = map[string]func(*component.Registry) error{
-	"graph-ingest":        graphingest.Register,
-	"graph-index":         graphindex.Register,
-	"graph-clustering":    graphclustering.Register,
-	"graph-lexical":       graphlexical.Register,
-	"graph-index-spatial": graphindexspatial.Register,
-	"graph-query":         graphquery.Register,
-	"graph-gateway":       graphgateway.Register,
-	"websocket":           wsoutput.Register,
+	"graph-ingest":         graphingest.Register,
+	"graph-index":          graphindex.Register,
+	"graph-clustering":     graphclustering.Register,
+	"graph-lexical":        graphlexical.Register,
+	"graph-index-spatial":  graphindexspatial.Register,
+	"graph-index-temporal": graphindextemporal.Register,
+	"graph-query":          graphquery.Register,
+	"graph-gateway":        graphgateway.Register,
+	"websocket":            wsoutput.Register,
 }
 
 // What the test passes the child in its environment.
@@ -427,7 +431,7 @@ func freeLoopbackPort(t *testing.T) int {
 	return port
 }
 
-// startStack boots the eight-component stack in a child against url, on three ports it picks, and
+// startStack boots the nine-component stack in a child against url, on three ports it picks, and
 // returns once StartAll has returned in it.
 func startStack(t *testing.T, o observer, url string, env ...string) stack {
 	t.Helper()
@@ -672,7 +676,8 @@ func (o observer) statusRevision(t *testing.T, key string) uint64 {
 // awaitIndexed is the rest of the wait order, after the acknowledgement or a mutation's reply: the
 // ENTITY_STATES revision, read now; graph-ingest's envelope, once this child has written one, not
 // degraded; then the envelope of each index the composition runs (graph-index,
-// graph-clustering, graph-lexical and graph-index-spatial) at or above that revision; then,
+// graph-clustering, graph-lexical, graph-index-spatial and graph-index-temporal) at or above that
+// revision; then,
 // where the websocket output is configured, a client it accepts streamed through that revision
 // (awaitStreamed). It returns the revision.
 func (o observer) awaitIndexed(t *testing.T, s stack) uint64 {

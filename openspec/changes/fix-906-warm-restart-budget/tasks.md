@@ -11,10 +11,11 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 - [ ] 1.1 `cargoEntities`, `cargoManifestBytes` and `cargoBatch` in
   `internal/smoke/warm_restart_integration_test.go` become 4000, 32 KiB and 250, and the comment above them says the
-  fault depends on bytes and the test's cost on the entity count. Premises: `warm_restart_integration_test.go:18-40`,
-  `:178-200`. Check: `go test -race -tags integration -run '^TestSmoke_WarmRestartOverALargeStore$' ./internal/smoke`
-  passes; with `natsfixture.WithMaxPending` removed it fails on the slow-consumer count, quoted in `notes/1.1.md`;
-  `task verify`.
+  fault depends on bytes and the test's cost on the entity count. A `progress` helper writes each phase to stderr
+  with the wall time, replacing the test's three `t.Logf` calls. Premises: `warm_restart_integration_test.go:18-40`,
+  `:178-224`. Check: `go test -race -tags integration -run '^TestSmoke_WarmRestartOverALargeStore$' ./internal/smoke`
+  passes; with `natsfixture.WithMaxPending` removed it fails on the slow-consumer count; the loaded whole-package
+  pairs from the proposal are quoted in `notes/1.1.md`; `task verify`.
 
 ## 2. Review and archive
 

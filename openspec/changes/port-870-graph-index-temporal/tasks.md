@@ -91,7 +91,11 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       `processor/graph-index-spatial/lifecycle_integration_test.go`. Check: `task verify`.
 - [ ] 4.7 graph-query reaches it: the smoke stack (`internal/smoke/stack_integration_test.go:94-95`, `:125-138`)
       registers the component and sets `temporal_enabled`; an entity written is answered through
-      `graph.query.temporal`. Check: `task verify`.
+      `graph.query.temporal`. Check: `task verify`. Prerequisite (judge ruling, PR #902 comment 7520107284): the
+      smoke run showed an entity created on graph-ingest's stream lane is stored with a zero write time, so the
+      design's write-time path (D1, D2) fails for it; that fix is #904, in its own graph-ingest pull request that
+      merges first, and this PR does not close it. After it merges, merge `origin/main` here and finish this task
+      with `unusable_times` 0 asserted. Hold: #904 merges first
 
 ## 5. Ledger and docs
 

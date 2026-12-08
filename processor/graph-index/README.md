@@ -265,9 +265,14 @@ Collectors register on the injected `metric.MetricsRegistry`, never on Prometheu
 | `reconcile_operations_total` | counter vec | row and record operations by `index_type`, `operation`, `result`; `index_type="record"` counts record puts, deletes and `too_large` applies |
 | `query_rows_skipped_total` | counter vec | stored index rows a query left out, by `index_type` |
 
-The follower adds `readiness`, `lag`, `bootstrap_complete`, `readiness_state`, `status_publish_failures_total`,
-`indexed_revision` and `target_revision` under the same prefix, and the lane pool its `dispatch_*` collectors. A second
-graph-index on one registry writes the collectors the first registered.
+The follower adds `readiness`, `lag`, `staleness_seconds`, `bootstrap_complete`, `readiness_state`,
+`status_publish_failures_total`, `indexed_revision` and `target_revision` under the same prefix, and the lane pool its
+`dispatch_*` collectors. A second graph-index on one registry writes the collectors the first registered.
+
+`readiness` is 1 when the latest heartbeat observation reports caught-up coverage, otherwise 0, and it may
+remain 0 under continuous load. `staleness_seconds` is the age of the producer's view at that observation: 0 when
+caught up, NaN when not known. To judge keeping up, check that a present sample stays under a bound you choose over a
+period you choose; NaN or a missing sample is not a pass.
 
 ## Known limits
 

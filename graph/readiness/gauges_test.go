@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,7 @@ func TestGauges_FullyQualifiedNamesPreserveTheWireContract(t *testing.T) {
 		"semengine_graph_index_status_publish_failures_total",
 		// New, and the point of the exercise.
 		"semengine_graph_index_bootstrap_complete",
+		"semengine_graph_index_staleness_seconds",
 	} {
 		if !emitted[want] {
 			t.Errorf("missing series %q — a dashboard querying it would go dark; got %v",
@@ -41,9 +43,9 @@ func TestGauges_FullyQualifiedNamesPreserveTheWireContract(t *testing.T) {
 		}
 	}
 
-	// graph-ingest's set, built as metrics.go builds it, exposes exactly its five
+	// graph-ingest's set, built as metrics.go builds it, exposes exactly its six
 	// semengine families: none missing, none renamed, nothing extra.
-	t.Run("graph_ingest exposes exactly its five families", func(t *testing.T) {
+	t.Run("graph_ingest exposes exactly its six families", func(t *testing.T) {
 		registry := metric.NewMetricsRegistry()
 		ingest := NewGauges("graph_ingest")
 		if err := ingest.Register(registry); err != nil {
@@ -56,7 +58,7 @@ func TestGauges_FullyQualifiedNamesPreserveTheWireContract(t *testing.T) {
 			t.Fatalf("gather: %v", err)
 		}
 		// The registry also carries the Go runtime and process collectors; every
-		// family under the semengine namespace must be one of the five.
+		// family under the semengine namespace must be one of the six.
 		var got []string
 		for _, f := range families {
 			if strings.HasPrefix(f.GetName(), "semengine_") {
@@ -69,6 +71,7 @@ func TestGauges_FullyQualifiedNamesPreserveTheWireContract(t *testing.T) {
 			"semengine_graph_ingest_lag",
 			"semengine_graph_ingest_readiness",
 			"semengine_graph_ingest_readiness_state",
+			"semengine_graph_ingest_staleness_seconds",
 			"semengine_graph_ingest_status_publish_failures_total",
 		}
 		if !slices.Equal(got, want) {
@@ -276,7 +279,7 @@ func counterValue(t *testing.T, reg *prometheus.Registry, name string) float64 {
 
 // TestRevisionGaugesExportTheRevisions holds the graph-readiness requirement "A
 // revision-lag producer exports its revisions": the set graph-index's follower builds
-// exposes exactly the five shared families plus indexed_revision and target_revision,
+// exposes exactly the six shared families plus indexed_revision and target_revision,
 // read from the live registry, and Set writes the envelope's floor and target to them.
 // The names are the external contract dashboards read (ADR-066), with semengine as
 // namespace.
@@ -306,6 +309,7 @@ func TestRevisionGaugesExportTheRevisions(t *testing.T) {
 		"semengine_graph_index_lag",
 		"semengine_graph_index_readiness",
 		"semengine_graph_index_readiness_state",
+		"semengine_graph_index_staleness_seconds",
 		"semengine_graph_index_status_publish_failures_total",
 		"semengine_graph_index_target_revision",
 	}
@@ -341,4 +345,65 @@ func TestRevisionGaugesWriteTheRegisteredCollector(t *testing.T) {
 	if v := gaugeValue(t, reg, "semengine_t_target_revision"); v != 9 {
 		t.Errorf("target_revision = %v, want 9 from the second set's write", v)
 	}
+}
+
+// TestGaugesProjectStaleness holds the graph-readiness requirement "Every producer exports
+// its staleness" for both gauge sets: an age the envelope reports reads in seconds, a
+// caught-up envelope reads 0, and an age nobody knows (before the first Set, or a not-ready
+// envelope with no age) reads NaN, so it can never pass a consumer's "under my bound" check.
+// It also holds "The readiness gauge says what it measures".
+func TestGaugesProjectStaleness(t *testing.T) {
+	builders := map[string]func(string) *Gauges{
+		"backlog":      NewGauges,
+		"revision-lag": NewRevisionGauges,
+	}
+	for kind, build := range builders {
+		t.Run(kind, func(t *testing.T) {
+			registry := metric.NewMetricsRegistry()
+			g := build("t")
+			if err := g.Register(registry); err != nil {
+				t.Fatalf("Register: %v", err)
+			}
+			reg := registry.PrometheusRegistry()
+			const name = "semengine_t_staleness_seconds"
+
+			// Gathered before any Set: nothing has been observed, so the age is not known.
+			if v := gaugeValue(t, reg, name); !math.IsNaN(v) {
+				t.Errorf("before the first Set: %s = %v, want NaN", name, v)
+			}
+
+			// Known, then ready, then unknown, on the one set: each Set replaces the last value.
+			g.Set(graph.IndexStatusResponse{State: graph.IndexStateBuilding, StalenessMs: 2500})
+			if v := gaugeValue(t, reg, name); v != 2.5 {
+				t.Errorf("staleness_ms 2500: %s = %v, want 2.5", name, v)
+			}
+			g.Set(graph.IndexStatusResponse{Ready: true, State: graph.IndexStateReady})
+			if v := gaugeValue(t, reg, name); v != 0 {
+				t.Errorf("ready: %s = %v, want 0", name, v)
+			}
+			g.Set(graph.IndexStatusResponse{State: graph.IndexStateBuilding})
+			if v := gaugeValue(t, reg, name); !math.IsNaN(v) {
+				t.Errorf("not ready, no age: %s = %v, want NaN", name, v)
+			}
+
+			if help := familyHelp(t, reg, "semengine_t_readiness"); !strings.Contains(help, "staleness_seconds") {
+				t.Errorf("readiness help = %q, want it to name staleness_seconds", help)
+			}
+		})
+	}
+}
+
+func familyHelp(t *testing.T, reg *prometheus.Registry, name string) string {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	for _, f := range families {
+		if f.GetName() == name {
+			return f.GetHelp()
+		}
+	}
+	t.Fatalf("series %q not found", name)
+	return ""
 }

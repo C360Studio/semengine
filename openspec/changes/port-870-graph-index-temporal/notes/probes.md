@@ -117,6 +117,30 @@ ok      github.com/c360studio/semstreams/processor/graph-index-temporal    68.16
 - **P17.** An unknown configuration key passes (`component.go:235`); the default configuration declares one output,
   `TEMPORAL_INDEX`, and never `TEMPORAL_INDEX_REVERSE`, which it also writes (`component.go:148-152`, `:556`).
 
+## P18. A usable observation beside an unusable one
+
+Run by the design reviewer and rerun by the developer on the same pin export, a test file of its own beside the
+package:
+
+```go
+func TestRVMixedObservation(t *testing.T) {
+    upd := time.Date(2026, 12, 8, 10, 5, 0, 0, time.UTC)
+    ts, src, ok := resolveIndexTimestamp(graph.EntityState{UpdatedAt: upd, Triples: []message.Triple{
+        {Predicate: predicateObservationRecorded, Object: "2026-12-08T09:00:00Z"},
+        {Predicate: predicateObservationRecorded, Object: "yesterday"}}})
+    fmt.Println("RV mixed usable+unusable:", ts.Format(time.RFC3339), src, ok)
+}
+```
+
+```text
+$ go test -count=1 -run TestRVMixedObservation -v ./processor/graph-index-temporal/
+RV mixed usable+unusable: 2026-12-08T09:00:00Z observed true
+ok   github.com/c360studio/semstreams/processor/graph-index-temporal  0.402s
+```
+
+- **P18.** Of a usable and an unusable observation, the usable one is used and the unusable one ignored, with no
+  fallback to `UpdatedAt` (`component.go:937-952`).
+
 ## Standard library at this repository's Go version
 
 `time.Time` decoding from JSON, as `graph.DecodeQueryRequest` decodes `TemporalRangeRequest` (`go1.26.11

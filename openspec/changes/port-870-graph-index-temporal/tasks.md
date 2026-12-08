@@ -100,7 +100,8 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       `docs/admission-ledger.yaml:4551`, `.agents/skills/query-pattern/SKILL.md:38` stop calling the responder absent
       and name the reply's fields; `processor/graph-query/revision_integration_test.go:220`'s stub carries `time` and
       `unusable_times`; ADR-108's Status gains an amendment note for D1. Check: `git grep -n -i 'temporal responder is
-      not\|neither is in SemEngine yet\|temporal. has no responder'` is empty; `task docs:check`; `task verify`.
+      not\|neither is in SemEngine yet\|temporal. has no responder' -- ':!openspec/'` is empty; `task docs:check`;
+      `task verify`.
 
 ## 6. Issues, review, archive
 

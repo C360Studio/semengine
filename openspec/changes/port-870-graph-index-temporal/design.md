@@ -58,8 +58,9 @@ predicate is indexed at `UpdatedAt`; one whose `UpdatedAt` is zero too (no write
 stamps every write) is counted unusable rather than dropped silently. Pin changes: an entity whose observations are
 all unusable no longer falls back to write time (P12), NaN and infinities are not indexed (P8), fractions kept (P8,
 P9). Kept from the pin: an unusable value beside a usable one is ignored, so a malformed later observation leaves the
-entity at its earlier usable one; two sources are the only way to hold two values (each source replaces its own,
-`openspec/specs/graph-entity-writes/spec.md:28-29`). **(every value usable, else unusable)** Stricter, as spatial
+entity at its earlier usable one (P18); one source holds several values by appending or by replacing with a set
+(`openspec/specs/graph-entity-writes/spec.md:26-42`), and the latest usable one wins.
+**(every value usable, else unusable)** Stricter, as spatial
 treats two latitudes; it drops entities the pin answers. **(pin as is)** Silent
 fallback and absurd times stay. **(write time only, as `TemporalRangeRequest`'s doc says "changed")** Drops event time,
 which the pin added deliberately. Seam: a producer that writes nothing is indexed at write time, as at the pin; the

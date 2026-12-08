@@ -98,6 +98,12 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       with `unusable_times` 0 asserted. #904 merged (728f70a7) and was merged here; the smoke stack passes with
       `unusable_times` 0, and failed with 11 of 12 before it (PR #902 comment 7520007954).
 
+- [x] 4.8 Review round 1 (PR #902 comment 7526119688): `TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop`
+      proves the failed-cleanup branch (lifecycle-suite "Each ported component proves its failed-cleanup branch")
+      and is named in the ledger row; the smoke stack answers an entity with no observation at its stored write
+      time; the ledger's known risk no longer calls the zero write time current. Check: the three cleanup mutants
+      and a shifted write-time fallback each fail their test (PR comment); `task verify`.
+
 ## 5. Ledger and docs
 
 - [x] 5.1 Ledger row `processor/graph-index-temporal` (`adapt`, `source_sha` the pin, contract from the spec, consumer

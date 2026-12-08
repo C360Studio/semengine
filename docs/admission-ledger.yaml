@@ -6217,9 +6217,10 @@
     measured time to ready delays readiness); a query tests every timed entity and holds deliveries back while it
     scans (upgrade: keep the times sorted, or a scan that does not hold deliveries back, when a measured delivery
     wait delays readiness); a reply holds at most 1,000 entities and offers no cursor (upgrade: a cursor on time and
-    entity ID for the first caller that pages). Measurements at 1,000,000 keys are in the change's notes/4.2.md. An
-    entity created on graph-ingest's stream lane is stored with a zero UpdatedAt today, so without an observation it
-    has an unusable time (#904). Pin data in live TEMPORAL_INDEX buckets is ignored; deployments wipe and rebuild
+    entity ID for the first caller that pages). Measurements at 1,000,000 keys are in the change's notes/4.2.md.
+    Entities that graph-ingest's stream lane created before its write-time stamp (#904) were stored with a zero
+    UpdatedAt and, without an observation, have an unusable time until their next write. Pin data in live
+    TEMPORAL_INDEX buckets is ignored; deployments wipe and rebuild
   proving_tests: >-
     processor/graph-index-temporal config_test.go (TestConfigRefusesUnknownKey, TestConfigRefusesKeyInAnotherCase,
     TestConfigRefusesOutputs, TestConfigRefusesNegativeStartupWait, TestDeclarePortsNoOutputs,
@@ -6232,6 +6233,7 @@
     TestReplyProducerIsResponder, TestQueryRefusedPastItsDeadline, TestAnswerRefusedWhenContextEndsBeforeItReturns),
     component_integration_test.go (TestRestartRebuildsSameAnswers, TestUnusableTimesCounted,
     TestDamagedEntityLeftOutAndCounted), lifecycle_integration_test.go (TestGraphIndexTemporalLifecycleSuite,
-    TestStopWithEndedContextEndsTheRunAndRetries); composition/temporal_test.go (TestTwoTemporalInstancesRefused)
+    TestStopWithEndedContextEndsTheRunAndRetries, TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop, the
+    lifecycle-suite failed-cleanup branch); composition/temporal_test.go (TestTwoTemporalInstancesRefused)
   owner: port-870-graph-index-temporal developer
   disposition: adapt

@@ -67,12 +67,13 @@ func TestRangeRequestRefusals(t *testing.T) {
 	}
 }
 
-// TestChecksBeforePosition: the range handler checks its request before it asks the follower for
+// TestChecksBeforeStart: the range handler checks its request before it asks the follower for
 // its position. The component here is built and never started, so it has no follower: a handler
 // that asked for the position before its checks would fail on the missing follower instead of
 // refusing the request. Each kind of check is one row: the strict decode, a missing time, the
-// order of the times, and the limit.
-func TestChecksBeforePosition(t *testing.T) {
+// order of the times, and the limit. TestChecksBeforePosition checks the same on a started
+// component whose initial build has not completed.
+func TestChecksBeforeStart(t *testing.T) {
 	c, err := createFromJSON(t, `{}`)
 	if err != nil {
 		t.Fatalf("CreateGraphIndexTemporal: %v", err)

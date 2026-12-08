@@ -1,0 +1,33 @@
+# Tasks: fix-871-readiness-under-load
+
+One PR. Gates per code task: `task verify` on a clean tree. Tests first, each seen to fail before the code.
+
+## 1. Approval
+
+- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+
+## 2. The staleness gauge
+
+- [ ] 2.1 `Gauges` gains `staleness_seconds`, registered by `registerShared` and set by `Set` as design D2 states (0
+  when ready, `staleness_ms / 1000` when above 0, NaN otherwise); the `readiness` help text as design D3 states. Test
+  first: `TestGaugesProjectStaleness` (both gauge sets, the three cases of D2); the name list in
+  `TestGauges_FullyQualifiedNamesPreserveTheWireContract` and the exact list in `TestRevisionGaugesExportTheRevisions`
+  gain the staleness name. Premises: `graph/readiness/gauges.go:41-75,152-165`,
+  `graph/index_status.go:84-108`. Check: `task verify`.
+- [ ] 2.2 The `graph-readiness` spec delta of this change is true against 2.1's code and tests (names, values, test
+  names). Check: `task spec:check`.
+
+## 3. Docs
+
+- [ ] 3.1 The readiness-gauge lists in `processor/graph-ingest/README.md:246`, `processor/graph-index/README.md:268`
+  and `processor/graph-embedding/README.md:246` add `staleness_seconds` and say what `readiness` and it each mean
+  under load (design D3). Check: `task docs:check`.
+- [ ] 3.2 Merge `origin/main` before the review request; when #902 has merged, any README it added that lists the
+  readiness gauges gets the same line, and every premise above is re-read against the merged tree. Check:
+  `task verify`.
+
+## 4. Archive
+
+- [ ] 4.1 After the approving review record: `openspec archive fix-871-readiness-under-load` and spec sync, in one
+  commit touching only documents. Check: `task spec:check`.

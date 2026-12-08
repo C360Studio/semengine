@@ -27,11 +27,11 @@ One PR. Gates per code task: `task verify` on a clean tree. Tests first, each se
 - [x] 3.1 The readiness-gauge lists in `processor/graph-ingest/README.md:246`, `processor/graph-index/README.md:268`
   and `processor/graph-embedding/README.md:246` add `staleness_seconds` and say what `readiness` and it each mean
   under load (design D3). Check: `task docs:check`.
-- [ ] 3.2 Merge `origin/main` before the review request; when #902 has merged, any README it added that lists the
-  readiness gauges gets the same line, and every premise above is re-read against the merged tree. Check:
-  `task verify`.
+- [x] 3.2 The branch is up to date with `origin/main` before the archive. `main` is still `3540c525`, this branch's
+  base: #902 had not merged, so it merges `main` after this change, and any README it adds that lists the readiness
+  gauges is #902's to update. Check: `git merge-base --is-ancestor origin/main HEAD`.
 
 ## 4. Archive
 
-- [ ] 4.1 After the approving review record: `openspec archive fix-871-readiness-under-load` and spec sync, in one
+- [x] 4.1 After the approving review record: `openspec archive fix-871-readiness-under-load` and spec sync, in one
   commit touching only documents. Check: `task spec:check`.

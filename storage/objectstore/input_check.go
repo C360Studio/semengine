@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph/readiness"
 )
 
@@ -102,9 +103,9 @@ func (c *Component) lookUpConsumer(ctx context.Context, stream, consumer string)
 }
 
 // running reports whether the shell is running: from a successful start until release begins.
-// Lifecycle.Health with no stuck state reads "stopped" exactly when it is not.
+// Lifecycle.Health with no stuck state reads HealthStopped exactly when it is not.
 func (c *Component) running() bool {
-	return c.lifecycle.Health().Status != "stopped"
+	return c.lifecycle.Health().Status != component.HealthStopped
 }
 
 // isClosed reports whether done has been closed, without waiting.

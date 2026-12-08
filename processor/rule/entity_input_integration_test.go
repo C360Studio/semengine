@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/graph/readiness"
@@ -98,7 +99,7 @@ func TestStartFailsWithoutEntityStates(t *testing.T) {
 	assert.True(t, errs.IsTransient(err), "Start's error is not classified transient: %v", err)
 	assert.Contains(t, err.Error(), graph.BucketEntityStates)
 	assert.Empty(t, held(p))
-	assert.Equal(t, "stopped", p.Health().Status)
+	assert.Equal(t, component.HealthStopped, p.Health().Status)
 	assert.Nil(t, streamInfo(t, client, entityStatesStream), "the processor created ENTITY_STATES")
 	require.NoError(t, p.Stop(t.Context()))
 }

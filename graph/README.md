@@ -62,9 +62,11 @@ transport"; `TestGraphImportsNoTransport`).
   `summary`, `localSearch`, `globalSearch`, `searchGraph`, `semantic`, `similar`, `spatial` and `temporal` on
   `graph.query.*`. A name is unique only within its responder: `entity` is declared for graph-ingest and for
   graph-query. Each row also marks `Enveloped` and gives the `Reply` type.
-  The embedding and spatial responders are in the tree (`processor/graph-embedding`,
-  `processor/graph-index-spatial`, which also answers `polygon` on `graph.spatial.query.*`, a verb graph-query does
-  not forward). The temporal responder is not, so its row names a responder that does not exist. graph-query refuses
+  Every responder the table names is in the tree: the embedding, spatial and temporal ones are
+  `processor/graph-embedding`, `processor/graph-index-spatial` (which also answers `polygon` on
+  `graph.spatial.query.*`, a verb graph-query does not forward) and `processor/graph-index-temporal`, whose `range`
+  reply (`TemporalData`) holds `results` (each an `entity_id` with its indexed `time`, earliest first), `truncated`
+  and `unusable_times`. graph-query refuses
   its `spatial` and `temporal` verbs invalid `not_enabled` unless its `spatial_enabled` or `temporal_enabled` key is
   true. A verb a consumer serves under
   `graph.query.*` is not in the table. `QueryVerbs`' doc comment names each verb's request and reply types.

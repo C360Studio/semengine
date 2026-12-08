@@ -731,7 +731,7 @@ func TestSmoke_OneConfigAnswers(t *testing.T) {
 	o := newObserver(t, url)
 	s := startStack(t, o, url)
 	f := fixture{platform: s.platform}
-	// StartAll has returned, so the composition is fixed: the eight components are listed.
+	// StartAll has returned, so the composition is fixed: the nine components are listed.
 	requireComponentsListed(t, s)
 
 	inputs := f.fixedEntities()
@@ -742,12 +742,13 @@ func TestSmoke_OneConfigAnswers(t *testing.T) {
 	o.awaitAcknowledged(t, s, last)
 	revision := o.awaitIndexed(t, s)
 	requireComponentsHealthy(t, s)
-	// awaitIndexed read graph-ingest's, graph-index's, graph-clustering's, graph-lexical's and
-	// graph-index-spatial's entries, written by this child on a server the reset emptied, so the
-	// listing is complete for the five; no component runs that writes another, graph-embedding's
-	// least of all.
+	// awaitIndexed read graph-ingest's, graph-index's, graph-clustering's, graph-lexical's,
+	// graph-index-spatial's and graph-index-temporal's entries, written by this child on a server the
+	// reset emptied, so the listing is complete for the six; no component runs that writes another,
+	// graph-embedding's least of all.
 	if keys, want := o.graphStatusKeys(t), []string{readiness.KeyGraphClustering, readiness.KeyGraphIndex,
-		readiness.KeyGraphIndexSpatial, readiness.KeyGraphIngest, readiness.KeyGraphLexical}; !slices.Equal(keys, want) {
+		readiness.KeyGraphIndexSpatial, readiness.KeyGraphIndexTemporal, readiness.KeyGraphIngest,
+		readiness.KeyGraphLexical}; !slices.Equal(keys, want) {
 		t.Fatalf("%s holds keys %v, want %v (no %s)", graph.BucketGraphStatus, keys, want, readiness.KeyGraphEmbedding)
 	}
 	checkAnswers(t, o, s, f, wantOf(inputs...), revision)
@@ -776,6 +777,7 @@ func TestSmoke_OneConfigAnswers(t *testing.T) {
 	checkWebsocket(t, o, ws, streamed, streamedThrough, revision, edited)
 
 	checkSpatial(t, o, s, f)
+	checkTemporal(t, o, s, f)
 	stopStack(t, s)
 }
 
@@ -819,6 +821,87 @@ func checkSpatial(t *testing.T, o observer, s stack, f fixture) {
 		}
 	}
 }
+
+// checkTemporal publishes, last, so no earlier check sees them, one entity observed at a time long
+// before any write and one with no observation, and asks graph-query's temporal verb, which forwards
+// to graph-index-temporal. A range around the observation answers the first entity at that time, as
+// the verb table's reply, and a range before it answers nothing; every other entity is at its write
+// time, after both ranges. The second entity is answered at its write time: the UpdatedAt graph-ingest
+// stored, read back through graph-query's entity verb.
+func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
+	t.Helper()
+	observedID, writtenID := f.id("drone.011"), f.id("drone.012")
+	observed := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	var ack uint64
+	for _, e := range []struct {
+		id         string
+		statements [][2]any
+	}{
+		{observedID, [][2]any{{namePredicate, "Hobby Three"}, {vocabulary.TimeObservationRecorded, observed.Format(time.RFC3339)}}},
+		{writtenID, [][2]any{{namePredicate, "Hobby Four"}}},
+	} {
+		payload := &smokeEntity{ID: e.id}
+		for _, st := range e.statements {
+			payload.Statements = append(payload.Statements, message.Triple{Subject: e.id, Predicate: st[0].(string),
+				Object: st[1], Source: producerSource, Timestamp: inputTime, Confidence: 1})
+		}
+		data, err := json.Marshal(message.NewBaseMessage(payload.Schema(), payload, producerSource))
+		if err != nil {
+			t.Fatalf("marshal %s: %v", e.id, err)
+		}
+		published, err := o.client.PublishToStreamWithAck(t.Context(), "entity."+e.id, data)
+		if err != nil {
+			t.Fatalf("publish %s: %v", e.id, err)
+		}
+		ack = published.Sequence
+	}
+	o.awaitAcknowledged(t, s, ack)
+	revision := o.awaitIndexed(t, s)
+
+	read, err := o.ask(t, "entity", graph.EntityRequest{ID: writtenID})
+	if err != nil {
+		t.Fatalf("entity %s: %v", writtenID, err)
+	}
+	var stored graph.ExactEntity
+	if err := json.Unmarshal(read, &stored); err != nil {
+		t.Fatalf("decode %s: %v", read, err)
+	}
+	if stored.Entity == nil || stored.Entity.UpdatedAt.IsZero() {
+		t.Fatalf("entity %s = %s, want a stored write time", writtenID, read)
+	}
+	written := stored.Entity.UpdatedAt
+
+	for _, tc := range []struct {
+		window graph.TemporalRangeRequest
+		want   []graph.TemporalHit
+	}{
+		{graph.TemporalRangeRequest{StartTime: observed.Add(-time.Hour), EndTime: observed.Add(time.Hour)},
+			[]graph.TemporalHit{{EntityID: observedID, Time: observed}}},
+		{graph.TemporalRangeRequest{StartTime: observed.Add(-48 * time.Hour), EndTime: observed.Add(-24 * time.Hour)},
+			[]graph.TemporalHit{}},
+	} {
+		tc.window.MinRevision = revision
+		var got graph.TemporalData
+		o.askData(t, "temporal", tc.window, &got)
+		if !slices.EqualFunc(got.Results, tc.want, sameHit) || got.Truncated || got.UnusableTimes != 0 {
+			t.Errorf("temporal %+v = %+v, want %+v", tc.window, got, tc.want)
+		}
+	}
+	// A range of exactly the write time: another entity written in the same instant may share it, so
+	// the answer must hold this one at that time, not only this one.
+	window := graph.TemporalRangeRequest{StartTime: written, EndTime: written}
+	window.MinRevision = revision
+	var got graph.TemporalData
+	o.askData(t, "temporal", window, &got)
+	if !slices.ContainsFunc(got.Results, func(h graph.TemporalHit) bool {
+		return sameHit(h, graph.TemporalHit{EntityID: writtenID, Time: written})
+	}) || got.Truncated || got.UnusableTimes != 0 {
+		t.Errorf("temporal %+v = %+v, want %s at its write time %s", window, got, writtenID, written)
+	}
+}
+
+// sameHit compares two temporal hits by entity and instant, whatever the time's location.
+func sameHit(g, w graph.TemporalHit) bool { return g.EntityID == w.EntityID && g.Time.Equal(w.Time) }
 
 // deleteEntity deletes id through graph-ingest's mutation verb, at the revision its entity read
 // reports. The delete's reply comes after its write, so an awaitIndexed after it covers the delete.
@@ -1133,7 +1216,7 @@ func TestSmoke_BrokerRestartBetweenRuns(t *testing.T) {
 // TestSmoke_BrokerRestartUnderRunningStack holds composed-stack, "Restart the broker under the
 // running stack": the NATS server restarts on the same URL with its file storage while the stack
 // keeps running, and the same process, never restarted, applies a new entity, an edit and a delete
-// published after it, answers what it did before plus those writes, and lists its eight components
+// published after it, answers what it did before plus those writes, and lists its nine components
 // healthy, with no envelope reporting a lost feed.
 func TestSmoke_BrokerRestartUnderRunningStack(t *testing.T) {
 	// Own server: restarts the NATS server under the running stack, which the shared one must not.

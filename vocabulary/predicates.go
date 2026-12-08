@@ -36,6 +36,15 @@ const (
 	GeoLocationAltitude = "geo.location.altitude"
 )
 
+// Time Domain Predicates
+// These predicates describe when something happened, as opposed to when the graph stored it
+
+// TimeObservationRecorded is the time an observation was made: an RFC 3339 string or a number of
+// Unix seconds. graph-index-temporal places an entity at the latest usable value it holds; one
+// holding only unusable values is left out of every range and counted, and one holding no value is
+// placed at its write time.
+const TimeObservationRecorded = "time.observation.recorded"
+
 // Graph Domain Predicates
 // These predicates describe relationships between entities in the semantic graph
 

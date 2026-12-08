@@ -503,7 +503,9 @@
     RegisterPredicate, IsSymmetricPredicate, HasInverse, DiscoverInversePredicates); extended in
     #234, #237, #251, #256, and ADR-114 with CoreIdentityAlias (the framework alias predicate
     `core.identity.alias`, ADR-114), RuleActionCapped (`rule.action.capped`, declared in init beside the lifecycle
-    predicates; processor/rule writes it at the first skip at a firing cap), LookupByIRI, entity-type class metadata, ProjectionSpec
+    predicates; processor/rule writes it at the first skip at a firing cap), TimeObservationRecorded
+    (`time.observation.recorded`, a plain constant like the geo predicates, read by graph-index-temporal;
+    port-870-graph-index-temporal), LookupByIRI, entity-type class metadata, ProjectionSpec
     (and pure ProjectionSpec.Validate), PackSpec (and pure PackSpec.Validate), W3C Turtle PN_PREFIX
     and IRIREF validation, and strict alias_priority rejection; doc.go and README.md updated to match.
     ParsePredicate keeps no memo; parseDomainCategory removed (#219)
@@ -511,8 +513,9 @@
     vocabulary/*_test.go (16 test files covering predicate syntax, registration, reverse IRI lookup,
     entity-type class metadata, projection specs, declarative JSON/YAML packs, hierarchy,
     relationships, namespace authority, and the framework alias predicate
-    (TestCoreIdentityAliasIsDeclared in identity_test.go) and the rule cap predicate (TestCapPredicateDeclared in
-    processor/rule/fire_test.go); FuzzParsePredicateAgreesWithGrammar in
+    (TestCoreIdentityAliasIsDeclared in identity_test.go), the rule cap predicate (TestCapPredicateDeclared in
+    processor/rule/fire_test.go) and the observation time predicate (TestTimeObservationRecordedIsTheWireWord in
+    predicates_test.go); FuzzParsePredicateAgreesWithGrammar in
     predicate_parse_test.go replaces predicate_memo_test.go)
   owner: setup-04a-01-floor developer
   disposition: adapt
@@ -2224,7 +2227,13 @@
     ResponderGraphIndexSpatial, enveloped with a SpatialData, never forwarded by graph-query; SpatialPolygonRequest
     (polygon as raw GeoJSON, limit, min_revision; strict); SpatialData gains unusable_locations, always present, the
     count of entities whose location the index cannot use (TestSpatialDataCarriesItsCounts); BucketSpatialIndex and
-    its kvcatalog row removed, since graph-index-spatial keeps its index in memory (design D1)
+    its kvcatalog row removed, since graph-index-spatial keeps its index in memory (design D1); and, in
+    port-870-graph-index-temporal (#870): (33) TemporalHit gains time, the entity's indexed time in UTC, showing the
+    order (earliest first, ties by entity ID) and promising no paging; TemporalData gains unusable_times, always
+    present, the count of entities with no usable time whatever the range (TestTemporalDataCarriesItsCounts);
+    TemporalRangeRequest asks for the entities whose indexed time lies in the range; BucketTemporalIndex,
+    BucketTemporalIndexReverse and their kvcatalog rows removed, since graph-index-temporal keeps its index in
+    memory (design D1)
   dependencies_and_side_effects: >-
     message, pkg/errs, pkg/types, vocabulary (in-set); stdlib; no NATS import in graph root;
     graph/kvcatalog imports natsclient and nats.go/jetstream
@@ -2243,10 +2252,11 @@
     graph/query_response_test.go (TestQueryResponseCarriesIndexedRevisionAndProducer,
     TestNewQueryResponseRefusesEmptyProducer), graph/query_global_search_types_test.go (TestGlobalSearchTypesWire), graph/query_verbs_test.go
     (TestQueryVerbsDeclareEachRespondersVerbs),
-    graph/query_search_types_test.go (TestSearchRequestTypesWire, TestSpatialDataCarriesItsCounts),
-    internal/harness/contract/graphtransport_test.go; graph/kvcatalog/kvcatalog_test.go
+    graph/query_search_types_test.go (TestSearchRequestTypesWire, TestSpatialDataCarriesItsCounts,
+    TestTemporalDataCarriesItsCounts), internal/harness/contract/graphtransport_test.go; graph/kvcatalog/kvcatalog_test.go
     (TestKVCatalog_DeclaredPolicies and TestKVCatalog_EveryRowValidates cover the RULE_STATE row; a
-    TestCheckGenericWrite row refuses it)
+    TestCheckGenericWrite row refuses it; TestCheckGenericWrite lets TEMPORAL_INDEX and TEMPORAL_INDEX_REVERSE
+    through, no longer catalogued)
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -2282,7 +2292,9 @@
     WithRevisionGauges option); and, in rule-core-10-entity-input: (13) the KeyRule constant, which had no reader,
     becomes RuleKey(packID), the GRAPH_STATUS key rule.<pack_id>, so each rule pack publishes its own envelope; and, in
     port-869-graph-index-spatial: (14) KeyGraphIndexSpatial, "graph-index-spatial", equal to
-    graph.ResponderGraphIndexSpatial (TestSpatialKeyIsTheResponder)
+    graph.ResponderGraphIndexSpatial (TestSpatialKeyIsTheResponder); and, in port-870-graph-index-temporal:
+    (15) KeyGraphIndexTemporal, "graph-index-temporal", equal to graph.ResponderGraphIndexTemporal
+    (TestTemporalKeyIsTheResponder)
   dependencies_and_side_effects: >-
     graph, internal/kvwatch (in-set; no exported signature names it), metric, natsclient (in-set); nats.go/jetstream,
     prometheus/client_golang; KV reads/writes on GRAPH_STATUS; Watcher.Run runs on caller goroutine and
@@ -2299,7 +2311,8 @@
     graph/readiness/index_status_test.go (TestComputeIndexStatus_Staleness,
     TestComputeIndexStatus_PreExistingFieldsUnchanged, TestComputeIndexStatus_FailedCountDegrades),
     gauges_test.go (TestRevisionGaugesExportTheRevisions, TestRevisionGaugesWriteTheRegisteredCollector),
-    rule_key_test.go (TestRuleKeyIsOnePerPack), spatial_key_test.go (TestSpatialKeyIsTheResponder)
+    rule_key_test.go (TestRuleKeyIsOnePerPack), spatial_key_test.go (TestSpatialKeyIsTheResponder),
+    temporal_key_test.go (TestTemporalKeyIsTheResponder)
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -2540,7 +2553,9 @@
     target, a key matching a field only in letter case (through struct fields, pointers and map values,
     not inside slices, arrays, promoted embedded fields or self-decoding values), an undefined key, a
     wrong type and trailing data, all invalid; it runs neither ValidateFactoryConfig nor Validate
-    (TestDecodeConfig)
+    (TestDecodeConfig); and, in port-870-graph-index-temporal (#110): (17) HealthStatus.Status has the
+    type HealthState, whose constants HealthRunning, HealthDegraded and HealthStopped (running, degraded,
+    stopped on the wire) are the only words Lifecycle.Health writes (TestHealthStatesOnTheWire)
   dependencies_and_side_effects: >-
     internal/cache, internal/keycase, internal/lifecycleguard, metric, model, natsclient, payloadregistry, pkg/errs,
     pkg/security, storage, storage/storeregistry, types (in-set); stdlib
@@ -2563,7 +2578,8 @@
     (TestDeclarationConflictWithMatchesAdmission, TestDeclarationConflictWithAdmitsNonClashingClaims),
     registry_test.go, registry_integration_test.go,
     register_test.go, validation_test.go, schema_words_test.go, discovery_test.go
-    (TestDiscoverableNeedsOnlyPortsHealthAndFlow), lifecycle_type_test.go (TestLifecycleReadsInEveryPhase,
+    (TestDiscoverableNeedsOnlyPortsHealthAndFlow), discovery_status_test.go (TestHealthStatesOnTheWire),
+    lifecycle_type_test.go (TestLifecycleReadsInEveryPhase,
     TestLifecycleReadsDoNotWaitForStartOrStop, TestLifecycleOwnerPassesTheLifecycleSuite),
     lifecycle_example_test.go (ExampleLifecycle)
   owner: setup-04a-02-ingest-kernel developer
@@ -4547,8 +4563,9 @@
     as forwards to graph.embedding.query.search and similar, graph.spatial.query.bounds and graph.temporal.query.range;
     each is refused invalid not_enabled, naming the verb and its key and sending nothing, unless its enable key
     (false when left out) is true: embedding_enabled for semantic and similar (#579), spatial_enabled and
-    temporal_enabled for spatial and temporal (#840); processor/graph-index-spatial answers spatial's forward, and the
-    temporal responder is not in the tree yet. localSearch and globalSearch
+    temporal_enabled for spatial and temporal (#840); processor/graph-index-spatial answers spatial's forward, and
+    processor/graph-index-temporal answers temporal's, its data holding results (entity_id and time, earliest
+    first), truncated and unusable_times. localSearch and globalSearch
     (and searchGraph, its own row served by the same handler, its data equal to globalSearch's for the same request)
     find entities by the words of their text. Each makes one request to graph.lexical.query.search (localSearch
     scoped to the group of entity_id at level 0 to 2, globalSearch over every entity), passing query, limit and
@@ -6158,4 +6175,65 @@
     TestDamagedEntityLeftOutAndCounted), lifecycle_integration_test.go (TestGraphIndexSpatialLifecycleSuite);
     composition/spatial_test.go (TestTwoSpatialInstancesRefused); internal/smoke's checkSpatial
   owner: port-869-graph-index-spatial developer
+  disposition: adapt
+- source_path: processor/graph-index-temporal
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the temporal index behind graph-query's temporal verb (graph.query.temporal forwards to
+    graph.temporal.query.range when temporal_enabled is true) and semconnect's composition, which registers the
+    component with Register (cmd/cs-graph-backend/main.go) and composes it in deploy/semstreams.json and
+    conformance/compose.semstreams.config.json (it drops ports.outputs, time_resolution, workers and batch_size there
+    and adds the temporal_queries input or drops ports: the change's Migration Plan); it calls no temporal verb today
+  destination: processor/graph-index-temporal
+  contract: >-
+    the graph-index-temporal spec: a graph/follower plug-in on component.Lifecycle under the readiness key
+    graph-index-temporal, equal to graph.ResponderGraphIndexTemporal; the index is held in memory and rebuilt from
+    ENTITY_STATES on every start, writes no bucket and declares no output; a delivery at or below the revision held
+    for its key is ignored, a move replaces, a delete or a damaged value removes. An entity holding
+    vocabulary.TimeObservationRecorded values is indexed at the latest usable one, a string time.Time decodes from
+    JSON (RFC 3339) or a finite number of Unix seconds with its fraction kept, either inside years 0 to 9999 in UTC,
+    and has an unusable time when none is usable; an entity without the predicate is indexed at its UpdatedAt, and
+    one whose UpdatedAt is zero too has an unusable time; an unusable time is left out and counted. range decodes
+    with graph.DecodeQueryRequest and checks the request before follower.QueryPosition: start_time and end_time
+    required (absent, null or the zero time refused naming the key), start not after end, limit 0 means 100, 1 to
+    1,000 is used, else refused; a range matches start_time <= t <= end_time to the nanosecond; results are the
+    earliest matches, ties by entity ID, each with its time, truncated when more matched, unusable_times always
+    present, damaged_entities from the follower; no handler answers with results 5 s after its call or after its
+    caller's context ends, refused transient internal (it checks last, after building the reply). Configuration keys
+    ports, startup_attempts and startup_interval_ms only; a required nats-request input temporal_queries on
+    graph.temporal.query.* (graph.temporal v1), so composition refuses a second instance; gauges indexed{source:
+    observed, write_fallback}, unusable_times and ignored_observations on the injected registry. Changed from the
+    pin: the copied shell, watch loop, TEMPORAL_INDEX and TEMPORAL_INDEX_REVERSE with their hour-bucket keys,
+    time_resolution, workers, batch_size, the test hook, the fallback to write time for an entity whose observations
+    are all unusable, NaN and infinite times, and the truncated fraction are gone (design D1-D5)
+  dependencies_and_side_effects: >-
+    component, graph, graph/follower, graph/readiness, message, metric, natsclient, pkg/errs, vocabulary (in-set);
+    prometheus/client_golang; reads ENTITY_STATES through the follower's one watch, publishes its GRAPH_STATUS
+    envelope, subscribes graph.temporal.query.range; one goroutine, the follower's Run, under the run context Start
+    creates and Stop ends
+  known_risks: >-
+    three marked shortcuts: memory holds one revision per ENTITY_STATES key delivered since start and a time for
+    nearly every live entity, and a start replays every stored value (upgrade: a stored index built keys-only when a
+    measured time to ready delays readiness); a query tests every timed entity and holds deliveries back while it
+    scans (upgrade: keep the times sorted, or a scan that does not hold deliveries back, when a measured delivery
+    wait delays readiness); a reply holds at most 1,000 entities and offers no cursor (upgrade: a cursor on time and
+    entity ID for the first caller that pages). Measurements at 1,000,000 keys are in the change's notes/4.2.md.
+    Entities that graph-ingest's stream lane created before its write-time stamp (#904) were stored with a zero
+    UpdatedAt and, without an observation, have an unusable time until their next write. Pin data in live
+    TEMPORAL_INDEX buckets is ignored; deployments wipe and rebuild
+  proving_tests: >-
+    processor/graph-index-temporal config_test.go (TestConfigRefusesUnknownKey, TestConfigRefusesKeyInAnotherCase,
+    TestConfigRefusesOutputs, TestConfigRefusesNegativeStartupWait, TestDeclarePortsNoOutputs,
+    TestConfigRequiresQueriesPort, TestRegisterAddsGraphIndexTemporal, TestKeyIsResponder), index_test.go
+    (TestTimeRules, TestTimesThroughTheIndex, TestOlderDeliveryIgnored, TestMovedEntityLeavesOldTime,
+    TestDeleteRemovesEntity, TestDamagedValueRefusedAndRemoved, TestIndexGauges, TestReplyOrderLimitTruncated),
+    range_prop_test.go (TestRangeMatchesOracle, rapid), request_test.go (TestRangeRequestRefusals,
+    TestChecksBeforeStart), fuzz_test.go (FuzzObservationTime, FuzzRangeRequest); integration:
+    query_integration_test.go (TestChecksBeforePosition, TestQueryWithheldUntilBuilt, TestMinRevisionBoundary,
+    TestReplyProducerIsResponder, TestQueryRefusedPastItsDeadline, TestAnswerRefusedWhenContextEndsBeforeItReturns),
+    component_integration_test.go (TestRestartRebuildsSameAnswers, TestUnusableTimesCounted,
+    TestDamagedEntityLeftOutAndCounted), lifecycle_integration_test.go (TestGraphIndexTemporalLifecycleSuite,
+    TestStopWithEndedContextEndsTheRunAndRetries, TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop, the
+    lifecycle-suite failed-cleanup branch); composition/temporal_test.go (TestTwoTemporalInstancesRefused)
+  owner: port-870-graph-index-temporal developer
   disposition: adapt

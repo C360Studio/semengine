@@ -116,12 +116,12 @@ func TestComponent_Stop_Timeout(t *testing.T) {
 	defer cancelExpired()
 	err := comp.Stop(expired)
 	require.ErrorIs(t, err, context.DeadlineExceeded, "a Stop out of time reports its deadline")
-	assert.Equal(t, "stopped", comp.Health().Status, "a Stop out of time initiates teardown and clears running status")
+	assert.Equal(t, component.HealthStopped, comp.Health().Status, "a Stop out of time initiates teardown and clears running status")
 
 	ctx, cancel := context.WithTimeout(t.Context(), componentTestTimeout)
 	defer cancel()
 	require.NoError(t, comp.Stop(ctx), "the next Stop, given time, completes the shutdown")
-	assert.Equal(t, "stopped", comp.Health().Status)
+	assert.Equal(t, component.HealthStopped, comp.Health().Status)
 }
 
 // TestComponent_StartContextEndStopsNothing: under ADR-113 the Start context bounds Start

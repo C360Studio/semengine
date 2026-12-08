@@ -400,8 +400,8 @@ func TestStopWithAStuckHandlerStopsEveryOtherVerb(t *testing.T) {
 	// component.Lifecycle reports "stopped" as soon as cleanup begins, ordering cancel after Stop
 	// entered cleanup while the stuck handler holds the first subscription drain.
 	if _, err := probe.Await(t.Context(),
-		func(context.Context) (string, error) { return h.c.Health().Status, nil },
-		func(status string) bool { return status == "stopped" }); err != nil {
+		func(context.Context) (component.HealthState, error) { return h.c.Health().Status, nil },
+		func(status component.HealthState) bool { return status == component.HealthStopped }); err != nil {
 		t.Fatalf("Stop entered: %v", err)
 	}
 	cancel()

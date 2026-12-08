@@ -61,6 +61,20 @@ type PropertySchema struct {
 	Items                *PropertySchema `json:"items,omitempty"`    // Item schema for array types
 }
 
+// HealthState is a health report's status word. Lifecycle.Health writes only the three
+// constants below, so a reader can compare against them rather than a spelled string.
+type HealthState string
+
+// Health report status words, as they appear on the wire.
+const (
+	// HealthRunning: the component is running and reports no stuck state.
+	HealthRunning HealthState = "running"
+	// HealthDegraded: the component is running but reports at least one stuck state.
+	HealthDegraded HealthState = "degraded"
+	// HealthStopped: the component is not running.
+	HealthStopped HealthState = "stopped"
+)
+
 // HealthStatus describes the current health state of a component
 type HealthStatus struct {
 	Healthy    bool          `json:"healthy"`
@@ -68,7 +82,7 @@ type HealthStatus struct {
 	ErrorCount int           `json:"error_count"`
 	LastError  string        `json:"last_error,omitempty"`
 	Uptime     time.Duration `json:"uptime"`
-	Status     string        `json:"status"`
+	Status     HealthState   `json:"status"`
 }
 
 // DebugStatusProvider is an optional interface for components that can provide

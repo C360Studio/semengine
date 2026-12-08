@@ -70,7 +70,7 @@ func TestIntegration_HealthReadsLostConsumer(t *testing.T) {
 		return healthNamesBacklog(h, bound.name)
 	})
 	require.NoError(t, err, "Health must read the lost consumer as unhealthy and name the backlog observation")
-	require.Equal(t, "degraded", health.Status)
+	require.Equal(t, component.HealthDegraded, health.Status)
 }
 
 // consumeLoopClosed returns the Closed channel of the consume loop graph-ingest started for
@@ -139,7 +139,7 @@ func TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy(t *testing.T) {
 		status := c.computeBacklogStatus(ctx)
 		health := c.Health()
 		require.True(t, healthNamesRestart(health, bound.name), "Health must stay unhealthy and say the process must be restarted once a consumer is created again: %+v", health)
-		require.Equal(t, "degraded", health.Status)
+		require.Equal(t, component.HealthDegraded, health.Status)
 		require.Equal(t, graph.IndexStateDegraded, status.State, "the readiness envelope must stay degraded once a consumer is created again: %+v", status)
 		require.False(t, status.Ready, "the readiness envelope must stay not ready once a consumer is created again: %+v", status)
 	}

@@ -874,7 +874,7 @@ func TestHelperAdmissionLimit(t *testing.T) {
 	assert.Zero(t, calls["Data"], "no helper read the second attempt")
 	assert.Zero(t, calls["InProgress"], "no helper renewed the second attempt")
 	health := rig.p.Health()
-	assert.Equal(t, "degraded", health.Status)
+	assert.Equal(t, component.HealthDegraded, health.Status)
 	assert.Contains(t, health.LastError, "input in")
 	assert.Equal(t, []actionRun{{"hold", entity}}, rig.script.recorded())
 
@@ -962,7 +962,7 @@ func TestOwnerStopStopsLane(t *testing.T) {
 			tc.interrupt(t, rig)
 			awaitFailuresUnless(t, rig.p, reasonInterrupted, 1, ranMore)
 			health := rig.p.Health()
-			assert.Equal(t, "degraded", health.Status)
+			assert.Equal(t, component.HealthDegraded, health.Status)
 			assert.Contains(t, health.LastError, "input in")
 
 			// The interruption is counted once the consumer is closed, and
@@ -992,7 +992,7 @@ func TestOwnerStopStopsLane(t *testing.T) {
 			assert.Less(t, info.Delivered.Stream, third)
 			assert.GreaterOrEqual(t, info.Delivered.Stream, waiting)
 			assert.Equal(t, []actionRun{{"hold", entity}}, rig.script.recorded(), "only the held message acted")
-			assert.Equal(t, "degraded", rig.p.Health().Status, "degraded until restarted")
+			assert.Equal(t, component.HealthDegraded, rig.p.Health().Status, "degraded until restarted")
 		})
 	}
 }
@@ -1246,5 +1246,5 @@ func TestCoreDropsLoggedOnce(t *testing.T) {
 	require.Len(t, core, 1, "%+v", core)
 	assert.Equal(t, reasonInterrupted, core[0].Reason)
 	assert.Empty(t, rig.script.recorded(), "no dropped message was evaluated")
-	assert.Equal(t, "degraded", rig.p.Health().Status)
+	assert.Equal(t, component.HealthDegraded, rig.p.Health().Status)
 }

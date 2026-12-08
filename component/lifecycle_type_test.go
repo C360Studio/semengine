@@ -124,13 +124,13 @@ func read(t *testing.T, l *component.Lifecycle, deadline <-chan struct{}, stuck 
 
 // wantHealth is the expected Health read for one history.
 func wantHealth(now time.Time, running bool, uptime time.Duration, errorCount int, stuck string) component.HealthStatus {
-	h := component.HealthStatus{LastCheck: now, ErrorCount: errorCount, Status: "stopped"}
+	h := component.HealthStatus{LastCheck: now, ErrorCount: errorCount, Status: component.HealthStopped}
 	switch {
 	case !running:
 	case stuck != "":
-		h.Status, h.LastError, h.Uptime = "degraded", stuck, uptime
+		h.Status, h.LastError, h.Uptime = component.HealthDegraded, stuck, uptime
 	default:
-		h.Healthy, h.Status, h.Uptime = true, "running", uptime
+		h.Healthy, h.Status, h.Uptime = true, component.HealthRunning, uptime
 	}
 	return h
 }

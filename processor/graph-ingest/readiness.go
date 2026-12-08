@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/graph/readiness"
@@ -113,10 +114,10 @@ func (c *Component) lostBindingFault() string {
 
 // running reports whether the shell is running: from a successful start until release
 // begins, for a Stop or a failed start's rollback. Lifecycle.Health with no stuck state
-// reads "stopped" exactly when it is not, so the tick reads the shell's own state and
+// reads HealthStopped exactly when it is not, so the tick reads the shell's own state and
 // keeps no copy of it.
 func (c *Component) running() bool {
-	return c.lifecycle.Health().Status != "stopped"
+	return c.lifecycle.Health().Status != component.HealthStopped
 }
 
 // boundConsumerSnapshot copies the bound set for iteration off the lock, in a

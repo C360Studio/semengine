@@ -14,6 +14,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/internal/dispatch"
 	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -84,9 +85,9 @@ func awaitReleaseBegun(ctx context.Context, t *testing.T, c *Component) {
 	t.Helper()
 	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := probe.Await(waitCtx, func(context.Context) (string, error) {
+	_, err := probe.Await(waitCtx, func(context.Context) (component.HealthState, error) {
 		return c.Health().Status, nil
-	}, func(status string) bool { return status == "stopped" })
+	}, func(status component.HealthState) bool { return status == component.HealthStopped })
 	if err != nil {
 		t.Fatalf("Stop never began its release: %v", err)
 	}

@@ -121,7 +121,7 @@ func TestProcessorLifecycleWithoutServer(t *testing.T) {
 	assert.Nil(t, p.executor, "a failed Start holds no executor")
 	assert.Nil(t, p.states, "a failed Start holds no rule state")
 	assert.False(t, p.Health().Healthy)
-	assert.Equal(t, "stopped", p.Health().Status)
+	assert.Equal(t, component.HealthStopped, p.Health().Status)
 	assert.Equal(t, component.FlowMetrics{}, p.DataFlow())
 
 	require.NoError(t, p.Stop(t.Context()))

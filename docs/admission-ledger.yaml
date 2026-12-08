@@ -2540,7 +2540,9 @@
     target, a key matching a field only in letter case (through struct fields, pointers and map values,
     not inside slices, arrays, promoted embedded fields or self-decoding values), an undefined key, a
     wrong type and trailing data, all invalid; it runs neither ValidateFactoryConfig nor Validate
-    (TestDecodeConfig)
+    (TestDecodeConfig); and, in port-870-graph-index-temporal (#110): (17) HealthStatus.Status has the
+    type HealthState, whose constants HealthRunning, HealthDegraded and HealthStopped (running, degraded,
+    stopped on the wire) are the only words Lifecycle.Health writes (TestHealthStatesOnTheWire)
   dependencies_and_side_effects: >-
     internal/cache, internal/keycase, internal/lifecycleguard, metric, model, natsclient, payloadregistry, pkg/errs,
     pkg/security, storage, storage/storeregistry, types (in-set); stdlib
@@ -2563,7 +2565,8 @@
     (TestDeclarationConflictWithMatchesAdmission, TestDeclarationConflictWithAdmitsNonClashingClaims),
     registry_test.go, registry_integration_test.go,
     register_test.go, validation_test.go, schema_words_test.go, discovery_test.go
-    (TestDiscoverableNeedsOnlyPortsHealthAndFlow), lifecycle_type_test.go (TestLifecycleReadsInEveryPhase,
+    (TestDiscoverableNeedsOnlyPortsHealthAndFlow), discovery_status_test.go (TestHealthStatesOnTheWire),
+    lifecycle_type_test.go (TestLifecycleReadsInEveryPhase,
     TestLifecycleReadsDoNotWaitForStartOrStop, TestLifecycleOwnerPassesTheLifecycleSuite),
     lifecycle_example_test.go (ExampleLifecycle)
   owner: setup-04a-02-ingest-kernel developer

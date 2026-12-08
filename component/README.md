@@ -95,7 +95,9 @@ it once. (ADR-108 calls this the processor shell.) A component holds a `Lifecycl
   fails stays for the next `Stop`.
 - `Stop(ctx)` runs `cleanup`. It is safe before `Start` and safe to repeat.
 - `Health(stuck...)` reports `stopped` when not running, `running` and healthy when running, and `degraded` with the
-  stuck states joined by `"; "` when running with any.
+  stuck states joined by `"; "` when running with any. The status has the type `component.HealthState`, and these
+  three words are its constants `HealthStopped`, `HealthRunning` and `HealthDegraded`: compare against a constant,
+  never a spelled string.
 - `DataFlow()` reports the counted inputs, their rates while running, and the time of the last one.
 - `CountInput(bytes)` and `CountError()` add one input of that many bytes, or one error, to the counts.
 

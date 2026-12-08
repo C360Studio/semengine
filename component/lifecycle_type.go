@@ -93,9 +93,9 @@ func (l *Lifecycle) Stop(ctx context.Context) error {
 }
 
 // Health reports whether the shell is running and the stuck states the component passes in. Not
-// running: Healthy false, Status "stopped", no LastError and zero Uptime, whatever stuck holds.
-// Running with no stuck state: Healthy true and Status "running". Running with stuck states:
-// Healthy false, Status "degraded" and LastError the states joined by "; ". An empty string is
+// running: Healthy false, Status HealthStopped, no LastError and zero Uptime, whatever stuck holds.
+// Running with no stuck state: Healthy true and Status HealthRunning. Running with stuck states:
+// Healthy false, Status HealthDegraded and LastError the states joined by "; ". An empty string is
 // not a stuck state and is ignored. ErrorCount is the number of CountError calls and never lowers
 // Healthy (ADR-109, Decision 2). Health may be called at any time and never waits for Start or
 // Stop.
@@ -103,7 +103,7 @@ func (l *Lifecycle) Health(stuck ...string) HealthStatus {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
-	h := HealthStatus{LastCheck: now, ErrorCount: l.errorCount, Status: "stopped"}
+	h := HealthStatus{LastCheck: now, ErrorCount: l.errorCount, Status: HealthStopped}
 	if !l.running {
 		return h
 	}
@@ -115,10 +115,10 @@ func (l *Lifecycle) Health(stuck ...string) HealthStatus {
 		}
 	}
 	if len(states) > 0 {
-		h.Status, h.LastError = "degraded", strings.Join(states, "; ")
+		h.Status, h.LastError = HealthDegraded, strings.Join(states, "; ")
 		return h
 	}
-	h.Healthy, h.Status = true, "running"
+	h.Healthy, h.Status = true, HealthRunning
 	return h
 }
 

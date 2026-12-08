@@ -13,7 +13,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 ## 2. The status vocabulary (D6, D7; closes #110)
 
-- [ ] 2.1 `component.HealthState` with `HealthRunning`, `HealthDegraded`, `HealthStopped`; `HealthStatus.Status` takes
+- [x] 2.1 `component.HealthState` with `HealthRunning`, `HealthDegraded`, `HealthStopped`; `HealthStatus.Status` takes
       the type; `Lifecycle.Health` writes only the constants. Tests first: `TestHealthStatesOnTheWire` (each constant
       marshals as `"status":"running"`, `"degraded"`, `"stopped"`, and decodes back), and
       `TestLifecycleReadsInEveryPhase` compares the constants. `component/discovery_status_test.go:16-36` and
@@ -24,11 +24,11 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       `processor/rule/processor_lifecycle_test.go:124`; `service/component_manager_lifecycle_test.go:636-637`.
       Premises: `component/discovery.go:64-72`, `component/lifecycle_type.go:95-123`, the model
       `graph/index_status.go:139-160`. Check: `task verify`.
-- [ ] 2.2 The two readers compare the constant: `processor/graph-ingest/readiness.go:119`,
+- [x] 2.2 The two readers compare the constant: `processor/graph-ingest/readiness.go:119`,
       `storage/objectstore/input_check.go:107`. `health.FromComponentHealth` is unchanged (D7, recommended): its
       scenario "A component that reports itself degraded" (`openspec/specs/health-status/spec.md:54-57`) still holds.
       Check: `git grep -n 'Status != "stopped"' -- '*.go' ':!*_test.go'` is empty; `task verify`.
-- [ ] 2.3 `component/README.md` § New component and the `component` ledger row name the type and its three words;
+- [x] 2.3 `component/README.md` § New component and the `component` ledger row name the type and its three words;
       the `component-lifecycle` delta is synced at archive. Check: `task docs:check`.
 
 ## 3. Shared surface

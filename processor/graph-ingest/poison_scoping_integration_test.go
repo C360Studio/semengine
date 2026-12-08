@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
@@ -128,7 +129,7 @@ func TestIntegration_BootSweepInventoriesResidentPoisonRealNATS(t *testing.T) {
 	assert.NotZero(t, rec.revision, "inventory record must carry the failing KV revision")
 	health := c.Health()
 	assert.False(t, health.Healthy)
-	assert.Equal(t, "degraded", health.Status)
+	assert.Equal(t, component.HealthDegraded, health.Status)
 
 	// Per-entity scope on the real wire: poisoned refuses, valid serves.
 	_, err = c.handleQueryEntityNATS(ctx, []byte(`{"id":"`+poisonID+`"}`))

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -396,7 +397,7 @@ func TestDeadlineSweeperStall(t *testing.T) {
 				<-time.After(sweepStallAfter + time.Second) // the bubble's fake clock
 				health := p.Health()
 				assert.False(t, health.Healthy)
-				assert.Equal(t, "degraded", health.Status)
+				assert.Equal(t, component.HealthDegraded, health.Status)
 				assert.Contains(t, health.LastError, "deadline re-arm sweep of rule linger made no progress for 1m1s")
 				assert.Contains(t, health.LastError, tc.step+", "+tc.counts)
 				assert.NotContains(t, logs.String(), "deadline re-arm sweep finished",

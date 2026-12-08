@@ -164,7 +164,7 @@ func TestRuleProcessorLifecycleSuite(t *testing.T) {
 		require.Len(t, started, 3, "an executor, the rule state and the message path, with no input")
 		health := p.Health()
 		assert.True(t, health.Healthy)
-		assert.Equal(t, "running", health.Status)
+		assert.Equal(t, component.HealthRunning, health.Status)
 		assert.Empty(t, health.LastError, "no stuck state")
 		flow := p.DataFlow()
 		assert.Zero(t, flow.Messages)
@@ -186,7 +186,7 @@ func TestRuleProcessorLifecycleSuite(t *testing.T) {
 		assert.Equal(t, started, held(p), "and changes nothing")
 		require.NoError(t, p.Stop(t.Context()))
 		assert.Empty(t, held(p))
-		assert.Equal(t, "stopped", p.Health().Status)
+		assert.Equal(t, component.HealthStopped, p.Health().Status)
 	})
 }
 
@@ -224,7 +224,7 @@ func TestStartFailsWithoutBucket(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), graph.BucketRuleState)
 	assert.Empty(t, held(p))
-	assert.Equal(t, "stopped", p.Health().Status)
+	assert.Equal(t, component.HealthStopped, p.Health().Status)
 	assert.Nil(t, streamInfo(t, client, ruleStateStream), "no bucket is created")
 	require.NoError(t, p.Stop(t.Context()))
 	require.Error(t, p.Start(t.Context()), "a failed Start is not retried")

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/graph/kvcatalog"
@@ -485,7 +486,7 @@ func TestDamagedEntitySkippedAndCleared(t *testing.T) {
 	rig.awaitIndexed(t, rig.put(t, healthy, 3))
 
 	health := rig.p.Health()
-	assert.Equal(t, "degraded", health.Status)
+	assert.Equal(t, component.HealthDegraded, health.Status)
 	assert.Contains(t, health.LastError, damaged)
 	assert.Equal(t, []actionRun{{"enter", healthy}}, rig.script.recorded())
 	assert.Equal(t, map[string]float64{reasonDamaged: 1}, entityFailuresCounted(rig.p))
@@ -858,7 +859,7 @@ func TestHaltStopsEntityInput(t *testing.T) {
 	rig.put(t, drone("002"), 3)
 	assert.Equal(t, []actionRun{{"enter", before}}, rig.script.recorded())
 	health := p.Health()
-	assert.Equal(t, "degraded", health.Status)
+	assert.Equal(t, component.HealthDegraded, health.Status)
 	assert.Contains(t, health.LastError, "input in")
 }
 

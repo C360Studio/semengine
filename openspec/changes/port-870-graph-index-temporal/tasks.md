@@ -15,14 +15,19 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 - [ ] 2.1 `component.HealthState` with `HealthRunning`, `HealthDegraded`, `HealthStopped`; `HealthStatus.Status` takes
       the type; `Lifecycle.Health` writes only the constants. Tests first: `TestHealthStatesOnTheWire` (each constant
-      marshals as `"status":"running"`, `"degraded"`, `"stopped"`, and decodes back), and `TestLifecycleReadsInEveryPhase`
-      compares the constants. `component/discovery_status_test.go:16-36` and `:244-255`, which call `healthy`,
-      `degraded`, `unhealthy` the valid values and assert a `string` field, are rewritten to the three words or
-      removed. Premises: `component/discovery.go:64-72`, `component/lifecycle_type.go:95-123`. Check: `task verify`.
+      marshals as `"status":"running"`, `"degraded"`, `"stopped"`, and decodes back), and
+      `TestLifecycleReadsInEveryPhase` compares the constants. `component/discovery_status_test.go:16-36` and
+      `:244-255`, which call `healthy`, `degraded`, `unhealthy` the valid values and assert a `string` field, are
+      rewritten to the three words or removed; its `:74` and `:166` assign or compare a `string` variable and stop
+      compiling. These compile but fail, since testify compares a `string` with a `HealthState` as unequal, and take the
+      constant: `processor/graph-ingest/poison_scoping_test.go:86`, `:729`; `processor/rule/deadline_sweep_test.go:399`;
+      `processor/rule/processor_lifecycle_test.go:124`; `service/component_manager_lifecycle_test.go:636-637`.
+      Premises: `component/discovery.go:64-72`, `component/lifecycle_type.go:95-123`, the model
+      `graph/index_status.go:139-160`. Check: `task verify`.
 - [ ] 2.2 The two readers compare the constant: `processor/graph-ingest/readiness.go:119`,
       `storage/objectstore/input_check.go:107`. `health.FromComponentHealth` is unchanged (D7, recommended): its
       scenario "A component that reports itself degraded" (`openspec/specs/health-status/spec.md:54-57`) still holds.
-      Check: `git grep -n 'Status != "stopped"' -- '*.go'` is empty; `task verify`.
+      Check: `git grep -n 'Status != "stopped"' -- '*.go' ':!*_test.go'` is empty; `task verify`.
 - [ ] 2.3 `component/README.md` § New component and the `component` ledger row name the type and its three words;
       the `component-lifecycle` delta is synced at archive. Check: `task docs:check`.
 
@@ -35,8 +40,8 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 - [ ] 3.2 `graph/readiness.KeyGraphIndexTemporal` = `"graph-index-temporal"`; `vocabulary.TimeObservationRecorded` =
       `"time.observation.recorded"`; remove `graph.BucketTemporalIndex`, `BucketTemporalIndexReverse`
       (`graph/constants.go:24-29`), their catalog rows (`graph/kvcatalog/kvcatalog.go:180-183`) and test rows
-      (`kvcatalog_test.go:191-192`). Check: `git grep -n 'BucketTemporalIndex\|TEMPORAL_INDEX' -- '*.go'` is empty;
-      `task verify`.
+      (`kvcatalog_test.go:191-192`). Check: `git grep -n 'BucketTemporalIndex\|TEMPORAL_INDEX' -- '*.go' ':!*_test.go'`
+      is empty; `task verify`.
 
 ## 4. The component (`processor/graph-index-temporal`)
 
@@ -50,8 +55,9 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       `vocabulary.TimeObservationRecorded`; a delivery at or below the held revision ignored; a move replaces, a
       delete or damaged value removes. Tests first: `TestTimeRules` (table: RFC 3339 with offset and fraction,
       Unix seconds with fraction, NaN, infinities, 1e19, a five-digit year, `true`, `null`, a date-only string, two
-      usable values, one usable and one not, no predicate with and without `UpdatedAt`), `FuzzObservationTime`
-      (never panics; an accepted value lies in years 0 to 9999 and marshals; an accepted string round-trips),
+      usable values (the later wins), one usable and one not (the usable wins), no predicate with `UpdatedAt` and with
+      none (counted unusable)), `FuzzObservationTime` (never panics; an accepted value, in UTC as the reply writes it,
+      lies in years 0 to 9999 and marshals as a `graph.TemporalHit`; an accepted string round-trips),
       `TestOlderDeliveryIgnored`, `TestMovedEntityLeavesOldTime`, `TestDeleteRemovesEntity`, and
       `TestRangeMatchesOracle` (rapid; times drawn at and one nanosecond either side of each bound and of each hour
       edge, against `start <= t <= end` over a plain list; seed and completed checks recorded). `notes/4.2.md` records,
@@ -64,15 +70,15 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       last, subscriptions stored before the error check; `Health` over `Stuck`; gauges `indexed{source}` and
       `unusable_times` (`TestIndexGauges`). Premises: `processor/graph-index-spatial/component.go:133-263`. Check:
       `task verify`.
-- [ ] 4.4 Handler (D3, D4): `graph.DecodeQueryRequest`, the checks, `QueryPosition(ctx, req.MinRevision, nil)`, the
-      read, `Position.Reply`, then the context check. Tests first: `TestRangeRequestRefusals` (each rule: absent and
-      `null` times, start after end, limit -1 and 1,001, unknown key), `FuzzRangeRequest` (never panics; an accepted
-      request has both times set, start not after end and a limit in range), `TestChecksBeforePosition`,
-      `TestReplyOrderLimitTruncated` (earliest first, ties by ID, each with its time; `truncated` exactly when more
-      matched), `TestQueryRefusedPastItsDeadline`, `TestAnswerRefusedWhenContextEndsBeforeItReturns` (the cancel
-      arrives after the read; refused, no reply). The review record confirms `QueryPosition` precedes the first index
-      read. Premises: `graph/follower/query.go:32-63`, `processor/graph-index-spatial/query.go:56-140`. Check:
-      `task verify`.
+- [ ] 4.4 Handler (D3, D4): `graph.DecodeQueryRequest`, the checks, `QueryPosition(ctx, req.MinRevision, nil)`, the read
+      (stopping early when it sees the context has ended), `Position.Reply`, then the final context check. Tests first:
+      `TestRangeRequestRefusals` (each rule: absent and `null` times, start after end, limit -1 and 1,001, unknown key),
+      `FuzzRangeRequest` (never panics; an accepted request has both times set, start not after end and a limit in
+      range), `TestChecksBeforePosition`, `TestReplyOrderLimitTruncated` (earliest first, ties by ID, each with its
+      time; `truncated` exactly when more matched), `TestQueryRefusedPastItsDeadline`,
+      `TestAnswerRefusedWhenContextEndsBeforeItReturns` (the cancel arrives after the read's last early check; refused,
+      no reply). The review record confirms `QueryPosition` precedes the first index read. Premises:
+      `graph/follower/query.go:32-63`, `processor/graph-index-spatial/query.go:56-140`. Check: `task verify`.
 - [ ] 4.5 Integration (`integration` tag, shared server): `TestQueryWithheldUntilBuilt`, `TestMinRevisionBoundary`,
       `TestReplyProducerIsResponder` (producer equals `graph.ResponderGraphIndexTemporal` and the published
       `GRAPH_STATUS` key), `TestDamagedEntityLeftOutAndCounted`, `TestUnusableTimesCounted`,
@@ -89,12 +95,12 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       purpose naming graph-query and semconnect's composition); `graph/readiness`, `vocabulary` and `graph/kvcatalog`
       rows updated; package `README.md` carrying the time rule (pin `README.md:103-117`, without the buckets) and D4's
       limits. Check: `task verify`.
-- [ ] 5.2 `docs/repository-map.md:13`, `graph/README.md:67`, `processor/graph-query/doc.go:37-38`,
+- [ ] 5.2 `docs/repository-map.md:13`, `:91`, `graph/README.md:67`, `processor/graph-query/doc.go:37-38`,
       `processor/graph-query/README.md:20`, `processor/graph-query/MIGRATION.md:152,214`,
       `docs/admission-ledger.yaml:4551`, `.agents/skills/query-pattern/SKILL.md:38` stop calling the responder absent
       and name the reply's fields; `processor/graph-query/revision_integration_test.go:220`'s stub carries `time` and
       `unusable_times`; ADR-108's Status gains an amendment note for D1. Check: `git grep -n -i 'temporal responder is
-      not'` is empty; `task docs:check`; `task verify`.
+      not\|neither is in SemEngine yet\|temporal. has no responder'` is empty; `task docs:check`; `task verify`.
 
 ## 6. Issues, review, archive
 

@@ -39,27 +39,39 @@ catalog rows go. No write can fail or drift, so P4 cannot happen, and no reverse
 Cost: every start replays every stored value, and every entity is indexed (graph-ingest stamps `UpdatedAt` on each
 write), so memory holds a time and a revision per `ENTITY_STATES` key, more than spatial's measured 120 bytes per key.
 Marked `// shortcut:`, trigger: a measured time to ready that delays readiness (task 4.2 measures at 1,000,000 keys).
-Changes ADR-108 Decision 6's "buckets unchanged" (owner question). **(carry the buckets, fixed)** P4 forces a new key
+Combined with graph-lexical and spatial, which hold the same per-key revision in memory, a process running all three
+holds three maps of every key and replays the store three times at each start. Extracting the shared revision guard
+(the third copy, #888) is optional under Bounded port scope and not scheduled here. Changes ADR-108 Decision 6's
+"buckets unchanged" (owner question). **(carry the buckets, fixed)** P4 forces a new key
 shape, one key per entity (ADR-065's composite keys); writes through `UpdateWithRetryRead` or plain puts, the reverse
 map kept in step, graph-index's failed set and repair loop, a sweep of rows the replay did not see, two `kv-write`
 outputs and the `component-registration` bucket requirements. About twice the code, writes that can fail and a copy
 that can drift; faster to start only if built keys-only. **(nothing)** P4-P17 carried. Seam: none for a caller.
 
-**D2. Which time an entity is indexed at.** **(recommended)** The pin's precedence, with no guessing: an entity holding
-`time.observation.recorded` (a new `vocabulary.TimeObservationRecorded`, read by this component) is indexed at the
-latest of its values when every value is usable, and has an *unusable time* otherwise: left out, counted (D3). A
-usable value is an RFC 3339 string as `time.Time` decodes it, or a finite number of Unix seconds, fraction kept; either
-inside years 0 to 9999, so the time can be written in a reply (stdlib probe). An entity without the predicate is
-indexed at `UpdatedAt`; a zero `UpdatedAt` means no time, counted nowhere. Pin changes: an unusable value no longer
-falls back to write time (P12), NaN and infinities are not indexed (P8), fractions kept (P8, P9). **(pin as is)** Silent
+**D2. Which time an entity is indexed at.** **(recommended)** The pin's precedence and its rule for several values,
+with no guessing: an entity holding `time.observation.recorded` (a new `vocabulary.TimeObservationRecorded`, read by
+this component) is indexed at the latest of its usable values, as the pin does (pin `component.go:937-952`, P13), and
+has an *unusable time* when none is usable: left out, counted (D3). A usable value is an RFC 3339 string as
+`time.Time` decodes it, or a finite number of Unix seconds, fraction kept; either inside years 0 to 9999 in UTC, the
+zone the index keeps and the reply writes, so the time can be written in a reply (stdlib probe). An entity without the
+predicate is indexed at `UpdatedAt`; one whose `UpdatedAt` is zero too (no writer here leaves it so: graph-ingest
+stamps every write) is counted unusable rather than dropped silently. Pin changes: an entity whose observations are
+all unusable no longer falls back to write time (P12), NaN and infinities are not indexed (P8), fractions kept (P8,
+P9). Kept from the pin: an unusable value beside a usable one is ignored, so a malformed later observation leaves the
+entity at its earlier usable one; two sources are the only way to hold two values (each source replaces its own,
+`openspec/specs/graph-entity-writes/spec.md:28-29`). **(every value usable, else unusable)** Stricter, as spatial
+treats two latitudes; it drops entities the pin answers. **(pin as is)** Silent
 fallback and absurd times stay. **(write time only, as `TemporalRangeRequest`'s doc says "changed")** Drops event time,
 which the pin added deliberately. Seam: a producer that writes nothing is indexed at write time, as at the pin; the
 gauge split (D5) shows how many.
 
 **D3. What a reply says.** **(recommended)** `results` are the `limit` matches earliest first, ties by entity ID, each
-with its indexed `time` (new `TemporalHit.Time`), so a caller can continue from the last time it got; `truncated` when
+with its indexed `time` (new `TemporalHit.Time`), so a caller sees the order and can narrow the next range from the
+last time it got (no cursor: when more than `limit` entities share one time, the rest of that time cannot be reached
+this way); `truncated` when
 more matched; the envelope's `damaged_entities`; and a new `TemporalData.UnusableTimes` (`unusable_times`, not
-`omitempty`), every entity with an unusable time, whatever the range: such an entity cannot be placed in any range.
+`omitempty`), every entity with an unusable time or none, whatever the range: such an entity cannot be placed in any
+range.
 The verb stays ready while it counts (ADR-084 D4, pin `:116`). **(as spatial: smallest IDs, no time)** No new hit
 field; a caller narrows a cut range by halving it blind. Seam: `truncated` false, `unusable_times` 0 and
 `damaged_entities` 0 together say nothing was left out.
@@ -68,9 +80,12 @@ field; a caller narrows a cut range by halving it blind. Seam: `truncated` false
 `Position.Reply`. `start_time` and `end_time` are required: absent or `null` decodes to the zero time (stdlib probe), so
 a zero time is refused naming the key; a start after the end is refused; both ends are inclusive, to the nanosecond.
 `limit`: 0 means 100, 1 to 1,000 used, else refused, as spatial's. Every refusal is invalid `invalid_request`, before
-the position. No range is too wide: a query's cost follows the held entities, not the range. A handler stops 5 s after
-its call (pin 10 s, `query.go:45`), refused transient `internal`, and checks its context once, after the reply is
-built, its last step, so a test can reach it. Any grouping or prefilter the developer adds must answer exactly as the
+the position. No range is too wide: a query's cost follows the held entities, not the range. A handler never answers
+with results 5 s after its call (pin 10 s, `query.go:45`) or after its caller's context ends: it is refused transient
+`internal`. As spatial's does, the read stops early when it sees the context has ended
+(`processor/graph-index-spatial/index.go:200-216`), and one final check after the reply is built, the last step,
+refuses whatever ended the context later, so a test can reach it; the read lock, the sort and building the reply may
+run past the bound. Any grouping or prefilter the developer adds must answer exactly as the
 plain rule `start <= t <= end`, shown at one nanosecond either side of each bound and of each group edge. A query may
 delay deliveries for its own duration; task 4.2 measures that wait (`// shortcut:`, trigger: a wait that delays
 readiness).
@@ -90,20 +105,30 @@ for retiring the fallback, pin `README.md:112-113`) and `unusable_times`.
 
 **D6. The status vocabulary (#110 item 3).** **(a named type, recommended)** `component.HealthState` with
 `HealthRunning`, `HealthDegraded`, `HealthStopped` (`running`, `degraded`, `stopped`, the words on the wire today);
-`HealthStatus.Status` takes that type; `Lifecycle.Health` and the two `"stopped"` comparisons use the constants. Wire
-unchanged. A component that assigns a `string` variable no longer compiles (7 consumer sites, one-line fix); an
-untyped literal still compiles, so "only `Lifecycle` builds `HealthStatus`" stays a review rule. **(constants, field
-stays `string`)** No compile signal. **(reuse `health`'s words)** Changes the wire and calls a stopped component
-`unhealthy`. **(nothing)** The list lives only in a doc comment. Seam: a component author who delegates to
-`Lifecycle` (every one here) changes nothing.
+`HealthStatus.Status` takes that type; `Lifecycle.Health` and the two `"stopped"` comparisons use the constants. The
+model is `graph.IndexState` and its closed set (`graph/index_status.go:139-160`). Wire unchanged. A component that
+keeps its status word in a `string` variable no longer compiles; an untyped literal still does, so "only `Lifecycle`
+builds `HealthStatus`" stays a review rule. Cost outside (`inventory.md` §9): 17 compulsory edits, none of them a
+component that delegates to `Lifecycle`: 14 builders in semsource, 1 in semboids, and in semconnect 1 builder and 1
+reader that copies the word into its own `string` field (`gateway/cs-api/handlers.go:345-347`, which needs a
+conversion, not a declaration change). ADR-108 calls outside adoption of the shell never an obligation
+(`docs/adr/108-processor-shell.md:203`); this choice makes an edit compulsory for each of them at their next
+SemEngine bump. **(constants, field stays `string`)** The same list and the same in-repo writer; no edit outside, and
+no compile signal for a variable holding another word. **(reuse `health`'s words)** Changes the wire and calls a
+stopped component `unhealthy`. **(nothing)** The list lives only in a doc comment. Seam: a component author who
+delegates to `Lifecycle` (every one here) changes nothing; one who builds its own report gets a compile error naming
+the field's type.
 
 **D7. A degraded component on `/components/health`.** **(503, as today, recommended)** `FromComponentHealth` keeps
 reading `Healthy` alone; a stuck component reads `unhealthy` with its stuck states as the message, and the endpoint
 agrees with `/readyz`, which is 503 for the same component (ADR-109 D2). The component's own word stays on its report
-(`health.component.<name>`). **(200, word `degraded`)** The body names the state, but the endpoint says the process is
-fine while `/readyz` says not ready, and a probe on it stops seeing a lost feed, which only a restart clears.
-**(503 with the word `degraded`)** Needs a special rule: `degraded` would mean 503 here and 200 on `/health` and
-`/services/health`. Seam: an operator alerting on `/components/health` sees no change under the recommendation.
+(`health.component.<name>`). What the owner keeps or changes is pin ADR-079's consequence that operators alert on
+"degraded Health" (pin `:70`): under this option they alert on `unhealthy` and read the stuck states in the message,
+and cannot tell degraded from stopped by the word (the loss recorded on #110 from #318). **(200, word `degraded`)** The
+body names the state, but the endpoint says the process is fine while `/readyz` says not ready, and a probe on it stops
+seeing a lost feed, which only a restart clears. **(503 with the word `degraded`)** Needs a special rule: `degraded`
+would mean 503 here and 200 on `/health` and `/services/health`. Seam: an operator alerting on `/components/health` sees
+no change under the recommendation.
 
 **D8. One pull request** (recommended): about 650 production and 1,300 test lines for the port, plus about 60 and 150
 for D6, one lifecycle owner and one small vocabulary change the #870 Definition of Done ties to it. It closes
@@ -113,39 +138,47 @@ change and review, and #870's Definition of Done would need the owner's edit.
 **D9. Decision records and shape sweep.** ADR-108 Decision 6 kept (two types, no `workers`, names and subjects) but its
 buckets (owner question; an amendment note beside spatial's); Decision 7 kept. ADR-110 Decision 7's temporal sites go
 with the writes. ADR-109 D2 applied. Pin ADR-073 names temporal's reverse map as the template for self-cleaning a
-composite-keyed store: the template is gone here, the need with it (not carried). ADR-068 D1, ADR-065: moot. ADR-081:
-on the follower. ADR-084 D4: kept. Sweep (`inventory.md` §3), required: the predicate literal becomes the vocabulary
-constant (D2); the copied shell, watch loop, test hook and `entityStatesWatcher` go (ADR-108, back-door rule); dead
-config and `TemporalResult` go (surface audit); the metrics' global fallback goes (`metric-registry` spec); the
-advertised-absent text is not carried; the Health spelling is D6. Moot under D1: the key grammar's three spellings and
-the value's three decoders. Kept exports: `Register` (semconnect `cmd/cs-graph-backend/main.go:127`),
-`CreateGraphIndexTemporal`, `DeclarePorts`, `Config`, `DefaultConfig`, `Component`. No pin test is carried as written
-(shell, buckets, fake transport, `time.Sleep`, `t.Skip`); the time-rule cases return.
+composite-keyed store: the template is gone here, the need with it (not carried). ADR-079 Decision 3 (a projection owner
+keeps a sticky whole-view reset) is superseded here by ADR-109's 2026-11-19 amendment
+(`docs/adr/109-ready-after-boot.md:5-11`): a damaged entity is per key and clears; its operator consequence is D7's
+question. ADR-068 D1, ADR-065: moot. ADR-081: on the follower. ADR-084 D4: kept. Sweep (`inventory.md` §3), required:
+the predicate literal becomes the vocabulary constant (D2); the copied shell, watch loop, test hook and
+`entityStatesWatcher` go (ADR-108, back-door rule); dead config and `TemporalResult` go (surface audit); the metrics'
+global fallback goes (`metric-registry` spec); the advertised-absent text is not carried; the Health spelling is D6.
+Moot under D1: the key grammar's three spellings and the value's three decoders. Kept exports: `Register` (semconnect
+`cmd/cs-graph-backend/main.go:127`), `CreateGraphIndexTemporal`, `DeclarePorts`, `Config`, `DefaultConfig`, `Component`.
+No pin test is carried as written (shell, buckets, fake transport, `time.Sleep`, `t.Skip`); the time-rule cases return.
 
 ## Issues
 
 Closed by this PR: #870, #110 (task 2), #109 (task 4.3). Comments (task 6.1): #141, temporal's sites retired by D1;
-issue #892, temporal owns no bucket; #196 and #195, temporal's part done; #888, the per-key revision guard written a third
-time. #885 and #889 stay open, applied or not waited on as spatial did. #871/#903: no file overlap; this PR merges
+issue #892, temporal owns no bucket; #196 and #195, temporal's part done; #888, the per-key revision guard written a
+third time. #885 and #889 stay open, applied or not waited on as spatial did. #871/#903: no file overlap; this PR merges
 first (milestone order #870 -> #871); #903 then merges `main`.
 
 ## Risks / Trade-offs
 
 - Memory per key held since start, deleted keys included, per instance; the start grows with the store; task 4.2
   measures. The revision guard is the third copy (#888).
-- An entity given an unusable observation leaves every answer, where the pin placed it at write time.
+- An entity whose observations are all unusable leaves every answer, where the pin placed it at write time; a
+  malformed later observation beside a usable one is still ignored, as at the pin.
 - Pin data in live `TEMPORAL_INDEX*` buckets is ignored; deployments wipe and rebuild (owner, 2026-10-11).
 
 ## Migration Plan
 
 semconnect: in both config files drop `ports.outputs`, `time_resolution`, `workers` and `batch_size`, and add the
 `temporal_queries` input (or drop `ports`). Consumer components with a `string` status variable declare it as
-`component.HealthState`. semsource's cutover list may drop the two buckets. Listed in the PR body.
+`component.HealthState`. semsource must drop `TEMPORAL_INDEX` and `TEMPORAL_INDEX_REVERSE` from its cutover list
+(`internal/cutover/buckets.go:31-32`): `TestFrameworkBucketsAreClassified` (`buckets_test.go:19-40`) fails on a listed
+bucket the catalog no longer has. semconnect converts the word in `gateway/cs-api/handlers.go:347`. Listed in the PR
+body.
 
 ## Open Questions
 
-1. **Owner:** in memory (D1) or carry the buckets? Recommended: memory.
-2. **Owner:** the status words `running`, `degraded`, `stopped` as one named type (D6)? Recommended: yes.
+1. **Owner:** in memory (D1) or carry the buckets? Recommended: memory, at the cost of a third in-memory map of every
+   key and a third replay at each start beside graph-lexical and spatial.
+2. **Owner:** the status words `running`, `degraded`, `stopped` as one named type (D6)? Recommended: yes, at the cost
+   of 17 compulsory edits in semsource, semconnect and semboids; the other answer keeps the field a `string`.
 3. **Owner:** 503 or 200 for a degraded component (D7)? Recommended: 503.
-4. Results earliest first with their time (D3), an unusable observation counted rather than replaced (D2), one PR
-   (D8): recommended as written.
+4. Results earliest first with their time (D3); all-unusable observations counted rather than replaced by write time,
+   a mix kept as the pin reads it (D2); one PR (D8): recommended as written.

@@ -5,8 +5,8 @@
 ### Requirement: A health report's status is one of three words
 
 `component.HealthStatus.Status` SHALL have the type `component.HealthState`, whose constants `HealthRunning`,
-`HealthDegraded` and `HealthStopped` are the only words a health report carries, `running`, `degraded` and `stopped`
-on the wire. No component SHALL write any other word there.
+`HealthDegraded` and `HealthStopped` are the only words `Lifecycle.Health` writes, `running`, `degraded` and
+`stopped` on the wire. That no component builds a `HealthStatus` outside `Lifecycle` is a review rule, not checked.
 
 #### Scenario: The words on the wire
 

@@ -58,8 +58,8 @@ re-derives it.
 4. Exported, no reader: `query.go:35` — `type TemporalResult struct {` (no reader here; replaced by
    `graph.TemporalHit`, `graph/query_search_types.go:95`). Config read by no behaviour: `component.go:35` —
    `Workers int` (read only in a log line, `:604`), `component.go:36` — `BatchSize int` (never read), both validated
-   (`:83-91`). Unreachable code: `parseTripleTime`'s `time.Time`, `int64` and `int` cases (`component.go:958`, `:968-971`;
-   P8). Advertised and absent: `doc.go:22-24` and `README.md:21-24` ("batch processing"); `doc.go:49-51` and
+   (`:83-91`). Unreachable code: `parseTripleTime`'s `time.Time`, `int64` and `int` cases (`component.go:958`,
+   `:968-971`; P8). Advertised and absent: `doc.go:22-24` and `README.md:21-24` ("batch processing"); `doc.go:49-51` and
    `README.md:80-84` (key formats the code does not write); `README.md:88-101` (a value shape the code does not
    write); `doc.go:77`, `README.md:133-145` (graph-gateway reads `TEMPORAL_INDEX`; "time bucket" and "recent"
    queries: no such reader or verb); `day` resolution (P6); `README.md:155-160` (health from bucket access, not what
@@ -128,8 +128,8 @@ error code `graph_state_reset_required` (`graph/state_contract.go:14`). ADR-109'
 report becomes unhealthy whenever it is not healthy"), so a degraded component is `unhealthy` and 503 on
 `/components/health`; `/readyz` is 503 too, since it reads `Healthy` (`service/service_manager_http.go:519-525`;
 ADR-109 Decision 2). Proposed names absent: `gopls workspace_symbol -matcher=fuzzy HealthState` finds only test
-functions; `git grep -n -w 'HealthRunning\|HealthDegraded\|HealthStopped\|TimeObservationRecorded\|KeyGraphIndexTemporal\|UnusableTimes'`
-is empty.
+functions; `git grep -n -w
+'HealthRunning\|HealthDegraded\|HealthStopped\|TimeObservationRecorded\|KeyGraphIndexTemporal\|UnusableTimes'` is empty.
 
 ## 6. Open issues naming the package
 
@@ -158,14 +158,18 @@ prefix-enumeration precedent), ADR-068 D1 (`068-graph-retention-deletion-lifecyc
 temporal ones named, carry no TTL), ADR-073 (`073-graph-ingestion-retention-contract.md:131`, `:144-146`, `:164`:
 temporal's reverse index is "the template" for self-cleaning a composite-keyed store), ADR-081
 (`081-graph-view-subscription.md:45`, temporal's raw watch), ADR-084 D4 (`084-...:116`, here `docs/adr/084-...`:
-temporal's `index_not_ready` means responder up / watcher health), ADR-062 (`:62`, fusion's `TemporalRange` through
-`graph.query.temporal`; fusion here carries none, `git grep -n -i temporal pkg/fusion` empty). ADR-047 and ADR-059
-use the word for other things. Here: ADR-108 Decision 6 (`docs/adr/108-processor-shell.md:155-159`; amendment
-`:23-29`, "Temporal decides its own bucket in its own design") and Decision 7 (`:166-167`, temporal publishes its own
-key); ADR-110 Decision 7 and Q1 (`docs/adr/110-write-seam.md:160-166`, `:181-184`: temporal's read-modify-writes
+temporal's `index_not_ready` means responder up / watcher health), ADR-079
+(`079-per-entity-poison-response-authoritative-surface.md:38-47`: Decision 3, a projection owner keeps sticky whole-view
+reset-required semantics with restart recovery; `:70`: operators alert on the poisoned-entities gauge and "degraded
+Health"; superseded here for projections by the 2026-11-19 amendments, `docs/adr/109-ready-after-boot.md:5-11` and
+`docs/adr/108-processor-shell.md:12-21`; #110's comment from #318 cites its Decision 3), ADR-062 (`:62`, fusion's
+`TemporalRange` through `graph.query.temporal`; fusion here carries none, `git grep -n -i temporal pkg/fusion` empty).
+ADR-047 and ADR-059 use the word for other things. Here: ADR-108 Decision 6 (`docs/adr/108-processor-shell.md:155-159`;
+amendment `:23-29`, "Temporal decides its own bucket in its own design") and Decision 7 (`:166-167`, temporal publishes
+its own key); ADR-110 Decision 7 and Q1 (`docs/adr/110-write-seam.md:160-166`, `:181-184`: temporal's read-modify-writes
 `:1054`, `:1138` use `UpdateWithRetryRead`); ADR-109 Decision 2 (`:97-141`: stuck states lower `Healthy`, the error
 count does not, temporal applies it at its port) and its amendment (`:5-11`). ADR-068 and ADR-073 are not carried in
-`docs/adr` (`ls docs/adr`).
+`docs/adr` (`ls docs/adr`), nor is ADR-079.
 
 ## 9. Consumer seam
 
@@ -179,7 +183,15 @@ count does not, temporal applies it at its port) and its amendment (`:5-11`). AD
   (`cmd/semsource/run_test.go:325`) and purges `TEMPORAL_INDEX` and `TEMPORAL_INDEX_REVERSE` at cutover
   (`internal/cutover/buckets.go:31-32`); calls no verb.
 - Component authors outside: every consumer component builds its own `HealthStatus` with `Status` from a `string`
-  variable holding `"running"` or `"stopped"`: semsource 5 sites (e.g. `processor/git-source/component.go:642-652`),
-  semconnect 1 (`gateway/cs-api/component.go:309`), semboids 1 (`internal/sim/component.go:434-444`, at `1fbc86a9`).
+  variable holding `"running"` or `"stopped"` (`grep -rn 'Status: *status,'` then each hit read). semsource
+  (`32050d2b`), 14: `processor/{cfgfile,video,git,ast,url,audio,image,objectstore,doc}-source/component.go`,
+  `processor/source-manifest/component.go:750`, `processor/supersession/component.go:449`,
+  `processor/mcp-gateway/component.go:247`, `processor/code-context/component.go:612`,
+  `storage/filestore/component.go:145` (e.g. `processor/git-source/component.go:642-652`). semconnect (`dff12657`), 2:
+  the builder `gateway/cs-api/component.go:309` and a reader, `gateway/cs-api/handlers.go:345-347`, which copies
+  `h.Status` into its own `struct{ Status string }`. semboids (`1fbc86a9`), 1: `internal/sim/component.go:434-444`. None
+  delegates to `component.Lifecycle`.
+- semsource's `internal/cutover/buckets_test.go:19-40` (`TestFrameworkBucketsAreClassified`) compares its bucket list
+  with `kvcatalog.KVCatalog()` and fails on a listed bucket the catalog no longer has (`:37-39`).
 - semteams' example configuration names `graph.query.temporal` (`configs/examples/bm25-semantic-search.json:150`);
   semteams is inventoried only for rule, lifecycle and agentic seams (`docs/inventory-scope.md`), so not read further.

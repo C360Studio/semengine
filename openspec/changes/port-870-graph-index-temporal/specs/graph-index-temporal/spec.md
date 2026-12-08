@@ -32,27 +32,28 @@ written, moved or deleted before.
 ### Requirement: An observation gives an entity its time, or an unusable time
 
 An entity holding one or more `time.observation.recorded` (`vocabulary.TimeObservationRecorded`) values SHALL have the
-latest of them as its time when every value is usable, and an unusable time otherwise: left out of every answer and
+latest of its usable values as its time, and an unusable time when none is usable: left out of every answer and
 counted in each reply's `unusable_times`. A usable value SHALL be a string `time.Time` decodes from JSON (RFC 3339) or
-a finite number of Unix seconds, its fraction kept, either inside years 0 to 9999.
+a finite number of Unix seconds, its fraction kept, either inside years 0 to 9999 in UTC; the index keeps it in UTC.
 
 #### Scenario: Each observation
 
 - **WHEN** entities hold an observation with an offset and a fraction, one of Unix seconds with a fraction, one that is
   NaN, infinite, 1e19, in year 10000, `true`, `null` or a date with no time, two usable observations, or one usable
   and one not
-- **THEN** the first two and the pair are indexed at their (latest) time, and every other has an unusable time
+- **THEN** the first two are indexed at their time, the pair at the later one, the last at its usable one, and every
+  other has an unusable time
 - **AND** the tests that verify this are `TestTimeRules` and `FuzzObservationTime`
 
 ### Requirement: Without an observation an entity has its write time
 
-An entity holding no `time.observation.recorded` value SHALL have its `UpdatedAt` as its time, or no time when that is
-zero. An entity with no time SHALL be in no answer and counted nowhere.
+An entity holding no `time.observation.recorded` value SHALL have its `UpdatedAt` as its time. One whose `UpdatedAt`
+is zero too SHALL have an unusable time, counted in `unusable_times`.
 
 #### Scenario: Write time and none
 
 - **WHEN** one entity without an observation has an `UpdatedAt` and another has none
-- **THEN** the first is indexed at its `UpdatedAt` and the second is in no answer and no count
+- **THEN** the first is indexed at its `UpdatedAt` and the second is in no answer and counted in `unusable_times`
 - **AND** the test that verifies this is `TestTimeRules`
 
 ### Requirement: A range request is checked before the index is asked
@@ -111,7 +112,8 @@ SHALL be true exactly when more entities matched.
 
 ### Requirement: A reply counts the entities it left out
 
-`unusable_times` SHALL be the number of entities with an unusable time, whatever the request. The envelope's
+`unusable_times` SHALL be the number of entities with an unusable time, whatever the request, including those with no
+time at all. The envelope's
 `damaged_entities` SHALL count the damaged entities the follower has recorded.
 
 #### Scenario: Unusable times and damaged entities
@@ -156,8 +158,9 @@ accepts; one that lacks it or changes it SHALL be refused class invalid naming t
 ### Requirement: A query is bounded in time
 
 The range handler SHALL NOT answer with results once 5 s have passed since it was called, nor once its caller's
-context has ended; it SHALL refuse transient `internal`, naming the bound, checking last, after it builds the reply. A
-reply SHALL claim only the revision read at its position.
+context has ended; it SHALL refuse transient `internal`, naming the bound. Its read of the index SHALL stop early when
+it sees the context has ended, and it SHALL check once more after it builds the reply, its last step. A reply SHALL
+claim only the revision read at its position.
 
 #### Scenario: A query whose context has ended
 
@@ -167,7 +170,7 @@ reply SHALL claim only the revision read at its position.
 
 #### Scenario: A context that ends during the query
 
-- **WHEN** a query's context ends after the index has been read
+- **WHEN** a query's context ends after the read's last early check
 - **THEN** it is refused transient `internal` with no reply, by the check after the reply is built
 - **AND** the test that verifies this is `TestAnswerRefusedWhenContextEndsBeforeItReturns`
 

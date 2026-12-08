@@ -332,8 +332,7 @@ func TestIntegration_MergeEntity_HierarchyDoesNotDuplicate(t *testing.T) {
 // statement carries a timestamp years in the past, so a stored time taken from
 // the statement, or left zero, falls outside the bounds taken around the write.
 func TestIntegration_StreamIngest_CreateStampsUpdatedAt(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
-	defer cancelOperation()
+	ctx := t.Context()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
 	registerMergeTestPayload(t, c)

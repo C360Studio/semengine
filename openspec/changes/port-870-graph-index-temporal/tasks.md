@@ -99,7 +99,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 ## 5. Ledger and docs
 
-- [ ] 5.1 Ledger row `processor/graph-index-temporal` (`adapt`, `source_sha` the pin, contract from the spec, consumer
+- [x] 5.1 Ledger row `processor/graph-index-temporal` (`adapt`, `source_sha` the pin, contract from the spec, consumer
       purpose naming graph-query and semconnect's composition); `graph/readiness`, `vocabulary` and `graph/kvcatalog`
       rows updated; package `README.md` carrying the time rule (pin `README.md:103-117`, without the buckets) and D4's
       limits. Check: `task verify`.

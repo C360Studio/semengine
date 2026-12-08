@@ -6175,3 +6175,62 @@
     composition/spatial_test.go (TestTwoSpatialInstancesRefused); internal/smoke's checkSpatial
   owner: port-869-graph-index-spatial developer
   disposition: adapt
+- source_path: processor/graph-index-temporal
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the temporal index behind graph-query's temporal verb (graph.query.temporal forwards to
+    graph.temporal.query.range when temporal_enabled is true) and semconnect's composition, which registers the
+    component with Register (cmd/cs-graph-backend/main.go) and composes it in deploy/semstreams.json and
+    conformance/compose.semstreams.config.json (it drops ports.outputs, time_resolution, workers and batch_size there
+    and adds the temporal_queries input or drops ports: the change's Migration Plan); it calls no temporal verb today
+  destination: processor/graph-index-temporal
+  contract: >-
+    the graph-index-temporal spec: a graph/follower plug-in on component.Lifecycle under the readiness key
+    graph-index-temporal, equal to graph.ResponderGraphIndexTemporal; the index is held in memory and rebuilt from
+    ENTITY_STATES on every start, writes no bucket and declares no output; a delivery at or below the revision held
+    for its key is ignored, a move replaces, a delete or a damaged value removes. An entity holding
+    vocabulary.TimeObservationRecorded values is indexed at the latest usable one, a string time.Time decodes from
+    JSON (RFC 3339) or a finite number of Unix seconds with its fraction kept, either inside years 0 to 9999 in UTC,
+    and has an unusable time when none is usable; an entity without the predicate is indexed at its UpdatedAt, and
+    one whose UpdatedAt is zero too has an unusable time; an unusable time is left out and counted. range decodes
+    with graph.DecodeQueryRequest and checks the request before follower.QueryPosition: start_time and end_time
+    required (absent, null or the zero time refused naming the key), start not after end, limit 0 means 100, 1 to
+    1,000 is used, else refused; a range matches start_time <= t <= end_time to the nanosecond; results are the
+    earliest matches, ties by entity ID, each with its time, truncated when more matched, unusable_times always
+    present, damaged_entities from the follower; no handler answers with results 5 s after its call or after its
+    caller's context ends, refused transient internal (it checks last, after building the reply). Configuration keys
+    ports, startup_attempts and startup_interval_ms only; a required nats-request input temporal_queries on
+    graph.temporal.query.* (graph.temporal v1), so composition refuses a second instance; gauges indexed{source:
+    observed, write_fallback}, unusable_times and ignored_observations on the injected registry. Changed from the
+    pin: the copied shell, watch loop, TEMPORAL_INDEX and TEMPORAL_INDEX_REVERSE with their hour-bucket keys,
+    time_resolution, workers, batch_size, the test hook, the fallback to write time for an entity whose observations
+    are all unusable, NaN and infinite times, and the truncated fraction are gone (design D1-D5)
+  dependencies_and_side_effects: >-
+    component, graph, graph/follower, graph/readiness, message, metric, natsclient, pkg/errs, vocabulary (in-set);
+    prometheus/client_golang; reads ENTITY_STATES through the follower's one watch, publishes its GRAPH_STATUS
+    envelope, subscribes graph.temporal.query.range; one goroutine, the follower's Run, under the run context Start
+    creates and Stop ends
+  known_risks: >-
+    three marked shortcuts: memory holds one revision per ENTITY_STATES key delivered since start and a time for
+    nearly every live entity, and a start replays every stored value (upgrade: a stored index built keys-only when a
+    measured time to ready delays readiness); a query tests every timed entity and holds deliveries back while it
+    scans (upgrade: keep the times sorted, or a scan that does not hold deliveries back, when a measured delivery
+    wait delays readiness); a reply holds at most 1,000 entities and offers no cursor (upgrade: a cursor on time and
+    entity ID for the first caller that pages). Measurements at 1,000,000 keys are in the change's notes/4.2.md. An
+    entity created on graph-ingest's stream lane is stored with a zero UpdatedAt today, so without an observation it
+    has an unusable time (#904). Pin data in live TEMPORAL_INDEX buckets is ignored; deployments wipe and rebuild
+  proving_tests: >-
+    processor/graph-index-temporal config_test.go (TestConfigRefusesUnknownKey, TestConfigRefusesKeyInAnotherCase,
+    TestConfigRefusesOutputs, TestConfigRefusesNegativeStartupWait, TestDeclarePortsNoOutputs,
+    TestConfigRequiresQueriesPort, TestRegisterAddsGraphIndexTemporal, TestKeyIsResponder), index_test.go
+    (TestTimeRules, TestTimesThroughTheIndex, TestOlderDeliveryIgnored, TestMovedEntityLeavesOldTime,
+    TestDeleteRemovesEntity, TestDamagedValueRefusedAndRemoved, TestIndexGauges, TestReplyOrderLimitTruncated),
+    range_prop_test.go (TestRangeMatchesOracle, rapid), request_test.go (TestRangeRequestRefusals,
+    TestChecksBeforeStart), fuzz_test.go (FuzzObservationTime, FuzzRangeRequest); integration:
+    query_integration_test.go (TestChecksBeforePosition, TestQueryWithheldUntilBuilt, TestMinRevisionBoundary,
+    TestReplyProducerIsResponder, TestQueryRefusedPastItsDeadline, TestAnswerRefusedWhenContextEndsBeforeItReturns),
+    component_integration_test.go (TestRestartRebuildsSameAnswers, TestUnusableTimesCounted,
+    TestDamagedEntityLeftOutAndCounted), lifecycle_integration_test.go (TestGraphIndexTemporalLifecycleSuite,
+    TestStopWithEndedContextEndsTheRunAndRetries); composition/temporal_test.go (TestTwoTemporalInstancesRefused)
+  owner: port-870-graph-index-temporal developer
+  disposition: adapt

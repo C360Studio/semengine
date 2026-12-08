@@ -8,11 +8,11 @@ import (
 // Reply types of the derived-index verbs: graph.embedding.query.search and similar,
 // graph.spatial.query.bounds and polygon, and graph.temporal.query.range. graph-query forwards all
 // but polygon. Each is the Data of a QueryResponse, and the verb table (QueryVerbs) names which verb
-// sends which. processor/graph-embedding answers the embedding verbs and
-// processor/graph-index-spatial the spatial ones; the range verb's responder arrives with a later
-// change, and these types declare what it sends. The embedding verbs claim no ENTITY_STATES revision
-// and send IndexedRevision 0. TemporalRangeRequest, SpatialBoundsRequest and SpatialPolygonRequest
-// are the range, bounds and polygon verbs' requests, which their responders decode.
+// sends which. processor/graph-embedding answers the embedding verbs, processor/graph-index-spatial
+// the spatial ones and processor/graph-index-temporal the range verb. The embedding verbs claim no
+// ENTITY_STATES revision and send IndexedRevision 0. TemporalRangeRequest, SpatialBoundsRequest and
+// SpatialPolygonRequest are the range, bounds and polygon verbs' requests, which their responders
+// decode.
 
 // SimilarityHit is one entity a semantic or similar lookup found.
 type SimilarityHit struct {
@@ -91,22 +91,31 @@ type SpatialData struct {
 	UnusableLocations int          `json:"unusable_locations"`
 }
 
-// TemporalHit is one entity a time-range lookup found.
+// TemporalHit is one entity a time-range lookup found, at the time the index holds for it, in UTC.
+// Results come earliest first, ties by entity ID, and Time shows that order. It is not a paging
+// cursor: a next range starting at the last Time repeats the entities at that time, and one starting
+// after it skips those the reply left out.
 type TemporalHit struct {
-	EntityID string `json:"entity_id"`
+	EntityID string    `json:"entity_id"`
+	Time     time.Time `json:"time"`
 }
 
 // TemporalData is the reply to a time-range lookup. Truncated says more entities matched than Results
-// holds.
+// holds. UnusableTimes is the number of entities, whatever the range, the index holds no usable time
+// for, such as an observation that is not a time or no time at all: none can be placed in any range,
+// so none can be a hit. Truncated false, UnusableTimes 0 and the envelope's DamagedEntities 0
+// together say nothing was left out.
 type TemporalData struct {
-	Results   []TemporalHit `json:"results"`
-	Truncated bool          `json:"truncated"`
+	Results       []TemporalHit `json:"results"`
+	Truncated     bool          `json:"truncated"`
+	UnusableTimes int           `json:"unusable_times"`
 }
 
 // TemporalRangeRequest is the time-range verb's request (graph.temporal.query.range): the entities
-// that changed from StartTime to EndTime, at most Limit of them. The times are RFC 3339 on the wire,
-// under start_time and end_time, never startTime and endTime. A responder decodes it strictly,
-// refusing an unknown key by name, and reads min_revision as every derived-index verb does.
+// whose indexed time lies in the range from StartTime to EndTime, both included, at most Limit of
+// them. The times are RFC 3339 on the wire, under start_time and end_time, never startTime and
+// endTime. A responder decodes it strictly, refusing an unknown key by name, and reads min_revision
+// as every derived-index verb does.
 type TemporalRangeRequest struct {
 	StartTime time.Time `json:"start_time"`
 	EndTime   time.Time `json:"end_time"`

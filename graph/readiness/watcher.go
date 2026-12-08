@@ -61,6 +61,10 @@ const (
 	// name (graph.ResponderGraphIndexSpatial). Its indexed revision counts what the in-memory
 	// spatial index holds.
 	KeyGraphIndexSpatial = "graph-index-spatial"
+	// KeyGraphIndexTemporal is graph-index-temporal's status key, the responder its range verb
+	// names (graph.ResponderGraphIndexTemporal). Its indexed revision counts what the in-memory
+	// time index holds.
+	KeyGraphIndexTemporal = "graph-index-temporal"
 	// KeyGraphIngest is graph-ingest's status key. Its envelope is a BACKLOG
 	// envelope (ComputeBacklogStatus): Lag is in MESSAGES, and the revision
 	// fields are absent because graph-ingest consumes multiple streams whose

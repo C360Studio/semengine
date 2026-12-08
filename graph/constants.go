@@ -21,12 +21,6 @@ const (
 	// in the five index buckets above, one key per entity ID. Like those buckets it is derived
 	// from ENTITY_STATES.
 	BucketGraphIndexRecords = "GRAPH_INDEX_RECORDS"
-	BucketTemporalIndex     = "TEMPORAL_INDEX"
-	// BucketTemporalIndexReverse maps entityID -> current temporal bucket key.
-	// It lets graph-index-temporal remove an entity's stale event from its prior
-	// time bucket when the entity is re-indexed (observed-time changed) or deleted,
-	// so a range query never returns an entity from a bucket it has since left.
-	BucketTemporalIndexReverse = "TEMPORAL_INDEX_REVERSE"
 
 	// Semantic tier buckets
 	BucketEmbeddingIndex = "EMBEDDING_INDEX"

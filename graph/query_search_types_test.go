@@ -212,3 +212,31 @@ func TestSpatialDataCarriesItsCounts(t *testing.T) {
 		}
 	}
 }
+
+// TestTemporalDataCarriesItsCounts proves a range reply gives each hit its indexed time, in UTC,
+// and always carries truncated and unusable_times, 0 and false included: together with the
+// envelope's damaged count they are the answer that nothing was left out, so neither may be
+// omitted when it is zero.
+func TestTemporalDataCarriesItsCounts(t *testing.T) {
+	at := time.Date(2026, 3, 4, 5, 6, 7, 800_000_000, time.UTC)
+	for _, tc := range []struct {
+		value TemporalData
+		want  string
+	}{
+		{TemporalData{Results: []TemporalHit{}}, `{"results":[],"truncated":false,"unusable_times":0}`},
+		{TemporalData{Results: []TemporalHit{{EntityID: "a.b.c.d.e.f", Time: at}}, Truncated: true, UnusableTimes: 4},
+			`{"results":[{"entity_id":"a.b.c.d.e.f","time":"2026-03-04T05:06:07.8Z"}],"truncated":true,"unusable_times":4}`},
+	} {
+		got, err := json.Marshal(tc.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("TemporalData = %s, want %s", got, tc.want)
+		}
+		var back TemporalData
+		if err := decodeStrictly(tc.want, &back); err != nil {
+			t.Errorf("strict decode of %s: %v", tc.want, err)
+		}
+	}
+}

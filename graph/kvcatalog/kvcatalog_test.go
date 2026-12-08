@@ -103,7 +103,7 @@ func TestKVCatalog_EveryRowValidates(t *testing.T) {
 		assert.False(t, seen[spec.Name], "catalog row %q must be declared exactly once", spec.Name)
 		seen[spec.Name] = true
 	}
-	assert.Len(t, seen, 18, "the catalog carries the 18 framework-guaranteed buckets")
+	assert.Len(t, seen, 16, "the catalog carries the 16 framework-guaranteed buckets")
 }
 
 // TestKVCatalog_DeclaredPolicies pins the per-bucket policy decisions (history
@@ -188,8 +188,6 @@ func TestCheckGenericWrite(t *testing.T) {
 		{"PREDICATE_INDEX", "graph-index", graphRemedy},
 		{"NAME_INDEX", "graph-index", graphRemedy},
 		{"GRAPH_INDEX_RECORDS", "graph-index", graphRemedy},
-		{"TEMPORAL_INDEX", "graph-index-temporal", graphRemedy},
-		{"TEMPORAL_INDEX_REVERSE", "graph-index-temporal", graphRemedy},
 		{"EMBEDDING_INDEX", "graph-embedding", graphRemedy},
 		{"EMBEDDING_DEDUP", "graph-embedding", graphRemedy},
 		{"COMMUNITY_INDEX", "graph-clustering", graphRemedy},
@@ -231,6 +229,8 @@ func TestCheckGenericWrite(t *testing.T) {
 		"APP_PLAN_STATES", "AGENT_LOOPS",
 		// Buckets no SemEngine code writes are not guarded.
 		"CONTEXT_INDEX", "STRUCTURAL_INDEX", "ANOMALY_INDEX", "EMBEDDINGS_CACHE", "ENTITY_SUFFIX_INDEX",
+		// The temporal index is held in memory, so these buckets are no framework state.
+		"TEMPORAL_INDEX", "TEMPORAL_INDEX_REVERSE",
 	} {
 		assert.NoError(t, CheckGenericWrite(outside), "%q is not a framework bucket", outside)
 	}

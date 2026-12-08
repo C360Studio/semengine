@@ -39,3 +39,12 @@ func TestIsValidPredicate(t *testing.T) {
 		})
 	}
 }
+
+// TestTimeObservationRecordedIsTheWireWord: producers write this exact predicate to give an entity
+// its event time, and graph-index-temporal indexes it, so the constant must spell that word and be
+// a predicate ParsePredicate accepts.
+func TestTimeObservationRecordedIsTheWireWord(t *testing.T) {
+	assert.Equal(t, "time.observation.recorded", TimeObservationRecorded)
+	_, err := ParsePredicate(TimeObservationRecorded)
+	assert.NoError(t, err)
+}

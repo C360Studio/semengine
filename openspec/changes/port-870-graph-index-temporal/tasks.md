@@ -33,13 +33,13 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 ## 3. Shared surface
 
-- [ ] 3.1 `graph`: `TemporalHit.Time` (`time`), `TemporalData.UnusableTimes` (`unusable_times`, not `omitempty`);
+- [x] 3.1 `graph`: `TemporalHit.Time` (`time`), `TemporalData.UnusableTimes` (`unusable_times`, not `omitempty`);
       doc comments stop calling the responder absent and say what each field means (D3); `Time`'s shows the order
       and promises no paging. `TemporalRangeRequest`'s comment (`graph/query_search_types.go:106-109`, "the entities
       that changed") becomes: the entities whose indexed time lies in the range (D2). The ledger `graph` contract
       names them. Premises: `graph/query_search_types.go:7-15,94-115`, `graph/query_verbs.go:40-42`. Check:
       `task verify`.
-- [ ] 3.2 `graph/readiness.KeyGraphIndexTemporal` = `"graph-index-temporal"`; `vocabulary.TimeObservationRecorded` =
+- [x] 3.2 `graph/readiness.KeyGraphIndexTemporal` = `"graph-index-temporal"`; `vocabulary.TimeObservationRecorded` =
       `"time.observation.recorded"`; remove `graph.BucketTemporalIndex`, `BucketTemporalIndexReverse`
       (`graph/constants.go:24-29`), their catalog rows (`graph/kvcatalog/kvcatalog.go:180-183`) and test rows
       (`kvcatalog_test.go:191-192`). Check: `git grep -n 'BucketTemporalIndex\|TEMPORAL_INDEX' -- '*.go' ':!*_test.go'`

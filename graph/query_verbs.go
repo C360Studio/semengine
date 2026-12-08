@@ -37,8 +37,8 @@ const ResponderGraphEmbedding = "graph-embedding"
 // processor/graph-index-spatial.
 const ResponderGraphIndexSpatial = "graph-index-spatial"
 
-// ResponderGraphIndexTemporal is the Responder of the temporal verb, whose
-// component arrives with a later change.
+// ResponderGraphIndexTemporal is the Responder of the temporal verb, answered by
+// processor/graph-index-temporal.
 const ResponderGraphIndexTemporal = "graph-index-temporal"
 
 // ResponderGraphLexical is the Responder of the word search verb, answered by

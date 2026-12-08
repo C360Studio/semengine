@@ -1,6 +1,7 @@
 # Proposal: fix-906-warm-restart-budget
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:2390b2bdc5b8
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the composed-stack
 scenario "Restart over 132 MB of entity state" names the bytes, not the entity count, and still holds. Closes #906.

@@ -19,10 +19,11 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 - [x] 1.2 `extractEntityFromMessage` sets `UpdatedAt: time.Now()` on the state it builds. Premises:
   `processor/graph-ingest/ingest.go:207-211`, `entity_writes.go:185-212,269`. Check: the test passes; `task verify`.
 - Evidence for 1.1 and 1.2: the test failed first (quoted in `notes/1.1-1.2.md`); `task verify` passed on a clean
-  tree at `54a36278` (`verify: ok`).
+  tree at `6ded8b12` (`verify: ok`), after review round 1 removed the test's own deadline.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-904-stream-updated-at` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `6ded8b12` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/905#issuecomment-7523470108>
+- [x] 2.2 Archive: `openspec archive fix-904-stream-updated-at` in one documents-only commit. Check:
   `task spec:check`.

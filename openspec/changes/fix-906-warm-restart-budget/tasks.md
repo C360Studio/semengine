@@ -17,6 +17,9 @@ One PR. Gates per code task: `task verify` on a clean tree.
   `:178-224`. Check: `go test -race -tags integration -run '^TestSmoke_WarmRestartOverALargeStore$' ./internal/smoke`
   passes; with `natsfixture.WithMaxPending` removed it fails on the slow-consumer count; the loaded whole-package
   pairs from the proposal are quoted in `notes/1.1.md`; `task verify`.
+- Evidence for 1.1: the test passed (82.5 s) and failed on the slow-consumer count at the default `max_pending`, both
+  quoted in `notes/1.1.md`; `task verify` passed on a clean tree at `e8b5a002` (`verify: ok`; `internal/smoke`
+  205.3 s within `test:integration`).
 
 ## 2. Review and archive
 

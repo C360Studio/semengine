@@ -47,7 +47,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 ## 4. The component (`processor/graph-index-temporal`)
 
-- [ ] 4.1 Config and factory (D5): as `processor/graph-index-spatial/config.go:13-121`, with the queries port
+- [x] 4.1 Config and factory (D5): as `processor/graph-index-spatial/config.go:13-121`, with the queries port
       `temporal_queries` on `graph.temporal.query.*` (`graph.temporal` v1). Tests first: `TestConfigRefusesUnknownKey`
       (`time_resolution`, `workers`, `batch_size`, each named), `TestConfigRefusesKeyInAnotherCase`,
       `TestConfigRefusesOutputs`, `TestConfigRefusesNegativeStartupWait`, `TestDeclarePortsNoOutputs`,
@@ -68,7 +68,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       at 1,000,000 keys all with a write time: heap, time to ready from start, one full-range query's time, and a
       delivery's wait while such queries run back to back (D1's and D4's `// shortcut:` triggers). Premises:
       `processor/graph-index-spatial/index.go:93-238`, `graph/follower/follower.go:62-79`. Check: `task verify`.
-- [ ] 4.3 Lifecycle (D5; closes #109): `component.Lifecycle`; `follower.Open` with `Key: key` and an unresolved write
+- [x] 4.3 Lifecycle (D5; closes #109): `component.Lifecycle`; `follower.Open` with `Key: key` and an unresolved write
       count of 0 (`Config.Failed`); one run context ended in cleanup; `follower.ServeQueries(...,
       graph.ResponderGraphIndexTemporal, ...)` last, subscriptions stored before the error check; `Health` over `Stuck`;
       gauges `indexed{source}`, `unusable_times` and `ignored_observations` (`TestIndexGauges`). Premises:

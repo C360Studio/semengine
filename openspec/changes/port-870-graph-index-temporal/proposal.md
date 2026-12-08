@@ -1,6 +1,7 @@
 # Proposal: port-870-graph-index-temporal
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:1b85bdeaef0f
 
 Track: `design` (adds the `graph-index-temporal` capability; changes `component-lifecycle` and
 `component-registration`). Closes #870, #110 and #109. Milestone `v0.1.0-alpha.15`, first unit

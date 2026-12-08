@@ -34,18 +34,17 @@ Approving accepts the recommended option of each decision unless you name anothe
   processor-shell decision record (D1).
 - **An entity is placed at its latest readable observation time, else at its last write** (recommended), as at the
   pin; when none of its observations can be read, or it has no time at all, it is now left out and counted, where the
-  pin used the write time, a date in 1970 or nothing (D2).
+  pin used the write time, a date in 1970 or nothing; an unreadable one beside a readable one is counted too (D2).
 - **An answer lists the earliest matches first, each with its time, and counts what it left out** (recommended): a
   flag when the limit cut it, the entities whose stored value does not decode, and a new count of entities with no
-  usable time (D3).
+  usable time. There are no pages: past the limit, entities sharing one time cannot be fetched; the first caller
+  that pages gets a cursor (D3).
 - **A request must give both times, start not after end, and at most 1,000 results** (recommended), 100 when none is
   named; no answer is given past 5 seconds (D4).
 - **Three old settings are refused at start** (the time resolution, the worker count and the batch size), and two
   copies of the temporal index in one configuration are refused (D5).
-- **A component's health word is one of three: running, degraded or stopped, declared once as a named list**
-  (recommended); the words on the wire do not change. A component that keeps its word in a text variable no longer
-  compiles: 17 places in semsource, semconnect and semboids must change at their next upgrade, none of which uses the
-  shared shell. The other answer keeps the field as text and costs them nothing (D6). This is the last item of #110.
+- **A component's health word is one of three: running, degraded or stopped, declared once as a fixed list**
+  (recommended); the words on the wire do not change (D6). This is the last item of #110.
 - **A degraded component still answers 503 on the component health endpoint** (recommended), as today, agreeing with
   the readiness endpoint; operators alert on unhealthy rather than degraded. 200 would say the process is fine while
   readiness says it is not (D7).
@@ -56,5 +55,6 @@ Approving accepts the recommended option of each decision unless you name anothe
 New package (about 650 production and 1,300 test lines), one admission-ledger row, the `graph-index-temporal` spec;
 `component` (one type, three constants, one field's type); `graph` (one hit field, one reply field, two constants
 removed); `graph/readiness`, `vocabulary` (one constant each); `graph/kvcatalog` (two rows removed); graph-ingest and
-objectstore (one comparison each); docs naming the responder absent. semconnect edits two config files; semsource must
-drop the two buckets from its cutover list. No `go.mod` change. Merge order: before #903.
+objectstore (one comparison each); docs naming the responder absent. Consumers: 17 health-word variables change type,
+semconnect edits two config files, semsource drops two buckets (Migration Plan). No `go.mod` change. With #903:
+whichever is ready first merges first; the other merges `main`.

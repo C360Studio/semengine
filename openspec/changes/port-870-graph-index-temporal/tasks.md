@@ -7,7 +7,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
-- [ ] 1.2 A Fable session reads the design before implementation (owner ruling on #740: new exported surface in
+- [x] 1.2 A Fable session reads the design before implementation (owner ruling on #740: new exported surface in
   `component`, `graph`, `graph/readiness` and `vocabulary`, and a field type change consumers compile against); its
   findings are written into `design.md` before 1.1's digest. Check: `design.md` § Context names the read.
 
@@ -34,7 +34,9 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 ## 3. Shared surface
 
 - [ ] 3.1 `graph`: `TemporalHit.Time` (`time`), `TemporalData.UnusableTimes` (`unusable_times`, not `omitempty`);
-      doc comments stop calling the responder absent and say what each field means (D3). The ledger `graph` contract
+      doc comments stop calling the responder absent and say what each field means (D3); `Time`'s shows the order
+      and promises no paging. `TemporalRangeRequest`'s comment (`graph/query_search_types.go:106-109`, "the entities
+      that changed") becomes: the entities whose indexed time lies in the range (D2). The ledger `graph` contract
       names them. Premises: `graph/query_search_types.go:7-15,94-115`, `graph/query_verbs.go:40-42`. Check:
       `task verify`.
 - [ ] 3.2 `graph/readiness.KeyGraphIndexTemporal` = `"graph-index-temporal"`; `vocabulary.TimeObservationRecorded` =
@@ -52,30 +54,32 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       `TestConfigRequiresQueriesPort`, `TestKeyIsResponder`, and in `composition` `TestTwoTemporalInstancesRefused`
       (`composition/analyze.go:245-310`). Check: `task verify`.
 - [ ] 4.2 The index and the time rule (D1, D2): indexed, unusable and timeless entities by the spec's rule, reading
-      `vocabulary.TimeObservationRecorded`; a delivery at or below the held revision ignored; a move replaces, a
-      delete or damaged value removes. Tests first: `TestTimeRules` (table: RFC 3339 with offset and fraction,
-      Unix seconds with fraction, NaN, infinities, 1e19, a five-digit year, `true`, `null`, a date-only string, two
-      usable values (the later wins), one usable and one not (the usable wins), no predicate with `UpdatedAt` and with
-      none (counted unusable)), `FuzzObservationTime` (never panics; an accepted value, in UTC as the reply writes it,
-      lies in years 0 to 9999 and marshals as a `graph.TemporalHit`; an accepted string round-trips),
+      `vocabulary.TimeObservationRecorded`; a delivery at or below the held revision ignored; a move replaces, a delete
+      or damaged value removes. Tests first: `TestTimeRules` (table: RFC 3339 with offset and fraction, Unix seconds
+      with fraction, NaN, infinities, 1e19, a five-digit year, `true`, `null`, a date-only string, two usable values
+      (the later wins), one usable and one not (the usable wins), no predicate with `UpdatedAt` and with none (counted
+      unusable)); the year rule is applied to a number before it is converted, since an out-of-range float-to-integer
+      conversion is implementation-dependent in Go; `FuzzObservationTime` (never panics; whether a number is accepted is
+      decided from its range, apart from the code's result; an accepted value, in UTC as the reply writes it, lies in
+      years 0 to 9999 and marshals as a `graph.TemporalHit`; an accepted string round-trips),
       `TestOlderDeliveryIgnored`, `TestMovedEntityLeavesOldTime`, `TestDeleteRemovesEntity`, and
       `TestRangeMatchesOracle` (rapid; times drawn at and one nanosecond either side of each bound and of each hour
       edge, against `start <= t <= end` over a plain list; seed and completed checks recorded). `notes/4.2.md` records,
       at 1,000,000 keys all with a write time: heap, time to ready from start, one full-range query's time, and a
       delivery's wait while such queries run back to back (D1's and D4's `// shortcut:` triggers). Premises:
       `processor/graph-index-spatial/index.go:93-238`, `graph/follower/follower.go:62-79`. Check: `task verify`.
-- [ ] 4.3 Lifecycle (D5; closes #109): `component.Lifecycle`; `follower.Open` with `Key: key` and an unresolved
-      write count of 0 (`Config.Failed`); one run context ended in cleanup;
-      `follower.ServeQueries(..., graph.ResponderGraphIndexTemporal, ...)`
-      last, subscriptions stored before the error check; `Health` over `Stuck`; gauges `indexed{source}` and
-      `unusable_times` (`TestIndexGauges`). Premises: `processor/graph-index-spatial/component.go:133-263`. Check:
-      `task verify`.
+- [ ] 4.3 Lifecycle (D5; closes #109): `component.Lifecycle`; `follower.Open` with `Key: key` and an unresolved write
+      count of 0 (`Config.Failed`); one run context ended in cleanup; `follower.ServeQueries(...,
+      graph.ResponderGraphIndexTemporal, ...)` last, subscriptions stored before the error check; `Health` over `Stuck`;
+      gauges `indexed{source}`, `unusable_times` and `ignored_observations` (`TestIndexGauges`). Premises:
+      `processor/graph-index-spatial/component.go:133-263`. Check: `task verify`.
 - [ ] 4.4 Handler (D3, D4): `graph.DecodeQueryRequest`, the checks, `QueryPosition(ctx, req.MinRevision, nil)`, the read
-      (stopping early when it sees the context has ended), `Position.Reply`, then the final context check. Tests first:
-      `TestRangeRequestRefusals` (each rule: absent and `null` times, start after end, limit -1 and 1,001, unknown key),
-      `FuzzRangeRequest` (never panics; an accepted request has both times set, start not after end and a limit in
-      range), `TestChecksBeforePosition`, `TestReplyOrderLimitTruncated` (earliest first, ties by ID, each with its
-      time; `truncated` exactly when more matched), `TestQueryRefusedPastItsDeadline`,
+      (stopping early when it sees the context has ended), `Position.Reply`, then the final context check; the paging
+      limit marked `// shortcut:` (trigger: the first caller that pages, D3). Tests first: `TestRangeRequestRefusals`
+      (each rule: absent and `null` times, start after end, limit -1 and 1,001, unknown key), `FuzzRangeRequest` (never
+      panics; an accepted request has both times set, start not after end and a limit in range),
+      `TestChecksBeforePosition`, `TestReplyOrderLimitTruncated` (earliest first, ties by ID, each with its time;
+      `truncated` exactly when more matched), `TestQueryRefusedPastItsDeadline`,
       `TestAnswerRefusedWhenContextEndsBeforeItReturns` (the cancel arrives after the read's last early check; refused,
       no reply). The review record confirms `QueryPosition` precedes the first index read. Premises:
       `graph/follower/query.go:32-63`, `processor/graph-index-spatial/query.go:56-140`. Check: `task verify`.

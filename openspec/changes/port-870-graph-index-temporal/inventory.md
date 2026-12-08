@@ -144,10 +144,13 @@ Dispositions: design § Issues.
 
 ## 7. Overlapping pull requests
 
-`gh pr list --state open`: #902 (this claim, no files yet) and #903 (claim for #871; files
-`openspec/changes/fix-871-readiness-under-load/{design,proposal,tasks}.md` and a `graph-readiness` spec delta,
-`gh api repos/C360Studio/semengine/pulls/903/files`). No file overlap today. #903's design exports a staleness gauge
-from `readiness.Gauges.Set`; this port's follower gets it through `follower.Config.Key` with no change here.
+`gh pr list --state open`: #902 (this claim) and #903 (#871, out of draft on 2026-12-08; files
+`openspec/changes/fix-871-readiness-under-load/` with a `graph-readiness` spec delta, `graph/readiness/gauges.go` and
+its test, and the READMEs of graph-embedding, graph-index and graph-ingest, `gh api
+repos/C360Studio/semengine/pulls/903/files`). No file overlap: this port adds a constant in
+`graph/readiness/watcher.go`. Whichever is ready first merges first; the other merges `main`. #903's design exports a
+staleness gauge from `readiness.Gauges.Set`; this port's follower gets it through `follower.Config.Key` with no change
+here.
 
 ## 8. Decision records
 

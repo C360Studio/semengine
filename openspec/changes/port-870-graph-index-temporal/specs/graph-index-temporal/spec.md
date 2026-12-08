@@ -178,13 +178,15 @@ claim only the revision read at its position.
 
 graph-index-temporal SHALL report the entities it indexes as the gauge `indexed`, labelled `source` `observed` (by an
 observation) or `write_fallback` (by `UpdatedAt`), and the entities with an unusable time as the gauge
-`unusable_times`, on the injected metrics registry.
+`unusable_times`, and the entities indexed by a usable observation while holding an unusable one as the gauge
+`ignored_observations`, on the injected metrics registry.
 
 #### Scenario: After writes, an unusable time and a delete
 
-- **WHEN** two entities have observations, one has only a write time, one has an unusable time and one observed
-  entity is deleted
-- **THEN** `indexed` reads 1 for `observed` and 1 for `write_fallback`, and `unusable_times` reads 1
+- **WHEN** two entities have observations, one of them also holding `"yesterday"`, one has only a write time, one
+  has an unusable time and the other observed entity is deleted
+- **THEN** `indexed` reads 1 for `observed` and 1 for `write_fallback`, `unusable_times` reads 1 and
+  `ignored_observations` reads 1
 - **AND** the test that verifies this is `TestIndexGauges`
 
 ### Requirement: graph-query reaches the temporal index

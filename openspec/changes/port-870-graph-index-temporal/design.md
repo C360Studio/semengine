@@ -20,6 +20,11 @@ yet); probes: `notes/probes.md`.
 - **Status words** (`inventory.md` §5): `component.Lifecycle.Health` is the only writer of `HealthStatus.Status` and
   writes `running`, `degraded` or `stopped`; two components compare the word `"stopped"`; carried tests call
   `healthy`/`degraded`/`unhealthy` its valid values. `reset_required` is already gone as a state (ADR-109 amendment).
+- **Fable read** (task 1.2; claude, Fable 5.2, at f4913fa4, PR #902 comment 7518445818): no blocking finding;
+  agrees with D1, D6 (one type, three constants, no list function or decode check until something reads the word),
+  D7 and D8. Folded: paging on ties (D3), the ignored-observation count (D2, D5), the question asked about D6 (Open
+  Questions, Migration Plan), merge order (Issues), the `TemporalRangeRequest` comment (task 3.1), the number-range
+  check (task 4.2). Not taken: one spelling for the key (optional); the port follows spatial's two literals and a test.
 - **Consumers** (`inventory.md` §9): semconnect registers and composes the component with keys this port refuses and
   calls no verb; consumer components build `HealthStatus` from a `string` variable.
 
@@ -59,7 +64,9 @@ stamps every write) is counted unusable rather than dropped silently. Pin change
 all unusable no longer falls back to write time (P12), NaN and infinities are not indexed (P8), fractions kept (P8,
 P9). Kept from the pin: an unusable value beside a usable one is ignored, so a malformed later observation leaves the
 entity at its earlier usable one (P18); one source holds several values by appending or by replacing with a set
-(`openspec/specs/graph-entity-writes/spec.md:26-42`), and the latest usable one wins.
+(`openspec/specs/graph-entity-writes/spec.md:26-42`), and the latest usable one wins. The skip is declared: an
+entity indexed by a usable observation while holding an unusable one is counted in the gauge `ignored_observations`
+(D5).
 **(every value usable, else unusable)** Stricter, as spatial
 treats two latitudes; it drops entities the pin answers. **(pin as is)** Silent
 fallback and absurd times stay. **(write time only, as `TemporalRangeRequest`'s doc says "changed")** Drops event time,
@@ -67,15 +74,16 @@ which the pin added deliberately. Seam: a producer that writes nothing is indexe
 gauge split (D5) shows how many.
 
 **D3. What a reply says.** **(recommended)** `results` are the `limit` matches earliest first, ties by entity ID, each
-with its indexed `time` (new `TemporalHit.Time`), so a caller sees the order and can narrow the next range from the
-last time it got (no cursor: when more than `limit` entities share one time, the rest of that time cannot be reached
-this way); `truncated` when
-more matched; the envelope's `damaged_entities`; and a new `TemporalData.UnusableTimes` (`unusable_times`, not
-`omitempty`), every entity with an unusable time or none, whatever the range: such an entity cannot be placed in any
-range.
-The verb stays ready while it counts (ADR-084 D4, pin `:116`). **(as spatial: smallest IDs, no time)** No new hit
-field; a caller narrows a cut range by halving it blind. Seam: `truncated` false, `unusable_times` 0 and
-`damaged_entities` 0 together say nothing was left out.
+with its indexed `time` (new `TemporalHit.Time`), which shows the order and promises no paging. Both bounds are
+inclusive and there is no cursor: a next range starting at the last time repeats the entities at it, one starting after
+it skips the rest at it, and when more than 1,000 entities share one time the rest can never be returned. Today every
+write has its own time and no consumer writes the observation predicate; `// shortcut:` in the handler, trigger: the
+first caller that pages (the upgrade is a cursor on time and entity ID, which the order supports). `truncated` when more
+matched; the envelope's `damaged_entities`; and a new `TemporalData.UnusableTimes` (`unusable_times`, not `omitempty`),
+every entity with an unusable time or none, whatever the range: such an entity cannot be placed in any range. The verb
+stays ready while it counts (ADR-084 D4, pin `:116`). **(as spatial: smallest IDs, no time)** No new hit field; a caller
+narrows a cut range by halving it blind. Seam: `truncated` false, `unusable_times` 0 and `damaged_entities` 0 together
+say nothing was left out.
 
 **D4. Request rules.** `graph.DecodeQueryRequest`, then checks, then `QueryPosition`, then the read, then
 `Position.Reply`. `start_time` and `end_time` are required: absent or `null` decodes to the zero time (stdlib probe), so
@@ -102,19 +110,17 @@ graph.ResponderGraphIndexTemporal`, and `TestReplyProducerIsResponder` checks a 
 required `nats-request` input `temporal_queries` on `graph.temporal.query.*` (`graph.temporal` v1), so composition
 refuses a second instance (#885's fix). `Health` over `Stuck` (no error-count term, ADR-109 D2). Gauges on the
 injected registry: `indexed` with label `source` (`observed`, `write_fallback`; the pin's split, kept as the ledger
-for retiring the fallback, pin `README.md:112-113`) and `unusable_times`.
+for retiring the fallback, pin `README.md:112-113`), `unusable_times` and `ignored_observations` (D2).
 
 **D6. The status vocabulary (#110 item 3).** **(a named type, recommended)** `component.HealthState` with
 `HealthRunning`, `HealthDegraded`, `HealthStopped` (`running`, `degraded`, `stopped`, the words on the wire today);
 `HealthStatus.Status` takes that type; `Lifecycle.Health` and the two `"stopped"` comparisons use the constants. The
 model is `graph.IndexState` and its closed set (`graph/index_status.go:139-160`). Wire unchanged. A component that
 keeps its status word in a `string` variable no longer compiles; an untyped literal still does, so "only `Lifecycle`
-builds `HealthStatus`" stays a review rule. Cost outside (`inventory.md` §9): 17 compulsory edits, none of them a
-component that delegates to `Lifecycle`: 14 builders in semsource, 1 in semboids, and in semconnect 1 builder and 1
-reader that copies the word into its own `string` field (`gateway/cs-api/handlers.go:345-347`, which needs a
-conversion, not a declaration change). ADR-108 calls outside adoption of the shell never an obligation
-(`docs/adr/108-processor-shell.md:203`); this choice makes an edit compulsory for each of them at their next
-SemEngine bump. **(constants, field stays `string`)** The same list and the same in-repo writer; no edit outside, and
+builds `HealthStatus`" stays a review rule. One type and three constants only: the word's readers here are two
+components asking their own shell whether it is stopped, so no list function or decode check until something reads
+it. The consumer edits it forces are a migration note (owner rule 2026-11-02, PR #504; Migration Plan).
+**(constants, field stays `string`)** The same list and the same in-repo writer; no edit outside, and
 no compile signal for a variable holding another word. **(reuse `health`'s words)** Changes the wire and calls a
 stopped component `unhealthy`. **(nothing)** The list lives only in a doc comment. Seam: a component author who
 delegates to `Lifecycle` (every one here) changes nothing; one who builds its own report gets a compile error naming
@@ -154,8 +160,8 @@ No pin test is carried as written (shell, buckets, fake transport, `time.Sleep`,
 
 Closed by this PR: #870, #110 (task 2), #109 (task 4.3). Comments (task 6.1): #141, temporal's sites retired by D1;
 issue #892, temporal owns no bucket; #196 and #195, temporal's part done; #888, the per-key revision guard written a
-third time. #885 and #889 stay open, applied or not waited on as spatial did. #871/#903: no file overlap; this PR merges
-first (milestone order #870 -> #871); #903 then merges `main`.
+third time. #885 and #889 stay open, applied or not waited on as spatial did. #871/#903: no file overlap; whichever is ready
+first merges first; the other merges `main`.
 
 ## Risks / Trade-offs
 
@@ -168,18 +174,19 @@ first (milestone order #870 -> #871); #903 then merges `main`.
 ## Migration Plan
 
 semconnect: in both config files drop `ports.outputs`, `time_resolution`, `workers` and `batch_size`, and add the
-`temporal_queries` input (or drop `ports`). Consumer components with a `string` status variable declare it as
-`component.HealthState`. semsource must drop `TEMPORAL_INDEX` and `TEMPORAL_INDEX_REVERSE` from its cutover list
-(`internal/cutover/buckets.go:31-32`): `TestFrameworkBucketsAreClassified` (`buckets_test.go:19-40`) fails on a listed
-bucket the catalog no longer has. semconnect converts the word in `gateway/cs-api/handlers.go:347`. Listed in the PR
-body.
+`temporal_queries` input (or drop `ports`). D6 (`inventory.md` §9): 17 edits, none in a component that delegates to
+`Lifecycle`: 14 builders in semsource, 1 in semboids and 1 in semconnect declare their `string` status variable as
+`component.HealthState`; ADR-108 calls outside adoption of the shell never an obligation
+(`docs/adr/108-processor-shell.md:203`), and this makes these edits compulsory at the next SemEngine bump. semsource
+must drop `TEMPORAL_INDEX` and `TEMPORAL_INDEX_REVERSE` from its cutover list (`internal/cutover/buckets.go:31-32`):
+`TestFrameworkBucketsAreClassified` (`buckets_test.go:19-40`) fails on a listed bucket the catalog no longer has.
+semconnect converts the word in `gateway/cs-api/handlers.go:347`. Listed in the PR body.
 
 ## Open Questions
 
 1. **Owner:** in memory (D1) or carry the buckets? Recommended: memory, at the cost of a third in-memory map of every
    key and a third replay at each start beside graph-lexical and spatial.
-2. **Owner:** the status words `running`, `degraded`, `stopped` as one named type (D6)? Recommended: yes, at the cost
-   of 17 compulsory edits in semsource, semconnect and semboids; the other answer keeps the field a `string`.
+2. **Owner:** the status words, one fixed list: `running`, `degraded`, `stopped` (D6)? Recommended: yes.
 3. **Owner:** 503 or 200 for a degraded component (D7)? Recommended: 503.
 4. Results earliest first with their time (D3); all-unusable observations counted rather than replaced by write time,
    a mix kept as the pin reads it (D2); one PR (D8): recommended as written.

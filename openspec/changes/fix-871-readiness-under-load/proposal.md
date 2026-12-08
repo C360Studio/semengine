@@ -26,8 +26,9 @@ ADR-109 Decision 4 already says what to use instead: `ready` is coverage at the 
 - Every readiness producer (graph-ingest and every producer built on `graph/follower`, graph-index among them)
   exports `semengine_<producer>_staleness_seconds`, the envelope's `staleness_ms` in seconds, from the one projection
   site `readiness.Gauges.Set`.
-- The `readiness` gauge's help text and the READMEs say what it means: caught up at this instant, so it reads 0 under
-  continuous load by design; `staleness_seconds` staying under a bound the consumer picks is "keeping up".
+- The `readiness` gauge's help text and the READMEs say what it means: 1 when the latest producer observation reports
+  caught-up coverage, otherwise 0, and it may remain 0 under continuous load; `staleness_seconds` is for assessing lag
+  in time, against a bound and period the consumer picks.
 
 What a caller sees change: one new gauge per producer. `ready`, `lag`, the state, the `GRAPH_STATUS` envelope and every
 query reply stay as they are.
@@ -40,8 +41,8 @@ Approving accepts the recommended option of each decision unless you name anothe
   signal, the staleness gauge, and the consumer picks its own bound on it. SemBoids would then judge its cold start by
   staleness staying under its bound, a change in SemBoids (design Open Question 1, option A).
 - The new gauge is in seconds (`_staleness_seconds`), Prometheus' base unit, not milliseconds as the envelope's field
-  is. It reads 0 when the producer is caught up and NaN when the age is not known, so an unknown age never reads as
-  fresh and a `staleness < bound` check fails on it (design D2, Open Question 2).
+  is. It reads 0 when the producer is caught up and NaN when the age is not known, from the moment it is built, so an
+  unknown age never reads as fresh: NaN does not satisfy `staleness_seconds < bound` (design D2, Open Question 2).
 - graph-index falling genuinely behind late in SemBoids' churn runs (about 500 boids) is reported by the new gauge and
   is not fixed here (design § Context, finding 5).
 

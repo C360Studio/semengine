@@ -10,8 +10,10 @@ One PR. Gates per code task: `task verify` on a clean tree. Tests first, each se
 ## 2. The staleness gauge
 
 - [ ] 2.1 `Gauges` gains `staleness_seconds`, registered by `registerShared` and set by `Set` as design D2 states (0
-  when ready, `staleness_ms / 1000` when above 0, NaN otherwise); the `readiness` help text as design D3 states. Test
-  first: `TestGaugesProjectStaleness` (both gauge sets, the three cases of D2); the name list in
+  when ready, `staleness_ms / 1000` when above 0, NaN otherwise, and NaN from construction until the first `Set`); the
+  `readiness` help text as design D3 states. Test first: `TestGaugesProjectStaleness` (both gauge sets: the three
+  cases of D2, the value gathered before any `Set`, known → ready → unknown on one set, and the `readiness` help
+  naming `staleness_seconds`); the name list in
   `TestGauges_FullyQualifiedNamesPreserveTheWireContract` and the exact list in `TestRevisionGaugesExportTheRevisions`
   gain the staleness name. Premises: `graph/readiness/gauges.go:41-75,152-165`,
   `graph/index_status.go:84-108`. Check: `task verify`.

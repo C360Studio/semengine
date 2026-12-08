@@ -23,6 +23,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-906-warm-restart-budget` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `727866ae` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/907#issuecomment-7534633620>
+- [x] 2.2 Archive: `openspec archive fix-906-warm-restart-budget` in one documents-only commit. Check:
   `task spec:check`.

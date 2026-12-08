@@ -822,52 +822,86 @@ func checkSpatial(t *testing.T, o observer, s stack, f fixture) {
 	}
 }
 
-// checkTemporal publishes one entity observed at a time long before any write, last, so no earlier
-// check sees it, and asks graph-query's temporal verb, which forwards to graph-index-temporal: a
-// range around the observation answers the entity at that time, as the verb table's reply, and a
-// range before it answers nothing. Every other entity is at its write time, after both ranges.
+// checkTemporal publishes, last, so no earlier check sees them, one entity observed at a time long
+// before any write and one with no observation, and asks graph-query's temporal verb, which forwards
+// to graph-index-temporal. A range around the observation answers the first entity at that time, as
+// the verb table's reply, and a range before it answers nothing; every other entity is at its write
+// time, after both ranges. The second entity is answered at its write time: the UpdatedAt graph-ingest
+// stored, read back through graph-query's entity verb.
 func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
 	t.Helper()
-	id := f.id("drone.011")
+	observedID, writtenID := f.id("drone.011"), f.id("drone.012")
 	observed := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
-	payload := &smokeEntity{ID: id}
-	for _, st := range []struct {
-		predicate string
-		object    any
-	}{{namePredicate, "Hobby Three"}, {vocabulary.TimeObservationRecorded, observed.Format(time.RFC3339)}} {
-		payload.Statements = append(payload.Statements, message.Triple{Subject: id, Predicate: st.predicate, Object: st.object,
-			Source: producerSource, Timestamp: inputTime, Confidence: 1})
+	var ack uint64
+	for _, e := range []struct {
+		id         string
+		statements [][2]any
+	}{
+		{observedID, [][2]any{{namePredicate, "Hobby Three"}, {vocabulary.TimeObservationRecorded, observed.Format(time.RFC3339)}}},
+		{writtenID, [][2]any{{namePredicate, "Hobby Four"}}},
+	} {
+		payload := &smokeEntity{ID: e.id}
+		for _, st := range e.statements {
+			payload.Statements = append(payload.Statements, message.Triple{Subject: e.id, Predicate: st[0].(string),
+				Object: st[1], Source: producerSource, Timestamp: inputTime, Confidence: 1})
+		}
+		data, err := json.Marshal(message.NewBaseMessage(payload.Schema(), payload, producerSource))
+		if err != nil {
+			t.Fatalf("marshal %s: %v", e.id, err)
+		}
+		published, err := o.client.PublishToStreamWithAck(t.Context(), "entity."+e.id, data)
+		if err != nil {
+			t.Fatalf("publish %s: %v", e.id, err)
+		}
+		ack = published.Sequence
 	}
-	data, err := json.Marshal(message.NewBaseMessage(payload.Schema(), payload, producerSource))
-	if err != nil {
-		t.Fatalf("marshal %s: %v", id, err)
-	}
-	ack, err := o.client.PublishToStreamWithAck(t.Context(), "entity."+id, data)
-	if err != nil {
-		t.Fatalf("publish %s: %v", id, err)
-	}
-	o.awaitAcknowledged(t, s, ack.Sequence)
+	o.awaitAcknowledged(t, s, ack)
 	revision := o.awaitIndexed(t, s)
+
+	read, err := o.ask(t, "entity", graph.EntityRequest{ID: writtenID})
+	if err != nil {
+		t.Fatalf("entity %s: %v", writtenID, err)
+	}
+	var stored graph.ExactEntity
+	if err := json.Unmarshal(read, &stored); err != nil {
+		t.Fatalf("decode %s: %v", read, err)
+	}
+	if stored.Entity == nil || stored.Entity.UpdatedAt.IsZero() {
+		t.Fatalf("entity %s = %s, want a stored write time", writtenID, read)
+	}
+	written := stored.Entity.UpdatedAt
 
 	for _, tc := range []struct {
 		window graph.TemporalRangeRequest
 		want   []graph.TemporalHit
 	}{
 		{graph.TemporalRangeRequest{StartTime: observed.Add(-time.Hour), EndTime: observed.Add(time.Hour)},
-			[]graph.TemporalHit{{EntityID: id, Time: observed}}},
+			[]graph.TemporalHit{{EntityID: observedID, Time: observed}}},
 		{graph.TemporalRangeRequest{StartTime: observed.Add(-48 * time.Hour), EndTime: observed.Add(-24 * time.Hour)},
 			[]graph.TemporalHit{}},
 	} {
 		tc.window.MinRevision = revision
 		var got graph.TemporalData
 		o.askData(t, "temporal", tc.window, &got)
-		if !slices.EqualFunc(got.Results, tc.want, func(g, w graph.TemporalHit) bool {
-			return g.EntityID == w.EntityID && g.Time.Equal(w.Time)
-		}) || got.Truncated || got.UnusableTimes != 0 {
+		if !slices.EqualFunc(got.Results, tc.want, sameHit) || got.Truncated || got.UnusableTimes != 0 {
 			t.Errorf("temporal %+v = %+v, want %+v", tc.window, got, tc.want)
 		}
 	}
+	// A range of exactly the write time: another entity written in the same instant may share it, so
+	// the answer must hold this one at that time, not only this one.
+	window := graph.TemporalRangeRequest{StartTime: written, EndTime: written}
+	window.MinRevision = revision
+	var got graph.TemporalData
+	o.askData(t, "temporal", window, &got)
+	if !slices.ContainsFunc(got.Results, func(h graph.TemporalHit) bool {
+		return sameHit(h, graph.TemporalHit{EntityID: writtenID, Time: written})
+	}) || got.Truncated || got.UnusableTimes != 0 {
+		t.Errorf("temporal %+v = %+v, want %s at its write time %s", window, got, writtenID, written)
+	}
 }
+
+// sameHit compares two temporal hits by entity and instant, whatever the time's location.
+func sameHit(g, w graph.TemporalHit) bool { return g.EntityID == w.EntityID && g.Time.Equal(w.Time) }
 
 // deleteEntity deletes id through graph-ingest's mutation verb, at the revision its entity read
 // reports. The delete's reply comes after its write, so an awaitIndexed after it covers the delete.

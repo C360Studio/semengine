@@ -16,8 +16,10 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
   `ENTITY_STATES`: the stored `UpdatedAt` lies between `time.Now()` taken before the decode and after the return.
   Premises: `merge_entity_integration_test.go:194-249`, `mutation_runtime.go:150-164`. Check: seen to fail on the
   base, quoted in `notes/1.1-1.2.md`.
-- [ ] 1.2 `extractEntityFromMessage` sets `UpdatedAt: time.Now()` on the state it builds. Premises:
+- [x] 1.2 `extractEntityFromMessage` sets `UpdatedAt: time.Now()` on the state it builds. Premises:
   `processor/graph-ingest/ingest.go:207-211`, `entity_writes.go:185-212,269`. Check: the test passes; `task verify`.
+- Evidence for 1.1 and 1.2: the test failed first (quoted in `notes/1.1-1.2.md`); `task verify` passed on a clean
+  tree at `54a36278` (`verify: ok`).
 
 ## 2. Review and archive
 

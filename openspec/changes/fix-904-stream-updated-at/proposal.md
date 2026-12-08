@@ -1,6 +1,7 @@
 # Proposal: fix-904-stream-updated-at
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:22c9d695753c
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the contract is
 `graph.EntityState.UpdatedAt`'s doc comment, "when this entity state was last modified" (`graph/types.go:41`), which

@@ -73,7 +73,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       graph.ResponderGraphIndexTemporal, ...)` last, subscriptions stored before the error check; `Health` over `Stuck`;
       gauges `indexed{source}`, `unusable_times` and `ignored_observations` (`TestIndexGauges`). Premises:
       `processor/graph-index-spatial/component.go:133-263`. Check: `task verify`.
-- [ ] 4.4 Handler (D3, D4): `graph.DecodeQueryRequest`, the checks, `QueryPosition(ctx, req.MinRevision, nil)`, the read
+- [x] 4.4 Handler (D3, D4): `graph.DecodeQueryRequest`, the checks, `QueryPosition(ctx, req.MinRevision, nil)`, the read
       (stopping early when it sees the context has ended), `Position.Reply`, then the final context check; the paging
       limit marked `// shortcut:` (trigger: the first caller that pages, D3). Tests first: `TestRangeRequestRefusals`
       (each rule: absent and `null` times, start after end, limit -1 and 1,001, unknown key), `FuzzRangeRequest` (never
@@ -83,11 +83,11 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       `TestAnswerRefusedWhenContextEndsBeforeItReturns` (the cancel arrives after the read's last early check; refused,
       no reply). The review record confirms `QueryPosition` precedes the first index read. Premises:
       `graph/follower/query.go:32-63`, `processor/graph-index-spatial/query.go:56-140`. Check: `task verify`.
-- [ ] 4.5 Integration (`integration` tag, shared server): `TestQueryWithheldUntilBuilt`, `TestMinRevisionBoundary`,
+- [x] 4.5 Integration (`integration` tag, shared server): `TestQueryWithheldUntilBuilt`, `TestMinRevisionBoundary`,
       `TestReplyProducerIsResponder` (producer equals `graph.ResponderGraphIndexTemporal` and the published
       `GRAPH_STATUS` key), `TestDamagedEntityLeftOutAndCounted`, `TestUnusableTimesCounted`,
       `TestRestartRebuildsSameAnswers`. Check: `task verify`.
-- [ ] 4.6 The shared lifecycle floor (`internal/harness/lifecycletest`) passes for the component. Premises:
+- [x] 4.6 The shared lifecycle floor (`internal/harness/lifecycletest`) passes for the component. Premises:
       `processor/graph-index-spatial/lifecycle_integration_test.go`. Check: `task verify`.
 - [ ] 4.7 graph-query reaches it: the smoke stack (`internal/smoke/stack_integration_test.go:94-95`, `:125-138`)
       registers the component and sets `temporal_enabled`; an entity written is answered through

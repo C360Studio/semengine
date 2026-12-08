@@ -5,7 +5,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Tests first, each se
 ## 1. Approval
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+  `Judged-by:`.
 
 ## 2. The staleness gauge
 

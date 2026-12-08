@@ -1,6 +1,7 @@
 # Proposal: fix-871-readiness-under-load
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:5c6c8549551f
 
 Track: `design` (changes the `graph-readiness` capability's exported metrics, and the issue asks the owner what
 `ready` means under load). Closes #871. Milestone `v0.1.0-alpha.15`.

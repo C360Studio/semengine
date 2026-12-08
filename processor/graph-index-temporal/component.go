@@ -46,8 +46,8 @@ type Component struct {
 	// once Run has returned.
 	runCancel context.CancelFunc
 	stopped   chan struct{}
-	// subscriptions are the query request subscriptions, one per verb the table in graph declares
-	// for graph-index-temporal.
+	// subscriptions are the query request subscriptions: one, for range, the only verb the table in
+	// graph declares for graph-index-temporal.
 	subscriptions []*natsclient.Subscription
 }
 

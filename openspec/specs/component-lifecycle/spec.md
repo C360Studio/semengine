@@ -6,7 +6,9 @@ The processor shell, `component.Lifecycle`: the lifecycle and the two reads ever
 component holds one as a field and delegates `Initialize`, `Start`, `Stop`, `Health` and `DataFlow` to it; the
 component keeps its own resources, run context and stuck states (`component/lifecycle_type.go`; design D1-D5 of
 `openspec/changes/archive/2026-10-26-setup-04a-04-graph-roots-processor-shell/`).
+
 ## Requirements
+
 ### Requirement: The shell admits one Start after Initialize
 
 `component.Lifecycle`'s `Initialize` SHALL return nil every time and do no I/O. A `Start` before `Initialize` SHALL
@@ -52,10 +54,11 @@ function begins, whether for a `Stop` (under a live or already-ended non-nil con
 
 ### Requirement: Health reads running and the stuck states it is given
 
-A shell's `Health(stuck...)` SHALL report: when not running, `Healthy` false, `Status` `stopped`, `Uptime` zero and no
-`LastError`; when running with no stuck state, `Healthy` true and `Status` `running`; when running with one or more
-non-empty stuck states (an empty string is ignored), `Healthy` false, `Status` `degraded` and `LastError` the states
-joined by `"; "`. `ErrorCount` SHALL be the number of `CountError` calls and SHALL never lower `Healthy`.
+A shell's `Health(stuck...)` SHALL report: when not running, `Healthy` false, `Status` `HealthStopped`, `Uptime` zero
+and no `LastError`; when running with no stuck state, `Healthy` true and `Status` `HealthRunning`; when running with
+one or more non-empty stuck states (an empty string is ignored), `Healthy` false, `Status` `HealthDegraded` and
+`LastError` the states joined by `"; "`. `ErrorCount` SHALL be the number of `CountError` calls and SHALL never lower
+`Healthy`.
 
 #### Scenario: Every state
 
@@ -103,3 +106,15 @@ continuing work under the Start context fails the lifecycle suite.
 - **WHEN** a shell owner's `start` runs its worker under the Start context
 - **THEN** the suite's check that ending the Start context stops nothing fails for it
 - **AND** the test that verifies this is `TestLifecycleSuiteCatchesWorkUnderTheStartContext`
+
+### Requirement: A health report's status is one of three words
+
+`component.HealthStatus.Status` SHALL have the type `component.HealthState`, whose constants `HealthRunning`,
+`HealthDegraded` and `HealthStopped` are the only words `Lifecycle.Health` writes, `running`, `degraded` and
+`stopped` on the wire. That no component builds a `HealthStatus` outside `Lifecycle` is a review rule, not checked.
+
+#### Scenario: The words on the wire
+
+- **WHEN** a `HealthStatus` holding each of the three constants is encoded as JSON and decoded again
+- **THEN** its `status` is `running`, `degraded` or `stopped` and decodes to the same constant
+- **AND** the test that verifies this is `TestHealthStatesOnTheWire`

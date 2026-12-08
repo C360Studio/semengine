@@ -5,7 +5,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
 - [x] 1.2 A Fable session reads the design before implementation (owner ruling on #740: new exported surface in
   `component`, `graph`, `graph/readiness` and `vocabulary`, and a field type change consumers compile against); its
@@ -120,8 +120,14 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
 
 ## 6. Issues, review, archive
 
-- [ ] 6.1 Comments on #141, #892, #196, #195 and #888 as design § Issues says; URLs recorded here.
-- [ ] 6.2 Another agent's review approves the head; its record is on the PR and confirms 4.4's order. Check: the
-  record's URL.
-- [ ] 6.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
+- [x] 6.1 Comments on #141, #892, #196, #195 and #888 as design § Issues says; URLs recorded here:
+  <https://github.com/C360Studio/semengine/issues/141#issuecomment-7528278675>,
+  <https://github.com/C360Studio/semengine/issues/892#issuecomment-7528279394>,
+  <https://github.com/C360Studio/semengine/issues/196#issuecomment-7528280090>,
+  <https://github.com/C360Studio/semengine/issues/195#issuecomment-7528280934>,
+  <https://github.com/C360Studio/semengine/issues/888#issuecomment-7528281963>.
+- [x] 6.2 Another agent's review approves the head; its record is on the PR and confirms 4.4's order. Check: the
+  record's URL: <https://github.com/C360Studio/semengine/pull/902#issuecomment-7528183521> (APPROVE at e3ec58a1; 4.4's
+  order confirmed in round 1, <https://github.com/C360Studio/semengine/pull/902#issuecomment-7526119688>).
+- [x] 6.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
   Check: `task spec:check`.

@@ -325,3 +325,47 @@ func TestIntegration_MergeEntity_HierarchyDoesNotDuplicate(t *testing.T) {
 	assert.Equal(t, hierarchyTripleCount, hierarchyAfterSecond,
 		"hierarchy triples must NOT duplicate on subsequent merges (SemStreams gh#177 reviewer concern 5)")
 }
+
+// TestIntegration_StreamIngest_CreateStampsUpdatedAt: an entity the stream lane
+// creates is stored with the time of that write as its UpdatedAt, which
+// graph.EntityState documents as when the state was last modified. The
+// statement carries a timestamp years in the past, so a stored time taken from
+// the statement, or left zero, falls outside the bounds taken around the write.
+func TestIntegration_StreamIngest_CreateStampsUpdatedAt(t *testing.T) {
+	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancelOperation()
+	c, owner := startBatchTestComponent(ctx, t)
+	defer owner.finish(ctx, t)
+	registerMergeTestPayload(t, c)
+
+	const entityID = "c360.test.handlemsg.updatedat.entity.001"
+	stated := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
+	payload := &mergeTestGraphable{entityID: entityID, triples: []message.Triple{{
+		Subject: entityID, Predicate: "test.updatedat.kind", Object: "alpha", Timestamp: stated, Confidence: 1.0,
+	}}}
+	data, err := json.Marshal(message.NewBaseMessage(payload.Schema(), payload, "test-source"))
+	require.NoError(t, err)
+
+	_, _, err = c.readEntity(ctx, entityID)
+	require.Error(t, err, "the key is absent before the arrival, so the write is a create")
+
+	before := time.Now()
+	entity, err := c.decodeEntity("entity."+entityID, data)
+	require.NoError(t, err)
+	msg := &keyedIngestTestMsg{}
+	require.NoError(t, c.processIngest(ctx, 0, ingestWork{
+		entity: entity, msg: msg, consumer: testConsumer, heartbeat: testHeartbeat,
+		entityID: entityID, stream: "ENTITY", seq: 1,
+	}))
+	// processIngest returns after the write and the acknowledgement, so the read below
+	// follows the stored create.
+	require.True(t, msg.ack.Load(), "the applied input is acknowledged")
+	after := time.Now()
+
+	stored, _, err := c.readEntity(ctx, entityID)
+	require.NoError(t, err)
+	assert.False(t, stored.UpdatedAt.Before(before),
+		"UpdatedAt %v is before the write began at %v", stored.UpdatedAt, before)
+	assert.False(t, stored.UpdatedAt.After(after),
+		"UpdatedAt %v is after the write ended at %v", stored.UpdatedAt, after)
+}

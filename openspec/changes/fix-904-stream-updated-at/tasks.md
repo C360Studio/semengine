@@ -4,11 +4,13 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6-astra, high) at `sha256:22c9d695753c`:
+  <https://github.com/C360Studio/semengine/pull/905#issuecomment-7520294007>
 
 ## 1. The fix
 
-- [ ] 1.1 Test first: `TestIntegration_StreamIngest_CreateStampsUpdatedAt` in
+- [x] 1.1 Test first: `TestIntegration_StreamIngest_CreateStampsUpdatedAt` in
   `processor/graph-ingest/merge_entity_integration_test.go` decodes a stream message whose statement is stamped
   2020-01-01, runs `processIngest` on the absent key, waits on its return and acknowledgement, and reads
   `ENTITY_STATES`: the stored `UpdatedAt` lies between `time.Now()` taken before the decode and after the return.

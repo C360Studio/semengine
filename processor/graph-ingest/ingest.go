@@ -203,11 +203,13 @@ func extractEntityFromMessage(msg *message.BaseMessage) (*graph.EntityState, err
 		return nil, err
 	}
 
-	// Build EntityState
+	// Build EntityState. UpdatedAt is the arrival's write time: a create stores it as
+	// given, and a merge into a stored entity stamps its own.
 	entity := &graph.EntityState{
 		ID:          entityID,
 		Triples:     triples,
 		MessageType: msg.Type(),
+		UpdatedAt:   time.Now(),
 	}
 
 	// SemStreams ADR-055 StorageRef extraction (consumer half): a Graphable payload that

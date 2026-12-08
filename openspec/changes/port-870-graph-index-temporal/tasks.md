@@ -103,7 +103,7 @@ to build) before the code it covers. Premises are at base `3540c525`; pin cites 
       purpose naming graph-query and semconnect's composition); `graph/readiness`, `vocabulary` and `graph/kvcatalog`
       rows updated; package `README.md` carrying the time rule (pin `README.md:103-117`, without the buckets) and D4's
       limits. Check: `task verify`.
-- [ ] 5.2 `docs/repository-map.md:13`, `:91`, `graph/README.md:67`, `processor/graph-query/doc.go:37-38`,
+- [x] 5.2 `docs/repository-map.md:13`, `:91`, `graph/README.md:67`, `processor/graph-query/doc.go:37-38`,
       `processor/graph-query/README.md:20`, `processor/graph-query/MIGRATION.md:152,214`,
       `docs/admission-ledger.yaml:4551`, `.agents/skills/query-pattern/SKILL.md:38` stop calling the responder absent
       and name the reply's fields; `processor/graph-query/revision_integration_test.go:220`'s stub carries `time` and

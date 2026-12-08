@@ -28,6 +28,15 @@ verbs as the required input `spatial_queries`, so a second instance is refused a
 (2026-12-07) makes an index internal to the graph family: callers outside it use the query verbs, never an index bucket,
 so the choice can be reversed with no change a caller sees. Temporal decides its own bucket in its own design.
 
+**Amendment, 2026-12-08 (`port-870-graph-index-temporal`, #870, design D1).** Temporal follows spatial: Decision 6
+keeps graph-index-temporal as its own component type, with no `workers`, under its name and subject, but not its
+buckets or ports. It holds its index in memory and rebuilds it from `ENTITY_STATES` on every start, so
+`TEMPORAL_INDEX`, `TEMPORAL_INDEX_REVERSE` and their catalog rows are removed and the component declares no output; it
+declares its query verb as the required input `temporal_queries`, so a second instance is refused at boot. The
+owner's rule on #869 applies as for spatial: callers use the `range` verb, never an index bucket. A process running
+graph-lexical, spatial and temporal holds three in-memory maps of every key and replays the store three times at each
+start; the shared revision guard is #888.
+
 **Amendment, 2026-11-10 (`setup-04a-07-substrate-seam-graph-clustering`, draft PR #582).** Decision 5's sentence
 "graph-clustering and graph-query have no follower" describes the pin's timer loop. The PR #483 ruling replaced that
 loop with changes-only maintenance, so `processor/graph-clustering` is a follower plug-in (key `graph-clustering`).

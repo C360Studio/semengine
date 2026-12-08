@@ -17,7 +17,8 @@ The table below is what graph-query serves. The semantic search (`semantic`, `si
 graph-embedding when the `embedding_enabled` option is true, and refused `not_enabled` otherwise, which is what a
 tier 0 composition gets. The area and time-range searches (`spatial`, `temporal`) are refused `not_enabled` in the
 same way unless `spatial_enabled` or `temporal_enabled` is true. `processor/graph-index-spatial` answers `spatial`;
-the temporal responder is not in the tree yet.
+`processor/graph-index-temporal` answers `temporal`, its `data` holding `results` (each an `entity_id` with its
+indexed `time`, earliest first), `truncated` and `unusable_times`.
 `MIGRATION.md` lists what a consumer changes at its cutover.
 
 ## Verbs

@@ -64,6 +64,7 @@ curl -s "http://$HOST/graph-gateway/graphql" -H 'Content-Type: application/json'
 | A method other than POST | 405, `Allow: POST` | `errors` |
 | A body that is not one JSON object; a query that does not parse or does not validate; a mutation or subscription; two root fields; `__schema` or `__type`; a null `predicates` item | 400 | `errors` naming the field or argument, no `data` |
 | A refusal from the verb behind the field, such as an entity that does not exist | 200 | `data.<field>` null; `errors[0].extensions` holds `class` and `code` |
+| A failure the verb behind the field sent with no class or code | 200 | `data.<field>` null; `errors[0].extensions` holds `class` `fatal` and no `code`; the error says the request to the subject failed and leaves out the responder's text, which the gateway logs |
 | No responder, or a lost connection | 500 | `data.<field>` null; the error names the subject, such as `graph.query.entity` |
 | No answer within `query_timeout_ms` | 504 | `data.<field>` null; the error says `request timeout` |
 | A reply that does not fit the schema or fails the checks above | 200 | `data.<field>` null; the error names the path |

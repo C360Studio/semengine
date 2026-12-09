@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,6 +33,9 @@ type Component struct {
 
 	natsClient *natsclient.Client
 	resolvers  map[string]resolver
+
+	// logger keeps the text of a responder failure the answer leaves out (ask).
+	logger *slog.Logger
 
 	// lifecycle is the lifecycle state, Health and DataFlow (component.Lifecycle, ADR-108).
 	lifecycle component.Lifecycle
@@ -61,7 +65,7 @@ func CreateGraphGateway(rawConfig json.RawMessage, deps component.Dependencies) 
 	if err != nil {
 		return nil, err
 	}
-	c := &Component{config: config, outputs: outputs, natsClient: deps.NATSClient}
+	c := &Component{config: config, outputs: outputs, natsClient: deps.NATSClient, logger: deps.GetLogger()}
 	resolvers, err := c.rootResolvers()
 	if err != nil {
 		return nil, errs.WrapFatal(err, "CreateGraphGateway", "factory", "resolve root fields")

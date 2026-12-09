@@ -30,6 +30,7 @@ import (
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/lifecycle"
 	graphindex "github.com/c360studio/semengine/processor/graph-index"
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
@@ -578,6 +579,47 @@ func TestClassifiedRefusalCarriesClassAndCode(t *testing.T) {
 	got := s.post(t, `{ entity(id: "`+absentDrone+`") { kvRevision } }`, nil)
 	requireNullField(t, got, http.StatusOK, "entity", absentDrone)
 	want := map[string]any{"class": "invalid", "code": graph.ErrorCodeEntityNotFound}
+	if !reflect.DeepEqual(got.Errors[0].Extensions, want) {
+		t.Errorf("extensions = %v, want %v", got.Errors[0].Extensions, want)
+	}
+}
+
+// TestIndexNotReadyRefusalCarriesCode: a pathSearch refused index_not_ready while the index warms up
+// answers HTTP 200 with data.pathSearch null and errors[0].extensions carrying the transient class and
+// the index_not_ready code, which a caller reads to retry.
+func TestIndexNotReadyRefusalCarriesCode(t *testing.T) {
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{}`)
+	stub(t, client, verb(t, graph.ResponderGraphQuery, "pathSearch").Subject, func(context.Context, []byte) ([]byte, error) {
+		return nil, errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeIndexNotReady, errors.New("index warming up"))
+	})
+	got := g.post(t, fieldQueries()["pathSearch"], nil)
+	requireNullField(t, got, http.StatusOK, "pathSearch", "index warming up")
+	want := map[string]any{"class": "transient", "code": graph.ErrorCodeIndexNotReady}
+	if !reflect.DeepEqual(got.Errors[0].Extensions, want) {
+		t.Errorf("extensions = %v, want %v", got.Errors[0].Extensions, want)
+	}
+}
+
+// TestUnclassifiedFailureDisclosesNoDetail: a responder failing with an error that names no class or
+// code answers HTTP 200 with data.pathSearch null, errors[0].extensions holding only the fatal class an
+// unclassified error is given, no code, so a caller reading the code does not take it for a retryable
+// refusal, and a message naming the subject. The responder's own text is its internal error, so no
+// part of the HTTP answer holds it.
+func TestUnclassifiedFailureDisclosesNoDetail(t *testing.T) {
+	const internal = "internal-detail-marker /var/lib/graph"
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{}`)
+	subject := verb(t, graph.ResponderGraphQuery, "pathSearch").Subject
+	stub(t, client, subject, func(context.Context, []byte) ([]byte, error) {
+		return nil, errors.New(internal)
+	})
+	got := g.post(t, fieldQueries()["pathSearch"], nil)
+	if strings.Contains(got.raw, "internal-detail-marker") {
+		t.Errorf("answer %s discloses the responder's internal error", got.raw)
+	}
+	requireNullField(t, got, http.StatusOK, "pathSearch", subject)
+	want := map[string]any{"class": "fatal"}
 	if !reflect.DeepEqual(got.Errors[0].Extensions, want) {
 		t.Errorf("extensions = %v, want %v", got.Errors[0].Extensions, want)
 	}

@@ -6171,8 +6171,9 @@
     TestMinRevisionBoundary, TestReplyProducerIsResponder, TestQueryRefusedPastItsDeadline,
     TestReplyOrderLimitTruncated, TestBoundsAcrossAntimeridian, TestPolygonQuery), component_integration_test.go
     (TestIndexGauges, TestRestartRebuildsSameAnswers, TestUnusableLocationsCounted,
-    TestDamagedEntityLeftOutAndCounted), lifecycle_integration_test.go (TestGraphIndexSpatialLifecycleSuite);
-    composition/spatial_test.go (TestTwoSpatialInstancesRefused); internal/smoke's checkSpatial
+    TestDamagedEntityLeftOutAndCounted), lifecycle_integration_test.go (TestGraphIndexSpatialLifecycleSuite,
+    TestStopWithEndedContextEndsTheRunAndRetries, TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop, the
+    lifecycle-suite failed-cleanup branch); composition/spatial_test.go (TestTwoSpatialInstancesRefused); internal/smoke's checkSpatial
   owner: port-869-graph-index-spatial developer
   disposition: adapt
 - source_path: processor/graph-index-temporal

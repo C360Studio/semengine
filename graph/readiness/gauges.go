@@ -186,10 +186,12 @@ func (g *Gauges) RecordPublishFailure() {
 
 // stalenessSeconds carries the envelope's presence encoding across to the gauge. The
 // envelope's StalenessMs is 0 both when the producer is caught up and when the age is not
-// known; Ready tells the two apart. Not known becomes NaN, never 0, which would read as fresh.
+// known; Ready tells the two apart, and so does an indexed revision that has reached a target
+// above 0: a producer can be caught up yet not ready while degraded, and its age is then 0.
+// Not known becomes NaN, never 0, which would read as fresh.
 func stalenessSeconds(resp graph.IndexStatusResponse) float64 {
 	switch {
-	case resp.Ready:
+	case resp.Ready, resp.TargetRevision > 0 && resp.IndexedRevision >= resp.TargetRevision:
 		return 0
 	case resp.StalenessMs > 0:
 		return float64(resp.StalenessMs) / 1000

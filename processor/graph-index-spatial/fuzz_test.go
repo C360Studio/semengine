@@ -16,8 +16,9 @@ import (
 // class invalid, invalid_request; and an accepted request keeps every rule the spec states, read
 // back from the bytes with a decoder of the test's own: a bounds request's four edges finite, its
 // latitudes in [-90, 90] with south at most north, east no more than a turn west of west; a
-// polygon of one or more closed rings of four positions or more, 1,000 at most in all; and a
-// limit of 0 to 1,000 for both.
+// polygon of one or more closed rings of four positions or more, 1,000 at most in all, each
+// position in longitude [-180, 180] and latitude [-90, 90], no edge changing longitude by more
+// than 180; and a limit of 0 to 1,000 for both.
 func FuzzSpatialRequests(f *testing.F) {
 	for _, seed := range []string{
 		// Accepted.
@@ -38,6 +39,8 @@ func FuzzSpatialRequests(f *testing.F) {
 		`{"polygon":{"type":"Polygon","coordinates":[]}}`,
 		`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[0,0]]]}}`,
 		`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1]]]}}`,
+		`{"polygon":{"type":"Polygon","coordinates":[[[170,-10],[190,-10],[190,10],[170,10],[170,-10]]]}}`,
+		`{"polygon":{"type":"Polygon","coordinates":[[[170,-10],[-170,-10],[-170,10],[170,10],[170,-10]]]}}`,
 		`{"polygon":{"type":"GeometryCollection","geometries":[]}}`,
 		`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}} {}`,
 		``, `null`, `[]`, `{`,
@@ -110,6 +113,14 @@ func FuzzSpatialRequests(f *testing.F) {
 				for i := range first {
 					if first[i] != last[i] {
 						return errors.New("an open ring")
+					}
+				}
+				for j, p := range ring {
+					if len(p) < 2 || p[0] < -180 || p[0] > 180 || p[1] < -90 || p[1] > 90 {
+						return errors.New("a position outside WGS84")
+					}
+					if j > 0 && math.Abs(p[0]-ring[j-1][0]) > 180 {
+						return errors.New("an edge changing longitude by more than 180")
 					}
 				}
 				total += len(ring)

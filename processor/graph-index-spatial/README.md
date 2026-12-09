@@ -55,8 +55,12 @@ invalid, code `invalid_request`, before the index is asked, whatever its state.
   longitude; a span still negative is refused.
 - **Polygon.** `polygon` is required and must be a `Polygon` (another kind is refused, naming it), with at least one
   ring; each ring has four positions or more and ends where it starts (RFC 7946 §3.1.6), or the ring is refused by its
-  index. The rings together hold at most 1,000 positions. The polygon is normalized and read as drawn, on a plane, so
-  a polygon across the 180th meridian must be split by the caller.
+  index. The rings together hold at most 1,000 positions. Every position has a longitude in [-180, 180] and a latitude
+  in [-90, 90], and no edge changes longitude by more than 180 degrees; a position or edge that breaks either is
+  refused, named by ring and position. The polygon is read as drawn, on a plane (RFC 7946 §3.1.1), so an area across
+  the 180th meridian takes one request for each side, each ending at 180 or -180; written as one ring, either past 180
+  or with an edge from 170 to -170, it is refused rather than answered as the rest of the world. An area wider than
+  180 degrees, the whole world included, needs a vertex at least every 180 degrees of longitude, such as one on 0.
 - **Time.** No handler answers with results once 5 s have passed since it was called, or once its caller's context
   has ended; it is refused transient `internal`, naming the bound. The handler checks last, after building its reply;
   the scan also stops early, checking every 4,096 entities. Waiting for the index's read lock, sorting and building the

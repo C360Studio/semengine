@@ -24,6 +24,10 @@ One PR. Gates per code task: `task verify` on a clean tree. The tests are seen t
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-908-antimeridian-polygon` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `785c1850` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/923#issuecomment-7561143894>
+- [x] 2.2 Archive: `openspec archive fix-908-antimeridian-polygon` in one documents-only commit. Check:
   `task spec:check`.
+- Evidence for 1.1 to 1.3: the tests failed first (quoted in `notes/1.1-1.2.md`); `task verify` passed on a clean
+  tree at `785c1850` (`verify: ok`); CI `Required` passed at that head
+  (<https://github.com/C360Studio/semengine/actions/runs/48363862284>).

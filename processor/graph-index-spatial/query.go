@@ -204,9 +204,13 @@ func boundsMatch(req graph.SpatialBoundsRequest) (func(lat, lon float64) bool, e
 
 // polygonMatch checks a GeoJSON polygon and returns its test. It must be present and a Polygon,
 // with at least one ring; each ring needs four positions or more, its first and last equal
-// (RFC 7946 §3.1.6); and all rings together hold at most maxPolygonPositions. The polygon is
-// normalized and then read as drawn, on a plane, as geojson documents: a candidate well outside
-// the polygon's bounding box is turned away, and any other is tested for containment.
+// (RFC 7946 §3.1.6); every position has a longitude in [-180, 180] and a latitude in [-90, 90];
+// no edge changes longitude by more than 180 degrees; and all rings together hold at most
+// maxPolygonPositions. The polygon is read as drawn, on a plane, as geojson documents: a
+// candidate well outside the polygon's bounding box is turned away, and any other is tested for
+// containment. Read on a plane, a ring over the 180th meridian covers the rest of the world
+// instead, so both ways of writing one are refused rather than answered: a longitude past 180,
+// and an edge that jumps from one side of the meridian to the other.
 func polygonMatch(raw []byte) (func(lat, lon float64) bool, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, graph.InvalidQueryRequest(errors.New("polygon is required"))
@@ -230,14 +234,25 @@ func polygonMatch(raw []byte) (func(lat, lon float64) bool, error) {
 		if !slices.Equal(ring[0], ring[len(ring)-1]) {
 			return nil, graph.InvalidQueryRequest(fmt.Errorf("polygon ring %d is not closed: its first and last positions differ", i))
 		}
+		for j, p := range ring {
+			lon, lat := p.Lon(), p.Lat()
+			if lon < -180 || lon > 180 || lat < -90 || lat > 90 {
+				return nil, graph.InvalidQueryRequest(fmt.Errorf(
+					"polygon ring %d position %d [%v, %v] is outside longitude [-180, 180] or latitude [-90, 90]", i, j, lon, lat))
+			}
+			if j > 0 && math.Abs(lon-ring[j-1].Lon()) > 180 {
+				return nil, graph.InvalidQueryRequest(fmt.Errorf(
+					"polygon ring %d edge %d to %d changes longitude by more than 180 degrees: "+
+						"an area across the 180th meridian takes one request for each side", i, j-1, j))
+			}
+		}
 		positions += len(ring)
 	}
 	if positions > maxPolygonPositions {
 		return nil, graph.InvalidQueryRequest(fmt.Errorf("polygon has %d positions across its rings, more than the %d allowed",
 			positions, maxPolygonPositions))
 	}
-	normalized, _ := polygon.Normalize().(geojson.Polygon)
-	box := geojson.ComputeBBox(normalized)
+	box := geojson.ComputeBBox(polygon)
 	// Contains accepts a point within a small tolerance of the boundary, so it can accept a point
 	// just outside the exact box. The box is widened by boxMargin, far more than that tolerance and
 	// the rounding of its arithmetic, so turning a point away here never changes the answer.
@@ -247,6 +262,6 @@ func polygonMatch(raw []byte) (func(lat, lon float64) bool, error) {
 		if lon < west || lon > east || lat < south || lat > north {
 			return false
 		}
-		return normalized.Contains(geojson.NewPosition(lon, lat))
+		return polygon.Contains(geojson.NewPosition(lon, lat))
 	}, nil
 }

@@ -96,8 +96,11 @@ func ring(n int, lon, lat, r float64) string {
 // TestPolygonRequestRefusals: a polygon request is refused class invalid, invalid_request, naming
 // what is wrong: no polygon, a geometry of another kind (named), a Polygon with no ring, a ring of
 // fewer than four positions or not closed (named by its index, a hole's included), and more than
-// 1,000 positions across the rings (naming the ceiling). 1,000 positions, split across an outer
-// ring and a hole, are accepted.
+// 1,000 positions across the rings (naming the ceiling), a position outside longitude [-180, 180]
+// or latitude [-90, 90], and an edge changing longitude by more than 180 degrees (named by ring and
+// position). An area across the 180th meridian, written past 180 or with an edge from 170 to -170,
+// is refused, not read as the rest of the world. 1,000 positions, split across an outer ring and a
+// hole, are accepted, as are positions on the meridian and the poles and an edge of exactly 180.
 func TestPolygonRequestRefusals(t *testing.T) {
 	outer := `[[0,0],[10,0],[10,10],[0,10],[0,0]]`
 	for _, tc := range []struct{ body, want string }{
@@ -114,6 +117,13 @@ func TestPolygonRequestRefusals(t *testing.T) {
 		{`{"polygon":{"type":"Polygon","coordinates":[` + outer + `]},"north":1}`, `"north"`},
 		{`{"polygon":{"type":"Polygon","coordinates":[` + outer + `]},"limit":1001}`, "limit 1001"},
 		{`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],"x"]]}}`, "invalid request"},
+		{`{"polygon":{"type":"Polygon","coordinates":[[[170,-10],[190,-10],[190,10],[170,10],[170,-10]]]}}`, "ring 0 position 1 [190, -10] is outside"},
+		{`{"polygon":{"type":"Polygon","coordinates":[[[-190,0],[-170,0],[-170,1],[-190,0]]]}}`, "ring 0 position 0 [-190, 0] is outside"},
+		{`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,91],[1,0],[0,0]]]}}`, "ring 0 position 1 [1, 91] is outside"},
+		{`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,-90.5],[0,0]]]}}`, "ring 0 position 2 [1, -90.5] is outside"},
+		{`{"polygon":{"type":"Polygon","coordinates":[[[170,-10],[-170,-10],[-170,10],[170,10],[170,-10]]]}}`, "ring 0 edge 0 to 1 changes longitude by more than 180 degrees"},
+		{`{"polygon":{"type":"Polygon","coordinates":[` + outer + `,[[1,1],[2,1],[2,2],[-179,2],[1,1]]]}}`, "ring 1 edge 2 to 3 changes longitude"},
+		{`{"polygon":{"type":"Polygon","coordinates":[` + outer + `,[[1,1],[2,1],[2,2],[1,181],[1,1]]]}}`, "ring 1 position 3 [1, 181] is outside"},
 	} {
 		_, err := parsePolygon([]byte(tc.body))
 		requireInvalid(t, tc.body, err, tc.want)
@@ -122,6 +132,8 @@ func TestPolygonRequestRefusals(t *testing.T) {
 		`{"type":"Polygon","coordinates":[` + ring(1000, 0, 0, 1) + `]}`,
 		`{"type":"Polygon","coordinates":[` + ring(600, 0, 0, 5) + `,` + ring(400, 0, 0, 1) + `]}`,
 		`{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}`,
+		`{"type":"Polygon","coordinates":[[[179,-90],[180,-90],[180,90],[179,90],[179,-90]]]}`,
+		`{"type":"Polygon","coordinates":[[[-180,-10],[0,-10],[0,10],[-180,10],[-180,-10]]]}`,
 	} {
 		if _, err := polygonMatch([]byte(raw)); err != nil {
 			t.Errorf("polygon of %d bytes refused: %v", len(raw), err)
@@ -129,8 +141,7 @@ func TestPolygonRequestRefusals(t *testing.T) {
 	}
 }
 
-// TestPolygonMatchesContainment: an accepted polygon matches by geojson's containment after
-// normalization: a point inside the outer ring, inside the hole, outside both, on the outer edge,
+// TestPolygonMatchesContainment: an accepted polygon matches by geojson's containment: a point inside the outer ring, inside the hole, outside both, on the outer edge,
 // and outside the bounding box.
 func TestPolygonMatchesContainment(t *testing.T) {
 	match, err := polygonMatch([]byte(`{"type":"Polygon","coordinates":[[[0,0],[10,0],[10,10],[0,10],[0,0]],[[4,4],[6,4],[6,6],[4,6],[4,4]]]}`))

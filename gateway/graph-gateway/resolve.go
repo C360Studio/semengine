@@ -63,7 +63,9 @@ func (c *Component) rootResolvers() (map[string]resolver, error) {
 // ask sends body to verb's subject under ctx and query_timeout_ms and returns the reply body, the
 // envelope's data when the row is enveloped, and the envelope's count of damaged entities its
 // producer left out (0 for a bare row, which has no envelope). A refusal the responder sent returns
-// as it arrived, keeping class, code and detail; any other failure is a noAnswer.
+// as it arrived, keeping class, code and detail, except a failure the responder did not classify: its
+// text is the responder's internal error, so the answer says only that the request failed, and the
+// text goes to the log. Any other failure is a noAnswer.
 func (c *Component) ask(ctx context.Context, verb graph.QueryVerb, request any) ([]byte, int, error) {
 	body, err := json.Marshal(request)
 	if err != nil {
@@ -73,6 +75,11 @@ func (c *Component) ask(ctx context.Context, verb graph.QueryVerb, request any) 
 	if err != nil {
 		var refusal *errs.ClassifiedError
 		if errors.As(err, &refusal) {
+			if refusal.Class == errs.ErrorFatal && refusal.Code == "" {
+				c.logger.WarnContext(ctx, "graph-gateway: responder failed without a class or code",
+					"subject", verb.Subject, "error", err)
+				return nil, 0, errs.Classified(errs.ErrorFatal, fmt.Errorf("request to %s failed", verb.Subject))
+			}
 			return nil, 0, err
 		}
 		return nil, 0, errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeInternal, &noAnswer{verb.Subject, err})

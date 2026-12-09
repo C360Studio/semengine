@@ -148,7 +148,7 @@ func (c *Component) InputPorts() []component.Port { return slices.Clone(c.inputs
 func (c *Component) OutputPorts() []component.Port { return nil }
 
 // Health reports the shell's verdict (component.Lifecycle.Health) over the follower's stuck
-// states: a latched reset or a lost feed.
+// states: damaged entities, unresolved failures, a failed status read or a lost feed.
 func (c *Component) Health() component.HealthStatus {
 	var stuck []string
 	if f := c.follower.Load(); f != nil {

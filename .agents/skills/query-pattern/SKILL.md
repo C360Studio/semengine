@@ -38,8 +38,7 @@ out): `embedding_enabled` for `semantic` and `similar`, which graph-embedding an
 `temporal_enabled` for `spatial` and `temporal`; graph-index-spatial answers `spatial`, and graph-index-temporal
 answers `temporal` with `results` (each `entity_id` at its indexed `time`, earliest first), `truncated` and
 `unusable_times`.
-graph-query lands in steps (`processor/graph-query/README.md` lists what it
-serves now), so a verb not in the table has no responder yet.
+`processor/graph-query/README.md` lists every verb graph-query serves.
 
 ## Choosing
 
@@ -59,7 +58,8 @@ serves now), so a verb not in the table has no responder yet.
    graph-query does not forward it.
 5. **Relationships, aliases, predicates or names, straight from graph-index:** send a classified request on the
    matching `graph.index.query.*` verb, read from `graph.QueryVerbs()`. Every one of the eight refuses with transient
-   `index_not_ready` during the index's startup rebuild and while it has lost its feed, so retry it; a stored entity
+   `index_not_ready` during the index's startup rebuild, while an index write that failed waits for its repair, and
+   while it has lost its feed (which holds until the process restarts), so retry it; a stored entity
    that could not be decoded does not stop them: every reply counts such entities it may have left out in
    `damaged_entities`, and only `outgoing` of a damaged entity is refused, fatal `graph_state_reset_required`, so do
    not retry that. Compare a write's `kv_revision` with the reply's `indexed_revision` to know whether the answer

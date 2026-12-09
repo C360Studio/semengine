@@ -1,7 +1,7 @@
 # graph-query Specification
 
 ## Purpose
-The `processor/graph-query` component answers graph reads on `graph.query.*`: it forwards authority and name reads unchanged, and composes the alias and relationship lookups into one envelope, so a caller either gets a correct answer or a refusal it can act on. The package lands in steps; this spec holds what is in the tree (`processor/graph-query/MIGRATION.md`).
+The `processor/graph-query` component answers graph reads on `graph.query.*`: it forwards authority and name reads unchanged, and composes the alias and relationship lookups into one envelope, so a caller either gets a correct answer or a refusal it can act on. `processor/graph-query/MIGRATION.md` lists what a SemStreams consumer changes.
 
 ## Requirements
 

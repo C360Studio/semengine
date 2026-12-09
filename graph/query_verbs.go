@@ -62,8 +62,8 @@ var entityVerb = QueryVerb{
 // in the stream's current generation.
 // Each entry declares its reply: graph-ingest's are bare, and graph-index's are a
 // QueryResponse whose Data is the entry's Reply, as are the derived-index verbs'
-// (search, similar, bounds, polygon, range), of which all but range have a responder in
-// the tree, and graph-lexical's search, which takes a LexicalSearchRequest. On graph.query.*,
+// (search, similar, bounds, polygon, range), each of which has a responder in the tree,
+// and graph-lexical's search, which takes a LexicalSearchRequest. On graph.query.*,
 // graph-query's forwards answer as the verb they forward to does, and
 // entityByAlias, relationships, pathSearch, summary, localSearch, globalSearch, searchGraph and
 // mergedSearch, which read index replies or a community record, are enveloped from graph-query, and

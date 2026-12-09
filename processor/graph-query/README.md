@@ -42,7 +42,7 @@ indexed `time`, earliest first), `truncated` and `unusable_times`.
 The first five, and `semantic`, `similar`, `spatial` and `temporal`, are forwards: the request and reply bytes pass
 unchanged, neither decoded nor checked, so `min_revision` reaches graph-index on `byName` and `predicate`, and an
 authority read on `entity`, `batch` and `prefix` ignores it. The embedding responder is in this tree (graph-embedding),
-and so is the spatial one (graph-index-spatial); the temporal one is not in the tree yet. A verb whose enable key is
+and so are the spatial one (graph-index-spatial) and the temporal one (graph-index-temporal). A verb whose enable key is
 true and whose responder is not running is refused transient `internal`, naming the subject.
 
 Each of these four verbs forwards only when its enable key is true, which it is not when the key is left out:

@@ -19,7 +19,7 @@ script or the ledger.
   the ledger's `known_risks`. Check: `task verify` (`task status -- --offline` shows graph-query ported).
 - [x] 2.5 The smaller sentences: graph-query `MIGRATION.md`, `graph/README.md`, graph-index-spatial README,
   `graph/geo/geojson/doc.go`. Check: `task verify`.
-- [ ] 2.6 #893's five sentences: `component/README.md` reference row, the graph-lexical `Health` comment, the
+- [x] 2.6 #893's five sentences: `component/README.md` reference row, the graph-lexical `Health` comment, the
   `component/port_kv.go` writer comment, the `internal/keycase` users in `docs/repository-map.md`, and the
   `new-payload` skill's optional interfaces. Check: `task docs:check` and `task ateam:doctor`, then `task verify`.
 

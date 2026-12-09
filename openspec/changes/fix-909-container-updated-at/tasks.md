@@ -16,8 +16,10 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
   sets the member's `UpdatedAt` to 2020-01-01 and checks it is stored unchanged. Premises:
   `hierarchy_birth_test.go:44-63`, `graph/inference/hierarchy.go:247-253`. Check: seen to fail on the base, quoted in
   `notes/1.1-1.2.md`.
-- [ ] 1.2 `createEntityWithReceipt` sets `UpdatedAt` to `time.Now()` when it is zero, before serializing. Premises:
+- [x] 1.2 `createEntityWithReceipt` sets `UpdatedAt` to `time.Now()` when it is zero, before serializing. Premises:
   `processor/graph-ingest/ingest.go:605-670`, `canonical_mutations.go:197-199`. Check: the test passes; `task verify`.
+- Evidence for 1.1 and 1.2: the test failed first (quoted in `notes/1.1-1.2.md`); `task verify` passed on a clean
+  tree at `b6c70811` (`verify: ok`).
 
 ## 2. Review and archive
 

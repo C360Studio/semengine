@@ -4618,8 +4618,7 @@
     (the community supervisor, joined by Stop) watching COMMUNITY_INDEX read-only, and counters on the injected
     registry; no write to any bucket
   known_risks: >-
-    a package in steps: later verbs are not in the verb table until their step, so a request for one reports no
-    responders; the second-responder check sees declared ports only (composition request_subject_conflict); a
+    the second-responder check sees declared ports only (composition request_subject_conflict); a
     consumer reading a pin shape changes at its cutover (processor/graph-query/MIGRATION.md). Not carried at step 1:
     router.go, the relay validators (pin query.go:299-345) and the files in the rows below. Request counts bound
     the work of pathSearch, hierarchyStats and summary; nothing bounds their elapsed time (ADR-112, "Time"), and a count

@@ -80,7 +80,9 @@ func (m *YourMessage) Validate() error {
 ```
 
 If the payload is a graph fact and not only a transport envelope, it also implements `graph.Graphable`
-(`EntityID() string`, `Triples() []message.Triple`). `objectstore.StoredMessage`
+(`EntityID() string`, `Triples() []message.Triple`). If rules read its fields, it implements `message.RuleReadable`
+(`RuleFields() map[string]any`); if a message changes rule state kept for one entity, it implements
+`message.RuleKeyed` (`RuleEntityID() string`). `message/README.md` describes both. `objectstore.StoredMessage`
 (`storage/objectstore/stored_message.go`), which the object store publishes for every body it stores, is a worked
 example in this tree.
 

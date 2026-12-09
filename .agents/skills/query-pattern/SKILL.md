@@ -38,8 +38,7 @@ out): `embedding_enabled` for `semantic` and `similar`, which graph-embedding an
 `temporal_enabled` for `spatial` and `temporal`; graph-index-spatial answers `spatial`, and graph-index-temporal
 answers `temporal` with `results` (each `entity_id` at its indexed `time`, earliest first), `truncated` and
 `unusable_times`.
-graph-query lands in steps (`processor/graph-query/README.md` lists what it
-serves now), so a verb not in the table has no responder yet.
+`processor/graph-query/README.md` lists every verb graph-query serves.
 
 ## Choosing
 

@@ -49,7 +49,7 @@ typical component in the tree:
 | Reference | Shape | Read it for |
 | --- | --- | --- |
 | `processor/graph-lexical` | A follower with query verbs: keeps a derived index of every entity through `graph/follower` and answers its own verbs | Following `ENTITY_STATES`, readiness, serving a verb from `graph.QueryVerbs()` |
-| `processor/graph-clustering` | A follower that writes its own catalog bucket | Owning a `graph/kvcatalog` bucket beside a follower, declared as a `kv-write` output in code (`ownedOutputs`) |
+| `processor/graph-index` | A follower with query verbs that writes its own catalog buckets | Owning a `graph/kvcatalog` bucket beside a follower, declared as a `kv-write` output in code (`ownedOutputs`) |
 | `processor/graph-query` | A responder that keeps no store of its own and forwards to the components behind it | Classified request and reply, refusals passed on as they arrived |
 
 Every component in the tree has the same parts. Check each one off:

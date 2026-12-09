@@ -57,10 +57,10 @@ invalid, code `invalid_request`, before the index is asked, whatever its state.
   ring; each ring has four positions or more and ends where it starts (RFC 7946 §3.1.6), or the ring is refused by its
   index. The rings together hold at most 1,000 positions. The polygon is normalized and read as drawn, on a plane, so
   a polygon across the 180th meridian must be split by the caller.
-- **Time.** No handler answers with results once 5 s have passed since it was called; it is refused transient
-  `internal`, naming the bound. The handler checks last, after building its reply; the scan also stops early, checking
-  every 4,096 entities. Waiting for the index's read lock, sorting and building the reply do not watch the bound, so a
-  refused query can run a little past 5 s.
+- **Time.** No handler answers with results once 5 s have passed since it was called, or once its caller's context
+  has ended; it is refused transient `internal`, naming the bound. The handler checks last, after building its reply;
+  the scan also stops early, checking every 4,096 entities. Waiting for the index's read lock, sorting and building the
+  reply do not watch the bound, so a refused query can run a little past 5 s.
 
 A query is answered only once the initial build has caught up; before that, and while the feed is lost, it is refused
 transient `index_not_ready`. A `min_revision` above the indexed revision is refused transient `revision_not_reached`,

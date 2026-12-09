@@ -1,5 +1,4 @@
-// Package geojson provides Go types and JSON I/O for RFC 7946 GeoJSON,
-// the geometry exchange format of modern geospatial APIs.
+// Package geojson provides Go types and JSON I/O for RFC 7946 GeoJSON.
 //
 // # What it ships
 //

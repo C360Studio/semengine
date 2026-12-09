@@ -55,12 +55,12 @@ transport"; `TestGraphImportsNoTransport`).
   answers whether a caller's input is applied, `AppliedSequenceRequest` and `AppliedSequenceResponse`; see
   `processor/graph-ingest/README.md`), and graph-index's eight verbs (`outgoing`,
   `incoming`, `alias`, `predicate`, `predicateList`, `predicateStats`, `predicateCompound`, `byName`) on
-  `graph.index.query.*`, the four verbs of the embedding, spatial and temporal responders (`search` and `similar` on
-  `graph.embedding.query.*`, `bounds` on `graph.spatial.query.*`, `range` on `graph.temporal.query.*`), graph-lexical's
-  word `search` on `graph.lexical.query.*` (`processor/graph-lexical`), and graph-query's
+  `graph.index.query.*`, the five verbs of the embedding, spatial and temporal responders (`search` and `similar` on
+  `graph.embedding.query.*`, `bounds` and `polygon` on `graph.spatial.query.*`, `range` on `graph.temporal.query.*`),
+  graph-lexical's word `search` on `graph.lexical.query.*` (`processor/graph-lexical`), and graph-query's
   `entity`, `batch`, `prefix`, `prefixIDs`, `byName`, `predicate`, `entityByAlias`, `relationships`, `pathSearch`, `hierarchyStats`,
-  `summary`, `localSearch`, `globalSearch`, `searchGraph`, `semantic`, `similar`, `spatial` and `temporal` on
-  `graph.query.*`. A name is unique only within its responder: `entity` is declared for graph-ingest and for
+  `summary`, `localSearch`, `globalSearch`, `searchGraph`, `mergedSearch`, `semantic`, `similar`, `spatial` and
+  `temporal` on `graph.query.*`. A name is unique only within its responder: `entity` is declared for graph-ingest and for
   graph-query. Each row also marks `Enveloped` and gives the `Reply` type.
   Every responder the table names is in the tree: the embedding, spatial and temporal ones are
   `processor/graph-embedding`, `processor/graph-index-spatial` (which also answers `polygon` on

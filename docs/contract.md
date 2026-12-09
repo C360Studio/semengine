@@ -30,14 +30,15 @@ goes away, the deployment drops to the tier below and keeps working.
 
 | Tier | Needs | Adds | If the provider is lost |
 | --- | --- | --- | --- |
-| 0 | NATS only | the whole graph, keyword search (BM25, computed in process), rules, workflows, clustering, change feeds, the operator endpoints | — (nothing outside NATS to lose) |
+| 0 | NATS only | the whole graph, keyword search (BM25, computed in process), area and time-range search, rules, workflows, clustering, change feeds, the operator endpoints | — (nothing outside NATS to lose) |
 | 1 | an embedding service | search by meaning ("neural" search) | drops to tier 0; keyword search still answers; tier 1 comes back without a restart once the provider answers again |
 | 2 | an LLM service | nothing yet: reserved for summaries, review, query classification, and agent features | drops to tier 1 or 0 |
 
 Three fields of a query reply tell a caller where it stands on this ladder:
 
-- **`index_not_ready`** is a transient refusal code meaning "not yet", never "none": the index is still rebuilding
-  after a start, or has lost its feed. Retry later; do not read it as an empty answer.
+- **`index_not_ready`** is a transient refusal code meaning "not yet", never "none"; do not read it as an empty
+  answer. Either the index is still rebuilding after a start, and a retry later gets an answer, or it has lost its
+  feed, which holds until the component's process restarts, so retrying alone does not clear it.
 - **`merge`**, in a search reply that combines keyword and meaning search, says whether the tier-1 merge happened. When
   it is not honoured, the answer is the keyword list alone: the deployment answered at tier 0 for that request.
 - **`damaged_entities`**, when present, counts stored entities the engine could not read and left out of the answer.
@@ -180,7 +181,7 @@ Each running engine serves the following. `{prefix}` is the path the component m
 
 | What | Where |
 | --- | --- |
-| liveness and readiness | `/health`, `/healthz`, `/readyz` (ready only once every component the program started is ready) |
+| liveness and readiness | `/health`, `/healthz`, `/readyz` (ready once every service and component has started and is healthy; see below) |
 | services and their health | `/services`, `/services/health` |
 | API description | `/openapi.json`, with a browsable version at `/docs` |
 | graph triples (read-only) | `/graph/triples` |
@@ -189,6 +190,13 @@ Each running engine serves the following. `{prefix}` is the path the component m
 | message trace by ID, KV query and watch | the message logger's HTTP endpoints |
 | storage report | the storage observability endpoint |
 | metrics | a Prometheus endpoint |
+
+`/readyz` does not wait for the indexes to finish their initial build. An index component's start returns before it
+has read the whole `ENTITY_STATES` bucket, and building is healthy, so `/readyz` can answer ready while queries are
+still refused with `index_not_ready`. To see that an index finished its initial build, read its entry in the
+`GRAPH_STATUS` bucket (`bootstrap_complete` is true) or its `semengine_<index>_bootstrap_complete` gauge (1), such as
+`semengine_graph_index_bootstrap_complete`. Either says the initial build finished, not that a later query cannot be
+refused.
 
 The `flowgraph` response and the metric names are part of the contract. SemEngine will check in a dashboard
 definition that uses the metric names, and a test that fails if one disappears. To see how a program's components are

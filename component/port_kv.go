@@ -58,7 +58,8 @@ func (k KVWritePort) ResourceID() string {
 	return fmt.Sprintf("kv:%s", k.Bucket)
 }
 
-// IsExclusive returns false as multiple writers are allowed (with CAS handling)
+// IsExclusive returns false: a KV write port is not exclusive to one component instance.
+// The composition check still refuses a bucket that two writer ports declare.
 func (k KVWritePort) IsExclusive() bool {
 	return false
 }

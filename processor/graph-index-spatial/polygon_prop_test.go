@@ -10,7 +10,7 @@ import (
 	"github.com/c360studio/semengine/graph/geo/geojson"
 )
 
-// containmentOracle is geojson's own answer for raw: the polygon normalized, then Contains. The
+// containmentOracle is geojson's own answer for raw: the polygon's Contains. The
 // spec promises a polygon search matches exactly this; the search's bounding-box test is only a
 // shortcut and must never change the answer.
 func containmentOracle(f failer, raw []byte) func(lat, lon float64) bool {
@@ -19,7 +19,7 @@ func containmentOracle(f failer, raw []byte) func(lat, lon float64) bool {
 	if err != nil {
 		f.Fatalf("oracle decode: %v", err)
 	}
-	polygon, ok := geometry.Normalize().(geojson.Polygon)
+	polygon, ok := geometry.(geojson.Polygon)
 	if !ok {
 		f.Fatalf("oracle: %T is not a polygon", geometry)
 	}
@@ -40,7 +40,7 @@ func checkPolygonAgrees(f failer, rings [][][2]float64, points []point) {
 	oracle := containmentOracle(f, raw)
 	for _, p := range points {
 		if got, want := match(p.lat, p.lon), oracle(p.lat, p.lon); got != want {
-			f.Fatalf("polygon %s, point lat %.17g lon %.17g: matched %t; Contains after Normalize says %t",
+			f.Fatalf("polygon %s, point lat %.17g lon %.17g: matched %t; Contains says %t",
 				raw, p.lat, p.lon, got, want)
 		}
 	}
@@ -67,7 +67,7 @@ func nudge(v float64, steps int) float64 {
 var nearOffsets = []float64{0, 1e-13, 1e-12, 2e-12, 1e-11, 1e-10, 1e-9, 2e-9, 1e-6}
 
 // TestPolygonPrefilterKeepsContainment: the polygon search answers exactly what geojson's
-// Contains answers after Normalize, for points on and next to every edge and vertex of the outer
+// Contains answers, for points on and next to every edge and vertex of the outer
 // ring and of a hole. The named witnesses, the representable values either side of each edge of
 // the closed unit square among them, run first through the same check. The generator draws boxes
 // and holes on a quarter-degree grid, so edges are exact, and points from an edge or vertex by a

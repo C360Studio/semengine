@@ -1,6 +1,7 @@
 # Proposal: fix-908-antimeridian-polygon
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:6b228c1a1a72
 
 Track: `quick`. One existing Requirement of one capability (`graph-index-spatial`, "A polygon matches by
 containment") changes; none is added. Closes #908. Milestone `v0.1.0-alpha.16`, after #909 and #910, which touch

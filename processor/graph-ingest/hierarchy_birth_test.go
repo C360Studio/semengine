@@ -351,3 +351,42 @@ func TestMemberBirthKeepsContainerRevisions(t *testing.T) {
 		})
 	}
 }
+
+// TestInProcessCreateStampsUpdatedAt: an entity created in process is stored with its write time
+// when it arrives with none, and keeps a time it arrives with. Hierarchy containers are created
+// this way with no time, so with the stamp missing they are stored at the zero time, which the
+// temporal index cannot place. The member's birth creates its three containers; the create
+// returns after every write, so the reads see them.
+func TestInProcessCreateStampsUpdatedAt(t *testing.T) {
+	given := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	containers := []string{hierarchyBirthType, hierarchyBirthTaxonomy, hierarchyBirthSource}
+	for name, updatedAt := range map[string]time.Time{"no time given": {}, "time given": given} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := hierarchyBirthComponent(t, false)
+			member := hierarchyBirth()
+			member.UpdatedAt = updatedAt
+
+			before := time.Now()
+			if err := c.CreateEntity(t.Context(), member); err != nil {
+				t.Fatalf("CreateEntity: %v", err)
+			}
+			after := time.Now()
+
+			written := func(id string) {
+				t.Helper()
+				got := storedEntity(t, c, id).UpdatedAt
+				if got.Before(before) || got.After(after) {
+					t.Errorf("%s stored UpdatedAt %v, want its write time, between %v and %v", id, got, before, after)
+				}
+			}
+			for _, container := range containers {
+				written(container)
+			}
+			if updatedAt.IsZero() {
+				written(hierarchyBirthID)
+			} else if got := storedEntity(t, c, hierarchyBirthID).UpdatedAt; !got.Equal(given) {
+				t.Errorf("member stored UpdatedAt %v, want the given %v", got, given)
+			}
+		})
+	}
+}

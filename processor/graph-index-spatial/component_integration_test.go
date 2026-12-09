@@ -229,8 +229,9 @@ func refusal(t *testing.T, what string, raw []byte, err error, class errs.ErrorC
 // world is a box holding every position on the globe.
 const world = `{"north":90,"south":-90,"east":180,"west":-180,"limit":1000}`
 
-// worldPolygon is a polygon holding every position on the globe, on its edge included.
-const worldPolygon = `{"polygon":{"type":"Polygon","coordinates":[[[-180,-90],[180,-90],[180,90],[-180,90],[-180,-90]]]},"limit":1000}`
+// worldPolygon is a polygon holding every position on the globe, on its edge included. Its vertices
+// on longitude 0 keep every edge within 180 degrees of longitude, which the polygon verb requires.
+const worldPolygon = `{"polygon":{"type":"Polygon","coordinates":[[[-180,-90],[0,-90],[180,-90],[180,90],[0,90],[-180,90],[-180,-90]]]},"limit":1000}`
 
 // gate is a log handler that holds the first error record naming entity until the test releases
 // it. graph-index-spatial logs a damaged entity from inside the follower's delivery, before it

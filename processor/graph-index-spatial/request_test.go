@@ -100,7 +100,8 @@ func ring(n int, lon, lat, r float64) string {
 // or latitude [-90, 90], and an edge changing longitude by more than 180 degrees (named by ring and
 // position). An area across the 180th meridian, written past 180 or with an edge from 170 to -170,
 // is refused, not read as the rest of the world. 1,000 positions, split across an outer ring and a
-// hole, are accepted, as are positions on the meridian and the poles and an edge of exactly 180.
+// hole, are accepted, as are positions on the meridian and the poles, an edge of exactly 180, and
+// the whole world written with vertices on longitude 0 (written with four corners, it is refused).
 func TestPolygonRequestRefusals(t *testing.T) {
 	outer := `[[0,0],[10,0],[10,10],[0,10],[0,0]]`
 	for _, tc := range []struct{ body, want string }{
@@ -123,6 +124,7 @@ func TestPolygonRequestRefusals(t *testing.T) {
 		{`{"polygon":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,-90.5],[0,0]]]}}`, "ring 0 position 2 [1, -90.5] is outside"},
 		{`{"polygon":{"type":"Polygon","coordinates":[[[170,-10],[-170,-10],[-170,10],[170,10],[170,-10]]]}}`, "ring 0 edge 0 to 1 changes longitude by more than 180 degrees"},
 		{`{"polygon":{"type":"Polygon","coordinates":[` + outer + `,[[1,1],[2,1],[2,2],[-179,2],[1,1]]]}}`, "ring 1 edge 2 to 3 changes longitude"},
+		{`{"polygon":{"type":"Polygon","coordinates":[[[-180,-90],[180,-90],[180,90],[-180,90],[-180,-90]]]}}`, "ring 0 edge 0 to 1 changes longitude"},
 		{`{"polygon":{"type":"Polygon","coordinates":[` + outer + `,[[1,1],[2,1],[2,2],[1,181],[1,1]]]}}`, "ring 1 position 3 [1, 181] is outside"},
 	} {
 		_, err := parsePolygon([]byte(tc.body))
@@ -134,6 +136,7 @@ func TestPolygonRequestRefusals(t *testing.T) {
 		`{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}`,
 		`{"type":"Polygon","coordinates":[[[179,-90],[180,-90],[180,90],[179,90],[179,-90]]]}`,
 		`{"type":"Polygon","coordinates":[[[-180,-10],[0,-10],[0,10],[-180,10],[-180,-10]]]}`,
+		`{"type":"Polygon","coordinates":[[[-180,-90],[0,-90],[180,-90],[180,90],[0,90],[-180,90],[-180,-90]]]}`,
 	} {
 		if _, err := polygonMatch([]byte(raw)); err != nil {
 			t.Errorf("polygon of %d bytes refused: %v", len(raw), err)

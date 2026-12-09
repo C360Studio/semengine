@@ -625,6 +625,29 @@ func TestUnclassifiedFailureDisclosesNoDetail(t *testing.T) {
 	}
 }
 
+// TestInternalRefusalDisclosesNoDetail: graph-query's refusal for its own failure (class transient,
+// code internal, its text the underlying error) answers HTTP 200 with data.pathSearch null,
+// errors[0].extensions keeping that class and code, and a message naming the subject. The refusal's
+// text can hold paths, bucket names and NATS errors, so no part of the HTTP answer holds it.
+func TestInternalRefusalDisclosesNoDetail(t *testing.T) {
+	const internal = "internal-detail-marker /var/lib/graph"
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{}`)
+	subject := verb(t, graph.ResponderGraphQuery, "pathSearch").Subject
+	stub(t, client, subject, func(context.Context, []byte) ([]byte, error) {
+		return nil, errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeInternal, errors.New("internal error: "+internal))
+	})
+	got := g.post(t, fieldQueries()["pathSearch"], nil)
+	if strings.Contains(got.raw, "internal-detail-marker") {
+		t.Errorf("answer %s discloses the responder's internal error", got.raw)
+	}
+	requireNullField(t, got, http.StatusOK, "pathSearch", subject)
+	want := map[string]any{"class": "transient", "code": graph.ErrorCodeInternal}
+	if !reflect.DeepEqual(got.Errors[0].Extensions, want) {
+		t.Errorf("extensions = %v, want %v", got.Errors[0].Extensions, want)
+	}
+}
+
 // TestNoResponderNamesSubject: with nothing serving graph.query.*, each root field answers HTTP 500
 // with a transient error naming its subject.
 func TestNoResponderNamesSubject(t *testing.T) {

@@ -23,6 +23,7 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-909-container-updated-at` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `a799ba19` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/920#issuecomment-7560226957>
+- [x] 2.2 Archive: `openspec archive fix-909-container-updated-at` in one documents-only commit. Check:
   `task spec:check`.

@@ -1,6 +1,7 @@
 # Proposal: fix-921-gateway-error-codes
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:d0c9c4ecde22
 
 Track: `quick`. No spec Requirement is added and one capability changes: `graph-gateway`'s Requirement "Refusals
 keep their class and code" gains one sentence and two scenarios. Closes #921. Milestone `v0.1.0-alpha.16`, last in

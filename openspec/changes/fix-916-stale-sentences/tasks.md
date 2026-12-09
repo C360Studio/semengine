@@ -22,6 +22,9 @@ script or the ledger.
 - [x] 2.6 #893's five sentences: `component/README.md` reference row, the graph-lexical `Health` comment, the
   `component/port_kv.go` writer comment, the `internal/keycase` users in `docs/repository-map.md`, and the
   `new-payload` skill's optional interfaces. Check: `task docs:check` and `task ateam:doctor`, then `task verify`.
+- [x] 2.7 Review round 1 (PR #925 comment 7563712544): `index_not_ready` names failed work awaiting repair as a cause
+  beside the rebuild and a lost feed, in `docs/contract.md`, the graph-index row of `docs/repository-map.md` and the
+  query-pattern skill; `.gitkeep` leaves the capability list. Check: `task verify`.
 
 ## 3. Land
 

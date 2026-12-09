@@ -37,8 +37,11 @@ goes away, the deployment drops to the tier below and keeps working.
 Three fields of a query reply tell a caller where it stands on this ladder:
 
 - **`index_not_ready`** is a transient refusal code meaning "not yet", never "none"; do not read it as an empty
-  answer. Either the index is still rebuilding after a start, and a retry later gets an answer, or it has lost its
-  feed, which holds until the component's process restarts, so retrying alone does not clear it.
+  answer. Among its causes: the index is still rebuilding after a start, which ends on its own; some of the index's
+  own work failed (graph-index's index writes, graph-embedding's record writes and entity reads), which the
+  component retries on its own and which clears once it succeeds; or the index has lost its feed, which holds until
+  the component's process restarts, so retrying alone does not clear it. The component's health report names failed
+  work and a lost feed.
 - **`merge`**, in a search reply that combines keyword and meaning search, says whether the tier-1 merge happened. When
   it is not honoured, the answer is the keyword list alone: the deployment answered at tier 0 for that request.
 - **`damaged_entities`**, when present, counts stored entities the engine could not read and left out of the answer.

@@ -1,6 +1,7 @@
 # Proposal: fix-912-failed-cleanup-tests
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:2d56641a044a
 
 Track: `quick`. Tests and one ledger row only: no spec Requirement is added and no capability under `openspec/specs/`
 changes. lifecycle-suite's "Each ported component proves its failed-cleanup branch" already binds

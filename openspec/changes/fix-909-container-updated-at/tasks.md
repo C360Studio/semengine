@@ -4,11 +4,13 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6-astra, high) at `sha256:1d97bbcf8f3c`:
+  <https://github.com/C360Studio/semengine/pull/920#issuecomment-7559191711>
 
 ## 1. The fix
 
-- [ ] 1.1 Test first: `TestInProcessCreateStampsUpdatedAt` in `processor/graph-ingest/hierarchy_birth_test.go`
+- [x] 1.1 Test first: `TestInProcessCreateStampsUpdatedAt` in `processor/graph-ingest/hierarchy_birth_test.go`
   births a member through `CreateEntity` with hierarchy on, over the mock bucket, and reads back the member and its
   three containers: each stored `UpdatedAt` lies between `time.Now()` taken before and after the call. A second case
   sets the member's `UpdatedAt` to 2020-01-01 and checks it is stored unchanged. Premises:

@@ -657,6 +657,11 @@ func (c *Component) createEntityWithReceipt(
 	// otherwise applies the fallback floor + default metric.
 	c.reconcileIndexingProfile(entity, at)
 	entity.Triples = distinctStatements(entity.Triples)
+	// A caller that sets no time, such as the hierarchy inference creating a container, gets
+	// the write time: a zero time leaves the entity with no place in the temporal index.
+	if entity.UpdatedAt.IsZero() {
+		entity.UpdatedAt = time.Now()
+	}
 
 	// Serialize entity (now includes hierarchy triples if enabled)
 	data, err := graph.MarshalEntityState(entity)

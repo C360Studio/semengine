@@ -19,6 +19,7 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-910-staleness-degraded` in one documents-only commit, syncing the
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `e22a569e` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/922#issuecomment-7560891466>
+- [x] 2.2 Archive: `openspec archive fix-910-staleness-degraded` in one documents-only commit, syncing the
   `graph-readiness` delta. Check: `task spec:check`.

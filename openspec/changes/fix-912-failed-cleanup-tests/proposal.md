@@ -33,8 +33,10 @@ it was written in this repository, not ported, and has no admission-ledger row, 
   context ends. It has no gating logger today, so the test file gets a copy of spatial's `gate`, and `newLexical`
   takes a logger as `newSpatial` does (nil logs nowhere). Its suite comment names the new test. No ledger row is
   added.
-- Each test is shown able to fail: `task mutate:check` with a `cleanup` that drops the handles without joining the
-  follower must fail it.
+- Each test is shown able to fail: with a copy of the component's `cleanup` that no longer waits for the follower,
+  built in with `go test -tags integration -overlay` (`task mutate:check` runs no integration-tagged test), the test
+  fails at its check that `Start` reports the rollback's `context.DeadlineExceeded`. Tried before this proposal: both
+  tests pass on the real code and fail so on the copy.
 
 ## Decisions you are making by approving
 

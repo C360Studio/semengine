@@ -1,6 +1,7 @@
 # Proposal: fix-910-staleness-degraded
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:aedf03fc2fef
 
 Track: `quick`. It changes the text of one existing Requirement in one capability (`graph-readiness`, "Every producer
 exports its staleness") and adds no Requirement. Closes #910. Milestone `v0.1.0-alpha.16`, second in its order.

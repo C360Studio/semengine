@@ -1,6 +1,7 @@
 # Proposal: fix-928-coded-refusal-text
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:28d0f1365eab
 
 Track: `quick`. No spec Requirement is added and one capability changes: `graph-gateway`'s Requirement "Refusals
 keep their class and code" gains one sentence and one scenario. Closes #928. Milestone `v0.1.0-alpha.16`, after #921.

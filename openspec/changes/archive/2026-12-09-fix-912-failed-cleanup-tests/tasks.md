@@ -31,6 +31,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Each new test is see
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-912-failed-cleanup-tests` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `0a515622` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/924#issuecomment-7561400204>
+- [x] 2.2 Archive: `openspec archive fix-912-failed-cleanup-tests` in one documents-only commit. Check:
   `task spec:check`.

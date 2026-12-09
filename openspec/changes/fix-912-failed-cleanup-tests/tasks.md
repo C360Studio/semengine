@@ -23,6 +23,12 @@ One PR. Gates per code task: `task verify` on a clean tree. Each new test is see
   `processor/graph-lexical/component.go:241-287`, `processor/graph-lexical/component_integration_test.go:76-95`. Check:
   as 1.1; `task verify`.
 
+- Evidence for 1.1 and 1.2: both tests pass under `-race -tags integration` and fail at the rollback-failure check
+  against the overlay copy (`notes/1.1-1.2.md`). `task verify` on a clean tree at `faded339`, run twice: every gate
+  passed but `ateam:doctor`, whose only violation was one hook-latency sample over its 100 ms ceiling (101.9 ms, then
+  104.9 ms, at load 8-14 on 12 cores), #803; `task ateam:doctor` alone then passed twice (89.5 ms, 91.8 ms). CI at
+  `faded339`: `Required` passed (run 48362381447).
+
 ## 2. Review and archive
 
 - [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.

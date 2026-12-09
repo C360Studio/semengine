@@ -8,12 +8,14 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/lifecycletest"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
+	"github.com/c360studio/semengine/pkg/errs"
 )
 
 // suiteOwner is graph-index-spatial as the lifecycle suite's owner. Observe lists what graph-index-spatial
@@ -62,8 +64,8 @@ func watchConsumers(ctx context.Context, client *natsclient.Client) (int, error)
 // TestGraphIndexSpatialLifecycleSuite runs the lifecycle suite on graph-index-spatial. Every owner is a fresh
 // component on one client of the package's shared server. The must-fail owner's environment has
 // no ENTITY_STATES, so its Start fails in the follower's Open, before it acquires anything, and
-// the cleanup the failed Start runs succeeds; this factory fails before any later step, such as
-// the query subscription, so the branch where that cleanup fails has no case here. graph-index-spatial is one-shot
+// the cleanup the failed Start runs succeeds. A Start that fails after acquiring, whose cleanup
+// fails, is TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop. graph-index-spatial is one-shot
 // (a Start after Stop is refused), so no restart is promised.
 func TestGraphIndexSpatialLifecycleSuite(t *testing.T) {
 	client := fixtureClient(t)
@@ -138,4 +140,80 @@ func TestStopWithEndedContextEndsTheRunAndRetries(t *testing.T) {
 	if held := (suiteOwner{c}).Observe().Unresolved; len(held) != 0 {
 		t.Fatalf("held after a live Stop = %v, want nothing", held)
 	}
+}
+
+// TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop proves graph-index-spatial's branch of
+// lifecycle-suite, "Failed start whose own cleanup fails". Start fails after the follower runs and
+// both query verbs are subscribed, while the follower is inside a delivery that cannot return: its
+// log record of a damaged entity is held, as a logger writing to a stuck sink holds it. The
+// rollback is the component's own cleanup under the shell's own bound, so it ends the run context
+// but cannot join the follower: Start returns both failures and keeps every handle, and a later
+// Stop, once the delivery can return, joins the follower and leaves nothing held.
+//
+// It reaches the shell's Start with a start function that fails after the component's real start
+// has acquired everything; no step of the real start fails after the follower runs except a query
+// subscription the broker refuses.
+func TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop(t *testing.T) {
+	client := fixtureClient(t)
+	states := ensureEntityStates(t, client)
+	damaged := "c360.geo.test.fleet.drone.held"
+	putRaw(t, states, damaged, []byte(`{not json`))
+	g := newGate(damaged)
+	c := newSpatial(t, client, `{}`, metric.NewMetricsRegistry(), g.logger())
+	t.Cleanup(func() { stopComponent(t, c) })
+	// Cleanups run last registered first, so on a failed test the gate opens before the Stop above
+	// joins the delivery it holds.
+	t.Cleanup(g.open)
+	owner := suiteOwner{c}
+
+	errStart := errors.New("start fails after acquiring")
+	err := c.lifecycle.Start(t.Context(), func(ctx context.Context) error {
+		if err := c.start(ctx); err != nil {
+			return err
+		}
+		<-g.entered // the follower is inside the damaged entity's delivery
+		return errStart
+	}, c.cleanup)
+
+	if !errors.Is(err, errStart) {
+		t.Fatalf("failed Start = %v, want the start failure", err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("failed Start = %v, want the rollback's failure at its own bound", err)
+	}
+	want := []string{"run cancel", "stopped", "query subscriptions"}
+	if held := owner.Observe().Unresolved; !slices.Equal(held, want) {
+		t.Fatalf("held after the failed rollback = %v, want %v", held, want)
+	}
+	stopped := c.stopped
+	select {
+	case <-stopped:
+		t.Fatal("the follower returned although its delivery is held")
+	default:
+	}
+	if err := c.Start(t.Context()); !errors.Is(err, errs.ErrAlreadyStarted) {
+		t.Fatalf("Start while cleanup is pending = %v, want ErrAlreadyStarted", err)
+	}
+
+	g.open()
+	if err := c.Stop(t.Context()); err != nil {
+		t.Fatalf("later Stop: %v", err)
+	}
+	select {
+	case <-stopped: // Stop returned nil, so it joined the follower's Run
+	default:
+		t.Fatal("later Stop returned nil with the follower still running")
+	}
+	if held := owner.Observe().Unresolved; len(held) != 0 {
+		t.Fatalf("held after the later Stop = %v, want nothing", held)
+	}
+	for verb, body := range map[string]string{"bounds": world, "polygon": worldPolygon} {
+		if reply, err := ask(t, client, verb, body); !errors.Is(err, nats.ErrNoResponders) {
+			t.Fatalf("%s request after the later Stop = %q, %v, want no responders", verb, reply, err)
+		}
+	}
+	// nats.go deletes the watch's consumer asynchronously after Stop's unsubscribe.
+	await(t, "no consumer left on ENTITY_STATES after Stop",
+		func(ctx context.Context) (int, error) { return watchConsumers(ctx, client) },
+		func(n int) bool { return n == 0 })
 }

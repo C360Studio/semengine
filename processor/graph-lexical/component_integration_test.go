@@ -74,12 +74,15 @@ func ensureEntityStates(t *testing.T, client *natsclient.Client) jetstream.KeyVa
 }
 
 // newLexical builds an initialized, unstarted graph-lexical from raw through CreateGraphLexical,
-// on registry, reading bodies from stores (nil for none), logging nowhere.
+// on registry, reading bodies from stores (nil for none), logging to logger (nil for nowhere).
 func newLexical(t *testing.T, client *natsclient.Client, raw string, registry *metric.MetricsRegistry,
-	stores *storeregistry.Registry) *Component {
+	stores *storeregistry.Registry, logger *slog.Logger) *Component {
 	t.Helper()
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	built, err := CreateGraphLexical(json.RawMessage(raw), component.Dependencies{
-		NATSClient: client, MetricsRegistry: registry, StoreRegistry: stores, Logger: slog.New(slog.DiscardHandler),
+		NATSClient: client, MetricsRegistry: registry, StoreRegistry: stores, Logger: logger,
 	})
 	if err != nil {
 		t.Fatalf("CreateGraphLexical: %v", err)
@@ -109,7 +112,7 @@ func stopComponent(t *testing.T, c *Component) {
 func startLexical(t *testing.T, client *natsclient.Client, registry *metric.MetricsRegistry,
 	stores *storeregistry.Registry) *Component {
 	t.Helper()
-	c := newLexical(t, client, `{}`, registry, stores)
+	c := newLexical(t, client, `{}`, registry, stores, nil)
 	if err := c.Start(t.Context()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -225,7 +228,7 @@ func TestRestartRebuildsSameAnswers(t *testing.T) {
 		return got
 	}
 
-	first := newLexical(t, client, `{}`, metric.NewMetricsRegistry(), nil)
+	first := newLexical(t, client, `{}`, metric.NewMetricsRegistry(), nil, nil)
 	if err := first.Start(t.Context()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

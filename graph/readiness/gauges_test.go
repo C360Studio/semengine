@@ -386,6 +386,18 @@ func TestGaugesProjectStaleness(t *testing.T) {
 				t.Errorf("not ready, no age: %s = %v, want NaN", name, v)
 			}
 
+			// Caught up but degraded (a damaged entity, an unresolved write): the index covers its
+			// target, so its age is 0, not unknown.
+			g.Set(graph.IndexStatusResponse{State: graph.IndexStateDegraded, IndexedRevision: 7, TargetRevision: 7})
+			if v := gaugeValue(t, reg, name); v != 0 {
+				t.Errorf("degraded, indexed 7 of 7: %s = %v, want 0", name, v)
+			}
+			// One revision short with no age: still unknown.
+			g.Set(graph.IndexStatusResponse{State: graph.IndexStateDegraded, IndexedRevision: 6, TargetRevision: 7})
+			if v := gaugeValue(t, reg, name); !math.IsNaN(v) {
+				t.Errorf("degraded, indexed 6 of 7: %s = %v, want NaN", name, v)
+			}
+
 			if help := familyHelp(t, reg, "semengine_t_readiness"); !strings.Contains(help, "staleness_seconds") {
 				t.Errorf("readiness help = %q, want it to name staleness_seconds", help)
 			}

@@ -1,6 +1,7 @@
 # Proposal: fix-916-stale-sentences
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:02a968121c1f
 
 Track: `quick`. No spec Requirement is added or changed: the change corrects documents, doc comments, one spec's
 Purpose paragraph and one branch of the `task status` script that are stale or false at `8a01b534`. Closes #916

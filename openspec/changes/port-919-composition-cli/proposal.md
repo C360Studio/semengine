@@ -1,6 +1,7 @@
 # Proposal: port-919-composition-cli
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:2336e6977f00
 
 Track: `design` (adds a requirement to the `composition-validation` capability). Closes #919. Milestone
 `v0.1.0-alpha.17`, first unit (#919 -> #36 -> #68 -> #141 -> #195 -> #196 -> #477).

@@ -64,7 +64,7 @@ has returned, and `StopAll` SHALL leave the durable consumer on the server.
 #### Scenario: A consumer-shaped boot
 
 - **WHEN** `EnsureStreams`, `RegisterAll`, `ConfigureFromServices` with no `services` section and `StartAll` have run,
-  and a consumer with `MaxDeliver: 1` refuses its one delivery of a message
+  and a consumer with `MaxDeliver: 3` refuses each of its three deliveries of a message
 - **THEN** `semengine_nats_max_delivery_exhaustions_total` for that stream and consumer reads 1, and after `StopAll`
   the durable `semengine-max-delivery-observer` still exists
 - **AND** the test that verifies this is `TestDefaultCompositionCountsAParkedMessage`

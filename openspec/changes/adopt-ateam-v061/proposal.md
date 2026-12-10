@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v061
 
-Approved-by: Coby Leuschke (2026-12-10) sha256:3ebb52a103d3
+Approved-by: Coby Leuschke (2026-12-10) sha256:d70786a4d0b7
 
 Track: `design`. Two capabilities change: `harness-boundaries` (the pin) and `merge-gate` (which files need an
 independent review). No Requirement is added. Closes #935. Bucket `harness`.
@@ -20,8 +20,11 @@ Approving accepts the recommended option of each decision unless you name anothe
 - Our rules file, protocol, rules index and agent profile take nothing else from ateam's new templates. The new
   templates mostly rename commands we already reach through `task`. Recommended: leave ours as they are.
 - The Claude import file loses its one explanatory sentence. ateam's check now allows only a title and the import.
-- The review policy stays as it is. ateam's check warns that three of our model rankings differ from its reference
-  table and four models are missing; a warning does not fail verify. Recommended: leave it for a separate change.
+- The review policy stays as it is. ateam's check warns about three model rankings and four missing models; a
+  warning does not fail verify. Recommended: leave it for a separate change.
+- A judge keeps placing a new issue by our milestones' own descriptions. ateam's new judge text sends every new
+  issue that is not a defect to a holding milestone we do not have. Recommended: our protocol says that sentence
+  does not apply here. The other choice is to create that holding milestone.
 
 ## Why
 
@@ -38,8 +41,7 @@ placement note no longer reads as a ruling. Eight releases of gate, queue, coord
   `architect`, `coordinator`, `developer`, `judge` and `reviewer` contracts, and the `coordinate`, `design`,
   `handoff`, `pickup`, `ponytail`, `prepare` and `review-pr` skills.
 - The new `cleanup` skill arrives with its Claude and Gemini adapters and joins the list of ateam's skills.
-  `.agents/skills/handoff/t3-card.html` goes: ateam no longer writes it.
-- `.agents/hosts/enjoy.toml` takes v0.6.1's shipped text.
+  `.agents/skills/handoff/t3-card.html` goes: ateam no longer writes it. `.agents/hosts/enjoy.toml` is v0.6.1's.
 - The four places that say which files make a code pull request name the new list: `AGENTS.md`,
   `.agents/rules-index.md`, `.agents/protocol.md` and the `merge-gate` spec.
 - `.gitignore` drops `benchmarks/runs/`; ateam's benchmark command is gone and we never used it.

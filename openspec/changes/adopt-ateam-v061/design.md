@@ -61,7 +61,7 @@ Line numbers are on base `fc5b464e` unless a file is marked "v0.6.1" (ateam's so
 ### D3. Owned files take nothing else from the new templates
 
 - **A (recommended): leave our `AGENTS.md`, protocol, rules index, agent profile, `preflight` and
-  `openspec/config.yaml` as they are**, apart from D1 and D2. `ateam doctor --check` passes on them.
+  `openspec/config.yaml` as they are**, apart from D1, D2 and D5. `ateam doctor --check` passes on them.
 - **B: rename our `task` aliases to the `ateam` commands as the templates do.** A wide edit for no behaviour change;
   the task names keep working and `scripts/verify.sh` uses them.
 - *Adopter seam:* none.
@@ -70,6 +70,20 @@ Line numbers are on base `fc5b464e` unless a file is marked "v0.6.1" (ateam's so
 
 - **A (recommended): delete the sentence.** It restated what the import already does.
 - **B: keep it.** `ateam doctor --check` fails, and `task verify` with it.
+
+### D5. The judge contract's placement sentence does not apply here
+
+v0.6.1's `.agents/contracts/judge.md:7` tells a judge to put an unplaced issue that is not a bug in a milestone
+`Under consideration`, and defines a bug as ateam misbehaving. We have no such milestone (review round 1, R1).
+
+- **A (recommended): keep ateam's file unedited and say in our protocol's hold-my-beer paragraph that the sentence
+  does not apply.** A judge places an unplaced issue by the open milestones' descriptions and the release milestone
+  rules (`.agents/protocol.md:22-29`), as it did at v0.4.13, and answers "cannot decide" when they do not settle it.
+- **B: create an `Under consideration` milestone.** A third parking place beside `backlog` and `later`, one day
+  after the queue was sorted into them.
+- **C: edit the judge contract.** `TestAteamTemplatesUnchanged` fails; the file would have to become ours to keep.
+- *Adopter seam:* a coordinator that hands a judge an unplaced issue changes nothing. The judge reads the protocol
+  with its contract.
 
 ## Risks / Trade-offs
 

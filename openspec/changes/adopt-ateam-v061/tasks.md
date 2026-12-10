@@ -5,7 +5,8 @@ Track: `design`. One PR. Each step ends when `task verify` passes on a clean tre
 ## 0. Approval
 
 - [x] 0.1 The owner approves the proposal and design (`Approved-by:`). Approved as proposed in the Enjoy
-  conversation on 2026-12-10, at `sha256:3ebb52a103d3`.
+  conversation on 2026-12-10, at `sha256:3ebb52a103d3`; approved again with D5 added, the same day, at
+  `sha256:d70786a4d0b7`.
 
 ## 1. Pin and templates
 
@@ -23,6 +24,11 @@ Track: `design`. One PR. Each step ends when `task verify` passes on a clean tre
   files the gate treats as code (D1). Check: each matches ateam v0.6.1 `internal/review/gate.go:898`; `AGENTS.md` stays
   under 24,000 bytes (`task ateam:doctor`).
 - [x] 2.2 `.agents/protocol.md` gains the section "Text read during work" (D2). Check: `task docs:check`.
+
+- [x] 2.3 Review round 1, R1: `.agents/protocol.md`'s hold-my-beer paragraph says the judge contract's
+  `Under consideration` sentence (`.agents/contracts/judge.md:7`) does not apply here and how a judge places an
+  unplaced issue instead (D5). Check: `TestAteamTemplatesUnchanged` still passes; no open milestone is named
+  `Under consideration`.
 
 ## 3. Verify
 

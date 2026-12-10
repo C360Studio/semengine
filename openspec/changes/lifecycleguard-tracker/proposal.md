@@ -12,9 +12,10 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **Close #196: no site is left to finish.** Each lifecycle owner the issue lists now keeps its Start/Stop state in
   `component.Lifecycle` (a component) or `internal/lifecycleguard` (a service), and passes the shared lifecycle
   suite. The one exception, the rule package's cron scheduler, no longer exists: cron rules run on the rule
-  processor's own lifecycle, so there is nothing left to adopt ([inventory.md](inventory.md)). A sweep of every
-  production `Start`/`Stop` in the tree finds no owner keeping its own copy. Recommended: close the tracker with
-  this pull request. Other option: keep it open, which tracks nothing that exists in the tree.
+  processor's own lifecycle, so there is nothing left to adopt ([inventory.md](inventory.md)). Every production
+  `Start`/`Stop` in the tree hands admission (one Start, Stop the only stop) to the guard or the shell; the state
+  flags a sweep finds beside them are resource or reported state, classified in the inventory. Recommended: close
+  the tracker with this pull request. Other option: keep it open, which tracks nothing that exists in the tree.
 - **The two owners the issue excludes stay excluded.** `metric.Server` and `natsclient.Client` track different
   state (admitted HTTP requests; a connection with its own close path) and each passes the lifecycle suite
   (`TestServerLifecycleSuite`, `TestClientLifecycleSuite`). Recommended: no change. Other option: move them onto
@@ -24,11 +25,10 @@ Approving accepts the recommended option of each decision unless you name anothe
   retry, KV watch streams), and its `watchesClosed` flag refuses a watch stream an HTTP request opens once a Stop
   has begun, even a Stop before any Start, for which the guard runs no cleanup. Recommended: no change. Other
   option: file an issue to fold the flag into the guard, which would need a new guard surface.
-- **The in-flight `internal/maxdelivery` port (#940) is not this tracker's.** The issue's list is fixed by the
-  ingest-kernel design (D13), and the pin's observer is a function that returns its stop function, not a copy of
-  the state machine. Whatever shape #940 gives it, the `AGENTS.md` rule ("A component keeps its lifecycle state in
-  `component.Lifecycle`, a service in `internal/lifecycleguard`") binds it in its own review. Recommended: close
-  #196 without waiting for #940. Other option: hold #196 open until #940 merges.
+- **The in-flight `internal/maxdelivery` port (#940) is not this tracker's.** The issue's adopter list does not
+  include `internal/maxdelivery`. The pin's observer returns a stop closure with its own stopping/stopped state.
+  PR #940 owns the port's lifecycle design, and the `AGENTS.md` lifecycle rule binds that design in its own review.
+  Recommended: close #196 without waiting for #940. Other option: hold #196 open until #940 merges.
 
 ## Why
 

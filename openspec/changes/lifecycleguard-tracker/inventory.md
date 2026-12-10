@@ -12,9 +12,9 @@ state in `internal/lifecycleguard` once ported, directly (a service) or through 
   `git grep -nE '^func \([a-zA-Z]+ \*?[A-Za-z]+\) (Start|Stop|StartAll|StopAll)\(' -- '*.go' ':!*_test.go'
   ':!internal/harness/*'`, then each hit's body read for the call into its guard.
 - Each owner's guard field: `git grep -nE '(component\.Lifecycle|lifecycleguard\.Guard)$' -- '*.go' ':!*_test.go'`.
-- A copy of the state the guard keeps:
-  `git grep -nE '(running|started|stopped|stopping|terminal|cleanupPending)\s+(bool|atomic\.Bool)|stopOnce\s+sync\.Once'
-  -- '*.go' ':!*_test.go' ':!internal/harness/*'` has no hit.
+- State flags beside the guard: `git grep -nE
+  '(running|started|stopped|stopping|terminal|cleanupPending)[[:space:]]+(bool|atomic\.Bool)|stopOnce[[:space:]]+sync\.Once'
+  -- '*.go' ':!*_test.go' ':!internal/harness/*'`; its hits are classified under "State flags the sweep finds".
 - Suite tests: `git grep -n 'lifecycletest.Run' -- '*_test.go'`.
 
 ## Listed owners and their disposition
@@ -72,9 +72,30 @@ handler (`service/message_logger_kv_watch.go:100`), opens no new stream. A Stop 
 cleanup, so `Stop` ends any watch stream itself (`:524`). This is resource state the guard does not hold, not a copy
 of admission state.
 
+## State flags the sweep finds
+
+Struct fields only; the other hits are parameters, locals or named results (`processor/rule/entity_input.go`,
+`natsclient/stream.go`, `natsclient/owned_delivery.go`, `graph/embedding/worker.go:403`, `:500`, `:630`, `:827`). None
+is a second copy of a lifecycle owner's admission state (one Start, Stop the only stop, a stop retried after its
+context ended):
+
+| Field | What it is |
+| --- | --- |
+| `internal/lifecycleguard/guard.go:39` `terminal`, `:41` `stopping` | The guard's own admission state |
+| `component/lifecycle_type.go:36` `running` | The shell's reported run state for `Health`; admission is its guard's |
+| `metric/handler.go:34` `stopping` | `metric.Server`, which the issue excludes |
+| `processor/graph-index/component.go:91` `stopping` | Resource state: set first in the guard's cleanup so lanes skip queued work |
+| `service/component_manager.go:138` `stopped` | Per managed component: that component's Stop returned nil |
+| `service/service_manager.go:59` `stopping` | Reported state for `/readyz`, set inside the guard's cleanup (`stopAll`) |
+| `graph/embedding/vector_cache.go:28`, `graph/embedding/worker.go:157` `running` | A `Run(ctx)` owner refusing a second Run (background-work spec) |
+| `internal/resource/watcher.go:38` `running` | A `Run(ctx)` owner refusing a second Run (background-work spec) |
+| `internal/dispatch/keyed_pool.go:48` `stopped` | A background-work pool's `Shutdown` admission, not a component or service |
+
 ## In-flight work
 
-- #940 (#36, `internal/maxdelivery`): not on the issue's list. The pin's observer is a function, `Start`, that
-  returns its stop function (`internal/maxdelivery/observer.go:224` at `8b99efe9`), not a state machine. The
-  `AGENTS.md` rule on lifecycle state binds whatever owner #940 adds, in that pull request's review.
+- #940 (#36, `internal/maxdelivery`): the issue's adopter list does not include it. The pin's observer returns a
+  stop closure with its own stopping/stopped state (`stopMu`, `stopping`, `stopped`;
+  `internal/maxdelivery/observer.go:259-302` at `8b99efe9`): it refuses a concurrent stop and makes a later stop a
+  no-op. PR #940 owns the port's lifecycle design, and the `AGENTS.md` lifecycle rule binds that design in its own
+  review.
 - #939 (#919, composition/cli): design only at `87d13b28`; it names no `Start` or `Stop`.

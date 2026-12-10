@@ -4,7 +4,7 @@ Gates per task: `task docs:check` and `task spec:check`; `task verify` on a clea
 
 ## 1. Approve
 
-- [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+- [x] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
 
 ## 2. Change
 

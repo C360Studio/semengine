@@ -87,4 +87,7 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
   § Issues says; URLs recorded here.
 - [ ] 5.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
 - [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
+  The synced `service-lifecycle` scenarios say what the tests do (`notes/3.2.md`): the lifecycle suite's failing
+  factory is a closed client, and the consumer-shaped boot's configuration names no observer but turns `metrics` off
+  and gives the service manager port 0, since tests bind no fixed port. The change's own delta keeps its judged text.
   Check: `task spec:check`.

@@ -8,9 +8,10 @@
 >
 > - Issue and pull request numbers in the text below (`#1008`, `#1060`, `#1087`, `#1088`, `#1089`) are SemStreams',
 >   not SemEngine's, and so are the proposal documents, specs and `task e2e:*` targets it names.
-> - Decision 4's CLI entry point is `composition/cli`, which SemEngine ports in a later change. The component
->   manager it names is `service.ComponentManager`, ported in change `setup-04a-03-boot-service-component-manager`:
->   it runs `composition.Analyze` when it is constructed and refuses boot on an error finding.
+> - Decision 4's CLI entry point is `composition/cli`, ported in change `port-919-composition-cli`: a product calls
+>   `cli.IsVerb` and `cli.Main` from its own `main`. The component manager it names is `service.ComponentManager`,
+>   ported in change `setup-04a-03-boot-service-component-manager`: it runs `composition.Analyze` when it is
+>   constructed and refuses boot on an error finding.
 > - Decision 5 names SemStreams packages, buckets, services and tools (`flowstore`, `flowtemplate`, `engine`,
 >   `flow-builder`, `semstreams_flows`, `FLOW_TEMPLATES`) that SemEngine never had.
 > - ADR-026, ADR-027, ADR-029, ADR-061 and ADR-099 are not ported, so the clauses below that supersede them are a

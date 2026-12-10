@@ -8,15 +8,17 @@ endpoint. `MessageLogger` is the service that keeps the newest messages seen on 
 inspection. `StorageObservabilityService` is the service that reports how full the NATS account's storage is.
 `HeartbeatService` is the service that logs a liveness line at a fixed interval, `MetricsForwarder` is the service
 that publishes the process's metrics on NATS, and `LogForwarder` is the service that checks the log-forwarding
-settings and says it forwards nothing yet. The package also holds the helpers a composition root (the process's
+settings and says it forwards nothing yet. `MaxDeliveryObserverService` is the service that counts and logs each
+message a JetStream consumer gives up on. The package also holds the helpers a composition root (the process's
 `main` function, which builds and wires everything) calls itself: `MaybeStartPProf`, `WireGraphRuntime` and the
 OpenAPI registry, plus the service-configuration and schema helpers the service manager reads.
 
-Of the built-in services the metrics service and the heartbeat are on by default. The metrics forwarder, the log
-forwarder, the message logger and storage observability run only when the configuration enables them.
-Each has a section below: [The component manager](#the-component-manager), [The message logger](#the-message-logger),
+Of the built-in services the metrics service, the heartbeat and the max-delivery observer are on by default. The
+metrics forwarder, the log forwarder, the message logger and storage observability run only when the configuration
+enables them. Each has a section below: [The component manager](#the-component-manager), [The message logger](#the-message-logger),
 [The storage observability service](#the-storage-observability-service), [The heartbeat service](#the-heartbeat-service),
-[The metrics forwarder](#the-metrics-forwarder) and [The log forwarder](#the-log-forwarder).
+[The metrics forwarder](#the-metrics-forwarder), [The log forwarder](#the-log-forwarder) and
+[The max-delivery observer](#the-max-delivery-observer).
 
 ## Embedding BaseService
 
@@ -826,6 +828,49 @@ service also always excluded the source `flow-service.websocket`; this one adds 
 `service/milestone_service.go`, the one file in SemStreams' `service` package that reached an agentic package, is not
 ported either; a contract test (`TestServiceReachesNoAgenticPackage`) fails if `service` comes to depend on one.
 
+## The max-delivery observer
+
+`MaxDeliveryObserverService` counts and logs each message a JetStream consumer gives up on. A JetStream consumer
+delivers a message a limited number of times (3 for a SemEngine JetStream input unless its configuration says
+otherwise); when the limit is reached without an acknowledgement the server stops delivering it, and the message is
+*parked*. The server keeps a notice of each in the `MAX_DELIVERY_EVENTS` stream, which
+`config.StreamsManager.EnsureStreams` creates. This service reads those notices through `internal/maxdelivery`, adds
+one to `semengine_nats_max_delivery_exhaustions_total{domain,stream,consumer}` and writes an error-level log record for
+each. That package's README says what is counted, the delivery guarantee, and the NATS subjects it needs.
+
+It is on by default: `ResolveServiceConfigs` adds `max-delivery-observer` with the configuration `{}` to every
+configuration that does not name it, and `RegisterAll` registers its constructor, `NewMaxDeliveryObserverService`,
+under that name, with no OpenAPI spec because it serves no route. The service has no configuration key; any key is
+refused, naming it, and so is a key in another letter case. To turn it off:
+
+```json
+{
+  "services": {
+    "max-delivery-observer": { "enabled": false }
+  }
+}
+```
+
+`Start` fails, holding nothing, when the observer cannot start, so a process composed with this service does not boot
+without its parked-message signal. The defaults therefore cost three things, and each needs either the fix or the
+`"enabled": false` above:
+
+- A composition that builds its own service registry instead of calling `RegisterAll` must register
+  `NewMaxDeliveryObserverService` under `max-delivery-observer`; without it the boot is refused, naming the missing
+  constructor.
+- A composition with no NATS client, or whose NATS server has no `MAX_DELIVERY_EVENTS` stream (run `EnsureStreams`
+  first), cannot start the observer; construction refuses a nil NATS client, naming it, and `Start` fails when the
+  stream stays missing.
+- A restricted NATS user needs the observer's permissions, listed in `internal/maxdelivery`'s README. A refused
+  permission surfaces as a `Start` that times out, with the denied subject in an error-level `NATS error` log record.
+
+With the observer off, nothing in SemEngine counts or logs parked messages. A nil metrics registry in the
+dependencies is accepted: the log records are then the only signal. `Stop` keeps the durable consumer
+`semengine-max-delivery-observer`, so a restart resumes where it left off. Tests:
+`TestMaxDeliveryObserverIsRegisteredAndOnByDefault`, `TestMaxDeliveryObserverCanBeDisabled`,
+`TestMaxDeliveryObserverRefusesAnIncompleteConstruction`, `TestMaxDeliveryObserverPassesTheLifecycleSuite` and
+`TestDefaultCompositionCountsAParkedMessage`.
+
 ## The metrics service
 
 `Metrics` serves the Prometheus endpoint. Its config keys are `port` (default `9090`) and `path` (default
@@ -899,8 +944,8 @@ These are read by the service manager.
 
 - `ResolveServiceConfigs(configs)` turns the `services` section of a configuration into the map a service manager
   starts from. Each entry's `config` is rewritten in one canonical JSON form, and `component-manager`,
-  `service-manager` and `metrics` are added, enabled, when the configuration leaves them out (an explicit
-  `"enabled": false` stays). It never reads inside a service's `config`; the service that decodes it does.
+  `service-manager`, `metrics` and `max-delivery-observer` are added, enabled, when the configuration leaves them out
+  (an explicit `"enabled": false` stays). It never reads inside a service's `config`; the service that decodes it does.
 - `PendingServiceChange`, `CompositionSealedError`, `DuplicateServiceError` and `MandatoryServiceDisabledError` are what
   the service manager reports about that map.
 - `SchemaFromType` and `TypeNameFromReflect` build the JSON schema of a Go type for an OpenAPI document.

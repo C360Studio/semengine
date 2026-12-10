@@ -9,8 +9,9 @@
 // service that reports how full the NATS account's storage is. HeartbeatService
 // is the service that logs a liveness line at a fixed interval,
 // MetricsForwarder is the service that publishes the process's metrics on NATS,
-// and LogForwarder is the service that checks the log-forwarding settings and
-// says it forwards nothing yet.
+// LogForwarder is the service that checks the log-forwarding settings and
+// says it forwards nothing yet, and MaxDeliveryObserverService is the service
+// that counts and logs each message a JetStream consumer gives up on.
 // The package also holds the helpers a composition root (the process's main function, which
 // builds and wires everything) calls itself:
 // MaybeStartPProf, WireGraphRuntime and the OpenAPI registry, plus the
@@ -535,9 +536,9 @@
 //
 // ResolveServiceConfigs turns the services section of a configuration into
 // the map a service manager starts from: each entry's config canonicalized,
-// and component-manager, service-manager and metrics added, enabled, when the
-// configuration leaves them out. It does not read inside a service's config;
-// the service that decodes it does. PendingServiceChange,
+// and component-manager, service-manager, metrics and max-delivery-observer
+// added, enabled, when the configuration leaves them out. It does not read
+// inside a service's config; the service that decodes it does. PendingServiceChange,
 // CompositionSealedError, DuplicateServiceError and
 // MandatoryServiceDisabledError are what the service manager reports about
 // that map. SchemaFromType and TypeNameFromReflect build the JSON schema of a

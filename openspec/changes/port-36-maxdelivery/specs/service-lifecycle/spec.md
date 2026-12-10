@@ -10,8 +10,8 @@ configuration that sets it `"enabled": false` SHALL compose no observer.
 
 #### Scenario: The defaults compose it
 
-- **WHEN** `RegisterAll` has filled a registry and `ConfigureFromServices` composes a configuration with no `services`
-  section
+- **WHEN** `RegisterAll` has filled a registry and `ConfigureFromServices` composes a configuration whose `services`
+  section does not name `max-delivery-observer`
 - **THEN** the registry offers a constructor under `max-delivery-observer` and the composition holds one observer
 - **AND** the test that verifies this is `TestMaxDeliveryObserverIsRegisteredAndOnByDefault`
 
@@ -49,8 +49,8 @@ stop, with the observer's stop behaviour.
 
 #### Scenario: The lifecycle suite
 
-- **WHEN** the service is run through the `lifecycle-suite` checks, its failing factory building it on a server with
-  no `MAX_DELIVERY_EVENTS` stream
+- **WHEN** the service is run through the `lifecycle-suite` checks, its failing factory building it on a closed client,
+  whose `Start` is refused at once
 - **THEN** every check passes, including that a failed `Start` holds nothing and that ending `Start`'s context stops
   nothing
 - **AND** the test that verifies this is `TestMaxDeliveryObserverPassesTheLifecycleSuite`
@@ -63,8 +63,9 @@ has returned, and `StopAll` SHALL leave the durable consumer on the server.
 
 #### Scenario: A consumer-shaped boot
 
-- **WHEN** `EnsureStreams`, `RegisterAll`, `ConfigureFromServices` with no `services` section and `StartAll` have run,
-  and a consumer with `MaxDeliver: 3` refuses each of its three deliveries of a message
+- **WHEN** `EnsureStreams`, `RegisterAll`, `ConfigureFromServices` on a configuration that does not name the observer
+  (the test turns `metrics` off and gives the service manager port 0, since tests bind no fixed port) and `StartAll`
+  have run, and a consumer with `MaxDeliver: 3` refuses each of its three deliveries of a message
 - **THEN** `semengine_nats_max_delivery_exhaustions_total` for that stream and consumer reads 1, and after `StopAll`
   the durable `semengine-max-delivery-observer` still exists
 - **AND** the test that verifies this is `TestDefaultCompositionCountsAParkedMessage`

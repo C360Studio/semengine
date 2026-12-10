@@ -71,11 +71,11 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
 
 ## 4. Ledger and docs
 
-- [ ] 4.1 Ledger row `internal/maxdelivery` (`adapt`, `known_risks` naming `class:port-refactor` and #36, `contract`
+- [x] 4.1 Ledger row `internal/maxdelivery` (`adapt`, `known_risks` naming `class:port-refactor` and #36, `contract`
       citing the matrix row, `proving_tests` naming 2.3's `TestParkedMessageIsRecordedAndCounted`); the
       `storage/objectstore` row's "#36 owns making it visible" (`docs/admission-ledger.yaml:3961-3963`) says the
       observer counts it. Check: `task verify` (`task ledger:check`).
-- [ ] 4.2 `docs/contract.md:129-133` (the counter and log line exist; on by default), `docs/repository-map.md:13` and
+- [x] 4.2 `docs/contract.md:129-133` (the counter and log line exist; on by default), `docs/repository-map.md:13` and
       its `service/` and `internal/` rows, `service/README.md` and `service/doc.go` (RegisterAll's list, the defaults),
       the object-store delta. Check: outside `openspec/changes/`,
       `git grep -n 'no metric for parked\|Not yet present: .internal/maxdelivery\|not reported (#36)'` is empty;

@@ -4,7 +4,9 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6-astra, high) at `sha256:19dd2e5b5e5a`:
+  <https://github.com/C360Studio/semengine/pull/948#issuecomment-7601545795>
 
 ## 1. The fix
 
@@ -27,6 +29,7 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-947-reset-purge` in one documents-only commit, syncing the `nats-fixture`
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `40003e16` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/948#issuecomment-7602859031>
+- [x] 2.2 Archive: `openspec archive fix-947-reset-purge` in one documents-only commit, syncing the `nats-fixture`
   delta. Check: `task spec:check`.

@@ -17,10 +17,12 @@ Approving accepts the recommended option of each decision unless you name anothe
   writes its integration tests. Recommended: a comment on #940 names the site, so closing #195 drops nothing, and
   the existing rule that an integration test reaches its package's shared server only through the reset covers it
   in that review. Other option: keep #195 open until #940 merges.
-- **No new guard.** `natsclient.NewTestClient` does not exist here, so nothing can call it. Three tests build a
-  client by hand on purpose (a never-connected client, a late-connecting one, and the smoke stack's own boot), each
-  saying why. Recommended: add none. Other option: a contract test refusing `natsclient.NewClient` with a live URL
-  in an integration test outside an open function, with those three as exceptions.
+- **No new guard.** `natsclient.NewTestClient` does not exist here, so nothing can call it, and #195 is an
+  adoption tracker for named packages, not a rule over every test client. Some tests connect directly on purpose;
+  the cases the inventory documents are examples, not an exhaustive list. Recommended: add none, leaving new
+  integration tests to the existing rule that they reach their package's shared server through the reset. Other
+  option: a contract test refusing `natsclient.NewClient` with a live URL in an integration test outside an open
+  function, with listed exceptions.
 
 ## Why
 

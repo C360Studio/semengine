@@ -10,9 +10,12 @@ SemStreams `8b99efe9` and SemEngine `origin/main` at `4b4b499d` on 2026-12-10.
   issue body.
 - Tree: `git grep -n 'natsfixture\.Open(' origin/main -- '<package>/*_test.go'` for each package; the first site
   is cited below.
-- Tree, the other way round: every `natsclient.NewClient(` and `nats.Connect(` in a test file under `origin/main`
-  (outside `internal/harness`) is either inside the open function a package passes to `natsfixture.Open`, builds a
-  client that never connects (a config or unit test), or is one of the three deliberate cases in the last section.
+- Scope: the table confirms `natsfixture.Open` adoption by the packages and the helper #195 tracks. It is not a
+  claim that every test client in the repository opens through `Open`. Other tests connect directly, outside this
+  tracker: `natsclient/storagereport`'s integration tests (`storage_inventory_integration_test.go:56`, `:83`,
+  `:209`; `storage_report_consumer_integration_test.go:48`), and unit tests against an embedded or protocol test
+  server (`natsclient/kv_bucket_exists_test.go:19`, `:43`, `:55`; `graph/follower/serve_test.go:128`).
+  `natsclient`'s own tests build clients because the client is what they test.
 
 ## Listed packages and where each opens its client
 
@@ -46,7 +49,9 @@ reaches them without this tracker: an integration test reaches its package's sha
 reset (`AGENTS.md` § 3, `nats-fixture` spec), and a test client built by hand would have to register its own close
 and connect, which `natsfixture.Open` exists to do.
 
-## Clients the tree builds by hand, on purpose
+## Hand-built clients in the listed packages and the smoke test
+
+These are documented cases, not an exhaustive repository-wide exception list.
 
 - `service/base_integration_test.go:46`: a client built for the shared server's URL and never connected, so the
   service's health check sees a disconnected client.

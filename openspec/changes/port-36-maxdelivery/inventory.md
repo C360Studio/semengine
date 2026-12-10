@@ -30,7 +30,9 @@ P2: the integration tests (Docker, nats 2.12.4; embedded nats-server for the run
 `TestStartFailsLoudlyWhenCaptureStreamIsMissing` took 6.38 s (natsclient's 5 s visibility wait), and the cold-node test
 logged `cold node meta layer current at observer start: true` (the window it guards was closed). P3: lines the test
 rules refuse or question, §3 below. The lifecycle suite was not run on the pin: `Start` returns a stop function, not an
-owner with `Observe`; the port replaces it with `internal/lifecycleguard`.
+owner with `Observe`; the port replaces it with `internal/lifecycleguard`. P4, the reviewer's run on this tree: a
+user denied the consumer-create subject fails the observer's start after 5 s with a deadline error, and the refusal
+shows only as the client's logged permissions violation.
 
 ## 3. Shape sweep (pin `observer.go`, and the tests)
 
@@ -48,7 +50,10 @@ owner with `Observe`; the port replaces it with `internal/lifecycleguard`.
 | S10 | stale doc comment | `observer.go:4-6` — `It is internal because this is framework boot plumbing, not a component` | rewritten |
 | T1 | subject absent | `boot_order_test.go:27` — `productionPath := filepath.Join("..", "boot", "run.go")` | not carried (D6) |
 | T2 | wall-clock negative | `observer_integration_test.go:170`, `runtime_integration_test.go:99`, `:226` — `case <-time.After(...)` | required: `docs/testing.md`, #392 |
-| T3 | own deadline | `observer_integration_test.go:65`, `:286`, `:320`; `runtime_integration_test.go:47`, `:171`, `:256` — `context.WithTimeout(...)`; `:88` — `require.Eventually(` | required: #500 (work that must finish); `:113`, `:129`, `:147` bound work that must fail, kept |
+| T3 | own deadline | `observer_integration_test.go:65`, `:286`, `:320`; `runtime_integration_test.go:47`, `:171`, `:256` — `context.WithTimeout(...)`; `:88` — `require.Eventually(` | required: #500 (work that must finish); waits become `probe.Await` under `t.Context()` |
+| T3a | deadline over work that must succeed and the one call that must fail | `runtime_integration_test.go:113`, `:129`, `:147` — `ctx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)`: at `:113` only `EnsureStreams` must fail, but connect runs under it too; at `:129` the admin connect and `EnsureStreams` must succeed; at `:147` the admin connect, `EnsureStreams` and `UpdateStream` must succeed | required: #500; the bound narrows to the one call that must fail |
+| T8 | own deadline on cluster convergence | `runtime_integration_test.go:370` — `deadline := time.NewTimer(10 * time.Second)`, ending at `:395` in `t.Fatalf("three-node JetStream cluster did not converge ...` | required: #500; `probe.Await` under `t.Context()` |
+| T9 | ticker poll under the test's own deadline | `observer_integration_test.go:371` — `deadline := time.NewTicker(20 * time.Millisecond)`, polling `capture.Info` to `:383`, bounded by `:65`'s `context.WithTimeout` | required: #500; `probe.Await` under `t.Context()` |
 | T4 | bind-close-bind ports | `runtime_integration_test.go:401-418` — `reserveLoopbackPorts` | required: `scripts/lint-test-ports.sh` known race |
 | T5 | tests of libraries | `observer_integration_test.go:239` (object store seal), `:319` (nats.go error mapping) | not carried (#707) |
 | T6 | duplicate of config's tests | `observer_integration_test.go:198`, `:213` | not carried; `config/stream_bounds_integration_test.go:81`, `config/stream_drift_integration_test.go` |
@@ -77,7 +82,8 @@ so the server writes no max-deliver notice. Docs that state the gap: `docs/contr
 `MAX_DELIVERY_EVENTS`, `parked`:
 
 - #36: this change.
-- #195 (natsfixture adoption): lists `internal/maxdelivery` 1 site. Done here (task 2.3); comment, not closed.
+- #195 (natsfixture adoption): lists `internal/maxdelivery` 1 site. Done here (task 2.3); comment, not closed. Draft
+  #943 closes #195 and hands this site to this PR (§7).
 - #859 (graph-ingest parks after three quick retries): its body relies on "the parked record and its metric". Stays
   (graph-ingest's retry policy, beta.3); comment.
 - #918, #9: name it in scoreboard and milestone text only.
@@ -105,17 +111,23 @@ By title: 058, 075, 094, 098, 113 (this repository's). Governing:
 `gh pr list --state open` at this base: #939 (`composition/cli`, #919; draft, 0 files so far; ahead in the milestone
 order; will edit `docs/admission-ledger.yaml` and `docs/repository-map.md:13`); #941 (#68; documents only, its own
 `openspec/changes/metric-once-tracker/`; its body says this package registers no metric behind a `sync.Once`); #926
-(dependabot, a workflow file). No capability delta overlaps.
+(dependabot, a workflow file); #943 (#195; draft, documents only, its own `openspec/changes/natsfixture-open-tracker/`;
+its body hands this package's `natsfixture.Open` site to this PR, so this PR merges first, as the milestone's order
+puts #36 before #195). No file or capability delta overlaps.
 
 ## 8. Consumers (adopter seam inventory)
 
-| Consumer | Ensures streams | Composes services |
-| --- | --- | --- |
-| semsource | `cmd/semsource/run.go:267` | `RegisterAll` `:414`, `ConfigureFromServices` `:433` |
-| semconnect | `cmd/cs-graph-backend/main.go:224` | `:238`, `:248` |
-| semteams | `cmd/semteams/main.go:645` | `:716`, `:888` |
-| semboids | `cmd/semboids/main.go:145` | `:416`, `:461` |
-| semmachina | `internal/boot/streams.go:93` | none; `service.NewComponentManager` by hand (`internal/boot/components.go:199`) |
+Read at each checkout's `HEAD`, recorded from `.git/HEAD` and its ref file (no git command run in a sister checkout):
+
+| Consumer | Commit | Ensures streams | Composes services |
+| --- | --- | --- | --- |
+| semsource | `32050d2b12237ff672a149593bfe2c9b3c84814e` | `cmd/semsource/run.go:267` | `RegisterAll` `:414`, `ConfigureFromServices` `:433` |
+| semconnect | `dff1265708910ef411ab6f85b16fd9e94663e997` | `cmd/cs-graph-backend/main.go:224` | `:238`, `:248` |
+| semteams | `48b6c9f88093ebb1f53164d017faa35742e7354a` | `cmd/semteams/main.go:645` | `:716`, `:888` |
+| semboids | `1fbc86a94df97c0ec301e6d8cb57ff7620c20d06` | `cmd/semboids/main.go:145` | `:416`, `:461` |
+
+semmachina is not inventoried for this question: `docs/inventory-scope.md` scopes it to its migration brief's
+surfaces. A consumer that builds its own service registry gets the boot refusal design D1 describes.
 
 None composes the observer (03B finding 12). Today, what a consumer must know to see a parked message: that
 `MAX_DELIVERY_EVENTS` exists and how to read it. Doing nothing: parked messages sit in a stream nobody reads; no count,
@@ -145,3 +157,24 @@ sweep.
 | Recovery | stream retention 7 days / 64 MiB, discard old; the durable's acknowledgement floor survives restarts |
 
 Intent check: no boundary moves; the package was admitted at tier 0 by Q18 (03B D13) and stays.
+
+## 11. Every pin test and where it goes
+
+| Pin test (file) | Here |
+| --- | --- |
+| `TestDecodeAdvisory` (`observer_test.go`) | carried; plus `FuzzDecodeAdvisory` |
+| `TestStartRejectsNilAndCanceledContextBeforeAcquisition` | the service's lifecycle suite (`TestMaxDeliveryObserverPassesTheLifecycleSuite`) |
+| `TestHandleMessageDisposition` | carried without its two NAK cases (D5) |
+| `TestObserverConsumerDeclaration` | `TestObserverDeliveryIsUnlimitedAndStopKeepsTheDurable` (on the server, not the struct) |
+| `TestPrometheusOccurrenceLabelsStayBounded` | `TestOccurrenceLabelsStayBounded` |
+| `TestBinaryBootOrder`, `TestBootOrderDataflowRejectsMutations`, `TestRemainingBootDataflowRejectsMutations` (`boot_order_test.go`) | not carried: their subject, `internal/boot`, is not here |
+| `TestStartFailsLoudlyWhenCaptureStreamIsMissing` (`observer_integration_test.go`) | `TestStartRefusedWhenCaptureStreamIsMissing` |
+| `TestCaptureBeforeObserverRestart` | `TestNoticeRetainedUntilObserverStarts`, `TestObserverDeliveryIsUnlimitedAndStopKeepsTheDurable` |
+| `TestObserverEmissionFailureRedelivers` | not carried: the branch it tests goes (D5) |
+| `TestTwoObserversShareOneLogicalDelivery` | `TestTwoObserversShareOneDurable` |
+| `TestDuplicateLocalObserverRejectsWithoutStoppingIncumbent` | `TestSecondObserverOnOneConnectionRefused` |
+| `TestCaptureStreamIsBoundedDiscardOldOnFreshServer`, `TestCentralProvisionerReconcilesCaptureStream` | not carried (owner question, design D6): `config/stream_bounds_integration_test.go:81` and `config/stream_drift_integration_test.go` prove both for every framework stream |
+| `TestHeldObjectStoreHandleFailsAfterBackingStreamSeal`, `TestRetryWhileStreamNotFoundToleratesARawAPIError` | not carried: nats-server and nats.go behaviour (#707) |
+| `TestRestrictiveAuthorizationRuntimeContract` (`runtime_integration_test.go`) | carried on an embedded server (T3a) |
+| `TestThreeNodeClusterReplicasOneRetainsAndHandlesOccurrenceOnce` | carried on embedded servers, ruling (b) (T4, T8) |
+| `TestThreeNodeClusterObserverStartsBeforeColdNodeAppliesAssignment` | not carried: its comment says it passes with the wait removed; natsclient's `TestConsumerSetupWaitsForStreamThatBecomesVisible` holds the proof |

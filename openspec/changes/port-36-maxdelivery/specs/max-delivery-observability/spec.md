@@ -34,8 +34,8 @@ not reach the server MAY be counted again.
 
 #### Scenario: A message exhausts its deliveries
 
-- **WHEN** the observer runs on a server where `EnsureStreams` has run, and a consumer with `MaxDeliver: 1` refuses its
-  one delivery of a message
+- **WHEN** the observer runs on a server where `EnsureStreams` has run, and a consumer with `MaxDeliver: 3`, the
+  default a SemEngine JetStream input gets, refuses each delivery of a message
 - **THEN** `MAX_DELIVERY_EVENTS` holds the notice for that stream, consumer and sequence, and the counter with that
   stream and consumer reads 1
 - **AND** the test that verifies this is `TestParkedMessageIsRecordedAndCounted`
@@ -154,11 +154,13 @@ return that context's error, and a later stop SHALL finish the job.
 
 A NATS user allowed to publish to the stream info, create and update subjects, the observer's consumer info, create and
 next-message subjects, and its acknowledgement subjects, and to subscribe to its reply inbox, SHALL be able to provision
-the streams and run the observer; a user without the consumer-create subject SHALL be refused at the observer's start.
+the streams and run the observer. For a user without the consumer-create subject, the observer's start SHALL fail; the
+server's refusal reaches the client only as a logged permissions violation naming the subject.
 
 #### Scenario: Sufficient and missing permissions
 
 - **WHEN** the streams are ensured and the observer started by a user holding exactly the listed permissions, and
   again by one without the consumer-create subject
-- **THEN** the first counts a parked message and its acknowledgement floor reaches it; the second's start fails
+- **THEN** the first counts a parked message and its acknowledgement floor reaches it; the second's start fails, after
+  the client's request timeout, and the client logs a permissions violation naming the consumer-create subject
 - **AND** the test that verifies this is `TestRestrictiveAuthorizationRuntimeContract`

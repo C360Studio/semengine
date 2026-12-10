@@ -28,17 +28,22 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
       durable. Add `internal/maxdelivery/observer.go` to `policyEntryPointAllowlist`
       (`internal/harness/contract/consumerpolicy_test.go:41-45`) and its comment. Integration tests (shared server
       through `natsfixture.Open`; `config.NewStreamsManager(...).EnsureStreams` first):
-      `TestParkedMessageIsRecordedAndCounted` (the matrix row's proving test: a consumer with `MaxDeliver: 1` that
-      NAKs one message; the stream holds its notice and the counter for that stream and consumer reads 1),
+      `TestParkedMessageIsRecordedAndCounted` (the matrix row's proving test: a consumer with `MaxDeliver: 3`, the
+      default of `component/port_jetstream.go:129`, NAKs each delivery of one message; the stream holds its notice and
+      the counter for that stream and consumer reads 1),
       `TestNoticeRetainedUntilObserverStarts`, `TestObserverDeliveryIsUnlimitedAndStopKeepsTheDurable`,
       `TestTwoObserversShareOneDurable`, `TestSecondObserverOnOneConnectionRefused` (the first keeps counting),
       `TestStartRefusedWhenCaptureStreamIsMissing` (matches `natsclient.ErrStreamNotVisible`; nothing held),
       `TestStopJoinsHandlers` (after a nil Stop no handler runs and a new observer starts on the same connection).
-      No wall-clock wait and no deadline of the test's own (D6). Premises: `natsclient/stream.go:477-624`,
+      Each wait is `probe.Await` under `t.Context()` (`internal/harness/probe/await.go:21`) on server state or the
+      observer's log record; no wall-clock wait and no deadline of the test's own (D6). Premises:
+      `natsclient/stream.go:477-624`,
       `natsclient/owned_delivery.go:216-232`. Check: `task verify`.
 - [ ] 2.4 Embedded-server tests (D6; `// Own server:` with the reason on the line above each start):
-      `TestRestrictiveAuthorizationRuntimeContract` (pin `runtime_integration_test.go:34-167`, subjects renamed) and
-      `TestThreeNodeClusterReplicasOneRetainsAndHandlesOccurrenceOnce` (pin `:169-231`). The cluster's ports are picked
+      `TestRestrictiveAuthorizationRuntimeContract` (pin `runtime_integration_test.go:34-167`, subjects renamed; a
+      context bound only on the one call that must fail; the missing consumer-create case fails Start and the client
+      logs the denied subject, D2) and `TestThreeNodeClusterReplicasOneRetainsAndHandlesOccurrenceOnce` (pin `:169-231`;
+      convergence awaited with `probe.Await`, not the pin's 10 s timer at `:370`). The cluster's ports are picked
       without binding, closing and binding again, or the cluster starts again once with fresh ports on "address already
       in use"; `notes/2.4.md` records which, and if neither holds, stops for the owner (ruling (b) option 3). Keep or
       update the `streamAssignmentBudget` reference in `natsclient/stream.go:294`. Check: `task verify`.
@@ -56,7 +61,9 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
       `ConfigureFromServices` call in `service/*_test.go` with no NATS client or stream: disable it beside `metrics`).
       Premises: `service/register.go:19-37`, `service/service_configs.go:86-90`, `service/heartbeat.go:66-200`. Check:
       `task verify`.
-- [ ] 3.2 Integration: `TestMaxDeliveryObserverPassesTheLifecycleSuite` (failing factory: no stream) and
+- [ ] 3.2 Integration: `TestMaxDeliveryObserverPassesTheLifecycleSuite` (the failing factory builds the service on a
+      closed client, whose Start is refused at once, `natsclient/stream.go:494-495`, while the other checks use the
+      shared server with the stream) and
       `TestDefaultCompositionCountsAParkedMessage` (`EnsureStreams`, `RegisterAll`, `ConfigureFromServices` with no
       services section, `StartAll`, one parked message counted on the injected registry; `StopAll` leaves the
       durable). Check: `task verify`.
@@ -77,7 +84,8 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
 
 ## 5. Issues, review, archive
 
-- [ ] 5.1 Comments on #195 and #859 as design § Issues says; URLs recorded here.
+- [ ] 5.1 Comments on #195 (this package's site is on `natsfixture.Open`; #943 relies on it) and #859, as design
+  § Issues says; URLs recorded here.
 - [ ] 5.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
 - [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
   Check: `task spec:check`.

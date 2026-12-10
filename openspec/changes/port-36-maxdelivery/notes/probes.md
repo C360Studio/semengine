@@ -50,6 +50,22 @@ the port's integration tests are that measurement.
 `runtime_integration_test.go:88`; `context.WithTimeout` at `observer_integration_test.go:65`, `:286`, `:320`,
 `runtime_integration_test.go:47`, `:113`, `:129`, `:147`, `:171`, `:256`. No `time.Sleep`, no skip.
 
+## P4. A refused permission on this tree (the reviewer's run, not the architect's)
+
+Run by the independent reviewer of the design on this repository at `fd9ed2b4` (nats-server v2.15.3 embedded,
+nats.go v1.56.0): a user denied `$JS.API.CONSUMER.CREATE.>` starts the internal consumer with a context that has no
+deadline.
+
+```text
+elapsed=5.000715542s err=Client.ConsumeInternalStreamWithConfig: consumer policy operation failed failed: context deadline exceeded
+ERROR NATS error ... Permissions Violation for Publish to "$JS.API.CONSUMER.CREATE.MAX_DELIVERY_EVENTS.semengine-max-delivery-observer..."
+```
+
+nats.go reports a denied publish only as an asynchronous error (`nats.go:4620-4621`), and the API request ends at
+jetstream's default 5 s timeout (`jetstream/jetstream.go:461`, `:1277-1281`). The same shape appears in this tree at
+`config/manager_lifecycle_integration_test.go:426-427`. The probe's source is the reviewer's; the PR comment that
+records it is the reference to cite when the port's test lands.
+
 ## Not run
 
 The lifecycle suite (`internal/harness/lifecycletest`): the pin's `Start` returns a stop function and has no

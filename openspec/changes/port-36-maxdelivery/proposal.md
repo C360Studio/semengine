@@ -27,13 +27,14 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **Every composition runs the observer unless told not to** (recommended): a built-in service, on by default like
   `metrics`. semsource, and semconnect, semteams and semboids once on SemEngine, call `service.RegisterAll` and get
-  it with no edit; semmachina, which builds its component manager by hand, constructs it.
+  it with no edit; a consumer with its own service registry gets a boot error naming the missing constructor.
   The 2026-10-01 matrix row says "a tier-0 component"; a component each consumer registers and configures, or a
   service that is off until configured, leaves a consumer that does nothing with no count, as today. Cost: a
   composition with no NATS client or no `MAX_DELIVERY_EVENTS` stream must say `"enabled": false`; about ten of this
   repository's service tests change (D1).
-- **A process whose observer cannot start does not boot** (recommended), as at the pin: the error names the missing
-  stream or the refused permission. ADR-058's rule R1 (a best-effort service degrades to disabled) is read as covering
+- **A process whose observer cannot start does not boot** (recommended), as at the pin. A missing stream fails with
+  an error naming it; a refused NATS permission fails after the client's 5 s request timeout, with the client's error
+  log naming the denied subject. ADR-058's rule R1 (a best-effort service degrades to disabled) is read as covering
   the ownership and lifecycle services it names, not this one (D2).
 - **Names say `semengine`, not `semstreams`** (recommended): metrics `semengine_nats_max_delivery_*` and the shared
   durable consumer `semengine-max-delivery-observer`; nothing is migrated (your rule of 2026-10-11) (D3).
@@ -41,9 +42,11 @@ Approving accepts the recommended option of each decision unless you name anothe
   pin refused to start (D4).
 - **The pin's retry when counting fails is dropped** (recommended): counting cannot fail in production, so the branch
   and the interface that exists only to fake that failure in tests go. Optional cleanup under Bounded port scope (D5).
-- **Two pin tests are not carried** (recommended): the boot-order test, whose subject `internal/boot` is not here, and
-  the second three-node cluster test, which its own comment says passes with or without the fix it guards. The first
-  cluster test is carried on an embedded `nats-server`, as ruling (b) of 2026-10-01 says (D6).
+- **Nine pin test functions are not carried** (recommended): the three boot-order tests (`internal/boot` is not
+  here); the cold-node cluster test (its comment says it passes with or without the fix it guards); the retry test
+  (D5); two tests of NATS library behaviour (your rule on #707); and, a new decision, two stream tests (bounds, drift
+  repair) that config's own tests prove for every framework stream. The first cluster test is carried on an embedded
+  `nats-server`, as ruling (b) of 2026-10-01 says (D6).
 - **One pull request** (recommended) (D7).
 
 ## Impact
@@ -51,4 +54,5 @@ Approving accepts the recommended option of each decision unless you name anothe
 Pin: 2,011 Go lines, 309 production. Here about 220 production lines in `internal/maxdelivery`, 110 in
 `service/max_delivery_observer.go`, 1,100 test lines; one admission-ledger row; the `max-delivery-observability` spec;
 `service`'s default services gain one. Consumers: a NATS user with restricted permissions needs the observer's subjects
-(listed in the package `README.md`). No `go.mod` change. Merges after #939; #941 does not overlap.
+(listed in the package `README.md`). No `go.mod` change. Merges after #939 and before #943; #941 does not
+overlap.

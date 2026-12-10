@@ -31,11 +31,12 @@ One PR. Gates per code task: `task verify` on a clean tree. Each new test is see
 
 ## 4. Land
 
-- [ ] 4.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
+- [x] 4.1 `task verify` passes on a clean tree at the PR head; the PR body records `implemented-by:` and, after an
   approving record, `reviewed-by:`; it closes #919.
   Local `task verify` at `58a2093f`: every step passed but `ateam:doctor` (hook latency 104,319 us over the
   100,000 us ceiling, #803, host shared with three other lanes' verify runs at load 11-18); `task ateam:doctor` alone
   failed the same way 20 times (111,542-506,028 us). Evidence on #803 (comment 7600019663); CI's `Checks` runs the
-  same gate.
-- [ ] 4.2 Sync `specs/composition-validation/spec.md` into `openspec/specs/composition-validation/spec.md`, checked
+  same gate. Approving record by codex (gpt-6-astra, high) at `ed9db315`, whose own `task verify` at that commit
+  exited 0, `ateam:doctor` included.
+- [x] 4.2 Sync `specs/composition-validation/spec.md` into `openspec/specs/composition-validation/spec.md`, checked
   against the code, and archive the change as the last content commit. Check: `task spec:check`.

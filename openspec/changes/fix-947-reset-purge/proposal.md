@@ -13,19 +13,23 @@ the server") and adds a scenario, no Requirement. Closes #947.
 `TestStartedReportsASuccessfulStart` write. In that order the last test to write `acme/dep` was
 `TestRefusedStartDisarmsEveryExportedWriter`, nine tests earlier; three resets ran between them, each confirming zero
 streams and zero stored bytes. The failing test's own `Start` logged `Created new KV bucket`
-(`natsclient/client.go:1604`, reached only when no stream of that name exists), so the stream was new and no other
-connection was open: the record came from disk, not from a writer.
+(`natsclient/client.go:1604`, reached only when no stream of that name exists), so the stream was new. No other
+connection was open at that reset; the fixture's clients do not reconnect and are closed at each test's end.
 
-The server's file store deletes a stream by renaming its directory to a dot-prefixed name and removing that in the
-background (`nats-server` `filestore.go`, `fileStore.Delete`). When the rename fails, for example because the
-dot-prefixed directory of an earlier deletion of the same name is still being removed, `stream.go` ignores the error
-("Ignore errors."). The messages stay in the stream's directory, the account's byte count drops to zero, and the next
-stream created under that name recovers them. A probe against the pinned image (`nats:2.15.0-alpine`) showed it: with a
-non-empty `.KV_probe` directory in place, deleting `KV_probe` reported success and zero stored bytes, and the recreated
-bucket held the old key at revision 1; without that directory, or with a purge before the delete, the key was gone.
-The config tests delete and recreate `KV_semengine_config_acme_dep` many times a second, which gives the background
-removal little time under CI load. Locally neither the failing order (`-shuffle=1796936408318091905 ./config`) nor
-300 back-to-back runs of the pair reproduced it.
+The mechanism, as demonstrated. The server's file store deletes a stream by renaming its directory to a dot-prefixed
+name and removing that in the background (`nats-server` `filestore.go`, `fileStore.Delete`). When the rename fails, for
+example because the dot-prefixed directory of an earlier deletion of the same name is still being removed, `stream.go`
+ignores the error ("Ignore errors."). The messages stay in the stream's directory, the account's byte count drops to
+zero, and the next stream created under that name recovers them. A probe against the pinned image
+(`nats:2.15.0-alpine`) showed it: with a non-empty `.KV_probe` directory planted, deleting `KV_probe` reported success
+and zero stored bytes, and the recreated bucket held the old key at revision 1; without that directory, or with a purge
+before the delete, the key was gone.
+
+The diagnosis, as inferred. CI shows a foreign identity in a bucket whose creation succeeded after Reset. The probe
+demonstrates that a failed stream-directory rename can produce this symptom despite zero streams and bytes, and that
+purging first prevents recovery of the old message. This supports disk recovery through a failed delete as the working
+diagnosis. The rename failure was not observed in CI, and the original failure did not reproduce locally: neither the
+failing order (`-shuffle=1796936408318091905 ./config`) nor 300 back-to-back runs of the pair failed.
 
 ## What changes
 
@@ -53,7 +57,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 `internal/harness/natsfixture/shared.go` (the purge and its comment), `shared_integration_test.go` (one subtest and two
 helpers), the two docs and the `nats-fixture` delta. Test-only harness; no production code, exported symbol or
-`go.mod` change. A stream recreated after a delete that left files starts at the old stream's next sequence instead of
-1, because the purge keeps the sequence. A test asserting a first revision of 1 (for example
-`processor/rule/evaluate_integration_test.go:253`) could then fail, on the number and not on another test's data; this
-change does not cover that case.
+`go.mod` change.
+
+Purging prevents old messages from being recovered but preserves the old sequence in surviving files. This change does
+not guarantee that the first subsequent publish or KV write receives revision 1 after a delete that leaves files. The
+evidence here does not show an existing assertion on a first revision of 1 that this affects.

@@ -1,6 +1,7 @@
 # Proposal: port-36-maxdelivery
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:71a2c79fbe17
 
 Track: `design` (adds the `max-delivery-observability` capability; changes `service-lifecycle` and `object-store`).
 Closes #36. Milestone `v0.1.0-alpha.17` (#919 -> #36 -> #68 -> ...).

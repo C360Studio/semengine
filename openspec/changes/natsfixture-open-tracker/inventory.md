@@ -16,6 +16,9 @@ SemStreams `8b99efe9` and SemEngine `origin/main` at `4b4b499d` on 2026-12-10.
   `:209`; `storage_report_consumer_integration_test.go:48`), and unit tests against an embedded or protocol test
   server (`natsclient/kv_bucket_exists_test.go:19`, `:43`, `:55`; `graph/follower/serve_test.go:128`).
   `natsclient`'s own tests build clients because the client is what they test.
+- Outside the tracker does not mean correct: the `creator` client in
+  `natsclient/storagereport/storage_inventory_integration_test.go:44-79` registers no close before its fatal setup
+  assertions and closes under an unbounded context. That defect is #946, filed separately and not fixed here.
 
 ## Listed packages and where each opens its client
 

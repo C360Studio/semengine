@@ -4,9 +4,9 @@ Counts and logs each message a JetStream consumer gives up on.
 
 A JetStream consumer has a delivery limit: how many times the server delivers a message before it stops trying. A
 SemEngine JetStream input gets 3 unless its configuration says otherwise. When a message reaches that limit without
-being acknowledged, the server stops delivering it, and the message is *parked*: it stays in its stream, but no
-consumer will see it again. The server also publishes a max-deliver notice saying which stream, consumer and message
-it gave up on. `config.StreamsManager.EnsureStreams` creates the `MAX_DELIVERY_EVENTS` stream to keep those notices
+being acknowledged, the server stops delivering it to that consumer, and the message is *parked*: it stays in its
+stream, but that consumer will not be given it again. The server also publishes a max-deliver notice saying which
+stream, consumer and message it gave up on. `config.StreamsManager.EnsureStreams` creates the `MAX_DELIVERY_EVENTS` stream to keep those notices
 for up to 7 days, and the observer in this package reads them.
 
 ## What it records

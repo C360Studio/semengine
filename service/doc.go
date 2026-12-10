@@ -484,7 +484,7 @@
 // any Stop, are refused with errs.ErrAlreadyStarted, and the context given to
 // Start bounds Start only. RegisterAll registers Metrics, the component manager,
 // the message logger, storage observability, the heartbeat, the metrics
-// forwarder and the log forwarder.
+// forwarder, the log forwarder and the max-delivery observer.
 //
 // # The profiling server
 //

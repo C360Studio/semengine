@@ -5,7 +5,7 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
 
 ## 2. The observer (`internal/maxdelivery`)

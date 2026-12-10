@@ -878,7 +878,8 @@ dependencies is accepted: the log records are then the only signal. `Stop` keeps
 `Manager` claims the server before any service starts, serves it until `StopAll`, and `Metrics` reports healthy while
 the server runs. A `Metrics` runs once: a second `Start`, and a `Start` after any `Stop`, are refused with
 `errs.ErrAlreadyStarted`, and the context given to `Start` bounds `Start` only. `RegisterAll` registers `metrics`,
-`component-manager`, `message-logger`, `storage-observability`, `heartbeat`, `metrics-forwarder` and `log-forwarder`.
+`component-manager`, `message-logger`, `storage-observability`, `heartbeat`, `metrics-forwarder`, `log-forwarder`
+and `max-delivery-observer`.
 
 ## The profiling server
 

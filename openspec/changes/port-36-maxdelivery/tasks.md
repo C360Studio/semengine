@@ -85,8 +85,8 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
 
 - [x] 5.1 Comments on #195 (this package's site is on `natsfixture.Open`; #943 relies on it) and #859, as design
   § Issues says; URLs recorded here.
-  #195: https://github.com/C360Studio/semengine/issues/195#issuecomment-7602369368;
-  #859: https://github.com/C360Studio/semengine/issues/859#issuecomment-7602369741.
+  #195: <https://github.com/C360Studio/semengine/issues/195#issuecomment-7602369368>;
+  #859: <https://github.com/C360Studio/semengine/issues/859#issuecomment-7602369741>.
 - [ ] 5.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
 - [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
   The synced `service-lifecycle` scenarios say what the tests do (`notes/3.2.md`): the lifecycle suite's failing

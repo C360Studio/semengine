@@ -35,10 +35,11 @@ var directConsumerCreations = map[string]bool{
 
 // policyEntryPointAllowlist names the production files that may reach a policy entry point:
 // graph-ingest's JetStream input ports, its one port consumer and its one GetConsumerConfig reader,
-// and the objectstore Component's and the rule processor's JetStream inputs, bound the same way. A
-// new caller is a deliberate edit here, reviewed as such; how often a listed file calls is not
-// checked.
+// the objectstore Component's and the rule processor's JetStream inputs, bound the same way, and
+// the max-delivery observer's one durable on MAX_DELIVERY_EVENTS. A new caller is a deliberate edit
+// here, reviewed as such; how often a listed file calls is not checked.
 var policyEntryPointAllowlist = map[string]bool{
+	"internal/maxdelivery/observer.go":  true,
 	"processor/graph-ingest/consume.go": true,
 	"processor/rule/input.go":           true,
 	"storage/objectstore/component.go":  true,

@@ -10,18 +10,18 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
 
 ## 2. The observer (`internal/maxdelivery`)
 
-- [ ] 2.1 Decode (pin `observer.go:26-106`, names per D3). Tests first: `TestDecodeAdvisory` (pin table, carried) and
+- [x] 2.1 Decode (pin `observer.go:26-106`, names per D3). Tests first: `TestDecodeAdvisory` (pin table, carried) and
       `FuzzDecodeAdvisory` (never panics; an accepted notice has type `io.nats.jetstream.advisory.v1.max_deliver`, a
       non-empty ID, stream and consumer, a non-zero time, sequence and delivery count, and a subject equal to the
       prefix, stream and consumer; a refused one has one of the four reasons). Check: `task verify`.
-- [ ] 2.2 Handling and metrics (D3, D4, D5): count and log a valid notice, then acknowledge; count, log and acknowledge
+- [x] 2.2 Handling and metrics (D3, D4, D5): count and log a valid notice, then acknowledge; count, log and acknowledge
       a malformed one; count a failed acknowledgement by operation (`ack_valid`, `ack_poison`); no `telemetry`
       interface, no NAK. Collectors through `metric.RegisterOrGet` under `max-delivery-observer`; a nil registry
       registers nothing. Tests first: `TestHandleMessageDisposition` (each case on a real registry and a recorded
       message: valid acked once after the counter reads 1; malformed acked once, decode counter by reason; each ack
       failure counted), `TestOccurrenceLabelsStayBounded`, `TestNilRegistryStillLogs`. Premises:
       `metric/registry.go:29`, `processor/graph-index-spatial/metrics.go:27-50`. Check: `task verify`.
-- [ ] 2.3 Start and stop (D2, D8): bind `semengine-max-delivery-observer` on `MAX_DELIVERY_EVENTS` through
+- [x] 2.3 Start and stop (D2, D8): bind `semengine-max-delivery-observer` on `MAX_DELIVERY_EVENTS` through
       `ConsumeInternalStreamWithConfig` (filter `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.>`, deliver all, explicit
       ack, no delivery limit, no stream creation); stop by draining and joining with `WaitConsumerHandlers`, keeping the
       durable. Add `internal/maxdelivery/observer.go` to `policyEntryPointAllowlist`

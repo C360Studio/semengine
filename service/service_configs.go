@@ -67,7 +67,7 @@ func ResolveServiceConfigs(configs types.ServiceConfigs) (types.ServiceConfigs, 
 }
 
 func resolveServiceConfigs(configs types.ServiceConfigs, applyDefaults bool) (types.ServiceConfigs, error) {
-	resolved := make(types.ServiceConfigs, len(configs)+3)
+	resolved := make(types.ServiceConfigs, len(configs)+4)
 	for name, serviceConfig := range configs {
 		canonical, err := canonicalServiceJSON(serviceConfig.Config)
 		if err != nil {
@@ -88,6 +88,9 @@ func resolveServiceConfigs(configs types.ServiceConfigs, applyDefaults bool) (ty
 	// Metrics remains the existing default-on optional service. Explicit false
 	// is preserved, so it is still an optional activation choice.
 	materializeServiceConfig(resolved, "metrics", json.RawMessage(`{"path":"/metrics","port":9090}`))
+	// The max-delivery observer is on by default, so a message a consumer gives up on is counted
+	// in every composition that does not turn it off; explicit false is preserved.
+	materializeServiceConfig(resolved, maxDeliveryObserverServiceName, json.RawMessage(`{}`))
 	return resolved, nil
 }
 

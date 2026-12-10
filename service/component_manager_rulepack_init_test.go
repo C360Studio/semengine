@@ -242,9 +242,11 @@ func TestComponentManagerRefusesADuplicateRulePackID(t *testing.T) {
 	services := NewServiceRegistry()
 	require.NoError(t, services.Register(componentManagerName, NewComponentManager))
 	manager := NewServiceManager(services)
-	// metrics is disabled: its default port is fixed.
+	// metrics is disabled: its default port is fixed. The max-delivery observer is disabled: this
+	// registry offers no constructor for it.
 	err = manager.ConfigureFromServices(types.ServiceConfigs{
-		"metrics": {Enabled: false, Config: json.RawMessage(`{}`)},
+		"metrics":               {Enabled: false, Config: json.RawMessage(`{}`)},
+		"max-delivery-observer": {Enabled: false},
 	}, deps)
 	require.Error(t, err, "two enabled rule packs with one pack_id must refuse boot")
 	require.ErrorContains(t, err, `"shared"`)

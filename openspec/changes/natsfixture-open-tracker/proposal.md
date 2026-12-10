@@ -1,6 +1,7 @@
 # Proposal: natsfixture-open-tracker
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:007b9d67fc30
 
 Track: `quick`. No spec Requirement is added or changed and no code changes: the change records the check #195 asks
 for against the tree at `4b4b499d` and closes the tracker. Closes #195.

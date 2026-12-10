@@ -5,7 +5,6 @@ Gates per task: `task docs:check` and `task spec:check`; `task verify` on a clea
 ## 1. Approve
 
 - [ ] 1.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. Change
 

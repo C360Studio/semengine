@@ -1,6 +1,7 @@
 # Proposal: graphview-tracker
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:74d9435ca3c5
 
 Track: `quick`. No spec Requirement is added or changed and no Go code changes: the change records the check #477
 asks for against the tree at `4b4b499d`, brings ADR-081's note on this repository up to date, and closes the tracker.

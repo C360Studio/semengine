@@ -1,6 +1,7 @@
 # Proposal: retry-read-tracker
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:615b7fc5df7d
 
 Track: `quick`. No spec Requirement is added or changed and no Go code changes: the change records the check #141
 asks for against the tree at `4b4b499d`, brings ADR-110's status up to date, and closes the tracker. Closes #141.

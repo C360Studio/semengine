@@ -280,9 +280,15 @@ follows; no open `class:flake` issue it leaves open.
 
 #### Scenario: Documents-only pull request
 
-- **WHEN** every changed file ends in `.md`, or in `.yml`, `.yaml` or `.json` under `openspec/`, and none is under
-  `.claude/agents/`, `.agents/contracts/`, `.agents/skills/review-pr/` or `.claude/skills/review-pr/`
+- **WHEN** every changed file ends in `.md`, or in `.yml`, `.yaml` or `.json` under `openspec/`, and none is an agent
+  instruction file (`AGENTS.md` or `CLAUDE.md` at any depth, `.agents/protocol.md`, `.agents/rules-index.md`, or a
+  file under `.claude/agents/`, `.agents/contracts/`, `.agents/skills/` or `.claude/skills/`)
 - **THEN** the review check passes without reading the attestation lines
+
+#### Scenario: Agent instruction file alone
+
+- **WHEN** a non-draft pull request changes only `AGENTS.md`, or only a skill under `.agents/skills/`
+- **THEN** the gate treats it as a code pull request and requires both attestation lines and an approving record
 
 ### Requirement: The merge-check workflow
 

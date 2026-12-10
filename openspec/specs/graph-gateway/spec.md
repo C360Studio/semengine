@@ -88,9 +88,9 @@ SHALL be accepted in any letter case. `predicates` SHALL accept `[String]`, refu
 ### Requirement: Refusals keep their class and code
 
 A classified refusal SHALL answer HTTP 200 with the root field `null` and `errors[0].extensions` carrying `class` and
-`code` (ADR-060); a responder failure naming neither SHALL carry class `fatal`, no `code`, and none of the responder's
-text. A request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request past
-`query_timeout_ms` SHALL answer HTTP 504. A method other than POST SHALL answer HTTP 405.
+`code` (ADR-060), and none of the responder's text when its code is `internal` or it has class `fatal` and no code.
+A request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request
+past `query_timeout_ms` SHALL answer HTTP 504. A method other than POST SHALL answer HTTP 405.
 
 #### Scenario: An entity that does not exist
 
@@ -115,6 +115,14 @@ text. A request with no responder SHALL answer HTTP 500 with a transient error n
 - **THEN** the answer is HTTP 200, `data.pathSearch` is `null`, `errors[0].extensions` is `{class: fatal}` with no
   `code`, the message names `graph.query.pathSearch`, and no part of the answer holds the internal detail
   (`TestUnclassifiedFailureDisclosesNoDetail`)
+
+#### Scenario: graph-query's own failure
+
+- **WHEN** graph-query refuses `pathSearch` with the transient class, the code `internal`, and a message holding an
+  internal detail
+- **THEN** the answer is HTTP 200, `data.pathSearch` is `null`, `errors[0].extensions` is
+  `{class: transient, code: internal}`, the message names `graph.query.pathSearch`, and no part of the answer holds
+  the internal detail (`TestInternalRefusalDisclosesNoDetail`)
 
 ### Requirement: Requests are served only while running
 
@@ -156,3 +164,4 @@ otherwise. No root field's selected fields change.
 - **WHEN** a client asks `pathSearch` and graph-query's reply carries `damaged_entities` 1
 - **THEN** the answer carries `extensions.damagedEntities` 1 and `data.pathSearch` holds exactly the selected fields
   (`TestAnswerCarriesDamagedCount`)
+

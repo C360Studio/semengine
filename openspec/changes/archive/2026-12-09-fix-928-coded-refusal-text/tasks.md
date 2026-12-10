@@ -21,6 +21,7 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-928-coded-refusal-text` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `f7d0f28b` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/929#issuecomment-7570231777>
+- [x] 2.2 Archive: `openspec archive fix-928-coded-refusal-text` in one documents-only commit. Check:
   `task spec:check`.

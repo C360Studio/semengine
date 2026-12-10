@@ -71,21 +71,23 @@ Each finding read on the pin copy, with its disposition.
 
 ### D3. Keep the pin's behaviour path for path
 
-- **Option A (recommended): as at the pin (P2)**, every row: usage errors, a missing or malformed file, a nil
-  registry and a failed write exit 2 with a message on stderr and nothing on stdout; `validate` prints the
-  `composition.Result` and exits 1 on an error finding, 0 otherwise; `graph` prints JSON or Mermaid and exits 0
-  whatever the findings; `catalog` ignores extra words. The configuration loads as boot loads it (the `SEMENGINE_`
-  environment overrides and `config`'s refusals, `openspec/specs/config-loading/spec.md`), so the offline judgment
-  matches boot's.
-- **Option B: tighten** (`graph` exits 1 on error findings; `catalog x` exits 2). A script piping `graph` into a
-  renderer would then lose the diagram it most needs, and nothing asks for the change.
+- **Option A (recommended): as at the pin (P2)**, every row. Usage, load and nil-registry failures return 2 with a
+  stderr diagnostic and no stdout. Output failures return 2 with a stderr diagnostic; stdout may contain a partial
+  result. `validate` prints the `composition.Result` and exits 1 on an error finding, 0 otherwise; `graph` prints
+  JSON or Mermaid and exits 0 whatever the findings; `catalog` ignores extra words. The configuration loads as boot
+  loads it (the `SEMENGINE_` environment overrides and `config`'s refusals,
+  `openspec/specs/config-loading/spec.md`), so the offline judgment matches boot's.
+- **Option B: tighten** (`graph` exits 1 on error findings; `catalog x` exits 2). Returning 1 would not itself
+  suppress a diagram already written, but a caller that discards output on a nonzero exit would lose it. Option A is
+  kept because it is the specified behaviour and no requirement asks to change it.
 
 ## Tests
 
 - Ported, against D2's factories: `TestCLIValidateExitsNonZeroOnErrorFindings`,
   `TestCLICatalogPrintsEveryRegisteredFactory`, `TestCLIGraphMermaidRendersEveryEdge`.
-- New: `TestCLIExitCodes`, one row per P2 path (including a writer that fails) asserting exit code, empty stdout on
-  exit 2, and the stderr prefix; `TestIsVerb` over P2's words.
+- New: `TestCLIExitCodes`, one row per P2 path, asserting the exit code and the stderr diagnostic. Tests require
+  empty stdout for failures before output and check the exit code and diagnostic for output failures, including a
+  writer that accepts a prefix before returning an error. `TestIsVerb` over P2's words.
 - Examples suffice; no generated check: the input is a verb and at most two words, and each path is a row.
 - One `task mutate:check` on `validate`'s error-count comparison, reported as detected or survived.
 

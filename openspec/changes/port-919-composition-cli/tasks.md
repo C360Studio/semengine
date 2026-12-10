@@ -16,8 +16,9 @@ One PR. Gates per code task: `task verify` on a clean tree. Each new test is see
   `git grep -n Dispatch composition/cli` is empty.
 - [ ] 2.2 D2: replace `frameworkRegistry` with test factories; the three ported tests pass against them, each seen to
   fail when its assertion's input is changed.
-- [ ] 2.3 F7: `TestCLIExitCodes` (every P2 row, with a writer that fails) and `TestIsVerb`; one `task mutate:check`
-  of `validate`'s `len(result.Errors) > 0`, recorded as detected or survived in `notes/2.3.md`.
+- [ ] 2.3 F7: `TestCLIExitCodes` (every P2 row, with a writer that accepts a prefix then fails) and `TestIsVerb`;
+  one `task mutate:check` of `validate`'s `len(result.Errors) > 0`, recorded as detected or survived in
+  `notes/2.3.md`.
 - [ ] 2.4 No comment in the package tells port history. Check:
   `git grep -n -i 'semstreams\|pin\b\|#[0-9]' composition/cli` is empty.
 

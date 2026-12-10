@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v061
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-10) sha256:3ebb52a103d3
 
 Track: `design`. Two capabilities change: `harness-boundaries` (the pin) and `merge-gate` (which files need an
 independent review). No Requirement is added. Closes #935. Bucket `harness`.

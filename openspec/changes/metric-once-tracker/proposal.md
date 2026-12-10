@@ -1,6 +1,7 @@
 # Proposal: metric-once-tracker
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:51460a3a9906
 
 Track: `quick`. No spec Requirement is added or changed and no code changes: the change records the check #68 asks
 for against the tree at `4b4b499d` and closes the tracker. Closes #68.

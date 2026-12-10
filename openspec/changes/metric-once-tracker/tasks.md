@@ -12,7 +12,7 @@ Gates per task: `task docs:check` and `task spec:check`; `task verify` on a clea
   greps it names. Check: `task docs:check`.
 - [x] 2.2 Comment on #485 that the pin's `graph/clustering/metrics.go` registers through `metric.RegisterOrGet` and
   keeps the collectors it returns when tier 2 brings it back, as #68 asked. Check: the comment's link in the pull
-  request: https://github.com/C360Studio/semengine/issues/485#issuecomment-7598001960.
+  request: [#485 comment 7598001960](https://github.com/C360Studio/semengine/issues/485#issuecomment-7598001960).
 
 ## 3. Land
 

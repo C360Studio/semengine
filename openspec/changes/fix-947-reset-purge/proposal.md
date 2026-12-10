@@ -1,6 +1,7 @@
 # Proposal: fix-947-reset-purge
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:19dd2e5b5e5a
 
 Track: `quick`. It changes the text of one existing Requirement in one capability (`nats-fixture`, "Reset empties
 the server") and adds a scenario, no Requirement. Closes #947.

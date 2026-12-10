@@ -44,11 +44,11 @@ var (
 	}
 	readOnlyClaudeTools = []string{"Read", "Bash", "Grep", "Glob", "Skill"}
 	writeClaudeTools    = []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob", "Skill"}
-	// ateamCanonicalSkills are the eight skills ateam init writes and doctor checks in full. Every
+	// ateamCanonicalSkills are the nine skills ateam init writes and doctor checks in full. Every
 	// other directory under .agents/skills/ is an adopter skill, which doctor reports only when an
 	// adapter's link dangles: a missing adapter, one pointing at another skill, or one that does not
 	// say to read the skill fully passes it, so this test checks them.
-	ateamCanonicalSkills = []string{"coordinate", "design", "handoff", "pickup", "ponytail", "preflight", "prepare", "review-pr"}
+	ateamCanonicalSkills = []string{"cleanup", "coordinate", "design", "handoff", "pickup", "ponytail", "preflight", "prepare", "review-pr"}
 )
 
 // adopterSkills lists the skill directories under .agents/skills/ that are not ateam's.

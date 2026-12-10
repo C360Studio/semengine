@@ -51,7 +51,7 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
 
 ## 3. The service (`service`)
 
-- [ ] 3.1 `NewMaxDeliveryObserverService` (D1, D4): config `{}` decoded strictly (unknown key, key in another letter
+- [x] 3.1 `NewMaxDeliveryObserverService` (D1, D4): config `{}` decoded strictly (unknown key, key in another letter
       case refused); nil dependencies and nil NATS client refused at construction, naming them; `BaseService` and
       `internal/lifecycleguard`; `RegisterAll` registers `max-delivery-observer`; `ResolveServiceConfigs` adds it
       enabled with `{}` when absent. Tests first: `TestMaxDeliveryObserverIsRegisteredAndOnByDefault`,
@@ -60,13 +60,13 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
       `ConfigureFromServices` call in `service/*_test.go` with no NATS client or stream: disable it beside `metrics`).
       Premises: `service/register.go:19-37`, `service/service_configs.go:86-90`, `service/heartbeat.go:66-200`. Check:
       `task verify`.
-- [ ] 3.2 Integration: `TestMaxDeliveryObserverPassesTheLifecycleSuite` (the failing factory builds the service on a
+- [x] 3.2 Integration: `TestMaxDeliveryObserverPassesTheLifecycleSuite` (the failing factory builds the service on a
       closed client, whose Start is refused at once, `natsclient/stream.go:494-495`, while the other checks use the
       shared server with the stream) and
       `TestDefaultCompositionCountsAParkedMessage` (`EnsureStreams`, `RegisterAll`, `ConfigureFromServices` with no
       services section, `StartAll`, one parked message counted on the injected registry; `StopAll` leaves the
       durable). Check: `task verify`.
-- [ ] 3.3 The smoke stack (`internal/smoke/stack_integration_test.go:281-324`) boots with the observer on by default
+- [x] 3.3 The smoke stack (`internal/smoke/stack_integration_test.go:281-324`) boots with the observer on by default
       and the test asserts the durable `semengine-max-delivery-observer` exists after `StartAll`. Check: `task verify`.
 
 ## 4. Ledger and docs

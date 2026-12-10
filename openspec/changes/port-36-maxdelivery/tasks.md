@@ -46,7 +46,7 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
       without binding, closing and binding again, or the cluster starts again once with fresh ports on "address already
       in use"; `notes/2.4.md` records which, and if neither holds, stops for the owner (ruling (b) option 3). Keep or
       update the `streamAssignmentBudget` reference in `natsclient/stream.go:294`. Check: `task verify`.
-- [ ] 2.5 Package `doc.go` and `README.md`: what is counted and logged, at least once, one durable per account, the
+- [x] 2.5 Package `doc.go` and `README.md`: what is counted and logged, at least once, one durable per account, the
       NATS subjects a restricted user needs, `"enabled": false`. Check: `task docs:check`.
 
 ## 3. The service (`service`)

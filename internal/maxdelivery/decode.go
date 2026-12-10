@@ -1,5 +1,3 @@
-// Package maxdelivery counts and logs each message a JetStream consumer stops delivering at its
-// delivery limit, from the server's notices kept in MAX_DELIVERY_EVENTS.
 package maxdelivery
 
 import (

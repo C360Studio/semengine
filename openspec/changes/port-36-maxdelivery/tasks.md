@@ -38,7 +38,7 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
       observer's log record; no wall-clock wait and no deadline of the test's own (D6). Premises:
       `natsclient/stream.go:477-624`,
       `natsclient/owned_delivery.go:216-232`. Check: `task verify`.
-- [ ] 2.4 Embedded-server tests (D6; `// Own server:` with the reason on the line above each start):
+- [x] 2.4 Embedded-server tests (D6; `// Own server:` with the reason on the line above each start):
       `TestRestrictiveAuthorizationRuntimeContract` (pin `runtime_integration_test.go:34-167`, subjects renamed; a
       context bound only on the one call that must fail; the missing consumer-create case fails Start and the client
       logs the denied subject, D2) and `TestThreeNodeClusterReplicasOneRetainsAndHandlesOccurrenceOnce` (pin `:169-231`;

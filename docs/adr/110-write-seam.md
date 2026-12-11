@@ -27,6 +27,14 @@ read, or a `Create` when none was read. A record changed in the meantime is not 
 invalid (`errs.ErrRevisionMismatch`), never transient, so a redelivery does not run the actions again. This is the
 reason that Consequences asks a hand-rolled compare-and-set to give.
 
+**Amendment, 2026-12-10 (retry-read-tracker, PR #942, #141).** No site in Decision 7's list remains to adopt
+`UpdateWithRetryRead`, and #141 closes. graph-ingest and `graph/embedding` adopted it at their ports. The spatial and
+temporal indexes were ported holding their index in memory, rebuilt from `ENTITY_STATES` at each start, so they write
+no bucket and have no read-modify-write left. `graph/clustering/summary_store.go:179` is tier 2 and not in the tree;
+Decision 7 still binds it when that file is ported (#485). graph-index's record write is, like `RULE_STATE`'s save
+above, a caller-fenced write: one write at the revision read, and a conflict starts that entity's repair again from
+the stored record instead of retrying in place.
+
 Lines in this repository are cited on `main` at `9d1dd87` or on PR #93's branch at `3d66c91`
 (`claude/setup-04a-02-ingest-kernel`, change 2, not yet merged), which establishes the seam; design D15, D21 and D23
 and `entity_writes.go` were read at that head and are re-checked if they change before this record merges.

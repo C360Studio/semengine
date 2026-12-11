@@ -1,6 +1,7 @@
 # Proposal: fix-951-nats-image
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:7a6b63957cc6
 
 Track: `quick`. It changes one scenario's example tag in one capability (`harness-boundaries`, "One image pin") and
 adds no Requirement. Closes #951. The owner chose this fix (option A) on 2026-12-11, recorded on #951.

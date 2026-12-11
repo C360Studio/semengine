@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
 // nats-fixture › "Shared server per package", scenario "A process that never resets starts
@@ -244,6 +246,78 @@ func TestSharedServerAndReset(t *testing.T) {
 		}
 	})
 
+	// Scenario: A deleted stream's files are still being removed
+	t.Run("deleted stream files still being removed", func(t *testing.T) {
+		ctx := t.Context()
+		rec1 := &recordingTB{TB: t, ctx: ctx}
+		url1 := s.Reset(rec1)
+		if len(rec1.fatals) != 0 {
+			t.Fatalf("first Reset fatals: %q", rec1.fatals)
+		}
+		nc1, err := nats.Connect(url1, nats.MaxReconnects(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec1.Cleanup(func() { nc1.Close() })
+		js1, err := jetstream.New(nc1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CreateStream(ctx, js1, jetstream.FileStorage, "LEFTOVER", "leftover.>"); err != nil {
+			t.Fatal(err)
+		}
+		ack, err := js1.Publish(ctx, "leftover.1", []byte("from-first"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec1.runCleanups()
+		if len(rec1.errors) != 0 {
+			t.Fatalf("first test cleanups: %q", rec1.errors)
+		}
+
+		// The server deletes a stream by renaming its directory to a dot-prefixed name and removing
+		// that in the background. While an earlier deletion of the same name is still being
+		// removed, the rename fails, the server ignores the failure, and the messages stay where a
+		// stream created under that name next will find them. A non-empty dot-prefixed directory
+		// puts the server in that state at once.
+		leftover := `/tmp/nats/jetstream/$G/streams/.LEFTOVER`
+		containerShell(t, ctx, &s, "mkdir -p '"+leftover+"/blocker' && touch '"+leftover+"/blocker/file'")
+		t.Cleanup(func() {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), stopBound)
+			defer cancel()
+			containerShell(t, cleanupCtx, &s, "rm -rf '"+leftover+"'")
+		})
+
+		rec2 := &recordingTB{TB: t, ctx: ctx}
+		url2 := s.Reset(rec2)
+		if len(rec2.fatals) != 0 {
+			t.Fatalf("second Reset fatals: %q", rec2.fatals)
+		}
+		nc2, err := nats.Connect(url2, nats.MaxReconnects(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec2.Cleanup(func() { nc2.Close() })
+		js2, err := jetstream.New(nc2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream, err := CreateStream(ctx, js2, jetstream.FileStorage, "LEFTOVER", "leftover.>")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg, err := stream.GetMsg(ctx, ack.Sequence); !errors.Is(err, jetstream.ErrMsgNotFound) {
+			t.Fatalf("GetMsg(%d) on recreated LEFTOVER = %q (%v), want ErrMsgNotFound", ack.Sequence, msgData(msg), err)
+		}
+		if err := js2.DeleteStream(ctx, "LEFTOVER"); err != nil {
+			t.Fatal(err)
+		}
+		rec2.runCleanups()
+		if len(rec2.errors) != 0 {
+			t.Fatalf("second test cleanups: %q", rec2.errors)
+		}
+	})
+
 	// Scenario: A leaked connection fails its own test
 	t.Run("leaked connection fails its own test", func(t *testing.T) {
 		rec := &recordingTB{TB: t, ctx: t.Context()}
@@ -329,4 +403,32 @@ func TestSharedServerAndReset(t *testing.T) {
 	if url := s.Reset(recStopped); url != "" || len(recStopped.fatals) != 1 || !strings.Contains(recStopped.fatals[0], "stopped shared server") {
 		t.Fatalf("Reset after Stop = %q, fatals %q; want empty URL and a fatal naming stopped shared server", url, recStopped.fatals)
 	}
+}
+
+// containerShell runs a shell command inside the shared server's container, failing the test when
+// it cannot run or exits non-zero.
+func containerShell(t *testing.T, ctx context.Context, s *Shared, cmd string) {
+	t.Helper()
+	s.f.mu.Lock()
+	ctr := s.f.container
+	s.f.mu.Unlock()
+	if ctr == nil {
+		t.Fatalf("no shared container to run %q in", cmd)
+	}
+	code, out, err := ctr.Exec(ctx, []string{"sh", "-c", cmd}, tcexec.Multiplexed())
+	if err != nil {
+		t.Fatalf("exec %q: %v", cmd, err)
+	}
+	if code != 0 {
+		output, _ := io.ReadAll(out)
+		t.Fatalf("exec %q exited %d: %s", cmd, code, output)
+	}
+}
+
+// msgData is a message's body, or nil for no message.
+func msgData(msg *jetstream.RawStreamMsg) []byte {
+	if msg == nil {
+		return nil
+	}
+	return msg.Data
 }

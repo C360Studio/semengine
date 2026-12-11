@@ -246,10 +246,11 @@ triples and that reference, which opens to the body.
 
 ### Requirement: The Component refuses other messages loudly
 
-A message that does not decode, is not `ContentStorable`, or that `StoreContent` refuses SHALL store nothing, SHALL be
-logged at error level and counted in `Health().ErrorCount`, and SHALL be terminated on a JetStream input. A core-NATS
-input SHALL be at-most-once: such a message is dropped. A JetStream input SHALL be at-least-once. A redelivery after a
-failed reference publish leaves one extra, unreferenced object; a delivery past `MaxDeliver` is not reported (#36).
+A message that does not decode, is not `ContentStorable`, or that `StoreContent` refuses SHALL store nothing, be
+logged at error level, be counted in `Health().ErrorCount` and be terminated on a JetStream input. A core-NATS input
+SHALL be at-most-once (such a message is dropped), a JetStream input at-least-once; a redelivery after a failed
+reference publish leaves one unreferenced object, and the `max-delivery-observer` service, where composed, counts a
+delivery past `MaxDeliver`.
 
 #### Scenario: Each refusal on each lane
 

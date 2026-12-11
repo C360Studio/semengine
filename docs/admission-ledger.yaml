@@ -3960,8 +3960,8 @@
     keeps nothing, so a refused message is gone after the log line; a JetStream redelivery after a failed reference
     publish stores the body again under a new key (StoreContent's key carries a per-call nonce), leaving one
     unreferenced object; a delivery NAKed MaxDeliver times is not delivered again and the Component reports
-    nothing about it (#36 owns making it visible; that the server stops at MaxDeliver is the pin's statement, not
-    measured here); a lost JetStream input is detected by a tick every readiness.DefaultHeartbeat (5 s) and cleared
+    nothing about it (internal/maxdelivery's observer, which service.RegisterAll registers and ResolveServiceConfigs
+    turns on, counts and logs it; that the server stops at MaxDeliver is the pin's statement, not measured here); a lost JetStream input is detected by a tick every readiness.DefaultHeartbeat (5 s) and cleared
     only by a restart; whether a deleted consumer ends the consume loop is observed once and not promised
     (notes/2.2.md item 9); clearing a lookup-based unhealthy state after a later lookup succeeds is stated, not
     tested
@@ -6274,4 +6274,65 @@
     TestCLIGraphMermaidRendersEveryEdge, TestCLIExitCodes with a writer that takes a prefix then fails, TestIsVerb);
     the change's notes record the mutation checks
   owner: port-919-composition-cli developer
+  disposition: adapt
+
+# Change port-36-maxdelivery (issue #36): internal/maxdelivery and the max-delivery-observer service.
+- source_path: internal/maxdelivery
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    visibility of parked input, the retained-contract matrix row "Parked input" (SETUP 03B design D13, Q18) owed to
+    every consumer: semsource (cmd/semsource/run.go), and semconnect, semteams and semboids once on SemEngine, provision
+    MAX_DELIVERY_EVENTS with config.StreamsManager.EnsureStreams and compose services with service.RegisterAll and
+    ConfigureFromServices, so the built-in max-delivery-observer service runs for them with no edit; a consumer with
+    its own service registry registers the constructor (its boot is refused, naming it, until it does)
+  destination: >-
+    internal/maxdelivery (started by service/max_delivery_observer.go, the max-delivery-observer service RegisterAll
+    registers and ResolveServiceConfigs enables by default)
+  contract: >-
+    matrix row "Parked input · message parked after MaxDeliver (default 3) is visible" (SETUP 03B D4a, D13); the
+    max-delivery-observability spec: one durable consumer, semengine-max-delivery-observer, on MAX_DELIVERY_EVENTS,
+    filtered on $JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.>, delivering all, explicit ack, no delivery limit, never
+    creating the stream or deleting the consumer; a valid notice adds one to
+    semengine_nats_max_delivery_exhaustions_total{domain,stream,consumer} and is logged at error level (ID, time,
+    domain, stream, consumer, stream sequence, deliveries) before it is acknowledged, at least once; a malformed one
+    adds one to semengine_nats_max_delivery_advisory_decode_errors_total{reason: malformed, wrong_type, missing_field,
+    subject_mismatch}, is logged and acknowledged; a failed acknowledgement adds one to
+    semengine_nats_max_delivery_advisory_settlement_errors_total{operation: ack_valid, ack_poison}; a nil metrics
+    registry registers nothing and the log records stay; Start fails when the stream stays absent past natsclient's
+    visibility wait (ErrStreamNotVisible), the consumer is refused or the client is not connected, holding nothing; a
+    second observer on one connection is refused; a nil Stop means no handler runs and the connection's claim is
+    released. The service: config {} decoded strictly, nil dependencies or NATS client refused, Start bounds Start,
+    Stop the only stop (internal/lifecycleguard). Changed from the pin: started by a service instead of internal/boot;
+    semstreams names become semengine; the telemetry interface and NAK-on-telemetry-failure branch are gone; the run
+    context no longer derives from Start's; Stop joins with WaitConsumerHandlers instead of Closed(); a nil registry
+    no longer refuses (design D1-D5)
+  dependencies_and_side_effects: >-
+    metric, natsclient, pkg/errs (in-set); nats.go jetstream, prometheus/client_golang; creates or binds one durable
+    consumer on MAX_DELIVERY_EVENTS, which config's EnsureStreams provisions; starts no goroutine of its own (natsclient
+    owns the consumer's); registers three counters on the injected registry. Tests: nats-server/v2 embedded in
+    runtime_integration_test.go only (SETUP 04A ruling (b))
+  known_risks: >-
+    class:port-refactor (#36, SETUP 03B D4a): re-homed from internal/boot's start to a default service. Counts are at
+    least once: a notice whose acknowledgement is lost is counted again. One durable per NATS account: each process
+    counts a share, and two products on one account count each other's notices. A durable deleted or a permission
+    revoked after Start is not detected; health stays running (as at the pin; not measured). A composition with no
+    NATS client or no MAX_DELIVERY_EVENTS stream must set max-delivery-observer enabled false. Not carried:
+    boot_order_test.go (its subject, internal/boot, is not ported),
+    TestThreeNodeClusterObserverStartsBeforeColdNodeAppliesAssignment (passes with the wait it guards removed; natsclient's
+    TestConsumerSetupWaitsForStreamThatBecomesVisible holds that proof), the stream-bounds and reconcile tests
+    (config's own), TestHeldObjectStoreHandleFailsAfterBackingStreamSeal and
+    TestRetryWhileStreamNotFoundToleratesARawAPIError (library behaviour)
+  proving_tests: >-
+    internal/maxdelivery/observer_integration_test.go (TestParkedMessageIsRecordedAndCounted, the matrix row's proving
+    test; TestNoticeRetainedUntilObserverStarts, TestObserverDeliveryIsUnlimitedAndStopKeepsTheDurable,
+    TestTwoObserversShareOneDurable, TestSecondObserverOnOneConnectionRefused,
+    TestStartRefusedWhenCaptureStreamIsMissing, TestStopJoinsHandlers); runtime_integration_test.go
+    (TestRestrictiveAuthorizationRuntimeContract, TestThreeNodeClusterReplicasOneRetainsAndHandlesOccurrenceOnce);
+    decode_test.go (TestDecodeAdvisory, FuzzDecodeAdvisory); handle_test.go (TestHandleMessageDisposition,
+    TestOccurrenceLabelsStayBounded, TestNilRegistryStillLogs); observer_test.go (TestNewRefusesMissingClientOrLogger);
+    service/max_delivery_observer_test.go (TestMaxDeliveryObserverIsRegisteredAndOnByDefault,
+    TestMaxDeliveryObserverCanBeDisabled, TestMaxDeliveryObserverRefusesAnIncompleteConstruction);
+    service/max_delivery_observer_integration_test.go (TestMaxDeliveryObserverPassesTheLifecycleSuite,
+    TestDefaultCompositionCountsAParkedMessage)
+  owner: port-36-maxdelivery developer
   disposition: adapt

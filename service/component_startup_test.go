@@ -172,7 +172,8 @@ func TestComponentStartupGatesReadiness(t *testing.T) {
 // calling RegisterAll) cannot compose the mandatory component-manager, so ConfigureFromServices
 // refuses naming the missing constructor and StartAll refuses likewise, binding nothing. With a
 // component-manager constructor registered, here one returning a stand-in component manager, the
-// default composition holds component-manager and metrics.
+// default composition holds component-manager and metrics. That registry offers no max-delivery
+// observer either, so the composition turns it off, as such a composition must.
 //
 // spec: service-lifecycle / Every composition has a component manager
 func TestConfigureRefusesACompositionWithoutAComponentManager(t *testing.T) {
@@ -207,7 +208,9 @@ func TestConfigureRefusesACompositionWithoutAComponentManager(t *testing.T) {
 			return standIn, nil
 		}))
 		manager := NewServiceManager(registry)
-		require.NoError(t, manager.ConfigureFromServices(nil, createTestServiceDependencies()))
+		require.NoError(t, manager.ConfigureFromServices(types.ServiceConfigs{
+			"max-delivery-observer": {Enabled: false},
+		}, createTestServiceDependencies()))
 		got, ok := manager.GetService("component-manager")
 		require.True(t, ok)
 		require.Same(t, standIn, got)
@@ -236,9 +239,11 @@ func TestManagerLogsThroughTheInjectedLogger(t *testing.T) {
 	injected := &recordingHandler{}
 	deps := &Dependencies{Logger: slog.New(injected), MetricsRegistry: metric.NewMetricsRegistry()}
 	manager := NewServiceManager(registry)
-	// metrics is disabled: its default port is fixed.
+	// metrics is disabled: its default port is fixed. The max-delivery observer is disabled: this
+	// registry offers no constructor for it and the test has no NATS client.
 	require.NoError(t, manager.ConfigureFromServices(types.ServiceConfigs{
-		"metrics": {Enabled: false, Config: json.RawMessage(`{}`)},
+		"metrics":               {Enabled: false, Config: json.RawMessage(`{}`)},
+		"max-delivery-observer": {Enabled: false},
 	}, deps))
 	// ConfigureFromServices defaults the main port to 8080; a kernel-picked port is set as
 	// createTestServiceManager sets it.

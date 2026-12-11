@@ -11,7 +11,11 @@
 >   references, and `openspec/changes/...` paths in the text are SemStreams' or a sister repository's, not
 >   SemEngine's. The sweep tables name SemStreams sites (`processor/agentic-dispatch`, the message logger,
 >   `processor/graph-query`, `pkg/lifecycle`, semboids' `graphstream`). Of the code they name, only `pkg/graphview`
->   is ported with this record. Adoption sites in this repository are tracked in issue #477.
+>   is ported with this record. In this repository the embedding vector cache, graph-query's community read and
+>   `output/websocket` run on a view. The rule processor's entity input needs per-revision completion and readiness,
+>   so it uses `graph/follower`. The message logger's SSE watch keeps one watch per client: ADR-115 makes it a
+>   debugging tool, so the table's "Convert" does not apply to it, and a view could not give its per-revision
+>   events. The tier-2 clustering enhancement worker is decided when tier 2 ports it (#485).
 > - Kept: every decision. One view owns one `WatchAll` and decodes each write once; deltas are coalesced at the view;
 >   `SnapshotAndSubscribe` is atomic at one sequence; a slow subscriber is at-most-once and never blocks its peers;
 >   the view is honest when degraded; point reads share the projection. The coherence contract (G1 to G6) and the

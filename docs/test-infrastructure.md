@@ -77,8 +77,10 @@ func TestWidgetStoresAFact(t *testing.T) {
 ```
 
 You may use the same stream and bucket names as production code, such as graph-ingest's `ENTITY` stream: the reset
-deletes every stream before each test, and checks the account holds no stream, consumer or stored byte, so nothing a
-previous test wrote is left.
+purges and then deletes every stream before each test, and checks the account holds no stream, consumer or stored
+byte, so nothing a previous test wrote is left. The purge matters: the server removes a deleted stream's files in the
+background, and while an earlier deletion of the same name is still being removed it can leave the messages where the
+next stream of that name finds them, which the account's byte count does not show.
 
 ## When a test gets its own server
 

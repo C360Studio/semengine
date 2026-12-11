@@ -123,7 +123,21 @@ func (s *Shared) Reset(t testing.TB) string {
 		t.Fatalf("natsfixture: reset list streams: %v", err)
 		return ""
 	}
+	// Purge before delete: the server removes a deleted stream's files in the background and
+	// ignores a failure to move them aside, which happens while an earlier deletion of the same
+	// name is still being removed. The files then stay, and the next stream created under that
+	// name serves their messages (TestSharedServerAndReset, "deleted stream files still being
+	// removed"). A purge removes the messages before the delete and reports its own failure.
 	for _, name := range streams {
+		stream, err := js.Stream(ctx, name)
+		if err != nil {
+			t.Fatalf("natsfixture: reset look up stream %s: %v", name, err)
+			return ""
+		}
+		if err := stream.Purge(ctx); err != nil {
+			t.Fatalf("natsfixture: reset purge stream %s: %v", name, err)
+			return ""
+		}
 		if err := js.DeleteStream(ctx, name); err != nil {
 			t.Fatalf("natsfixture: reset delete stream %s: %v", name, err)
 			return ""

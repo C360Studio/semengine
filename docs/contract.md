@@ -203,7 +203,9 @@ refused.
 
 The `flowgraph` response and the metric names are part of the contract. SemEngine will check in a dashboard
 definition that uses the metric names, and a test that fails if one disappears. To see how a program's components are
-wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`.
+wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`. To check a configuration before
+you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from your own `main`: call `cli.IsVerb`
+on the first argument and, when it answers true, exit with `cli.Main`.
 
 ## What is your job as a consumer
 

@@ -5,7 +5,9 @@ leftover directory.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6-astra, high) at `sha256:616eed23cef9`:
+  <https://github.com/C360Studio/semengine/pull/954#issuecomment-7623591629>
 
 ## 1. The fix
 

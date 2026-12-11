@@ -46,3 +46,26 @@ so PR #952's image move does not change it. The image the probe ran is the repos
   `fsync` in a loop in the Docker VM: `ok` (74.3 s).
 - `go test -race -tags integration -count=1 -shuffle=1796997421481533960 ./processor/graph-ingest/` three times: `ok`
   each time (48-50 s).
+
+## After the fix (task 1.1, at 8129acee)
+
+The test runs on its own server. A `go test -overlay` copy of the changed test file that lists the streams directory
+and plants a non-empty `.ENTITY` directory just before the delete (local only):
+
+```text
+== original
+ok   github.com/c360studio/semengine/processor/graph-ingest  1.764s
+== planted copy
+    applied_sequence_integration_test.go:147: streams before delete: "ENTITY\nKV_ENTITY_STATES\nKV_GRAPH_INGEST_APPLIED_SEQ\nKV_GRAPH_STATUS\n"
+    applied_sequence_integration_test.go:156:
+        Error:     Should be zero, but was 2
+        Messages:  the recreated stream must hold none of the deleted stream's messages
+--- FAIL: TestIntegration_AppliedSequence_StreamRecreated (0.39s)
+== original
+ok   github.com/c360studio/semengine/processor/graph-ingest  1.777s
+```
+
+Line 156 of the copy is line 145 of the real file (the copy adds three imports and eight lines). On the own server
+the streams directory holds no dot-prefixed entry before the delete: no earlier deletion of `ENTITY` exists there.
+`go test -race -tags integration -count=30 -run 'TestIntegration_AppliedSequence_StreamRecreated$'
+./processor/graph-ingest/`: `ok` (14.3 s).

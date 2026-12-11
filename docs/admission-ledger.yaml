@@ -3526,8 +3526,9 @@
   consumer_purpose: >-
     the one validator that judges a composition (the boot configuration's components against the factories a binary
     registers) offline and at boot (pin ADR-100); read by service's component manager (pin
-    service/component_manager.go:389,402; component_manager_http.go:280,371,576) and composition/cli (change 7), both
-    admitted and ported later; semteams reflects composition.Result and Graph in its OpenAPI generator test
+    service/component_manager.go:389,402; component_manager_http.go:280,371,576) and composition/cli, both ported
+    (composition/cli in port-919-composition-cli); semteams reflects composition.Result and Graph in its OpenAPI
+    generator test
   destination: composition
   contract: >-
     the composition-validation spec (port-composition change) and ADR-100 decisions 1-3: Validate is a pure function
@@ -3560,8 +3561,8 @@
     interface heuristic; one edge comparator for the projection and Mermaid; portViews reads interfaceType;
     displayNames drops udp, robotics, graph-processor and context-processor; comments citing deleted SemStreams
     paths state the rule instead. Kept: declareInstance's pre-checks before Declare (dropping them means classifying
-    Declare's errors by text) and the index < len(facts) guards (#280 item 2, decided with service). Its importer is
-    service's component manager (PR 3 of service); composition/cli lands later
+    Declare's errors by text) and the index < len(facts) guards (#280 item 2, decided with service). Its importers
+    are service's component manager (PR 3 of service) and composition/cli (port-919-composition-cli)
   proving_tests: >-
     composition/validate_test.go (TestValidateFindingsVocabularyIsClosed, TestValidateReportsExclusiveResourceConflict,
     TestValidateIsDeterministic and the pin's tests), clash_test.go (TestValidateExclusiveClashMatchesAdmission,
@@ -3583,9 +3584,9 @@
   contract: the decision text as at the pin
   dependencies_and_side_effects: none; a document
   known_risks: >-
-    port note added under the title: SemStreams issue numbers, documents and tasks; composition/cli not yet ported
-    (service's component manager is, PR 3 of service); decision 5's packages never in SemEngine; ADR-026, ADR-027,
-    ADR-029, ADR-061 and ADR-099 not ported (ADR-094, ADR-095 and ADR-096 are); the
+    port note added under the title: SemStreams issue numbers, documents and tasks; composition/cli ported in
+    port-919-composition-cli and service's component manager in PR 3 of service; decision 5's packages never in
+    SemEngine; ADR-026, ADR-027, ADR-029, ADR-061 and ADR-099 not ported (ADR-094, ADR-095 and ADR-096 are); the
     exclusive judgment now admission's (#338), with AssertValid dropped and the self-clash outcome changed at spec
     level
   proving_tests: n/a (task docs:check lints it)
@@ -6236,6 +6237,43 @@
     TestStopWithEndedContextEndsTheRunAndRetries, TestFailedStartWhoseCleanupFailsKeepsHandlesForLaterStop, the
     lifecycle-suite failed-cleanup branch); composition/temporal_test.go (TestTwoTemporalInstancesRefused)
   owner: port-870-graph-index-temporal developer
+  disposition: adapt
+
+# Change port-919-composition-cli (PR #939, #919): composition/cli, the command-line entry point a product binary
+# serves the composition verbs through (pin ADR-100 decision 4).
+
+- source_path: composition/cli
+  source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
+  consumer_purpose: >-
+    the catalog, validate <config> and graph <config> [--mermaid] verbs a product binary serves from its own
+    component registry before its flag parsing, so an operator checks a configuration offline against the factories
+    that binary registers; IsVerb, Main, the verb names and exit codes are called by the pin's binaries
+    (cmd/semstreams/main.go:60,69, cmd/e2e-semstreams/main.go:61,70, internal/boot/run.go:104-106) and offered to the
+    consumer binaries that build a component.Registry (cmd/semsource, semconnect cmd/cs-graph-backend, cmd/semteams,
+    cmd/semboids)
+  destination: composition/cli
+  contract: >-
+    the composition-validation spec (port-919-composition-cli change): Main serves catalog (composition.Catalog as
+    JSON), validate (the composition.Result of the file config.NewLoader().LoadFile reads, as JSON) and graph (the
+    projection as JSON, or composition.Mermaid with --mermaid after the verb); IsVerb answers true for those three
+    words only; exit 1 only from validate with an error finding; exit 2 with a stderr diagnostic and no stdout for a
+    bad verb, a missing or extra path, an unknown graph word, a file that does not load, or a nil registry; exit 2
+    with a stderr diagnostic for output that could not be written, stdout then holding any prefix the writer took;
+    otherwise 0, graph whatever the findings and catalog whatever words follow it; nothing opens a connection
+  dependencies_and_side_effects: >-
+    component, composition, config (in-set); stdlib (encoding/json, fmt, io); reads the one configuration file named,
+    writes to the given stdout and stderr; no goroutine, no package state, no connection
+  known_risks: >-
+    not carried: Dispatch (no caller at the pin); the package comment shows IsVerb then Main instead. The pin's tests
+    built a 33-factory registry from packages this repository does not admit; they run against test factories, and
+    TestCLIExitCodes and TestIsVerb are new. Retained from the pin: graph exits 0 on a composition with error
+    findings, catalog ignores words after it, and a failed write exits 2 like a usage error. The loader is config's:
+    the configuration loads with the SEMENGINE_ environment overrides and config's refusals, as boot loads it
+  proving_tests: >-
+    composition/cli/main_test.go (TestCLIValidateExitsNonZeroOnErrorFindings, TestCLICatalogPrintsEveryRegisteredFactory,
+    TestCLIGraphMermaidRendersEveryEdge, TestCLIExitCodes with a writer that takes a prefix then fails, TestIsVerb);
+    the change's notes record the mutation checks
+  owner: port-919-composition-cli developer
   disposition: adapt
 
 # Change port-36-maxdelivery (issue #36): internal/maxdelivery and the max-delivery-observer service.

@@ -87,8 +87,10 @@ to build) before the code it covers. Premises are at base `4b4b499d`; pin cites 
   § Issues says; URLs recorded here.
   #195: <https://github.com/C360Studio/semengine/issues/195#issuecomment-7602369368>;
   #859: <https://github.com/C360Studio/semengine/issues/859#issuecomment-7602369741>.
-- [ ] 5.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
+- [x] 5.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  <https://github.com/C360Studio/semengine/pull/940#issuecomment-7622439095> (codex gpt-6-astra high, APPROVE at
+  7d83cffb).
+- [x] 5.3 Sync the spec deltas to `openspec/specs/` checked against the code, and archive as the last content commit.
   The synced `service-lifecycle` scenarios say what the tests do (`notes/3.2.md`): the lifecycle suite's failing
   factory is a closed client, and the consumer-shaped boot's configuration names no observer but turns `metrics` off
   and gives the service manager port 0, since tests bind no fixed port. The change's own delta keeps its judged text.

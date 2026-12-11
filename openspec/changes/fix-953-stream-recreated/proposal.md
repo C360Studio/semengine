@@ -1,6 +1,7 @@
 # Proposal: fix-953-stream-recreated
 
 Approved-by:
+Judged-by: codex (gpt-6-astra, high) sha256:616eed23cef9
 
 Track: `quick`. One test file changes; no spec Requirement is added and no capability under `openspec/specs/` changes.
 Closes #953. Milestone `v0.1.0-alpha.17`.

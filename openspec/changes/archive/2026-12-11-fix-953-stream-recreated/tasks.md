@@ -25,5 +25,6 @@ leftover directory.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-953-stream-recreated` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `ddb223ef` by codex (gpt-6-astra, high): <https://github.com/C360Studio/semengine/pull/954#issuecomment-7625187736>
+- [x] 2.2 Archive: `openspec archive fix-953-stream-recreated` in one documents-only commit. Check: `task spec:check`.

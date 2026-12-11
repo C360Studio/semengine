@@ -970,7 +970,7 @@ func TestOwnerStopStopsLane(t *testing.T) {
 			// the connection lock it keeps until the UNSUB is written (see
 			// haltIntake). This publish goes on the same connection after it,
 			// so the server, which delivers to a pull request only while its
-			// reply subject has interest (nats-server v2.15.0 consumer.go:4642), can
+			// reply subject has interest (nats-server v2.15.3 consumer.go:4642), can
 			// no longer deliver the third message: it drops the request and
 			// keeps the message. An input still pulling would be delivered
 			// it, which fails here.

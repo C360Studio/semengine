@@ -5,6 +5,8 @@ package rule
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -42,17 +44,55 @@ func createEntityStates(t *testing.T, client *natsclient.Client) {
 }
 
 // awaitStreamConsumers waits until stream has want consumers. A follower's watch is an ordered
-// consumer on ENTITY_STATES' stream, which the server holds while the watch runs.
+// consumer on ENTITY_STATES' stream, which the server holds while the watch runs. While the count
+// is not want, each change in the count or the stream's consumers goes to stderr: when go test
+// -timeout ends a wait that never finishes, the test's own log is lost, and go test prints a
+// package's stderr only when the package fails.
 func awaitStreamConsumers(t *testing.T, client *natsclient.Client, stream string, want int) {
 	t.Helper()
-	_, err := probe.Await(t.Context(), func(context.Context) (int, error) {
+	var reported string
+	_, err := probe.Await(t.Context(), func(ctx context.Context) (int, error) {
 		info := streamInfo(t, client, stream)
 		if info == nil {
 			return -1, nil
 		}
+		if info.State.Consumers != want {
+			seen := fmt.Sprintf("stream %s has %d consumers, waiting for %d: %s",
+				stream, info.State.Consumers, want, describeConsumers(ctx, client, stream))
+			if seen != reported {
+				reported = seen
+				fmt.Fprintf(os.Stderr, "%s: %s\n", t.Name(), seen)
+			}
+		}
 		return info.State.Consumers, nil
 	}, func(n int) bool { return n == want })
 	require.NoError(t, err, "stream %s never had %d consumers", stream, want)
+}
+
+// describeConsumers names each consumer of stream with what tells who left it: when it was created,
+// where it delivers, and whether the server sees a subscriber there.
+func describeConsumers(ctx context.Context, client *natsclient.Client, stream string) string {
+	js, err := client.JetStream()
+	if err != nil {
+		return err.Error()
+	}
+	s, err := js.Stream(ctx, stream)
+	if err != nil {
+		return err.Error()
+	}
+	var out []string
+	lister := s.ListConsumers(ctx)
+	for info := range lister.Info() {
+		out = append(out, fmt.Sprintf("%s (created %s, deliver %q, push_bound %t)", info.Name,
+			info.Created.Format(time.RFC3339Nano), info.Config.DeliverSubject, info.PushBound))
+	}
+	if err := lister.Err(); err != nil {
+		out = append(out, err.Error())
+	}
+	if len(out) == 0 {
+		return "none listed"
+	}
+	return strings.Join(out, "; ")
 }
 
 // awaitBootstrap reads the envelopes written to GRAPH_STATUS under key until one reports the

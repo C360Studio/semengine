@@ -22,6 +22,12 @@ P11, P14 and P24r's case with the write timeout alone changed: at v1.55.0 a writ
 closes the socket, and nats.go reconnects (`nats.go:2389-2395`, read). The lines that rested on the earlier
 behaviour are amended (see the amendment of 2026-10-31 below).
 
+**Re-run at nats-server v2.15.3, 2026-12-11** (#951: the test image moved to v2.15.3, which `go.mod` already named;
+PR #952 comments 7621043090 and 7621057351, each with a v2.15.0 control). P10, P12, P13, P15, p15b and P24r gave the
+same results; P17 to P25 could not be re-run, their sources never having been posted. One P15 timing changed and no
+line here cites it: the client now reads "reconnecting" as the server's `Shutdown` returns, not 10 ms later, because
+v2.15.3's `Shutdown` closes client connections first (`server/server.go:2637`, read). No line of this record changes.
+
 **Amendment, 2026-10-31 (nats.go v1.55.0).** The owner accepted v1.55.0's write-timeout behaviour: "Accept it and
 update the docs to match" (PR #492 comment 6545866336). Amended in place, each citing the re-run (PR #492 comment
 6545759092): §1's held-call bullet, its write-timeout bullets and its "not promised" recovery bullet; §2's `Publish`
@@ -78,7 +84,8 @@ case ran the removed `Request`, which made the same nats.go call (`conn.RequestM
   - the reviewer's p15b: 6109378036;
   - P17 to P22, and P25: 6110634199;
   - P23 and P24: 6110634423;
-  - the re-run at nats-server v2.15.0: 6111119623.
+  - the re-run at nats-server v2.15.0: 6111119623;
+  - the re-run at nats-server v2.15.3: PR #952 comments 7621043090 and 7621057351.
 
   P7 and P8, cited in section 2, are PR #156's (comment 6098410018). The experiment that archives this change's
   `transport-client` delta and #93's in both orders is PR #177 comment 6109434169.
@@ -293,8 +300,9 @@ Each alternative that needed a timeout was measured with a short one, so no prob
   commit-unknown, so re-read before retrying a write that is not compare-and-set.
 - **Re-check after a nats.go or nats-server upgrade.** T1 to T9 run under `task verify` and pin the library facts this
   record rests on. A probe line is re-run before an upgrade merges. #118 (nats-server v2.15.0) merged on 2026-10-11
-  at 14:37Z, while this record was in review, and the re-run after it found no change (comment 6111119623). After a
-  Go toolchain upgrade, P23 is re-run (the dialer's `Cancel`).
+  at 14:37Z, while this record was in review, and the re-run after it found no change (comment 6111119623). The test
+  image moved to v2.15.3 on 2026-12-11, and the re-run there found no change to any line (PR #952 comment 7621043090).
+  After a Go toolchain upgrade, P23 is re-run (the dialer's `Cancel`).
 - **Covered elsewhere:**
   - ADR-110:192 (a watcher sees every revision) is for #103, by ADR-109's ruling (#9 comment 6111608867); it was for
     ADR-109 (#110) when this record was drafted.

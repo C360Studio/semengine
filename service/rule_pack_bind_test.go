@@ -92,9 +92,11 @@ func newRulePackBindManager(t *testing.T, components ...testComponent) *Manager 
 	services := NewServiceRegistry()
 	require.NoError(t, services.Register(componentManagerName, NewComponentManager))
 	manager := NewServiceManager(services)
-	// metrics is disabled: its default port is fixed.
+	// metrics is disabled: its default port is fixed. The max-delivery observer is disabled: this
+	// registry offers no constructor for it.
 	require.NoError(t, manager.ConfigureFromServices(types.ServiceConfigs{
-		"metrics": {Enabled: false, Config: json.RawMessage(`{}`)},
+		"metrics":               {Enabled: false, Config: json.RawMessage(`{}`)},
+		"max-delivery-observer": {Enabled: false},
 	}, testComponentDependencies(t, registry, names...)))
 	return manager
 }

@@ -129,8 +129,11 @@ protection uses the generation read before the bind".
 - After 3 failed deliveries, the broker stops retrying. Three is the engine's own default for a JetStream input
   (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The engine records each such
   **parked** message in the `MAX_DELIVERY_EVENTS` stream (kept on disk for 7 days), which stores the NATS server's
-  notice for each one, so a parked message is visible rather than silently gone. There is no metric for parked
-  messages yet: the component that would count them is not ported.
+  notice for each one, so a parked message is visible rather than silently gone. The `max-delivery-observer` service,
+  on by default in every composition that does not set `"enabled": false`, reads those notices: for each it adds one
+  to `semengine_nats_max_delivery_exhaustions_total{domain,stream,consumer}` and writes an error-level log record,
+  at least once. A composition with no NATS client or no `MAX_DELIVERY_EVENTS` stream, or whose NATS user may not use
+  the observer's subjects, must turn it off or it does not boot (`service/README.md`, "The max-delivery observer").
 
 ### Rules and entity workflows
 
@@ -203,7 +206,9 @@ refused.
 
 The `flowgraph` response and the metric names are part of the contract. SemEngine will check in a dashboard
 definition that uses the metric names, and a test that fails if one disappears. To see how a program's components are
-wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`.
+wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`. To check a configuration before
+you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from your own `main`: call `cli.IsVerb`
+on the first argument and, when it answers true, exit with `cli.Main`.
 
 ## What is your job as a consumer
 

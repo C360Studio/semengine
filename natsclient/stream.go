@@ -290,10 +290,9 @@ const (
 	// requests.
 	streamVisibilityProbeInterval = 50 * time.Millisecond
 	// streamVisibilityBudget bounds the TOTAL wait before an absent stream is
-	// reported as absent. It matches the propagation budget the clustered test
-	// fixture already uses (internal/maxdelivery: streamAssignmentBudget), so one
-	// number answers "how long may a node lag the meta layer" everywhere, and it
-	// stays small so a genuinely missing stream still fails boot promptly.
+	// reported as absent: it is how long a node may lag the cluster's stream
+	// metadata, and it stays small so a genuinely missing stream still fails boot
+	// promptly.
 	streamVisibilityBudget = 5 * time.Second
 )
 

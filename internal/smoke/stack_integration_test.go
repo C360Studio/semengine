@@ -482,6 +482,11 @@ func startStackOn(t *testing.T, o observer, url string, c composition, p ports, 
 		}
 		return string(data), err
 	}, func(platform string) bool { return platform != "" })
+	// The configuration names no max-delivery observer, so the defaults run it; its Start returned
+	// before the ready file was written, and returns only once its durable is bound.
+	if _, err := o.js.Consumer(t.Context(), "MAX_DELIVERY_EVENTS", "semengine-max-delivery-observer"); err != nil {
+		t.Fatalf("the stack's StartAll returned without the max-delivery observer's durable: %v", err)
+	}
 	return s
 }
 

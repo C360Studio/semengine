@@ -142,7 +142,7 @@ or term, with a progress heartbeat and a panic quarantined — is the primitive'
 caller, #8 Q18). It "owns no consumer lifecycle or restart state" (`main:delivery_settlement.go:309-312`) and stays so:
 nothing it holds survives a restart, so it records no attempt and no outcome. `Quarantine` stays the decision for a
 result that may have had an effect (Decision 3). A delivery parked after `MaxDeliver` is recorded and visible
-(`internal/maxdelivery/observer.go:1-6`; `docs/contract.md:85-89`), a blocker sink and not a journal.
+(`internal/maxdelivery/doc.go:1-17`; `docs/contract.md:129-137`), a blocker sink and not a journal.
 
 ### Owner questions (each with options and costs; recommendation first)
 

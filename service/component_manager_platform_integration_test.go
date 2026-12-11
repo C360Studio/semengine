@@ -81,9 +81,11 @@ func TestComponentManagerRefusesAPlatformOtherThanTheEstablishedOne(t *testing.T
 					NATSClient: client, Logger: logger, MetricsRegistry: createTestServiceDependencies().MetricsRegistry,
 					Platform: given, Manager: configManager, ComponentRegistry: components,
 				}
-				// metrics is disabled: it is not registered here, and its default port is fixed.
+				// metrics is disabled: it is not registered here, and its default port is fixed. The
+				// max-delivery observer is disabled: it is not registered here.
 				err := manager.ConfigureFromServices(types.ServiceConfigs{
-					"metrics": {Enabled: false, Config: json.RawMessage(`{}`)},
+					"metrics":               {Enabled: false, Config: json.RawMessage(`{}`)},
+					"max-delivery-observer": {Enabled: false},
 				}, deps)
 				built, composed := manager.GetService(componentManagerName)
 

@@ -112,7 +112,17 @@ func TestIntegration_AppliedSequence_Reached(t *testing.T) {
 func TestIntegration_AppliedSequence_StreamRecreated(t *testing.T) {
 	ctx := t.Context()
 	const entityID = "c360.test.wire.fence.entity.004"
-	client := newFixtureClient(t, entityStream)
+	// The server moves a deleted stream's files aside and removes them in the background. While an
+	// earlier deletion's files are still there the move fails, the files stay, and the next stream of
+	// that name serves their messages (seen with the pinned image by planting such files). The shared
+	// server's reset deletes ENTITY just before each test, so this test, which deletes ENTITY and
+	// creates it again, runs where that name was never deleted.
+	// Own server: deletes and recreates ENTITY, which needs a server with no earlier deletion of it.
+	f := natsfixture.New(t)
+	require.NoError(t, f.Start(ctx))
+	_, err := natsfixture.CreateStream(ctx, f.JetStream(), jetstream.FileStorage, entityStream.name, entityStream.subjects...)
+	require.NoError(t, err)
+	client := natsfixture.Open(t, f.URL(), openFixtureClient)
 	js, err := client.JetStream()
 	require.NoError(t, err)
 	first := startIngestOn(ctx, t, client)
@@ -132,6 +142,7 @@ func TestIntegration_AppliedSequence_StreamRecreated(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, oldStream.CachedInfo().Created, newStream.CachedInfo().Created,
 		"the recreated stream must report another creation time, or the test cannot tell the generations apart")
+	require.Zero(t, newStream.CachedInfo().State.Msgs, "the recreated stream must hold none of the deleted stream's messages")
 
 	require.False(t, reached(ctx, t, client, entityID, entityStream.name, fence), "a record of the deleted stream must not answer reached")
 	require.False(t, reached(ctx, t, client, entityID, entityStream.name, 1), "a record of the deleted stream must not answer reached below its sequence")

@@ -27,10 +27,10 @@ const (
 	// closing across Docker's port forwarding.
 	connWaitBudget = 2 * time.Second
 	// statzSubject is the server's account-statistics subject, imported into every account
-	// (nats-server v2.15.0 server/events.go:2404).
+	// (nats-server v2.15.3 server/events.go:2410).
 	statzSubject = "$SYS.REQ.ACCOUNT.PING.STATZ"
 	// connzSubject is the server's per-account connection listing, imported into every account
-	// beside statzSubject (nats-server v2.15.1 server/events.go:2402).
+	// beside statzSubject (nats-server v2.15.3 server/events.go:2408).
 	connzSubject = "$SYS.REQ.ACCOUNT.PING.CONNZ"
 	// defaultAccount is the global default account nats-server places clients in when started
 	// without an accounts configuration.

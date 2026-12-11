@@ -108,7 +108,7 @@ natsfixture SHALL embed that file, SHALL refuse a reference without `@sha256:<di
 
 #### Scenario: Digest pin ignores tag movement
 
-- **WHEN** another repository re-pulls the mutable `nats:2.15.0-alpine` tag
+- **WHEN** another repository re-pulls the mutable `nats:2.15.3-alpine` tag
 - **THEN** natsfixture's containers still run the image the pin's digest names, because the pin is a digest reference
   and natsfixture refuses one without a digest
 

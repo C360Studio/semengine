@@ -24,8 +24,11 @@ One PR. Gates per code task: `task verify` on a clean tree.
 - [x] 1.4 Re-run PR #177's quick probes (P10, P12, P13, P15, p15b, P17 with P18, P20 and P25, P23, P24) on their trees
   with the embedded nats-server at v2.15.3, compared with the 2.15.0 run (PR #177 comment 6111119623); post the
   sources' digests, outputs and comparison on the PR; ADR-112's re-check bullet records the re-run and any line that
-  changes. Check: the PR comment's URL. Done for P10, P12, P13, P15 and p15b; P17 to P25 were never posted and could
-  not be re-run, so P24r ran in their place, as at the nats.go v1.55.0 re-run (`notes/1.4.md`).
+  changes. Check: the PR comment's URL. P10, P12, P13, P15 and p15b re-ran from their sources (comment 7621043090).
+  P17 to P25 were never posted, so labelled reconstructions stand in, each mapped to the case and ADR line it covers:
+  P24r for P20, P22 and P24 (comment 7621057351), and R952 for the fix-tree cases of P17, P18, P23 and P25, with a
+  real dial (comment 7627903646). The base-tree cases measured code that is gone. One held-`Publish` result
+  contradicts ADR-112 §1 at both versions, filed as #970 (`notes/1.4.md`).
 - [x] 1.5 Evidence: a throwaway probe against the embedded nats-server v2.15.0 with a build overlay that widens
   `registerNotification`'s window leaves a bound consumer with no subscriber, and v2.15.3 does not; the contended loop
   (16 CPU-burning processes, `go test -race -tags=integration -count=100 -run
@@ -34,8 +37,9 @@ One PR. Gates per code task: `task verify` on a clean tree.
   module through a `replace` directive (`notes/1.5.md`).
 
 - Evidence: `notes/1.2.md` (the timed-out wait's report), `notes/1.3.md` (each 2.15.0 mention, changed or kept),
-  `notes/1.4.md` with PR #952 comments 7621043090 and 7621057351 (the probe re-run), `notes/1.5.md` (the widened
-  window and the contended loop before and after). `task verify` on a clean tree at the PR head: recorded on the PR.
+  `notes/1.4.md` with PR #952 comments 7621043090, 7621057351 and 7627903646 (the probe re-run and
+  reconstructions), `notes/1.5.md` (the widened window and the contended loop before and after). `task verify` on a
+  clean tree at the PR head: recorded on the PR.
 
 ## 2. Review and archive
 

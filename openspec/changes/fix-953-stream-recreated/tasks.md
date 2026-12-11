@@ -11,12 +11,17 @@ leftover directory.
 
 ## 1. The fix
 
-- [ ] 1.1 `TestIntegration_AppliedSequence_StreamRecreated` starts its own server with an `// Own server:` reason,
+- [x] 1.1 `TestIntegration_AppliedSequence_StreamRecreated` starts its own server with an `// Own server:` reason,
   creates `ENTITY` on it, opens its client with `natsfixture.Open`, and after recreating `ENTITY` asserts the new
   stream holds no message. Premises: `processor/graph-ingest/applied_sequence_integration_test.go:112-149`,
   `guard_generation_integration_test.go:90-94` (the own-server pattern). Check: the test passes under
   `-race -tags integration`, 30 runs in a row; a `go test -overlay` copy that plants a non-empty `.ENTITY` directory
   before the delete fails at the new assertion, quoted in `notes/probe.md`; `task verify`.
+
+- Evidence for 1.1 (`notes/probe.md`, "After the fix"): the fix is commit `8129acee`; the test passes 30 runs in a
+  row; the overlay copy with a planted `.ENTITY` directory fails at the new assertion ("Should be zero, but was 2")
+  between two passing runs of the original. `task verify` on a clean tree at `0d2c13ec` (load 3.1 at start, 10.1 at
+  end, 12 cores): `verify: ok`. Follow-up for the other delete-and-recreate sites: #955.
 
 ## 2. Review and archive
 

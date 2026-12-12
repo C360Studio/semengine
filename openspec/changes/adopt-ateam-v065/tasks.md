@@ -1,0 +1,32 @@
+# Tasks: adopt-ateam-v065
+
+Track: `quick`. One PR. Each step ends when `task verify` passes on a clean tree with ateam v0.6.5 installed.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`).
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. Pin and templates
+
+- [ ] 1.1 Pin `v0.6.5` at every pin site (`Taskfile.yml:13`, `.agents/ateam.json:3`, `ci.yml:63,107`,
+  `merge-check.yml:64,107`, `mergegate_test.go`, `.agents/README.md:117`); copy v0.6.5's changed contracts and skills
+  unedited. Check: `TestAteamPinParity`, `TestAteamTemplatesUnchanged` and `TestAgentSetupParity` pass, and
+  `scripts/ateam doctor --check` exits 0.
+
+## 2. Local text
+
+- [ ] 2.1 `.agents/protocol.md`'s hold-my-beer paragraph drops the `Under consideration` exception and keeps the
+  placement rule; `.agents/README.md` names the third-rejection judge's model. Check: `task docs:check`.
+- [ ] 2.2 The pull request answers the six checks of #971, listing each reworded skill or contract sentence whose
+  meaning changed. Check: the answers are posted on the pull request.
+
+## 3. Verify
+
+- [ ] 3.1 `task verify` passes on a clean tree at the head, and `scripts/ateam state sync`, `queue-check` and `next`
+  run eight times in a fresh checkout with no `dependencies unread`. Check: counts recorded on the pull request.
+
+## 4. Archive
+
+- [ ] 4.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
+  one documents-only commit. Check: `task spec:check`.

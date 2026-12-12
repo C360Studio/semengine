@@ -37,10 +37,10 @@ type agentRoleSpec struct {
 
 var (
 	agentRoleSpecs = []agentRoleSpec{
-		{name: "semengine-architect", baseContract: "architect.md", readOnly: true, claudeModel: "opus", claudeEffort: "medium", codexModel: "gpt-6.2-astra", codexEffort: "medium"},
-		{name: "semengine-developer", baseContract: "developer.md", readOnly: false, claudeModel: "opus", claudeEffort: "medium", codexModel: "gpt-6-sol", codexEffort: "medium"},
-		{name: "semengine-reviewer", baseContract: "reviewer.md", readOnly: true, claudeModel: "opus", claudeEffort: "high", codexModel: "gpt-6.2-astra", codexEffort: "high"},
-		{name: "semengine-technical-writer", baseContract: "developer.md", readOnly: false, claudeModel: "sonnet", claudeEffort: "medium", codexModel: "gpt-6-sol", codexEffort: "medium"},
+		{name: "semengine-architect", baseContract: "architect.md", readOnly: true, claudeModel: "opus", claudeEffort: "medium", codexModel: "gpt-6.3-astra", codexEffort: "medium"},
+		{name: "semengine-developer", baseContract: "developer.md", readOnly: false, claudeModel: "opus", claudeEffort: "medium", codexModel: "gpt-6.2-sol", codexEffort: "medium"},
+		{name: "semengine-reviewer", baseContract: "reviewer.md", readOnly: true, claudeModel: "opus", claudeEffort: "high", codexModel: "gpt-6.3-astra", codexEffort: "high"},
+		{name: "semengine-technical-writer", baseContract: "developer.md", readOnly: false, claudeModel: "sonnet", claudeEffort: "medium", codexModel: "gpt-6.2-sol", codexEffort: "medium"},
 	}
 	readOnlyClaudeTools = []string{"Read", "Bash", "Grep", "Glob", "Skill"}
 	writeClaudeTools    = []string{"Read", "Edit", "Write", "Bash", "Grep", "Glob", "Skill"}

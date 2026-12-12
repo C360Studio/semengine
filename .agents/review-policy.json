@@ -12,6 +12,8 @@
       "codex:gpt-6-astra",
       "codex:gpt-6-sol",
       "codex:gpt-6.2-astra",
+      "codex:gpt-6.3-astra",
+      "codex:gpt-6.2-sol",
       "gemini:gemini-4-carbon",
       "gemini:pro"
     ],

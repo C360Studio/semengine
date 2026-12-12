@@ -41,13 +41,13 @@ reviewer runs on a weaker model tier than the developer.
 
 | Role | Claude | Codex | Gemini (Antigravity) | Target effort |
 | --- | --- | --- | --- | --- |
-| Architect | `opus`, `medium` | `gpt-6.2-astra`, `medium` | `inherit` or `pro` (`enable_write_tools = false`) | `medium` default; escalate to `high` for cross-cutting concurrency/boundary designs |
-| Developer | `opus`, `medium` | `gpt-6-sol`, `medium` | `inherit` or `pro` (`enable_write_tools = true`) | `medium` default for bounded work; escalate to `high` for complex/failed-review rounds |
-| Reviewer | `opus`, `high` | `gpt-6.2-astra`, `high` | `inherit` or `pro` (`enable_write_tools = false`) | `high` (single-pass audit of record against review-only rules) |
-| Technical writer | `sonnet`, `medium` | `gpt-6-sol`, `medium` | `flash` or `inherit` (`enable_write_tools = true`) | `low` or `medium` (mechanical doc and task-truth sync) |
+| Architect | `opus`, `medium` | `gpt-6.3-astra`, `medium` | `inherit` or `pro` (`enable_write_tools = false`) | `medium` default; escalate to `high` for cross-cutting concurrency/boundary designs |
+| Developer | `opus`, `medium` | `gpt-6.2-sol`, `medium` | `inherit` or `pro` (`enable_write_tools = true`) | `medium` default for bounded work; escalate to `high` for complex/failed-review rounds |
+| Reviewer | `opus`, `high` | `gpt-6.3-astra`, `high` | `inherit` or `pro` (`enable_write_tools = false`) | `high` (single-pass audit of record against review-only rules) |
+| Technical writer | `sonnet`, `medium` | `gpt-6.2-sol`, `medium` | `flash` or `inherit` (`enable_write_tools = true`) | `low` or `medium` (mechanical doc and task-truth sync) |
 
 - **Model tier:** `semengine-architect`, `semengine-developer`, and `semengine-reviewer` run on the frontier model
-  (`opus` on Claude, `gpt-6.2-astra` / `gpt-6-sol` on Codex, `inherit` / `pro` on Gemini). `semengine-technical-writer`
+  (`opus` on Claude, `gpt-6.3-astra` / `gpt-6.2-sol` on Codex, `inherit` / `pro` on Gemini). `semengine-technical-writer`
   is non-decision-making (doc sync, `task docs:check`, and conservative task ticking) and runs on a lighter tier where
   supported (`sonnet` on Claude, `flash` on Gemini).
 - **Reasoning effort (`low -> medium -> high`):** Start `semengine-architect` and `semengine-developer` at `medium`
@@ -59,8 +59,8 @@ reviewer runs on a weaker model tier than the developer.
 - **Coordinator and judge:** frontier tier at `high` effort, ateam's default for both. With no adapter to pin them,
   the session that starts a coordinator or a judge names its model and effort, and each records them in its handoff
   or ruling. While `cross_provider` is `true` a judge's agent differs from the author's: a judge ruling on Claude's work
-  is Codex `gpt-6.2-astra` at `high`, except after a third `Verdict: REQUEST CHANGES`, where the judge's model must
-  differ from the reviewer's too: that judge is Codex `gpt-6-astra` at `high`. Fable is not used for either role.
+  is Codex `gpt-6.3-astra` at `high`, except after a third `Verdict: REQUEST CHANGES`, where the judge's model must
+  differ from the reviewer's too: that judge is Codex `gpt-6.2-astra` at `high`. Fable is not used for either role.
 
 On Gemini (Antigravity), role subagents are registered with `define_subagent` pointing at the matching
 `.agents/contracts/semengine-*.md` contract and invoked with `invoke_subagent`; `Model` defaults to `"inherit"` (for

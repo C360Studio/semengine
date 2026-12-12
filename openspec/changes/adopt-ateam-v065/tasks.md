@@ -22,8 +22,11 @@ Track: `quick`. One PR. Each step ends when `task verify` passes on a clean tree
   placement rule; `.agents/README.md` names the third-rejection judge's model. Check: `task docs:check`.
 - [x] 2.2 The Codex adapters, README, rules index and agent-setup test name `gpt-6.3-astra` (architect, reviewer)
   and `gpt-6.2-sol` (developer, writer); the review policy adds both, drops `codex:gpt-6.1-sol` and adds the current
-  Claude models and `codex:gpt-6-luna`. Check: `TestAgentSetupParity` passes; `ateam review compare --implementer
-  claude:opus:high --reviewer codex:gpt-6.3-astra:high` passes.
+  Claude models and `codex:gpt-6-luna`, with the Codex frontier entries newest first, since `ateam review request`
+  takes the first eligible one. Check: `TestAgentSetupParity` passes; in a clone whose `origin/main` is set to this
+  branch's head (the candidate policy), `ateam review compare --implementer claude:opus:high --reviewer
+  codex:gpt-6.3-astra:high` passes and `ateam review request --dry-run --implementer claude:opus:high 972` launches
+  `gpt-6.3-astra` at `high`; against today's `main` the compare rejects `gpt-6.3-astra` as unranked.
 - [x] 2.3 The pull request answers the six checks of #971, listing each reworded skill or contract sentence whose
   meaning changed. Check: the answers are posted on the pull request.
 

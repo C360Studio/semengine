@@ -4,8 +4,8 @@ Track: `quick`. One PR. Each step ends when `task verify` passes on a clean tree
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`).
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.1 The owner approves the proposal (`Approved-by:`). Approved as proposed in the Enjoy conversation on
+  2026-12-12, at `sha256:1ad13ab448a8`.
 
 ## 1. Pin and templates
 

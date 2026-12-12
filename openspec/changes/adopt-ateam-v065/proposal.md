@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v065
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-12) sha256:1ad13ab448a8
 
 Track: `quick`. One capability changes, `harness-boundaries` (the pin). No Requirement is added. The merge check's
 code (`internal/review`) and doctor are unchanged between v0.6.1 and v0.6.5, so `merge-gate` is untouched.

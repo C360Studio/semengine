@@ -11,26 +11,28 @@ Track: `quick`. One PR. Each step ends when `task verify` passes on a clean tree
 
 ## 1. Pin and templates
 
-- [ ] 1.1 Pin `v0.6.5` at every pin site (`Taskfile.yml:13`, `.agents/ateam.json:3`, `ci.yml:63,107`,
+- [x] 1.1 Pin `v0.6.5` at every pin site (`Taskfile.yml:13`, `.agents/ateam.json:3`, `ci.yml:63,107`,
   `merge-check.yml:64,107`, `mergegate_test.go`, `.agents/README.md:117`); copy v0.6.5's changed contracts and skills
   unedited. Check: `TestAteamPinParity`, `TestAteamTemplatesUnchanged` and `TestAgentSetupParity` pass, and
   `scripts/ateam doctor --check` exits 0.
 
 ## 2. Local text
 
-- [ ] 2.1 `.agents/protocol.md`'s hold-my-beer paragraph drops the `Under consideration` exception and keeps the
+- [x] 2.1 `.agents/protocol.md`'s hold-my-beer paragraph drops the `Under consideration` exception and keeps the
   placement rule; `.agents/README.md` names the third-rejection judge's model. Check: `task docs:check`.
-- [ ] 2.2 The Codex adapters, README, rules index and agent-setup test name `gpt-6.3-astra` (architect, reviewer)
+- [x] 2.2 The Codex adapters, README, rules index and agent-setup test name `gpt-6.3-astra` (architect, reviewer)
   and `gpt-6.2-sol` (developer, writer); the review policy adds both, drops `codex:gpt-6.1-sol` and adds the current
   Claude models and `codex:gpt-6-luna`. Check: `TestAgentSetupParity` passes; `ateam review compare --implementer
   claude:opus:high --reviewer codex:gpt-6.3-astra:high` passes.
-- [ ] 2.3 The pull request answers the six checks of #971, listing each reworded skill or contract sentence whose
+- [x] 2.3 The pull request answers the six checks of #971, listing each reworded skill or contract sentence whose
   meaning changed. Check: the answers are posted on the pull request.
 
 ## 3. Verify
 
-- [ ] 3.1 `task verify` passes on a clean tree at the head, and `scripts/ateam state sync`, `queue-check` and `next`
+- [x] 3.1 `task verify` passes on a clean tree at the head, and `scripts/ateam state sync`, `queue-check` and `next`
   run eight times in a fresh checkout with no `dependencies unread`. Check: counts recorded on the pull request.
+  Fresh-checkout runs: 8 of 8 clean (PR #972 comment 7651622298). `task verify` at `efe86cc5` failed only on #973's
+  hung `maxdelivery` test and `cover:check` after it; accepted by the owner's waiver recorded on PR #972.
 
 ## 4. Archive
 

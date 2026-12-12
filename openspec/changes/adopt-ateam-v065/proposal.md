@@ -1,8 +1,9 @@
 # Proposal: adopt-ateam-v065
 
-Approved-by: Coby Leuschke (2026-12-12) sha256:1ad13ab448a8
+Approved-by: Coby Leuschke (2026-12-12) sha256:63bd242520c4
 
-Track: `quick`. One capability changes, `harness-boundaries` (the pin). No Requirement is added. The merge check's
+Track: `quick`. One capability changes, `harness-boundaries` (the pin, the Codex model pins). No Requirement is
+added. The merge check's
 code (`internal/review`) and doctor are unchanged between v0.6.1 and v0.6.5, so `merge-gate` is untouched.
 Closes #971. Bucket `harness`.
 
@@ -15,18 +16,20 @@ Approving accepts the recommended option of each decision unless you name anothe
   protocol's "this sentence does not apply here" wording and keep our one rule (place by the open milestones'
   descriptions and the four release rules, else "cannot decide"). The other choice is to drop the paragraph, which
   leaves a judge with no rule.
+- **Codex routing moves to 6.2** (owner, 2026-12-12: "gpt 6.1 about to go away - 6.2"). The Codex architect,
+  reviewer and judge move from `gpt-6-astra` to `gpt-6.2-astra`; the developer and writer stay on `gpt-6-sol`, which
+  has no 6.2 version. `codex:gpt-6.1-sol` leaves the review policy.
 - **Which model judges a third review rejection.** v0.6.5 starts that judge on a provider other than both runs, or
-  else on a model other than both runs' models. Our implementer is Claude and our reviewer Codex `gpt-6-astra`, so
-  the judge cannot be `gpt-6-astra`, which `.agents/README.md` names for every judge. Recommended: the README names
-  Codex `gpt-6.2-astra` at `high` for that one ruling (it is in our frontier tier and passes `ateam review compare`).
-  Other choices: `gpt-6.1-sol` at `high`, or no judge, so a third rejection always stops for you.
-- **One judged continuation.** A pull request now gets one extra round by a judge's ruling; a fourth rejection stops
-  for you. Our rule that design findings open after three rounds go to you is stricter and stays. Recommended: no
-  text change.
+  else on a model other than both runs' models. With the reviewer on `gpt-6.2-astra`, the README names Codex
+  `gpt-6-astra` at `high` for that one ruling; it stays in our frontier tier.
+- **One judged continuation.** A judge may allow one extra review round; a fourth rejection stops for you. Our
+  stricter rule for designs (open findings after three rounds go to you) stays. No text change.
 - **The nine reworded skills and two contracts** are taken unedited, as `TestAteamTemplatesUnchanged` requires; the
   pull request lists every sentence whose meaning changed. We keep no local edits in those files.
-- **The review policy stays as it is.** Doctor still warns about three model rankings and four missing models; a
-  warning does not fail verify. Recommended: leave it for a separate change, as on the last upgrade.
+- **The review policy lists the current Claude models** (owner: "check our claude setup as well"): Fable 5.2 and
+  5.1, Sonnet 5.5, Haiku 5.5 and the dated Haiku 4.5, and Codex `gpt-6-luna`, each in the tier ateam's table gives
+  it. The Claude adapters' `opus` and `sonnet` aliases already run Opus 5.5 and Sonnet 5.5 and do not change.
+  Doctor's two remaining ranking warnings (`gpt-6-sol`, `gemini-3.8-flash`) stay for a separate change.
 
 ## Why
 
@@ -41,17 +44,17 @@ freeze shipped in the judge contract (#782). `state next` now reads only the cur
   tool tests, `.agents/README.md` and the `harness-boundaries` spec.
 - v0.6.5's text replaces the `coordinator` and `judge` contracts and the `cleanup`, `coordinate`, `design`,
   `handoff`, `pickup`, `ponytail`, `prepare` and `review-pr` skills. Their adapters do not change.
-- `.agents/protocol.md` (hold-my-beer paragraph) and `.agents/README.md` (judge model) as decided above.
+- `.agents/protocol.md` (hold-my-beer paragraph), `.agents/README.md` and `.agents/rules-index.md` (models),
+  `.codex/agents/semengine-{architect,reviewer}.toml`, `agentsetup_test.go` and `.agents/review-policy.json`.
 
 ## Capabilities
 
-- Modified `harness-boundaries` (ateam doctor gates verify: pin `v0.6.5`).
+- Modified `harness-boundaries` (ateam doctor gates verify: pin `v0.6.5`; Agent setup step 8: `gpt-6.2-astra`).
 
 ## Impact
 
-- The shared `.tools/bin/ateam` becomes v0.6.5; a worktree still on the old pin fails `task ateam:doctor` until it
-  merges `main` and runs `task tools:ateam`. A review requester and its reviewer must run the same release.
+- The shared `.tools/bin/ateam` becomes v0.6.5; an older worktree fails `task ateam:doctor` until it merges `main`.
 - Checked with a v0.6.5 build on 2026-12-12: every open milestone's `Order:` and `After:` lines parse
   (`state next --milestone` names an issue or "no order" for each), and no open issue has a `Depends on:` line naming
-  another repository. The board's tabs and routing panel change; nothing here calls the board.
+  another repository.
 - The only other open pull request is Dependabot's #926; it touches no ateam pin site.

@@ -22,3 +22,15 @@ unset so it never takes the writer lease. The ateam release is pinned as `v0.6.5
 - **WHEN** `ateam doctor --check` reports only a warning (hook latency above the 10 ms target but below 100 ms, or a
   shared forge token)
 - **THEN** `task verify` continues
+
+### Requirement: Agent setup step 8: Codex model pins
+
+Step 8, Codex. Codex adapters SHALL pin `model = "gpt-6.2-astra"` and `model_reasoning_effort = "medium"` for
+`semengine-architect`, `model = "gpt-6-sol"` and `model_reasoning_effort = "medium"` for `semengine-developer` and
+`semengine-technical-writer`, and `model = "gpt-6.2-astra"` and `model_reasoning_effort = "high"` for
+`semengine-reviewer`.
+
+#### Scenario: Codex model or effort changed
+
+- **WHEN** a fixture changes a pinned Codex `model` or `model_reasoning_effort`
+- **THEN** the check fails naming the file and the violated rule

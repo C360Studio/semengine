@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v065
 
-Approved-by: Coby Leuschke (2026-12-12) sha256:63bd242520c4
+Approved-by: Coby Leuschke (2026-12-12) sha256:ba24dbaae7a5
 
 Track: `quick`. One capability changes, `harness-boundaries` (the pin, the Codex model pins). No Requirement is
 added. The merge check's
@@ -16,12 +16,12 @@ Approving accepts the recommended option of each decision unless you name anothe
   protocol's "this sentence does not apply here" wording and keep our one rule (place by the open milestones'
   descriptions and the four release rules, else "cannot decide"). The other choice is to drop the paragraph, which
   leaves a judge with no rule.
-- **Codex routing moves to 6.2** (owner, 2026-12-12: "gpt 6.1 about to go away - 6.2"). The Codex architect,
-  reviewer and judge move from `gpt-6-astra` to `gpt-6.2-astra`; the developer and writer stay on `gpt-6-sol`, which
-  has no 6.2 version. `codex:gpt-6.1-sol` leaves the review policy.
+- **Codex routing moves to the newest models** (owner, 2026-12-12: 6.1 goes away; 6.3 Astra and 6.2 Sol are out).
+  The architect, reviewer and judge move to `gpt-6.3-astra`, the developer and writer to `gpt-6.2-sol`; both join
+  the review policy's frontier tier, as `gpt-6-sol` is ranked here. `codex:gpt-6.1-sol` leaves the policy.
 - **Which model judges a third review rejection.** v0.6.5 starts that judge on a provider other than both runs, or
-  else on a model other than both runs' models. With the reviewer on `gpt-6.2-astra`, the README names Codex
-  `gpt-6-astra` at `high` for that one ruling; it stays in our frontier tier.
+  else on a model other than both runs' models. With the reviewer on `gpt-6.3-astra`, the README names Codex
+  `gpt-6.2-astra` at `high` for that one ruling; it stays in our frontier tier.
 - **One judged continuation.** A judge may allow one extra review round; a fourth rejection stops for you. Our
   stricter rule for designs (open findings after three rounds go to you) stays. No text change.
 - **The nine reworded skills and two contracts** are taken unedited, as `TestAteamTemplatesUnchanged` requires; the
@@ -45,11 +45,11 @@ freeze shipped in the judge contract (#782). `state next` now reads only the cur
 - v0.6.5's text replaces the `coordinator` and `judge` contracts and the `cleanup`, `coordinate`, `design`,
   `handoff`, `pickup`, `ponytail`, `prepare` and `review-pr` skills. Their adapters do not change.
 - `.agents/protocol.md` (hold-my-beer paragraph), `.agents/README.md` and `.agents/rules-index.md` (models),
-  `.codex/agents/semengine-{architect,reviewer}.toml`, `agentsetup_test.go` and `.agents/review-policy.json`.
+  the four `.codex/agents/` adapters, `agentsetup_test.go` and `.agents/review-policy.json`.
 
 ## Capabilities
 
-- Modified `harness-boundaries` (ateam doctor gates verify: pin `v0.6.5`; Agent setup step 8: `gpt-6.2-astra`).
+- Modified `harness-boundaries` (ateam doctor gates verify: pin `v0.6.5`; Agent setup step 8: the new models).
 
 ## Impact
 

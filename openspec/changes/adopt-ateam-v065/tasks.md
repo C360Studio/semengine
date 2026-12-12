@@ -6,7 +6,8 @@ Track: `quick`. One PR. Each step ends when `task verify` passes on a clean tree
 
 - [x] 0.1 The owner approves the proposal (`Approved-by:`). Approved as proposed in the Enjoy conversation on
   2026-12-12, at `sha256:1ad13ab448a8`; approved again with the Codex routing and Claude model lines, the same day,
-  at `sha256:63bd242520c4`.
+  at `sha256:63bd242520c4`; approved again with the routing on `gpt-6.3-astra` and `gpt-6.2-sol`, the same day, at
+  `sha256:ba24dbaae7a5`.
 
 ## 1. Pin and templates
 
@@ -19,10 +20,10 @@ Track: `quick`. One PR. Each step ends when `task verify` passes on a clean tree
 
 - [ ] 2.1 `.agents/protocol.md`'s hold-my-beer paragraph drops the `Under consideration` exception and keeps the
   placement rule; `.agents/README.md` names the third-rejection judge's model. Check: `task docs:check`.
-- [ ] 2.2 Codex architect and reviewer adapters, README, rules index and agent-setup test name `gpt-6.2-astra`;
-  the review policy drops `codex:gpt-6.1-sol` and adds the current Claude models and `codex:gpt-6-luna`. Check:
-  `TestAgentSetupParity` passes; `ateam review compare --implementer claude:opus:high --reviewer
-  codex:gpt-6.2-astra:high` passes.
+- [ ] 2.2 The Codex adapters, README, rules index and agent-setup test name `gpt-6.3-astra` (architect, reviewer)
+  and `gpt-6.2-sol` (developer, writer); the review policy adds both, drops `codex:gpt-6.1-sol` and adds the current
+  Claude models and `codex:gpt-6-luna`. Check: `TestAgentSetupParity` passes; `ateam review compare --implementer
+  claude:opus:high --reviewer codex:gpt-6.3-astra:high` passes.
 - [ ] 2.3 The pull request answers the six checks of #971, listing each reworded skill or contract sentence whose
   meaning changed. Check: the answers are posted on the pull request.
 

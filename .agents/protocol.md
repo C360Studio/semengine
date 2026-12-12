@@ -293,11 +293,9 @@ on optional maintenance.
   are all closed. A judge approving a proposal writes `Judged-by: <agent> (<model>, <effort>) sha256:<12 hex>` below
   `Approved-by:` and removes the `OPEN-Q` hold; it never writes `Approved-by:`, which stays the owner's and wins when
   both are filled. `task spec:check` fails a `Judged-by:` line while the mode is off. A change touching a gate file and
-  a release still stop for the owner, as does any judge's "cannot decide". One sentence of the judge contract is
-  written for ateam's own repository and does not apply here: the one that places an unplaced issue that is not a bug
-  in a milestone `Under consideration` and defines a bug as ateam misbehaving. This repository has no such milestone.
-  Here a judge places an unplaced issue, a defect or not, by the open milestones' descriptions and the four release
-  milestone rules above ("What gates a release"), and answers "cannot decide" when those do not settle it.
+  a release still stop for the owner, as does any judge's "cannot decide". A judge places an unplaced issue, a defect
+  or not, by the open milestones' descriptions and the four release milestone rules above ("What gates a release"),
+  and answers "cannot decide" when those do not settle it.
 - **Known flakes:** a known flake is an open issue labelled `class:flake`. The label is for a failure that a pull
   request in this repository can end: a test or check that passes and fails on the same tree. A network fetch that did
   not answer is not one. Record it as a comment on the pull request it hit, with the run's link, and re-run when the

@@ -1,6 +1,6 @@
 name = "semengine-developer"
 description = "Implement nontrivial SemEngine Go work through the canonical project-specific contract."
-model = "gpt-6-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = """
 Your first action is to read `.agents/contracts/semengine-developer.md` fully and follow it as the behavioral

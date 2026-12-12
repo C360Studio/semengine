@@ -39,5 +39,6 @@ Track: `quick`. One PR. Each step ends when `task verify` passes on a clean tree
 
 ## 4. Archive
 
-- [ ] 4.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
+- [x] 4.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
   one documents-only commit. Check: `task spec:check`.
+  Approving record: round 2, `Verdict: APPROVE` at `f34e70b2` (PR #972 comment 7652168784).

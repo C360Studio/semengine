@@ -5,8 +5,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -100,17 +103,24 @@ func scanTestText(t *testing.T, root string, files []string, alsoScan func(strin
 // one deadline. The check parses each file. A failing call is Fatal, Fatalf, Error, Errorf, Fail or
 // FailNow on any receiver, with or without arguments, except a bare Error(), the method of an error
 // value (so t.Error() with no argument is missed); or any require. or assert. call, or a Require()
-// method. A time.After kept in a variable and a context deadline are outside it. A file that does
-// not parse is a violation. The arm texts in the fixtures are assembled so this file contains none.
+// method. The same comment admits a deadline call (ownDeadlineCall): each package's unmarked calls
+// must equal its count in ownDeadlineRecord, so none is added and a removal lowers the record. A
+// time.After kept in a variable, a deadline made outside a test file, and a helper taking a
+// duration bound are outside it. A file that does not parse is a violation. The arm texts in the
+// fixtures are assembled so this file contains none.
 var (
 	ownDeadlineArm  = "case <-time." + "After("
 	failingCalls    = map[string]bool{"Fatal": true, "Fatalf": true, "Error": true, "Errorf": true, "Fail": true, "FailNow": true}
 	ownDeadlineNote = "// Own deadline:"
+
+	contextDeadlines = map[string]bool{"WithTimeout": true, "WithDeadline": true, "WithTimeoutCause": true, "WithDeadlineCause": true}
+	cleanupRoots     = map[string]bool{"Background": true, "TODO": true, "WithoutCancel": true}
+	pollCalls        = map[string]bool{"Eventually": true, "Eventuallyf": true, "EventuallyWithT": true, "EventuallyWithTf": true, "Never": true, "Neverf": true}
 )
 
 func TestNoOwnDeadlineInTests(t *testing.T) {
 	root := repoRoot(t)
-	requireNoViolations(t, "own deadline", ownDeadlineViolations(t, root, repoFiles(t, root)))
+	requireNoViolations(t, "own deadline", ownDeadlineViolations(t, root, repoFiles(t, root), ownDeadlineRecord))
 }
 
 func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
@@ -132,7 +142,7 @@ func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
 		"x/x.go": "package x\n\nfunc f() {\n\tselect {\n\t" + ownDeadlineArm + "d):\n\t\trequire.Fail(nil, \"x\")\n\t}\n}\n",
 	}
 	root, files := writeTree(t, clean)
-	requireNoViolations(t, "clean fixture", ownDeadlineViolations(t, root, files))
+	requireNoViolations(t, "clean fixture", ownDeadlineViolations(t, root, files, nil))
 
 	for _, tc := range []struct {
 		name string
@@ -158,22 +168,96 @@ func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, files := writeTree(t, test(tc.body))
-			requireViolation(t, ownDeadlineViolations(t, root, files), tc.want, ownDeadlineNote)
+			requireViolation(t, ownDeadlineViolations(t, root, files, nil), tc.want, ownDeadlineNote)
 		})
 	}
 	t.Run("unparsable file", func(t *testing.T) {
 		root, files := writeTree(t, map[string]string{"x/x_test.go": "package x\n\nfunc f() {\n"})
-		requireViolation(t, ownDeadlineViolations(t, root, files), "x/x_test.go", "parse")
+		requireViolation(t, ownDeadlineViolations(t, root, files, nil), "x/x_test.go", "parse")
 	})
 	t.Run("no test file", func(t *testing.T) {
 		root, files := writeTree(t, map[string]string{"x/x.go": "package x\n"})
-		requireViolation(t, ownDeadlineViolations(t, root, files), "scanned no test file")
+		requireViolation(t, ownDeadlineViolations(t, root, files, nil), "scanned no test file")
 	})
 }
 
-func ownDeadlineViolations(t *testing.T, root string, files []string) []string {
+func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
+	test := func(body string) map[string]string {
+		return map[string]string{"x/x_test.go": "package x\n\nfunc TestX(t *testing.T) {\n" + body + "}\n"}
+	}
+	clean := test(
+		// Cleanup roots: t.Context() is already cancelled when cleanup runs.
+		"\tc1, cancel1 := context.WithTimeout(context.Background(), 30*time.Second)\n" +
+			"\tc2, cancel2 := context.WithTimeout(context.TODO(), time.Second)\n" +
+			"\tc3, cancel3 := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)\n" +
+			// The hour fallback cannot fire before go test -timeout.
+			"\tc4, cancel4 := context.WithTimeout(t.Context(), time.Hour)\n" +
+			"\tc5, cancel5 := context.WithDeadline(ctx, time.Now().Add(2*time.Hour))\n" +
+			"\t" + ownDeadlineNote + " the deadline is the behaviour under test\n" +
+			"\tc6, cancel6 := context.WithTimeout(t.Context(), time.Millisecond)\n" +
+			"\t" + ownDeadlineNote + " a synctest bubble's fake clock\n" +
+			"\trequire.Eventually(t, done, time.Second, time.Millisecond)\n" +
+			// Another package's call of the same name, and a name in a string, are not deadlines.
+			"\tother.WithTimeout(t.Context(), time.Second)\n\tt.Log(\"require.Eventually(t, f, d, d)\")\n")
+	// Production code is outside the rule.
+	clean["x/x.go"] = "package x\n\nfunc f(ctx context.Context) {\n\tcontext.WithTimeout(ctx, time.Second)\n}\n"
+	root, files := writeTree(t, clean)
+	requireNoViolations(t, "clean fixture", ownDeadlineViolations(t, root, files, nil))
+
+	for _, tc := range []struct {
+		name, body, spelling string
+	}{
+		{"timeout on the test context", "\tctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)\n", "context.WithTimeout"},
+		{"deadline on a context variable", "\tctx, cancel := context.WithDeadline(ctx, time.Now().Add(time.Minute))\n", "context.WithDeadline"},
+		{"timeout cause", "\tctx, cancel := context.WithTimeoutCause(b.Context(), time.Second, errSlow)\n", "context.WithTimeoutCause"},
+		{"deadline cause", "\tctx, cancel := context.WithDeadlineCause(parent, at, errSlow)\n", "context.WithDeadlineCause"},
+		{"require eventually", "\trequire.Eventually(t, done, time.Second, time.Millisecond)\n", "Eventually"},
+		{"assert eventually", "\tassert.Eventually(t, done, time.Second, time.Millisecond)\n", "Eventually"},
+		{"require never", "\trequire.Never(t, done, time.Second, time.Millisecond)\n", "Never"},
+		{"assert never", "\tassert.Never(t, done, time.Second, time.Millisecond)\n", "Never"},
+		{"suite eventually with t", "\ts.EventuallyWithT(func(c *assert.CollectT) {}, time.Second, time.Millisecond)\n", "EventuallyWithT"},
+		{"formatted never", "\tr.Neverf(done, time.Second, time.Millisecond, \"%s\", x)\n", "Neverf"},
+		{"other comment above", "\t// Waits for the worker.\n\tctx, cancel := context.WithTimeout(t.Context(), time.Second)\n", "context.WithTimeout"},
+		{"empty reason", "\t" + ownDeadlineNote + "  \n\trequire.Eventually(t, done, time.Second, time.Millisecond)\n", "Eventually"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, files := writeTree(t, test(tc.body))
+			want := "x/x_test.go:4 "
+			if strings.Contains(tc.body, "\t//") {
+				want = "x/x_test.go:5 "
+			}
+			requireViolation(t, ownDeadlineViolations(t, root, files, nil), "x: 1 deadline call(s)", "allows 0", want+tc.spelling)
+		})
+	}
+
+	one := test("\tctx, cancel := context.WithTimeout(t.Context(), time.Second)\n")
+	two := test("\tctx, cancel := context.WithTimeout(t.Context(), time.Second)\n\trequire.Eventually(t, done, time.Second, time.Millisecond)\n")
+	t.Run("count at the record", func(t *testing.T) {
+		root, files := writeTree(t, one)
+		requireNoViolations(t, "count at the record", ownDeadlineViolations(t, root, files, map[string]int{"x": 1}))
+	})
+	for _, tc := range []struct {
+		name   string
+		tree   map[string]string
+		record map[string]int
+		wants  []string
+	}{
+		{"count rises", two, map[string]int{"x": 1}, []string{"x: 2 deadline call(s)", "allows 1", "x/x_test.go:4 context.WithTimeout", "x/x_test.go:5 Eventually"}},
+		{"count falls, record not lowered", one, map[string]int{"x": 2}, []string{"x: 1 deadline call(s)", "record says 2", `lower ownDeadlineRecord["x"] to 1`}},
+		{"package cleaned up, entry kept", one, map[string]int{"x": 1, "y": 3}, []string{"y: 0 deadline call(s)", "record says 3"}},
+		{"a subdirectory is its own package", map[string]string{"x/y/y_test.go": one["x/x_test.go"]}, map[string]int{"x": 1}, []string{"x/y: 1 deadline call(s)", "allows 0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, files := writeTree(t, tc.tree)
+			requireViolation(t, ownDeadlineViolations(t, root, files, tc.record), tc.wants...)
+		})
+	}
+}
+
+func ownDeadlineViolations(t *testing.T, root string, files []string, record map[string]int) []string {
 	t.Helper()
 	var violations []string
+	calls := map[string][]string{}
 	tests := 0
 	fset := token.NewFileSet()
 	for _, name := range files {
@@ -187,20 +271,30 @@ func ownDeadlineViolations(t *testing.T, root string, files []string) []string {
 			continue
 		}
 		lines := readLines(t, root, name)
+		marked := func(line int) bool {
+			if line < 2 {
+				return false
+			}
+			reason, ok := strings.CutPrefix(strings.TrimSpace(lines[line-2]), ownDeadlineNote)
+			return ok && strings.TrimSpace(reason) != ""
+		}
 		ast.Inspect(file, func(n ast.Node) bool {
-			arm, ok := n.(*ast.CommClause)
-			if !ok || !isTimerReceive(arm.Comm) || !failsTest(arm.Body) {
-				return true
-			}
-			line := fset.Position(arm.Case).Line
-			prev := ""
-			if line >= 2 {
-				prev = strings.TrimSpace(lines[line-2])
-			}
-			reason, ok := strings.CutPrefix(prev, ownDeadlineNote)
-			if !ok || strings.TrimSpace(reason) == "" {
-				violations = append(violations, fmt.Sprintf("%s:%d: a timer arm that fails the test without `%s <reason>` on the line above; "+
-					"wait on the ordering event and let go test -timeout bound it", name, line, ownDeadlineNote))
+			switch n := n.(type) {
+			case *ast.CommClause:
+				if !isTimerReceive(n.Comm) || !failsTest(n.Body) {
+					return true
+				}
+				if line := fset.Position(n.Case).Line; !marked(line) {
+					violations = append(violations, fmt.Sprintf("%s:%d: a timer arm that fails the test without `%s <reason>` on the line above; "+
+						"wait on the ordering event and let go test -timeout bound it", name, line, ownDeadlineNote))
+				}
+			case *ast.CallExpr:
+				if what := ownDeadlineCall(n); what != "" {
+					if line := fset.Position(n.Pos()).Line; !marked(line) {
+						pkg := path.Dir(name)
+						calls[pkg] = append(calls[pkg], fmt.Sprintf("%s:%d %s", name, line, what))
+					}
+				}
 			}
 			return true
 		})
@@ -208,7 +302,73 @@ func ownDeadlineViolations(t *testing.T, root string, files []string) []string {
 	if tests == 0 {
 		violations = append(violations, fmt.Sprintf("scanned no test file among %d file(s)", len(files)))
 	}
+	return append(violations, ownDeadlineCountViolations(calls, record)...)
+}
+
+// ownDeadlineCountViolations compares each package's unmarked deadline calls with its recorded count. A package may
+// not gain one, and a package that lost one must have its record lowered in the same change, so the record only falls.
+func ownDeadlineCountViolations(calls map[string][]string, record map[string]int) []string {
+	pkgs := map[string]bool{}
+	for pkg := range calls {
+		pkgs[pkg] = true
+	}
+	for pkg := range record {
+		pkgs[pkg] = true
+	}
+	var violations []string
+	for _, pkg := range slices.Sorted(maps.Keys(pkgs)) {
+		got, want := len(calls[pkg]), record[pkg]
+		switch {
+		case got > want:
+			violations = append(violations, fmt.Sprintf("%s: %d deadline call(s) without `%s <reason>` on the line above, the record allows %d; "+
+				"wait on the ordering event and let go test -timeout bound it. Calls: %s", pkg, got, ownDeadlineNote, want, strings.Join(calls[pkg], "; ")))
+		case got < want:
+			violations = append(violations, fmt.Sprintf("%s: %d deadline call(s) without `%s <reason>` on the line above, the record says %d; "+
+				"lower ownDeadlineRecord[%q] to %d (remove the entry at 0)", pkg, got, ownDeadlineNote, want, pkg, got))
+		}
+	}
 	return violations
+}
+
+// ownDeadlineCall names a test's own deadline call, or returns "". It is a context.WithTimeout or
+// context.WithDeadline (or their Cause forms) whose parent is not a cleanup root (context.Background(),
+// context.TODO() or a context.WithoutCancel(...) call) and whose other arguments do not name time.Hour, the
+// fallback that cannot fire first; or a polling call named in pollCalls on any receiver. A parent held in a variable
+// counts as the test's own context: the check does not follow assignments.
+func ownDeadlineCall(call *ast.CallExpr) string {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	if pollCalls[sel.Sel.Name] {
+		return sel.Sel.Name
+	}
+	if !contextDeadlines[sel.Sel.Name] || !isIdent(sel.X, "context") || len(call.Args) < 2 {
+		return ""
+	}
+	if parent, ok := call.Args[0].(*ast.CallExpr); ok {
+		if fun, ok := parent.Fun.(*ast.SelectorExpr); ok && isIdent(fun.X, "context") && cleanupRoots[fun.Sel.Name] {
+			return ""
+		}
+	}
+	for _, arg := range call.Args[1:] {
+		hour := false
+		ast.Inspect(arg, func(n ast.Node) bool {
+			if s, ok := n.(*ast.SelectorExpr); ok && isIdent(s.X, "time") && s.Sel.Name == "Hour" {
+				hour = true
+			}
+			return !hour
+		})
+		if hour {
+			return ""
+		}
+	}
+	return "context." + sel.Sel.Name
+}
+
+func isIdent(e ast.Expr, name string) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == name
 }
 
 // isTimerReceive reports whether a select arm receives from time.After(...) or from a dotted name

@@ -1,7 +1,7 @@
 # Proposal: fix-914-smoke-restart-evidence
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:a0c04a964cfc
+Judged-by: codex (gpt-6.3-astra, high) sha256:308e2e9fe188
 
 Track: `quick`. No spec Requirement is added; two existing `process-host` requirements change. Closes #914.
 

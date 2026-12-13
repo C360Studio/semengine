@@ -46,5 +46,5 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 ## Impact
 
-`processor/graph-embedding/hop1_integration_test.go`, and `internal/harness/contract/owndeadline_record_test.go` once
-#980 is on `main`. No production code, exported symbol, spec, harness or CI change.
+`processor/graph-embedding/hop1_integration_test.go`, and, once #980 is on `main`,
+`internal/harness/contract/owndeadline_record_test.go`. No production code, exported symbol, spec, harness or CI change.

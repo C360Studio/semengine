@@ -124,7 +124,7 @@ func TestToolsChanged(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := copyScript(t, "tools-changed.sh")
+			root := copyScript(t, "tools-changed.sh", "changed-files.sh")
 			plant(t, root, map[string]string{
 				"go.mod":                 "module example.com/m\n\ngo 1.22\n",
 				"scripts/merge-check.sh": "echo base\n",

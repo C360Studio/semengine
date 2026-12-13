@@ -41,7 +41,7 @@ being protected.
 |---|---|---|
 | Unit | `task test:unit` | One function or in-process behavior. Runs every package except the four tool packages (below) with `-race`; no Docker, no network. |
 | Unit, repeated | `task test:repeat` | A test that depends on run order, on state left by another test, or on timing. Runs the unit tests five times at one CPU in shuffled order, without `-race`, except the repository guards in `internal/harness/contract`, which read files rather than timing and run once, in `task test:unit`. |
-| Integration | `task test:integration` | Behavior that depends on a real NATS server: JetStream delivery, key-value buckets, consumers. |
+| Integration | `task test:integration`, or `task test:integration:changed` | Behavior that depends on a real NATS server: JetStream delivery, key-value buckets, consumers. `task verify` runs them through `test:integration:changed`, which runs only the packages your change can reach (below); a push to `main` runs them all. |
 | Tool tests | `task test:tools`, or `task test:tools:changed` | The repository's own tools: the tests of the scripts, `Taskfile.yml` and the CI workflow (`internal/harness/toolcheck/`), `mutate:check` (`internal/harness/mutcheck/`) and the ledger program (`internal/harness/pindiff/`). `task verify` runs them through `test:tools:changed`, which skips them when no file they read has changed; `task test:repeat` never runs them. |
 | Structural guards | `task test:unit`, `task verify` | Repository-wide rules, checked by tests in `internal/harness/contract/`. They run on every change. |
 
@@ -68,12 +68,29 @@ task test:integration -- ./internal/harness/natsfixture/
 `task test:integration` is plain `go test` with its flags pinned:
 `go test -race -failfast -tags=integration -count=1 -p 2 -shuffle=on -timeout 10m`, writing a coverage profile to
 `coverage/`. On a pass it also records which tree it measured, so `task cover:check` can refuse a profile taken from
-a different tree. Any `go test -tags integration` command runs the same tests, which is the quick way to run one test
-while you work on it:
+a different tree, and the packages it ran, so `task cover:check` skips the coverage floor of a package whose
+integration tests did not run and says so. Any `go test -tags integration` command runs the same tests, which is the
+quick way to run one test while you work on it:
 
 ```bash
 go test -race -count=1 -tags integration -run '^TestFixtureRoundTrip$' ./internal/harness/natsfixture/
 ```
+
+`task verify` does not run every integration package. Its step `task test:integration:changed` takes the files your
+branch changes against `origin/main` (committed, uncommitted and untracked), and runs the integration tests of each
+package that imports a changed package, directly or through other packages, its tests' imports included. It prints
+the packages it runs and the packages it skips. A change no integration package can reach, such as one to `docs/` or
+`openspec/` alone, runs none. A file that is not Go code counts as a change to the package in its folder or the
+nearest folder above it, so a `testdata/` file runs its own package's tests.
+
+Some changes affect tests in ways the imports do not show, and these run every integration package: `go.mod` and
+`go.sum`, the NATS image pin, the Task pin, `Taskfile.yml`, the CI workflow, the scripts that run the tests, and two
+folders whose files tests in other packages read, `graph/lexical/testdata/` and `configs/`. The list is in
+`scripts/integration-changed.sh`. If you write a test that reads a file outside its own package, add that path there.
+
+A local `task verify` pass therefore covers less on a small change. A break that reaches a package by a route the
+list misses shows on `main`, where CI runs every integration package after each merge. Run everything yourself with
+`task test:integration`.
 
 Every container `natsfixture` starts carries the Docker label `org.c360studio.semengine.test`. A run killed before its
 cleanup leaves its containers running; the first fixture start in a later test process removes every labelled

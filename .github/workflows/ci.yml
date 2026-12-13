@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      # Full history, so scripts/tools-changed.sh can find the merge base with the PR's base branch.
+      # Full history, so scripts/changed-files.sh can find the merge base with the PR's base branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -64,7 +64,7 @@ jobs:
 
       - run: task doctor
 
-      # Every step but test:integration and cover:check.
+      # Every step but test:integration:changed and cover:check.
       - run: task verify -- checks
 
   integration:
@@ -108,7 +108,9 @@ jobs:
 
       - run: task doctor
 
-      # ateam:doctor, test:integration and cover:check; test:integration needs the runner's Docker daemon.
+      # ateam:doctor, test:integration:changed and cover:check; a pull request runs the integration tests it can
+      # reach (scripts/changed-files.sh needs the full history checked out above), a push every one; they need
+      # the runner's Docker daemon.
       - run: task verify -- integration
 
   # Single required status check: anything other than success in a needed job

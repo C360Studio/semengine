@@ -5,8 +5,8 @@
 #
 # Usage: scripts/verify.sh [checks|integration]
 # With no group it runs every step. A group runs the part of the one list a CI job owns
-# (merge-gate spec, "Verify runs in groups"): checks leaves out test:integration and
-# cover:check; integration runs only ateam:doctor, test:integration and cover:check.
+# (merge-gate spec, "Verify runs in groups"): checks leaves out test:integration:changed and
+# cover:check; integration runs only ateam:doctor, test:integration:changed and cover:check.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,20 +19,21 @@ fi
 # in_group STEP succeeds when the chosen group runs STEP.
 in_group() {
   case "$group:$1" in
-    checks:test:integration | checks:cover:check) return 1 ;;
-    integration:ateam:doctor | integration:test:integration | integration:cover:check) return 0 ;;
+    checks:test:integration:changed | checks:cover:check) return 1 ;;
+    integration:ateam:doctor | integration:test:integration:changed | integration:cover:check) return 0 ;;
     integration:*) return 1 ;;
   esac
 }
 
 # Order is the contract: cheapest first, ateam:doctor first of all (harness-boundaries spec,
-# "ateam doctor gates verify"). test:integration needs a reachable Docker
-# daemon; cover:check reads the profile it just wrote.
+# "ateam doctor gates verify"). test:integration:changed runs the integration tests the change
+# can reach and needs a reachable Docker daemon when it runs any; cover:check reads the profile
+# and package list it just wrote.
 # test:tools:changed runs the tool tests only when their files changed, after test:unit.
 # test:repeat is the most expensive step and runs last (merge-gate spec, pinned by
 # toolcheck's TestUnitInvocationsPinned).
 steps=(ateam:doctor spec:check docs:check fmt:check tidy:check cleanup-roots:check build vet lint vuln ledger:check
-  test:unit test:tools:changed test:integration cover:check test:repeat)
+  test:unit test:tools:changed test:integration:changed cover:check test:repeat)
 
 # Tracked-file state before the run. Comparing before/after (not just "is dirty")
 # keeps verify usable on a working tree with edits in progress; on a clean

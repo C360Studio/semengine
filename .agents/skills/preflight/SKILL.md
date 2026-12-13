@@ -41,12 +41,12 @@ with current CI.
 | `task ledger:check` | Validates `docs/admission-ledger.yaml` against its schema |
 | `task test:unit` | Unit tests once with the race detector at one CPU; every package except the three tool packages (`toolcheck`, `mutcheck`, `pindiff`) |
 | `task test:tools` | The tool packages once with the race detector at one CPU; `task test:tools:changed` runs the same only when a file under their trigger paths (`scripts/`, `internal/harness/`, `.github/`, `Taskfile.yml`, `go.mod`, `go.sum` and the others in `toolcheck/doc.go`) changed against the base, and says so when it skips |
-| `task test:integration` | Docker-backed tests: plain `go test -tags=integration` with pinned flags (race detector, two packages at a time, shuffled, 10-minute timeout) and the coverage profile `task cover:check` reads; runs only packages that have an `integration`-tagged test; `-- <pkgs>` to focus |
+| `task test:integration` | Docker-backed tests: plain `go test -tags=integration` with pinned flags (race detector, two packages at a time, shuffled, 10-minute timeout) and the coverage profile `task cover:check` reads; runs only packages that have an `integration`-tagged test; `-- <pkgs>` to focus; `task test:integration:changed` runs it over the packages the diff can reach through Go's imports, or over every package for a change on the list in `scripts/integration-changed.sh` or a push in CI, and says which it ran and skipped |
 | `task cover:check` | Fails below 80% coverage on each target in `scripts/cover-check.sh` (16 today: the harness's `natsfixture`, `lifecycletest`, `probe`, and each ported package on the SETUP 03B critical list, `setup-03b-contract-boundary` `design.md` D10); a package on that list joins when it is ported |
 | `task test:repeat` | Unit tests (not the tool packages, not the repository guards in `internal/harness/contract`) five times at one CPU without the race detector, in shuffled order; `-- <pkgs>` to focus |
 | `task mutate:check -- -pkg … -test … -file … -mutant … -expect …` | Run by hand: applies one wrong change to a Go source file through `go test -overlay` and prints detection, survivor, invalid or inconclusive (the `mutation-check` spec); fails unless the verdict is detection; writes nothing in the repository |
 | `task merge:check -- <n>` | `ateam review gate` run via `scripts/ateam`, the pin (`task tools:ateam` installs it; `docs/testing.md`): fails while the rules on `main` do not require an up-to-date head, while PR `n` is a code pull request, not a draft, without `implemented-by:` and `reviewed-by:` lines naming a not-weaker other agent and an approving review record at its head, or while an open `class:flake` issue is not closed by PR `n`; reads GitHub |
-| `task verify` | `ateam:doctor` first, then the checks above except `doctor`, `fmt`, `spec:queue`, `mutate:check`, `merge:check`, cheapest first with `test:tools:changed` after `test:unit` and `test:repeat` last; prints each step's time; fails on tracked-file change; `task verify -- checks` and `task verify -- integration` run the two halves CI runs as separate jobs (`integration`: `ateam:doctor`, `test:integration`, `cover:check`; `checks`: the rest) |
+| `task verify` | `ateam:doctor` first, then the checks above except `doctor`, `fmt`, `spec:queue`, `mutate:check`, `merge:check`, cheapest first with `test:tools:changed` after `test:unit` and `test:repeat` last; prints each step's time; fails on tracked-file change; `task verify -- checks` and `task verify -- integration` run the two halves CI runs as separate jobs (`integration`: `ateam:doctor`, `test:integration:changed`, `cover:check`; `checks`: the rest) |
 
 CI has two workflows: in `ci.yml`, the jobs `checks` and `integration` run the two halves of `task verify` in parallel
 and `required` fails if either failed, is missing, or was skipped or cancelled; `merge-check.yml` runs
@@ -66,8 +66,9 @@ Select by what the diff changes:
   `internal/harness/`, `.github/` or `Taskfile.yml` changed), `task vet`, `task lint`, `task build`; focused tests first
   during iteration.
 - **Docker-backed behavior (`internal/harness/natsfixture`, any `*_integration_test.go`):**
-  `task test:integration -- <pkgs>` to focus, then `task cover:check`, which reads the profile of the last passing
-  integration run and refuses one taken on a different tree. A plain `go test -tags integration` run is fine while
+  `task test:integration -- <pkgs>` to focus, then `task cover:check`, which reads the profile and package list of the
+  last passing integration run, refuses one taken on a different tree, and skips the floors of packages that run did
+  not measure. A plain `go test -tags integration` run is fine while
   iterating. The NATS image is the one line in `internal/harness/natsfixture/nats-image`; to try another, edit that
   line in a branch.
 - **`docs/admission-ledger.yaml`:** `task ledger:check`.

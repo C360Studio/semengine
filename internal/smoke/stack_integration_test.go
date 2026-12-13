@@ -210,7 +210,7 @@ func (e *smokeEntity) UnmarshalJSON(data []byte) error {
 func TestHelperProcess(t *testing.T) {
 	prochost.Helper(stackHelper, func() {
 		if err := runStack(t.Context()); err != nil {
-			fmt.Fprintf(os.Stderr, "smoke stack: %v\n", err)
+			fmt.Fprintf(prochost.Stderr(), "smoke stack: %v\n", err)
 			os.Exit(1)
 		}
 	})
@@ -222,7 +222,9 @@ func TestHelperProcess(t *testing.T) {
 func runStack(ctx context.Context) (result error) {
 	terminated := make(chan os.Signal, 1)
 	signal.Notify(terminated, syscall.SIGTERM)
-	var handler slog.Handler = slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})
+	// The log names each component as it starts; through prochost.Stderr it reaches the test output
+	// even when go test -timeout ends the test while a Start has not returned.
+	var handler slog.Handler = slog.NewTextHandler(prochost.Stderr(), &slog.HandlerOptions{Level: slog.LevelInfo})
 	// Only case 2 sets envHold; every other boot runs with the plain logger.
 	if local := os.Getenv(envHold); local != "" {
 		handler = &holdOnIngested{inner: handler, suffix: ".fleet.ops." + local}

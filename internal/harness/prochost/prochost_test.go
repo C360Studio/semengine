@@ -519,6 +519,13 @@ func TestHelperEndsWhenItsTestProcessEnds(t *testing.T) {
 			if data, err := os.ReadFile(g.stderr); err != nil || !strings.Contains(string(data), helperExitReason) {
 				t.Errorf("grandchild stderr %q %v: want it to name the reason %q", data, err, helperExitReason)
 			}
+			// The grandchild wrote its exit line before it exited, which the wait above observed, and
+			// after the helper-parent had ended: the line reaches the stderr the helper-parent was
+			// given even though nothing in the helper-parent is left to copy it.
+			wantLine := "prochost: helper park exiting: " + helperExitReason
+			if data, err := os.ReadFile(parent.stderr); err != nil || !strings.Contains(string(data), wantLine) {
+				t.Errorf("helper-parent stderr %q %v: want the grandchild's exit line %q", data, err, wantLine)
+			}
 		})
 	}
 }

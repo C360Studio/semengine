@@ -121,7 +121,9 @@ The packages under `internal/harness/` are test-only; a contract test refuses an
   interrupted, crashed), so a killed run leaves no helper behind. A helper's standard input is reserved for
   that, so a helper function must not read it, and a helper paused with `Pause` is not promised to end until it is
   resumed. A helper that must stay up waits for SIGTERM (`signal.Notify`, then receive) and never parks on a bare
-  `select {}`, which the repository refuses.
+  `select {}`, which the repository refuses. The test's cleanup does not run when `go test -timeout` ends the run,
+  so a helper writes what the test output must show even then, such as its log, to `prochost.Stderr()`: the helper
+  itself writes each line to its stderr file and to the test binary's stderr.
 - `probe` lets a test observe what a component did instead of guessing from timing. `Callback` exposes entered and
   joined channels and a `Release` method for a blocked callback; `ObservedContext` signals when code first checks
   `ctx.Done()`; `Await` polls under your context and, on timeout, reports the last value and last error it saw.
@@ -685,7 +687,8 @@ When a test waits on asynchronous or external state and fails, its message shoul
 time, the attempts, the last value seen and the last error. `probe.Await` reports all of those except the condition;
 name the condition yourself when you report its error. The NATS fixture writes a failed start's container log to the
 test output, and a cleanup `Stop` that fails reports the connection-close or container-removal error. A `prochost`
-helper's output goes to files in the test's temporary directory and is written to the test output when the test fails.
+helper's output goes to files in the test's temporary directory and is written to the test output when the test fails;
+what it writes to `prochost.Stderr()` also reaches the test output while it runs, so a timeout keeps it.
 A test that uses randomness prints its seed.
 
 ## What the pull request records

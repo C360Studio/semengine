@@ -44,6 +44,8 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-963-own-deadline-check` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. Round 1
+  REQUEST CHANGES at `73fbd7f2` (<https://github.com/C360Studio/semengine/pull/980#issuecomment-7681097613>); APPROVE
+  at `62093c80` by codex (gpt-6.3-astra, high): <https://github.com/C360Studio/semengine/pull/980#issuecomment-7681468441>
+- [x] 2.2 Archive: `openspec archive test-963-own-deadline-check` in one documents-only commit. Check:
   `task spec:check`.

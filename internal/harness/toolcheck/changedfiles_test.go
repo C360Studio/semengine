@@ -68,6 +68,27 @@ func TestChangedFiles(t *testing.T) {
 			},
 			want: []string{"a/a.go", "c/a.go"},
 		},
+		{
+			// git quotes a path with a byte outside ASCII unless core.quotePath is off; the list
+			// must name the file as it is on disk, committed or untracked.
+			name:    "paths outside ASCII",
+			baseRef: "main",
+			change: func(t *testing.T, root string) {
+				plant(t, root, map[string]string{"a/café.go": "package a // edited\n"})
+				gitIn(t, root, "commit", "-q", "-am", "change")
+				plant(t, root, map[string]string{"configs/alert-α.yml": "x\n"})
+			},
+			want: []string{"a/café.go", "configs/alert-α.yml"},
+		},
+		{
+			// A name git must quote even then (a tab here) cannot be matched safely: every test runs.
+			name:    "a path git quotes",
+			baseRef: "main",
+			change: func(t *testing.T, root string) {
+				plant(t, root, map[string]string{"a/ta\tb.go": "package a\n"})
+			},
+			wantAll: "quotes",
+		},
 		{name: "no origin/main", wantAll: "no merge base"},
 		{
 			name:    "a CI push",
@@ -87,18 +108,18 @@ func TestChangedFiles(t *testing.T) {
 			name:    "a CI pull request",
 			baseRef: "release",
 			change: func(t *testing.T, root string) {
-				plant(t, root, map[string]string{"docs/testing.md": "# Testing\n"})
+				plant(t, root, map[string]string{"docs/testing.md": "# Testing\n", "docs/naïve.md": "# x\n"})
 				gitIn(t, root, "add", ".")
 				gitIn(t, root, "commit", "-q", "-m", "change")
 				plant(t, root, map[string]string{"untracked.md": "x\n"})
 			},
 			env:  []string{"GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=pull_request", "GITHUB_BASE_REF=release"},
-			want: []string{"docs/testing.md"},
+			want: []string{"docs/naïve.md", "docs/testing.md"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := copyScript(t, "changed-files.sh")
-			plantRepo(t, root, tc.baseRef, map[string]string{"a/a.go": "package a\n", "README.md": "# m\n"})
+			plantRepo(t, root, tc.baseRef, map[string]string{"a/a.go": "package a\n", "a/café.go": "package a\n", "README.md": "# m\n"})
 			if tc.change != nil {
 				tc.change(t, root)
 			}

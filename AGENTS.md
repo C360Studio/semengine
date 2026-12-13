@@ -114,7 +114,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `verify` | Unit tests (every package but the tool packages and `contract`) also run five times at one CPU, without `-race`, shuffled | `merge-gate` spec |
 | `verify+review` | Tool tests run only when a trigger path changes (`task test:tools:changed`), never in `test:repeat`; a test reading any other real-tree file stays in `contract`, which runs once every time | `merge-gate` spec; `internal/harness/toolcheck/doc.go` |
 | `verify+review` | One NATS image pin, a digest reference tagged at `go.mod`'s nats-server; no broad Docker cleanup; script/Compose Docker names start `semengine-` | `harness-boundaries` spec |
-| `verify+review` | Integration tests run under plain `go test -tags integration`; `task test:integration` only pins flags; no lock or refusal (#205); verify runs those a change reaches (#974) | `integration-test-runner` spec; `docs/test-infrastructure.md` |
+| `verify+review` | Integration tests run under `go test -tags integration`; `task test:integration` only pins flags; no lock or refusal (#205); verify: what a change reaches, `main` all (#974) | `integration-test-runner` spec; `docs/test-infrastructure.md` |
 | `verify+review` | natsfixture turns Ryuk off, labels containers `org.c360studio.semengine.test`, sweeps labelled leftovers over 30 min old; never by name or liveness | `nats-fixture` spec; `docs/test-infrastructure.md` |
 | `review` | An integration test reaches its package's shared NATS server only through the reset | `nats-fixture` spec; `docs/test-infrastructure.md` |
 | `verify+review` | A test starts on a shared server with no stream, consumer, stored byte, or other connection, and closes every connection it opens | `nats-fixture` spec |

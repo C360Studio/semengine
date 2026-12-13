@@ -48,7 +48,7 @@ ints=$(scripts/test-pkgs.sh integration) || run_all "scripts/test-pkgs.sh integr
 module=$(go list -m) || run_all "go list -m failed"
 
 # Every folder that holds a .go file, tracked or untracked, as git names it ("." for the root).
-godirs=$(git ls-files --cached --others --exclude-standard -- '*.go' |
+godirs=$(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*.go' |
   awk -F/ '{ if (NF == 1) print "."; else { NF--; print } }' OFS=/ | sort -u)
 
 changed_pkgs=()
@@ -65,16 +65,24 @@ while IFS= read -r file; do
   done
 done <<<"$changed"
 
-# One line per test variant: its import path, then its Deps. A variant's path and each dep may
-# carry a " [<pkg>.test]" suffix, which splits into its own field and matches nothing.
+# One line per package go list reports for the integration packages and their tests: the package
+# it belongs to (ForTest for a test variant, else its own import path), then its Deps. A dep may
+# carry a " [<pkg>.test]" suffix, which splits into its own field and matches nothing. The
+# generated test main (ImportPath <pkg>.test) belongs to no integration package and is ignored;
+# its imports are the variants' imports.
 # shellcheck disable=SC2086 # ints is a space-separated package list.
-if ! graph=$(go list -tags integration -test -f '{{.ImportPath}} {{join .Deps " "}}' $ints); then
+if ! graph=$(go list -tags integration -test \
+  -f '{{if .ForTest}}{{.ForTest}}{{else}}{{.ImportPath}}{{end}} {{join .Deps " "}}' $ints); then
   run_all "the import graph could not be read (go list failed)"
 fi
-selected=$(awk -v changed="${changed_pkgs[*]:-}" -v mod="$module" '
-  BEGIN { n = split(changed, c, " "); for (i = 1; i <= n; i++) ch[c[i]] = 1 }
-  {
-    owner = $1; sub(/_test$/, "", owner); sub(/\.test$/, "", owner)
+int_paths=$(for p in $ints; do if [ "$p" = . ]; then echo "$module"; else echo "$module/${p#./}"; fi; done)
+selected=$(awk -v changed="${changed_pkgs[*]:-}" -v ints="$(paste -sd ' ' - <<<"$int_paths")" -v mod="$module" '
+  BEGIN {
+    n = split(changed, c, " "); for (i = 1; i <= n; i++) ch[c[i]] = 1
+    n = split(ints, p, " "); for (i = 1; i <= n; i++) isint[p[i]] = 1
+  }
+  ($1 in isint) {
+    owner = $1
     for (i = 1; i <= NF; i++) if ($i in ch) hit[owner] = 1
   }
   END {

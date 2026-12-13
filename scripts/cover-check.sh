@@ -126,7 +126,22 @@ not_run() { return 1; }
 if [ -n "$ran_file" ]; then
   normalize() { tr ' ' '\n' | sed -e 's|^\./||' -e 's|/$||' | grep -v '^$' || true; }
   integration_dirs=$(scripts/test-pkgs.sh integration | normalize)
-  ran_dirs=$(normalize <"$ran_file")
+  # The record holds the package arguments go test was given (./natsclient/..., an import path,
+  # ./natsclient/), so they are resolved to folders the way go test resolved them. One that names
+  # no package refuses the record rather than skipping a floor.
+  # shellcheck disable=SC2207 # the record is a space-separated argument list.
+  ran_args=($(cat "$ran_file"))
+  ran_dirs=
+  if [ ${#ran_args[@]} -gt 0 ]; then
+    if ! modroot=$(go list -m -f '{{.Dir}}') ||
+      ! listed=$(go list -tags integration -f '{{.Dir}}' "${ran_args[@]}"); then
+      echo "cover: cannot resolve the packages the integration run measured (${ran_args[*]}); run task test:integration" >&2
+      exit 1
+    fi
+    ran_dirs=$(while IFS= read -r d; do
+      if [ "$d" = "$modroot" ]; then echo .; else echo "${d#"$modroot"/}"; fi
+    done <<<"$listed")
+  fi
   not_run() {
     grep -qxF -- "$1" <<<"$integration_dirs" && ! grep -qxF -- "$1" <<<"$ran_dirs"
   }

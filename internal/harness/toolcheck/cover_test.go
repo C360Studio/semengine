@@ -371,10 +371,19 @@ func TestCoverCheckPrintsFailingTest(t *testing.T) {
 // floors whose tests ran"): given the packages the integration run measured, scripts/cover-check.sh
 // skips, and names, a floor read from the integration or merged profile whose package is an
 // integration package that did not run, and checks every other floor as before. A copy of the
-// script runs in a throwaway root whose scripts/test-pkgs.sh names three integration packages.
+// script runs in a throwaway root whose scripts/test-pkgs.sh names three integration packages. The
+// root is a module named as the real one, with those packages, so the script can resolve the
+// package arguments a focused run recorded (./natsclient/..., an import path) to folders.
 func TestCoverCheckSkipsFloorsWhoseTestsDidNotRun(t *testing.T) {
 	root := copyScript(t, "cover-check.sh")
-	plant(t, root, map[string]string{"scripts/test-pkgs.sh": "#!/bin/sh\necho ./internal/harness/natsfixture ./natsclient ./processor/rule\n"})
+	plant(t, root, map[string]string{
+		"scripts/test-pkgs.sh":              "#!/bin/sh\necho ./internal/harness/natsfixture ./natsclient ./processor/rule\n",
+		"go.mod":                            "module github.com/c360studio/semengine\n\ngo 1.22\n",
+		"internal/harness/natsfixture/f.go": "package natsfixture\n",
+		"natsclient/n.go":                   "package natsclient\n",
+		"natsclient/storagereport/s.go":     "package storagereport\n",
+		"processor/rule/r.go":               "package rule\n",
+	})
 	if err := os.Chmod(filepath.Join(root, "scripts", "test-pkgs.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -431,6 +440,22 @@ func TestCoverCheckSkipsFloorsWhoseTestsDidNotRun(t *testing.T) {
 		out, err := run(t, unit("natsclient"), profile(harness+"natsfixture", eighty...), "./natsclient ./internal/harness/natsfixture\n")
 		if err == nil || !strings.Contains(out, "cover: natsclient 70.0%") {
 			t.Fatalf("err=%v, want a failure naming natsclient\n%s", err, out)
+		}
+	})
+	// A focused run records its arguments as given; each spelling of natsclient means natsclient ran,
+	// so its floor is checked, not skipped.
+	for _, ran := range []string{"./natsclient/...", "github.com/c360studio/semengine/natsclient", "./natsclient/"} {
+		t.Run("a focused run recorded as "+ran, func(t *testing.T) {
+			out, err := run(t, unit("natsclient"), profile(harness+"natsfixture", eighty...), ran+" ./internal/harness/natsfixture\n")
+			if err == nil || !strings.Contains(out, "cover: natsclient 70.0%") {
+				t.Fatalf("err=%v, want a failure naming natsclient\n%s", err, out)
+			}
+		})
+	}
+	t.Run("a recorded argument that names no package is refused", func(t *testing.T) {
+		out, err := run(t, unit(), profile(harness+"natsfixture", eighty...), "./nosuch ./internal/harness/natsfixture\n")
+		if err == nil || !strings.Contains(out, "cannot resolve") {
+			t.Fatalf("err=%v, want a refusal saying the packages cannot be resolved\n%s", err, out)
 		}
 	})
 	t.Run("a listed package missing from the profile still fails", func(t *testing.T) {

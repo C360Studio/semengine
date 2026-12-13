@@ -21,6 +21,11 @@ var integrationModule = map[string]string{
 	"d/d_integration_test.go": integrationLine + "package d\n\nimport \"testing\"\n\nfunc TestD(t *testing.T) {}\n",
 	"d/testdata/x.json":       "{}\n",
 	"docs/x.md":               "# x\n",
+	// A file whose name git quotes by default.
+	"a/café.go": "package a\n\nconst Z = 1\n",
+	// A folder whose name ends in _test: package e, and its external test package e_test.
+	"e_test/e.go":                  "package e\n",
+	"e_test/e_integration_test.go": integrationLine + "package e_test\n\nimport \"testing\"\n\nfunc TestE(t *testing.T) {}\n",
 }
 
 // runAllPaths is integration-test-runner › "Changes the import graph cannot see run every integration
@@ -29,7 +34,7 @@ var runAllPaths = []string{
 	"go.mod", "go.sum", ".task-version", "Taskfile.yml", ".github/workflows/ci.yml",
 	"internal/harness/natsfixture/nats-image", "scripts/verify.sh", "scripts/test-pkgs.sh", "scripts/tree-state.sh",
 	"scripts/cover-check.sh", "scripts/changed-files.sh", "scripts/integration-changed.sh",
-	"graph/lexical/testdata/scorecard/known.json", "configs/prometheus/rules/x.yml",
+	"graph/lexical/testdata/scorecard/known.json", "configs/prometheus/rules/x.yml", "configs/prometheus/alert-α.yml",
 }
 
 // TestIntegrationChanged (integration-test-runner › "Integration tests run when a change can reach
@@ -53,7 +58,7 @@ func TestIntegrationChanged(t *testing.T) {
 	cases := []tc{
 		{
 			name: "a library two imports away", change: edit(map[string]string{"a/a.go": "package a\n\nvar X = 2\n"}),
-			wantTask: "test:integration -- ./b", want: "integration tests skipped: ./d",
+			wantTask: "test:integration -- ./b", want: "integration tests skipped: ./d ./e_test",
 		},
 		{
 			name: "a committed change", change: func(t *testing.T, root string) {
@@ -69,6 +74,20 @@ func TestIntegrationChanged(t *testing.T) {
 		{
 			name: "two packages", change: edit(map[string]string{"a/a.go": "package a\n\nvar X = 2\n", "d/d.go": "package d // x\n"}),
 			wantTask: "test:integration -- ./b ./d",
+		},
+		{
+			name: "a tracked file outside ASCII", change: edit(map[string]string{"a/café.go": "package a\n\nconst Z = 2\n"}),
+			wantTask: "test:integration -- ./b",
+		},
+		{
+			name: "an untracked test data file outside ASCII", change: edit(map[string]string{"a/testdata/café.json": "{}\n"}),
+			wantTask: "test:integration -- ./b",
+		},
+		{
+			// The folder's own package is e, so a selection that strips _test from it names a ./e
+			// that does not exist.
+			name: "a package in a folder named like an external test package", change: edit(map[string]string{"e_test/e.go": "package e // x\n"}),
+			wantTask: "test:integration -- ./e_test",
 		},
 		{
 			name: "a CI push", env: []string{"GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=push"},
@@ -126,7 +145,7 @@ func TestIntegrationChangedRecordsAnEmptySelection(t *testing.T) {
 	if ran != "" {
 		t.Fatalf("task ran with %q, want no run\n%s", ran, out)
 	}
-	if !strings.Contains(out, "integration tests skipped: ./b ./d") {
+	if !strings.Contains(out, "integration tests skipped: ./b ./d ./e_test") {
 		t.Errorf("output does not name both skipped packages:\n%s", out)
 	}
 	pkgs, err := os.ReadFile(filepath.Join(root, "coverage", "integration.pkgs"))

@@ -47,16 +47,36 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 - [x] 5.1 `docs/testing.md` (`:44`, `:65-70`) and `docs/test-infrastructure.md` (`:117-120`) say what a verify pass
   runs and how to run everything; the preflight skill (`:44-69`); `.agents/contracts/semengine-developer.md:435` only
   if its sentence turns false. Check: `task docs:check`.
-- [x] 5.2 `AGENTS.md` § 3 row "Integration tests ... run under plain `go test`" and § 5 row "A step ends at a local
-  clean-tree `task verify` pass", with their `.agents/rules-index.md` rows (`:64`), say that a pass runs the
-  integration tests the change reaches and `main` runs all. Check: `task ateam:doctor` (size and row parity).
+- [x] 5.2 `AGENTS.md` § 3 row "Integration tests ... run under `go test`" says verify runs what a change reaches and
+  `main` runs all; its `.agents/rules-index.md` row (`:64`) and the § 5 rules-index row (`:110`) say the same in
+  full. The § 5 `AGENTS.md` row "A step ends at a local clean-tree `task verify` pass" stays as it is: still true,
+  and `AGENTS.md` is one byte under its 24,000-byte limit. `.agents/contracts/semengine-developer.md:435` names
+  `test:integration:changed`. Check: `task ateam:doctor` (size and row parity).
 - [x] 5.3 The time on three kinds of change, timed: in a local clone at this branch's head with its `origin/main`
   pointed at that head (this branch itself changes paths on the run-everything list), make one throwaway edit like
   each of #944 (a file under `openspec/`), #923 (a comment in `processor/graph-index-spatial`) and #954 (a comment in
   `processor/graph-ingest`), run `task test:integration:changed` and `task cover:check` for each, and record the
   times against the proposal's estimates in `notes/5.3.md`; the edits are never committed. Check: the note.
 
-## 6. Archive
+## 6. Review round 1 (record 7676606873, `REQUEST CHANGES` at `a5bb25e7`)
 
-- [ ] 6.1 After the approving review record: `openspec archive verify-974-scoped-integration` and spec sync, in one
+- [x] 6.1 BLOCKING: a changed path git quotes (`"a/caf\303\251.go"`) matched no package and no run-everything path.
+  `scripts/changed-files.sh` prints paths with `core.quotePath` off, and runs everything for a path git quotes even
+  then; `scripts/integration-changed.sh` lists Go folders the same way. Tests first: `TestChangedFiles` (committed,
+  untracked and pull-request paths outside ASCII; a tab), `TestIntegrationChanged` (a tracked and an untracked file
+  outside ASCII; `configs/prometheus/alert-α.yml`). Check: `task verify`.
+- [x] 6.2 HIGH: a focused run's arguments (`./natsclient/...`, an import path) were compared to folders literally, so
+  `cover:check` skipped a floor that ran. `scripts/cover-check.sh` resolves the record with
+  `go list -tags integration` and refuses one that names no package. Tests first: in
+  `TestCoverCheckSkipsFloorsWhoseTestsDidNotRun`, the three spellings and an unknown package. Check: `task verify`.
+- [x] 6.3 MEDIUM: a folder named `e_test` produced a phantom `./e`. The selection attributes each package to its
+  `ForTest` package and counts only integration packages. Test first: the `e_test` case in `TestIntegrationChanged`.
+  Check: `task verify`.
+- [x] 6.4 MEDIUM: guidance rows and the developer contract (task 5.2). Check: `task ateam:doctor`.
+- [x] 6.5 MEDIUM: why examples, not generated checks, in `notes/review-1.md`, linked from a pull request comment
+  with the task notes. Check: the comment.
+
+## 7. Archive
+
+- [ ] 7.1 After the approving review record: `openspec archive verify-974-scoped-integration` and spec sync, in one
   commit touching only documents. Check: `task spec:check`.

@@ -9,9 +9,12 @@
 #     with origin/$GITHUB_BASE_REF (the CI jobs check out with fetch-depth: 0).
 #   In Actions, on a push or any other event: every test must run.
 #
-# Diffs use --no-renames, so a moved file names both its old and its new path. When every test
-# must run (a push, another event, no merge base, a failing git command), the script prints the
-# reason on standard error and exits 3; a caller runs all of its tests and says why.
+# Diffs use --no-renames, so a moved file names both its old and its new path. Paths are printed
+# as they are on disk (core.quotePath off), so a name outside ASCII matches a folder or a path
+# prefix; a name git quotes even then (one holding a tab, newline, quote or backslash) cannot be
+# matched safely. When every test must run (a push, another event, no merge base, a failing git
+# command, a quoted path), the script prints the reason on standard error and exits 3; a caller
+# runs all of its tests and says why.
 # Usage: changed-files.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,11 +36,18 @@ fi
 if ! base=$(git merge-base HEAD "$base_ref" 2>/dev/null); then
   run_all "no merge base with $base_ref was found"
 fi
-if ! git diff --name-only --no-renames "$base"; then
+if ! changed=$(git -c core.quotePath=false diff --name-only --no-renames "$base"); then
   run_all "git diff against $base_ref failed"
 fi
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
-  if ! git ls-files --others --exclude-standard; then
+  if ! untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard); then
     run_all "git ls-files failed"
   fi
+  changed=$(printf '%s\n%s' "$changed" "$untracked")
+fi
+if quoted=$(grep -m 1 '^"' <<<"$changed"); then
+  run_all "git quotes the changed path $quoted, which cannot be matched safely"
+fi
+if [ -n "$changed" ]; then
+  printf '%s\n' "$changed" | grep -v '^$' || true
 fi

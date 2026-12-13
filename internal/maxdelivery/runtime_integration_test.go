@@ -312,7 +312,7 @@ const clusterName = "MAX_DELIVERY_PROOF"
 
 // runThreeNodeCluster starts three embedded JetStream servers routed into one cluster and returns
 // them once the cluster has converged: every node routes to the other two, every node's view of
-// the JetStream metadata is current, and one leader counts three peers.
+// the JetStream metadata is current, and one leader counts the other two as JetStream peers.
 //
 // Every listener binds port 0, so no port is picked, released and bound again, and no other
 // process can take one in between. The pinned nats-server starts JetStream in a cluster only with a
@@ -346,7 +346,7 @@ func runThreeNodeCluster(t *testing.T) []*natsserver.Server {
 				Routed:  routed,
 				Current: srv.JetStreamIsCurrent(),
 				Leader:  srv.JetStreamIsLeader(),
-				Peers:   len(srv.JetStreamClusterPeers()),
+				Peers:   remotePeers(srv),
 			})
 		}
 		return states, nil
@@ -362,6 +362,20 @@ type nodeState struct {
 	Current bool
 	Leader  bool
 	Peers   int
+}
+
+// remotePeers counts the servers other than srv in srv's JetStreamClusterPeers, the metadata group
+// members it has received stats from and could place a stream on. The count leaves srv out because
+// the leader may or may not list itself: at the pinned nats-server a server lists itself only when
+// it starts with JetStream, so the seed, which turns JetStream on by reload, never does.
+func remotePeers(srv *natsserver.Server) int {
+	remotes := 0
+	for _, name := range srv.JetStreamClusterPeers() {
+		if name != srv.Name() {
+			remotes++
+		}
+	}
+	return remotes
 }
 
 // routedServers counts the other servers srv has a route to. A server can hold several route
@@ -387,7 +401,7 @@ func converged(states []nodeState) bool {
 		}
 		if s.Leader {
 			leaders++
-			if s.Peers != 3 {
+			if s.Peers != 2 {
 				return false
 			}
 		}

@@ -82,6 +82,12 @@ byte, so nothing a previous test wrote is left. The purge matters: the server re
 background, and while an earlier deletion of the same name is still being removed it can leave the messages where the
 next stream of that name finds them, which the account's byte count does not show.
 
+A test that deletes a stream, bucket or object store and then has one of the same name created again, by itself or
+through the code it starts, meets the same hazard: the reset may have deleted that name moments before, and the test's
+own delete then leaves its data for the new one. Purge it before deleting it, as the reset does. A purge keeps the
+sequence numbers, so a test that needs the new stream's sequences or the new bucket's revisions to start again at 1
+gets its own server instead.
+
 ## When a test gets its own server
 
 Use `natsfixture.New(t)` instead of the reset only when the test:
@@ -89,7 +95,8 @@ Use `natsfixture.New(t)` instead of the reset only when the test:
 - restarts or stops the server (`Restart`, `Stop`), or holds it down until the code under test notices (`RestartAfter`,
   which runs a function of yours between the stop and the start);
 - needs a server setting the shared one does not have, such as `natsfixture.WithMaxPayload`;
-- reads a running total the reset cannot clear, such as the account's count of API calls since the server started.
+- reads a running total the reset cannot clear, such as the account's count of API calls since the server started;
+- deletes a stream or bucket and needs the one created again under that name to start its sequences at 1.
 
 Write the reason on the line above the call: `// Own server: restarts the server mid-test.` A check fails without it.
 

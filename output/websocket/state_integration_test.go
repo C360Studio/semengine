@@ -438,6 +438,16 @@ func TestWatchLossClosesAndRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("JetStream: %v", err)
 	}
+	// Purged first: the reset may have deleted the same name moments before, and while that
+	// deletion's files are still being removed the server keeps this bucket's files, so the
+	// bucket created below would read the old entity back.
+	stream, err := js.Stream(t.Context(), "KV_"+graph.BucketEntityStates)
+	if err != nil {
+		t.Fatalf("look up %s: %v", graph.BucketEntityStates, err)
+	}
+	if err := stream.Purge(t.Context()); err != nil {
+		t.Fatalf("purge %s: %v", graph.BucketEntityStates, err)
+	}
 	if err := js.DeleteKeyValue(t.Context(), graph.BucketEntityStates); err != nil {
 		t.Fatalf("delete %s: %v", graph.BucketEntityStates, err)
 	}

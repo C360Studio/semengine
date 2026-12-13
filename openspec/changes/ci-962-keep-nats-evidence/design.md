@@ -53,7 +53,8 @@ and for each writes `<dir>/leftover/<label value>-<short id>/`: `server.log` fro
 runs, `jetstream.json` through its mapped client port and the `--auth` token from its command. It prints one line per
 container, exits 0 when there is nothing to collect, and non-zero only when Docker cannot be listed; per-container
 failures are printed and written beside the files. It removes nothing: the runner is discarded and locally the sweep
-does it.
+does it. Like every natsfixture path, it turns Ryuk off before its first testcontainers call (testcontainers reads
+its configuration once per process), but runs no sweep, which could remove a container it is about to read.
 
 **D4. CI.** In the `Integration` job, the `task verify -- integration` step sets
 `SEMENGINE_NATS_EVIDENCE_DIR: ${{ runner.temp }}/nats-evidence` (a job-level `env` cannot read the `runner` context);

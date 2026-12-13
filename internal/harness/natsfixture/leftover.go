@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -28,6 +29,13 @@ func CollectLeftovers(ctx context.Context, dir string, out io.Writer) error {
 
 // collectLeftovers is CollectLeftovers over the containers matching label (a key, or key=value).
 func collectLeftovers(ctx context.Context, dir, label string, out io.Writer) error {
+	// Ryuk off before this process's first testcontainers call, as prepareDocker does, but without
+	// its sweep, which could remove the very containers this collects: testcontainers reads its
+	// configuration once per process, so a collect that ran first would otherwise turn Ryuk on for
+	// every fixture after it.
+	if err := os.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true"); err != nil {
+		return fmt.Errorf("turning Ryuk off: %w", err)
+	}
 	cli, err := testcontainers.NewDockerClientWithOpts(ctx)
 	if err != nil {
 		return fmt.Errorf("docker client: %w", err)

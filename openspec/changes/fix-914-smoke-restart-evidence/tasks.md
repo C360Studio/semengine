@@ -4,18 +4,20 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:a0c04a964cfc`:
+  <https://github.com/C360Studio/semengine/pull/978#issuecomment-7676344112>
 
 ## 1. The fix
 
-- [ ] 1.1 Test first: `TestHelperEndsWhenItsTestProcessEnds` also reads the helper-parent's stderr file once the
+- [x] 1.1 Test first: `TestHelperEndsWhenItsTestProcessEnds` also reads the helper-parent's stderr file once the
   grandchild is gone and requires the grandchild's exit line in it, for each of the four ways the parent ends.
   Premises: `internal/harness/prochost/prochost_test.go:402-523`. Check: seen to fail on the base, quoted in
   `notes/1.1-1.3.md`.
-- [ ] 1.2 `prochost.Start` passes the test binary's stderr as `cmd.ExtraFiles[0]`; `prochost.Stderr()` writes to
+- [x] 1.2 `prochost.Start` passes the test binary's stderr as `cmd.ExtraFiles[0]`; `prochost.Stderr()` writes to
   `os.Stderr`, then descriptor 3 inside a helper (to `os.Stderr` alone outside one); `Helper`'s exit line goes through
   it. Premises: `prochost.go:41-64,88-145`. Check: the test passes; `task test:unit`.
-- [ ] 1.3 During smoke startup, let the existing component manager's Debug start and completion messages through to
+- [x] 1.3 During smoke startup, let the existing component manager's Debug start and completion messages through to
   `prochost.Stderr()`, with component names and any failure messages, through the handler's existing `slog` level
   setting (Debug until `StartAll` returns, then Info). In the warm-restart evidence, show the named starts and
   outcomes after "starting the restarted stack" on a completed run, and show that a forced timeout retains the named
@@ -24,6 +26,9 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
   written to `prochost.Stderr()` reach the test output even on a timeout. Premises:
   `internal/smoke/stack_integration_test.go:210-232,328-333`, `service/component_manager_lifecycle.go:73-128`,
   `docs/testing.md:116-124,687-688`. Check: both runs quoted in `notes/1.1-1.3.md`; `task verify`.
+
+- Evidence for 1.1 to 1.3: the test failed first and both smoke runs are quoted in `notes/1.1-1.3.md`; `task verify`
+  passed on a clean tree at `c31cc900` (`verify: ok`).
 
 ## 2. Review and archive
 

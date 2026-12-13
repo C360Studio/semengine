@@ -113,7 +113,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `verify+review` | No test calls `Skip`/`Skipf`/`SkipNow`; no test file carries a build tag other than `integration` | `harness-boundaries` spec |
 | `verify` | Unit tests (every package but the tool packages and `contract`) also run five times at one CPU, without `-race`, shuffled | `merge-gate` spec |
 | `verify+review` | Tool tests run only when a trigger path changes (`task test:tools:changed`), never in `test:repeat`; a test reading any other real-tree file stays in `contract`, which runs once every time | `merge-gate` spec; `internal/harness/toolcheck/doc.go` |
-| `verify+review` | One NATS image pin, a digest reference; no broad Docker cleanup; script/Compose Docker names start `semengine-` | `harness-boundaries` spec |
+| `verify+review` | One NATS image pin, a digest reference tagged at `go.mod`'s nats-server; no broad Docker cleanup; script/Compose Docker names start `semengine-` | `harness-boundaries` spec |
 | `verify+review` | Integration tests (only packages that have one) run under plain `go test -tags integration`; `task test:integration` only pins flags; no lock, no refused run (#205) | `integration-test-runner` spec; `docs/test-infrastructure.md` |
 | `verify+review` | natsfixture turns Ryuk off, labels containers `org.c360studio.semengine.test`, sweeps labelled leftovers over 30 min old; never by name or liveness | `nats-fixture` spec; `docs/test-infrastructure.md` |
 | `review` | An integration test reaches its package's shared NATS server only through the reset | `nats-fixture` spec; `docs/test-infrastructure.md` |

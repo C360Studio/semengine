@@ -20,6 +20,7 @@
 //   - mergegate_test.go: Taskfile.yml, scripts/verify.sh, .github/workflows/ci.yml and
 //     merge-check.yml.
 //   - mergewrapper_test.go: scripts/merge-check.sh.
+//   - natsversion_test.go: go.mod and internal/harness/natsfixture/nats-image.
 //   - portstatus_test.go: scripts/port-status.sh, docs/admission-ledger.yaml,
 //     service/base.go, service/service_manager.go and service/component_manager.go.
 //   - specwiring_test.go: Taskfile.yml.

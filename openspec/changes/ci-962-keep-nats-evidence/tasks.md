@@ -8,7 +8,6 @@ One PR. Gates per code task: `task verify` on a clean tree.
   `Judged-by:`. The first ruling, No at `sha256:4805f4a4358d`
   (<https://github.com/C360Studio/semengine/pull/979#issuecomment-7676814919>), moved the shared server's evidence
   cleanup ahead of the reset assertions, dropped the account read, and kept failure-only steps to Integration.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. Evidence in the test process
 

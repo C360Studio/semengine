@@ -188,7 +188,7 @@ func (s *Shared) Stop(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := s.f.Stop(ctx)
+	err := s.f.stop(ctx, false) // each test's reset cleanup already kept a failed test's evidence
 	if err == nil && s.started && s.startErr == nil {
 		s.stopped = true
 	}

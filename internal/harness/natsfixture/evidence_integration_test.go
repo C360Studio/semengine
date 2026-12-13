@@ -214,6 +214,70 @@ func TestFailedTestKeepsOwnServerEvidence(t *testing.T) {
 	}
 }
 
+// nats-fixture › "A failed test leaves its server's evidence", scenarios "A test fails before
+// stopping its own server" and "A test stops its own server and then fails". The test removes its
+// server itself, as a test of an outage does, so the container is gone before the cleanup learns
+// the test failed; only the snapshot Stop kept can supply the evidence.
+func TestExplicitStopKeepsOwnServerEvidence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	for _, order := range []string{"failure before Stop", "failure after Stop"} {
+		t.Run(order, func(t *testing.T) {
+			rec := newFailRecorder(t)
+			// Own server: tests that a test stopping its own server still leaves evidence.
+			f := New(rec)
+			if err := f.Start(t.Context()); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+			id := f.containerID
+			makeStreamAndConsumer(t, f.JetStream())
+			if order == "failure before Stop" {
+				rec.Errorf("the test's assertion fails")
+			}
+			if err := stop(t, f); err != nil {
+				t.Fatalf("Stop: %v", err)
+			}
+			if containerExists(t, id) {
+				t.Fatalf("container %s still exists after Stop", id)
+			}
+			if order == "failure after Stop" {
+				rec.Errorf("the test's assertion fails")
+			}
+			rec.runCleanups()
+			requireEvidence(t, filepath.Join(dir, evidencePackage, safeTestName(t.Name())+"-own-"+id[:12]))
+		})
+	}
+}
+
+// nats-fixture › "Evidence is written only for a failure": a passing test that stops its own
+// server writes nothing, though Stop kept a snapshot.
+func TestExplicitStopWithoutFailureWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	rec := newFailRecorder(t)
+	// Own server: tests that a passing test stopping its own server writes no evidence.
+	f := New(rec)
+	if err := f.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	makeStreamAndConsumer(t, f.JetStream())
+	if err := stop(t, f); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	rec.runCleanups()
+	if rec.Failed() {
+		t.Fatalf("the fixture reported %q %q", rec.fatals, rec.errors)
+	}
+	if got := listDir(t, dir); len(got) != 1 {
+		t.Errorf("a passing test that stopped its own server wrote evidence: %v", got)
+	}
+}
+
+// safeTestName spells a subtest name as a folder, from the requirement: '/' and ' ' become '_'.
+func safeTestName(name string) string {
+	return strings.NewReplacer("/", "_", " ", "_").Replace(name)
+}
+
 // nats-fixture › "Evidence is written only for a failure", scenario "Nothing without a failure or
 // the variable".
 func TestNoEvidenceWithoutFailureOrVariable(t *testing.T) {

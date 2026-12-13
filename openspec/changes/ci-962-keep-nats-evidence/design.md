@@ -43,7 +43,11 @@ minutes.
   test's cleanups and the end-of-test connection check, before the next reset or `Stop`: a reset assertion or a
   connection check that first fails the test leaves evidence too;
 - `New`'s cleanup writes the same folder (suffixed `-own-<short container id>`) before `Stop`; `TB` gains `Failed()`
-  and `Name()` for it.
+  and `Name()` for it. A test may stop its own server itself (an outage test does), which removes the container before
+  the cleanup knows the verdict. So with the variable set, an explicit `Stop` first reads the log and JetStream state
+  into a snapshot on the fixture, bounded by the evidence budget and the connect's 5-second dial timeout, so a paused
+  server is still removed; the cleanup writes the snapshot when the test failed and the container is gone. The
+  cleanups' own Stops (`New`'s, and `Shared.Stop` after `m.Run`) take no snapshot: they run after evidence was kept.
 
 A failure to write is reported with `t.Logf` and does not fail the test further: the test has already failed, and
 the evidence is a diagnostic. Path parts are made safe by replacing every byte outside `[A-Za-z0-9._-]` with `_`.

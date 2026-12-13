@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/testcontainers/testcontainers-go"
 )
 
 // The evidence a failed test leaves (#962). When a CI Integration job fails, the job log was all
@@ -42,35 +43,63 @@ type evidence struct {
 	Errors  []string         `json:"errors,omitempty"`
 }
 
+// snapshot is an own server's evidence read just before an explicit Stop removed it, kept until
+// the test's cleanup knows whether the test failed.
+type snapshot struct {
+	id     string
+	log    []byte
+	logErr error
+	ev     evidence
+}
+
 // keepEvidence writes the fixture's server evidence to <EvidenceEnv>/<package>/<name> when
-// EvidenceEnv is set and the fixture holds a container. A write failure goes to logf: the test has
-// already failed, and the evidence only helps explain why.
+// EvidenceEnv is set: read from the container while the fixture holds one, or else the snapshot an
+// explicit Stop took before removing it. A write failure goes to logf: the test has already failed,
+// and the evidence only helps explain why.
 func (f *Fixture) keepEvidence(name string, logf func(format string, args ...any)) {
 	dir := os.Getenv(EvidenceEnv)
 	if dir == "" {
 		return
 	}
 	f.mu.Lock()
-	c, url := f.container, f.url
+	c, url, snap := f.container, f.url, f.snap
 	f.mu.Unlock()
-	if c == nil {
+	if c == nil && snap == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), evidenceBudget)
-	defer cancel()
-	log, logErr := containerLogs(ctx, c)
 	folder := filepath.Join(dir, safeName(testPackage()), safeName(name))
-	if err := writeEvidence(ctx, folder, url, log, logErr); err != nil {
+	var err error
+	if c != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), evidenceBudget)
+		log, logErr := containerLogs(ctx, c)
+		err = writeEvidence(folder, log, logErr, readJetStream(ctx, url))
+		cancel()
+	} else {
+		err = writeEvidence(folder, snap.log, snap.logErr, snap.ev)
+	}
+	if err != nil {
 		logf("natsfixture: keep server evidence in %s: %v", folder, err)
 		return
 	}
 	logf("natsfixture: server evidence kept in %s", folder)
 }
 
+// takeSnapshot reads the container's log and JetStream state under ctx, bounded by evidenceBudget,
+// and keeps them on the fixture for a cleanup that runs after the container is gone. A paused or
+// unreachable broker costs at most the connect's dial timeout and is recorded as a read error.
+func (f *Fixture) takeSnapshot(ctx context.Context, c testcontainers.Container, id, url string) {
+	ctx, cancel := context.WithTimeout(ctx, evidenceBudget)
+	defer cancel()
+	log, logErr := containerLogs(ctx, c)
+	snap := &snapshot{id: id, log: log, logErr: logErr, ev: readJetStream(ctx, url)}
+	f.mu.Lock()
+	f.snap = snap
+	f.mu.Unlock()
+}
+
 // writeEvidence writes server.log (log, with logErr appended when the read failed) and
-// jetstream.json (the stream and consumer information read from the broker at url) into
-// folder. server.log is written whatever the broker does.
-func writeEvidence(ctx context.Context, folder, url string, log []byte, logErr error) error {
+// jetstream.json (ev) into folder.
+func writeEvidence(folder string, log []byte, logErr error, ev evidence) error {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return err
 	}
@@ -81,7 +110,7 @@ func writeEvidence(ctx context.Context, folder, url string, log []byte, logErr e
 	if err := os.WriteFile(filepath.Join(folder, "server.log"), log, 0o644); err != nil {
 		errs = append(errs, err)
 	}
-	b, err := json.MarshalIndent(readJetStream(ctx, url), "", "  ")
+	b, err := json.MarshalIndent(ev, "", "  ")
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}

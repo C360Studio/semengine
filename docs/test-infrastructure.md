@@ -222,12 +222,14 @@ The folders come from two places:
 
 - `<package>/<test>/` and `<package>/<test>-own-<container id>/`: a test that failed wrote them itself, at its end,
   before the next reset emptied the shared server or its cleanup removed its own server. A test failed by the
-  shared server's end-of-test connection check, or by its reset, writes them too. The fixture writes them
+  shared server's end-of-test connection check, or by its reset, writes them too. A test that stops its own server
+  itself gets the state `Stop` read just before removing it. The fixture writes them
   whenever `SEMENGINE_NATS_EVIDENCE_DIR` names a folder; set it to keep them from a local run too.
 - `leftover/<package> pid <n>-<container id>/` (spelled with `_` for spaces and slashes): a package that reached its
   `go test -timeout` panicked without running any cleanup, so its servers were still running when the job's next step,
-  `go run ./internal/harness/natsfixture/natsevidence <folder>`, read every labelled container. That state is the
-  server at the moment of the hang. The program removes nothing; locally, the sweep does.
+  `go run ./internal/harness/natsfixture/natsevidence <folder>`, read every labelled container. That is the server's
+  state when the step read it, seconds after the panic, not a copy taken at the panic. The program removes nothing;
+  locally, the sweep does.
 
 ## Known problem: Docker Desktop on macOS loses a host port
 

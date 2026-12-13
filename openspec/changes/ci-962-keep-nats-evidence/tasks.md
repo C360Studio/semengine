@@ -37,8 +37,17 @@ One PR. Gates per code task: `task verify` on a clean tree.
   folders; the commit is reverted. The run links, and the passing head run's `Integration` time against three recent
   `main` runs, are in `notes/3.3.md`. Check: the run links open.
 
-## 4. Review and archive
+## 4. Round-1 review fixes
 
-- [ ] 4.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 4.2 Archive: `openspec archive ci-962-keep-nats-evidence` in one documents-only commit, syncing both deltas.
+- [x] 4.1 An explicit `Stop` of an own server keeps a snapshot when the variable is set, and `New`'s cleanup writes it
+  when the test failed (design D2). Check: `TestExplicitStopKeepsOwnServerEvidence` (failure before and after Stop)
+  and `TestExplicitStopWithoutFailureWritesNothing` pass, and both orders fail with the snapshot removed; the
+  paused-server and repeated-Stop tests pass with the variable set; the test choice is in `notes/4.1.md`.
+- [x] 4.2 `docs/test-infrastructure.md` says the timeout folders hold the state when the collector read it, and the
+  delta's "Own server per test" lists the six `TB` methods. Check: `task docs:check`; `task spec:check`.
+
+## 5. Review and archive
+
+- [ ] 5.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 5.2 Archive: `openspec archive ci-962-keep-nats-evidence` in one documents-only commit, syncing both deltas.
   Check: `task spec:check`.

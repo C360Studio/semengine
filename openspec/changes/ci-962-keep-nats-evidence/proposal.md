@@ -7,11 +7,10 @@ Track: `design`. It adds Requirements to two capabilities (`nats-fixture`, `merg
 
 ## Why
 
-A failed `Integration` job leaves only its log. The NATS server each package ran against goes with the runner,
-so issues #951 ("which consumer stayed"), #953 (did the recreated stream still hold the old messages) and #900 (keys missing
-after a first push) could not be explained from what CI kept. Nine flakes since October closed with no cause found.
-And since a test sets no deadline of its own, a wrong wait now ends as a `go test -timeout` panic, which runs no
-test cleanup at all.
+A failed `Integration` job leaves only its log; the NATS server each package ran against goes with the runner. So
+issues #951 ("which consumer stayed"), #953 (did the recreated stream keep old messages) and #900 (keys missing after
+a first push) could not be explained from what CI kept; nine flakes since October closed with no cause found. With
+no test deadline of its own, a wrong wait now ends as a `go test -timeout` panic, which runs no test cleanup.
 
 ## What changes
 
@@ -20,13 +19,14 @@ test cleanup at all.
   container's log) and `jetstream.json` (every stream and consumer as the server reports them, and the errors of
   any read that failed). The shared server registers the write before its reset assertions, so it runs after the
   test's cleanups and the end-of-test connection check: a test failed by that check, or by a reset assertion, keeps
-  evidence too. An own server writes it from its cleanup before `Stop`. With the variable unset nothing changes.
+  evidence too. An own server writes it from its cleanup before `Stop`, or, when the test stopped it itself, from a
+  snapshot that `Stop` kept before removing the container. With the variable unset nothing changes.
 - **A dead test process's servers are collected after it.** A program, `internal/harness/natsfixture/natsevidence`,
   finds every container still carrying the fixture's label and writes the same two files for each. After a
   `go test -timeout` panic those containers are still running (no cleanup ran, and Ryuk is off).
 - **CI keeps it.** The `Integration` job sets the variable; on failure it runs the program, then uploads the folder
-  as a run artifact. A passing job runs neither step and uploads nothing.
-- `docs/test-infrastructure.md` says where to find it and how to read it.
+  as a run artifact. A passing job runs neither step and uploads nothing. `docs/test-infrastructure.md` says how to
+  read it.
 
 ## Decisions you are making by approving
 
@@ -57,5 +57,4 @@ Harness code only: `internal/harness/natsfixture` (evidence writer, `TB.Failed`,
 `natsevidence` program, `internal/harness/scorecard/tb.go` (`Failed`, `Name`), `.github/workflows/ci.yml` (an env
 line on one step, two `if: failure()` steps, one new pinned action, `actions/upload-artifact`),
 `internal/harness/toolcheck/mergegate_test.go` (the guard above), `docs/test-infrastructure.md`, and the two spec
-deltas. No production code. `scripts/gate-files.sh` is absent from
-this repository; the change edits `ci.yml`, a CI workflow.
+deltas. No production code. `scripts/gate-files.sh` is absent; the change edits `ci.yml`, a CI workflow.

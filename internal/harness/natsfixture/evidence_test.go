@@ -21,7 +21,7 @@ func TestEvidenceWithAnUnreachableServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	folder := filepath.Join(t.TempDir(), "unreachable")
-	if err := writeEvidence(t.Context(), folder, "nats://token@"+addr, []byte("the log\n"), nil); err != nil {
+	if err := writeEvidence(folder, []byte("the log\n"), nil, readJetStream(t.Context(), "nats://token@"+addr)); err != nil {
 		t.Fatalf("writeEvidence: %v", err)
 	}
 	log, err := os.ReadFile(filepath.Join(folder, "server.log"))

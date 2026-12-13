@@ -15,6 +15,24 @@ stream and consumer information as the server reports them. An own server SHALL 
 - **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer, and the
   container is gone after the test
 
+### Requirement: An explicit Stop keeps a snapshot
+
+With the variable set, an explicit `Stop` of an own server SHALL first keep a snapshot of the same two reads, bounded
+and recorded as read errors when the server does not answer, and `New`'s cleanup SHALL write that snapshot when the
+test failed and the container is already gone.
+
+#### Scenario: A test fails before stopping its own server
+
+- **WHEN** the variable is set and a test creates a stream and a durable consumer on its own server, fails an
+  assertion, and then stops the server itself
+- **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer
+
+#### Scenario: A test stops its own server and then fails
+
+- **WHEN** the variable is set and a test creates a stream and a durable consumer on its own server, stops the server
+  itself, and then fails an assertion
+- **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer
+
 ### Requirement: The shared server keeps evidence after its own checks
 
 Once the shared server is available, the reset SHALL register the failure-only evidence cleanup before its reset
@@ -43,6 +61,11 @@ With the variable unset, or for a test that passed, natsfixture SHALL write noth
 
 - **WHEN** a test passes, or fails with the variable unset
 - **THEN** nothing is written
+
+#### Scenario: A passing test that stops its own server
+
+- **WHEN** the variable is set and a passing test stops its own server itself
+- **THEN** nothing is written, though `Stop` kept a snapshot
 
 ### Requirement: Evidence is partial, never absent
 
@@ -77,3 +100,18 @@ non-zero only when Docker cannot list containers.
 
 - **WHEN** no container carries the label
 - **THEN** the program writes nothing and exits zero
+
+## MODIFIED Requirements
+
+### Requirement: Own server per test
+
+`natsfixture.New(t, opts...)` SHALL give its caller its own NATS server: Start starts it, Restart and Stop act on it,
+and `URL()` and `JetStream()` reach it. `t` is a `natsfixture.TB` (`Helper`, `Errorf`, `Logf`, `Cleanup`, `Failed`,
+`Name`): a test passes its `*testing.T`, and a harness program run by Task passes its own. New SHALL make no Docker
+call. A second Start SHALL return `ErrAlreadyUsed`. The fixture's methods are called from the caller's own goroutine.
+The fixture SHALL retain no `context.Context`.
+
+#### Scenario: A second Start is refused
+
+- **WHEN** Start is called on a fixture whose Start already succeeded
+- **THEN** it returns `ErrAlreadyUsed`

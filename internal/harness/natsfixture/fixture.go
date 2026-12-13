@@ -90,10 +90,11 @@ type Fixture struct {
 	url           string
 	nc            *nats.Conn
 	js            jetstream.JetStream
-	maxPayload    int64 // broker max_payload in bytes, from WithMaxPayload
-	maxPayloadSet bool  // unset leaves the broker default
-	maxPending    int64 // broker max_pending in bytes, from WithMaxPending
-	maxPendingSet bool  // unset leaves the broker default
+	maxPayload    int64     // broker max_payload in bytes, from WithMaxPayload
+	maxPayloadSet bool      // unset leaves the broker default
+	maxPending    int64     // broker max_pending in bytes, from WithMaxPending
+	maxPendingSet bool      // unset leaves the broker default
+	snap          *snapshot // evidence an explicit Stop read before removing the container
 }
 
 // Option configures a fixture's broker; New applies it before any Docker call.
@@ -149,12 +150,15 @@ func New(t TB, opts ...Option) *Fixture {
 		if t.Failed() {
 			f.mu.Lock()
 			id := f.containerID
+			if id == "" && f.snap != nil {
+				id = f.snap.id // the test stopped its server itself
+			}
 			f.mu.Unlock()
 			f.keepEvidence(t.Name()+"-own-"+shortID(id), t.Logf)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
-		if err := f.Stop(ctx); err != nil {
+		if err := f.stop(ctx, false); err != nil {
 			t.Errorf("natsfixture: cleanup Stop: %v; still held: %v", err, f.remaining())
 		}
 	})

@@ -53,7 +53,7 @@ func collectLeftovers(ctx context.Context, dir, label string, out io.Writer) err
 	for _, item := range list.Items {
 		folder := filepath.Join(dir, "leftover", safeName(item.Labels[testLabel]+"-"+shortID(item.ID)))
 		log, url, note := leftover(ctx, cli, item.ID, host, hostErr)
-		if err := writeEvidence(ctx, folder, url, log, note); err != nil {
+		if err := writeEvidence(folder, log, note, readJetStream(ctx, url)); err != nil {
 			fmt.Fprintf(out, "natsevidence: container %s: write %s: %v\n", shortID(item.ID), folder, err)
 			continue
 		}

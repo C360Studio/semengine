@@ -90,18 +90,21 @@ func fakeBin(t *testing.T, tools map[string]string, extra ...string) []string {
 	return append(env, extra...)
 }
 
-func copyScript(t *testing.T, name string) string {
+// copyScript copies the named scripts into scripts/ of a new temporary tree and returns its root.
+func copyScript(t *testing.T, names ...string) string {
 	t.Helper()
-	src, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", name))
-	if err != nil {
-		t.Fatal(err)
-	}
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "scripts", name), src, 0o755); err != nil {
-		t.Fatal(err)
+	for _, name := range names {
+		src, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "scripts", name), src, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return root
 }

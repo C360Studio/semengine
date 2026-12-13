@@ -6,11 +6,17 @@
 # measured from the unit profile, the integration profile (natsfixture: its owner tests
 # need Docker), or both merged (natsclient: its unit and integration lanes test
 # different code). A package missing from its profile fails: no statements is not coverage.
-# Usage: cover-check.sh [unit-profile integration-profile]
+# Usage: cover-check.sh [unit-profile integration-profile [integration-packages]]
 #   With no arguments it measures the unit profile itself and reads
-#   coverage/integration.coverprofile, the profile of the last `task test:integration`
-#   run in this worktree, which must have passed and must have run against the tree as
-#   it is now.
+#   coverage/integration.coverprofile and coverage/integration.pkgs, the profile and the
+#   packages of the last `task test:integration` run in this worktree, which must have passed
+#   and must have run against the tree as it is now.
+#   Given the packages an integration run measured (a file of ./dir names), a floor read from
+#   the integration or merged profile whose package is an integration package
+#   (scripts/test-pkgs.sh integration) not in that list is skipped and named: verify runs only the
+#   integration tests a change can reach, and a package it did not run has the same code, tests and
+#   imports as on the base, so its coverage cannot have moved. With two profiles alone every floor
+#   is checked.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -92,8 +98,9 @@ for target in "${targets[@]}"; do
   esac
 done
 
-if [ $# -eq 2 ]; then
-  unit=$1 integration=$2
+ran_file=
+if [ $# -eq 2 ] || [ $# -eq 3 ]; then
+  unit=$1 integration=$2 ran_file=${3:-}
 else
   mkdir -p coverage
   unit=coverage/unit.coverprofile
@@ -105,10 +112,24 @@ else
   # another tree's fingerprint, is refused, not trusted. A failing tree-state.sh ends the
   # script here (set -e), so an empty fingerprint never matches an empty file.
   now=$(scripts/tree-state.sh)
-  if [ ! -f coverage/integration.tree ] || [ "$(cat coverage/integration.tree)" != "$now" ]; then
+  if [ ! -f coverage/integration.tree ] || [ ! -f coverage/integration.pkgs ] ||
+    [ "$(cat coverage/integration.tree)" != "$now" ]; then
     echo "cover: no passing integration run measured this tree; run task test:integration" >&2
     exit 1
   fi
+  ran_file=coverage/integration.pkgs
+fi
+
+# not_run DIR succeeds when DIR is an integration package the integration run did not measure.
+# Package names are compared without a leading ./ or a trailing /.
+not_run() { return 1; }
+if [ -n "$ran_file" ]; then
+  normalize() { tr ' ' '\n' | sed -e 's|^\./||' -e 's|/$||' | grep -v '^$' || true; }
+  integration_dirs=$(scripts/test-pkgs.sh integration | normalize)
+  ran_dirs=$(normalize <"$ran_file")
+  not_run() {
+    grep -qxF -- "$1" <<<"$integration_dirs" && ! grep -qxF -- "$1" <<<"$ran_dirs"
+  }
 fi
 
 # Percent of statements covered in one package, over one or more profiles. A block
@@ -151,6 +172,10 @@ check() { # package-directory label profile...
 }
 for target in "${targets[@]}"; do
   read -r dir kind <<<"$target"
+  if [ "$kind" != unit ] && not_run "$dir"; then
+    echo "cover: ${dir#internal/harness/} skipped: its integration tests did not run for this change"
+    continue
+  fi
   case "$kind" in
   unit) check "$dir" unit "$unit" ;;
   integration) check "$dir" integration "$integration" ;;

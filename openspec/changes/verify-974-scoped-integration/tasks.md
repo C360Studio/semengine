@@ -13,9 +13,10 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 ## 2. One changed-files rule (D5)
 
 - [ ] 2.1 `scripts/changed-files.sh` from `scripts/tools-changed.sh:29-50`; `tools-changed.sh` calls it and runs
-  `task test:tools` on exit 3 with its reason. Tests first: `TestChangedFiles` (planted repositories: committed,
-  uncommitted and untracked files, a rename, no `origin/main`, CI push, CI pull request, unknown event), and
-  `TestToolsChanged` (`internal/harness/toolcheck/toolschanged_test.go:22`) passes unchanged. Check: `task verify`.
+  `task test:tools` when it exits non-zero, after its reason. Tests first: `TestChangedFiles` (planted repositories:
+  committed, uncommitted and untracked files, a rename, no `origin/main`, CI push, CI pull request, unknown event),
+  and `TestToolsChanged` (`internal/harness/toolcheck/toolschanged_test.go:22`) keeps its cases, copying both
+  scripts. Check: `task verify`.
 
 ## 3. Selection (D1, D2, D3)
 
@@ -24,8 +25,9 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
   package `a`, an integration package `b` whose test imports `a` through `c`, and an integration package `d` that does
   not; a change in `a` runs `./b` only; a change to a `testdata` file of `d` runs `./d`; docs only runs nothing and
   writes an empty `coverage/integration.pkgs` and the fingerprint; each D2 path runs everything; a CI push runs
-  everything; a failing `go list` runs everything. A mutant that drops `./b` from the selection is caught
-  (`task mutate:check` output in `notes/3.1.md`). Check: `task verify`.
+  everything; a failing `go list` runs everything. A mutant that drops `./b` from the selection is caught;
+  `task mutate:check` takes only a Go file, so the mutant is applied to the script by hand and the run recorded in
+  `notes/3.1.md`. Check: `task verify`.
 - [ ] 3.2 `test:integration` writes `coverage/integration.pkgs` (`Taskfile.yml:137-147`); `verify.sh` lists
   `test:integration:changed` in place of `test:integration` (`scripts/verify.sh:23,34`). Pins first:
   `TestUnitInvocationsPinned` (`internal/harness/toolcheck/mergegate_test.go:41-56`) gets the new line and the new
@@ -48,10 +50,11 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 - [ ] 5.2 `AGENTS.md` § 3 row "Integration tests ... run under plain `go test`" and § 5 row "A step ends at a local
   clean-tree `task verify` pass", with their `.agents/rules-index.md` rows (`:64`), say that a pass runs the
   integration tests the change reaches and `main` runs all. Check: `task ateam:doctor` (size and row parity).
-- [ ] 5.3 The time on three kinds of change, timed: on this branch's head, make one throwaway edit like each of #944
-  (a file under `openspec/`), #923 (a comment in `processor/graph-index-spatial`) and #954 (a comment in
-  `processor/graph-ingest`), run `task verify -- integration` for each, and record the step time against the
-  proposal's estimate in `notes/5.3.md`; the edits are never committed. Check: the note.
+- [ ] 5.3 The time on three kinds of change, timed: in a local clone at this branch's head with its `origin/main`
+  pointed at that head (this branch itself changes paths on the run-everything list), make one throwaway edit like
+  each of #944 (a file under `openspec/`), #923 (a comment in `processor/graph-index-spatial`) and #954 (a comment in
+  `processor/graph-ingest`), run `task test:integration:changed` and `task cover:check` for each, and record the
+  times against the proposal's estimates in `notes/5.3.md`; the edits are never committed. Check: the note.
 
 ## 6. Archive
 

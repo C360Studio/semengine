@@ -242,16 +242,20 @@ func TestTreeStateSeesUntrackedContent(t *testing.T) {
 }
 
 // TestCoverCheckRefusesAnUnmeasuredTree (integration-test-runner › "A failed run's profile is
-// refused"): with no arguments, scripts/cover-check.sh reads coverage/integration.coverprofile only
-// when coverage/integration.tree, which task test:integration writes after a passing go test, holds
-// the fingerprint of the tree as it is now. A copy of the script runs in a throwaway root, with a
+// refused" and "Cover check refuses a profile from another tree"): with no arguments,
+// scripts/cover-check.sh reads coverage/integration.coverprofile only when
+// coverage/integration.pkgs exists and coverage/integration.tree, both of which task
+// test:integration writes after a passing go test, holds the fingerprint of the tree as it is now. A copy of the script runs in a throwaway root, with a
 // fake go that passes and a fake scripts/tree-state.sh that prints a fixed fingerprint.
 func TestCoverCheckRefusesAnUnmeasuredTree(t *testing.T) {
 	const refusal = "no passing integration run measured this tree"
-	run := func(t *testing.T, fingerprint *string) (string, error) {
+	run := func(t *testing.T, fingerprint *string, pkgs bool) (string, error) {
 		t.Helper()
 		root := copyScript(t, "cover-check.sh")
 		if err := os.WriteFile(filepath.Join(root, "scripts", "tree-state.sh"), []byte("#!/bin/sh\necho 0123456789ab\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "scripts", "test-pkgs.sh"), []byte("#!/bin/sh\necho ./natsclient\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.MkdirAll(filepath.Join(root, "coverage"), 0o755); err != nil {
@@ -265,6 +269,11 @@ func TestCoverCheckRefusesAnUnmeasuredTree(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if pkgs {
+			if err := os.WriteFile(filepath.Join(root, "coverage", "integration.pkgs"), []byte("./natsclient\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 		cmd := exec.Command("bash", filepath.Join(root, "scripts", "cover-check.sh"))
 		cmd.Dir = root
 		cmd.Env = fakeBin(t, map[string]string{"go": "#!/bin/sh\nexit 0\n"})
@@ -275,12 +284,14 @@ func TestCoverCheckRefusesAnUnmeasuredTree(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		fingerprint *string
+		pkgs        bool
 	}{
-		{"no fingerprint: the last run failed or never ran", nil},
-		{"another tree's fingerprint", &other},
+		{"no fingerprint: the last run failed or never ran", nil, true},
+		{"another tree's fingerprint", &other, true},
+		{"no package list", &same, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := run(t, tc.fingerprint)
+			out, err := run(t, tc.fingerprint, tc.pkgs)
 			if err == nil || !strings.Contains(out, refusal) {
 				t.Fatalf("err=%v, want a refusal saying %q\n%s", err, refusal, out)
 			}
@@ -289,7 +300,7 @@ func TestCoverCheckRefusesAnUnmeasuredTree(t *testing.T) {
 	// The refusal is not unconditional: this tree's fingerprint gets past it. Coverage itself then
 	// fails, since the fake go wrote no unit profile; only the refusal matters here.
 	t.Run("this tree's fingerprint", func(t *testing.T) {
-		if out, _ := run(t, &same); strings.Contains(out, refusal) {
+		if out, _ := run(t, &same, true); strings.Contains(out, refusal) {
 			t.Fatalf("refused a profile measured on this tree:\n%s", out)
 		}
 	})
@@ -354,4 +365,78 @@ func TestCoverCheckPrintsFailingTest(t *testing.T) {
 	if !strings.Contains(string(out), "--- FAIL: TestPlanted") {
 		t.Fatalf("cover-check.sh output does not name the failing test (err=%v):\n%s", err, out)
 	}
+}
+
+// TestCoverCheckSkipsFloorsWhoseTestsDidNotRun (integration-test-runner › "Cover check checks the
+// floors whose tests ran"): given the packages the integration run measured, scripts/cover-check.sh
+// skips, and names, a floor read from the integration or merged profile whose package is an
+// integration package that did not run, and checks every other floor as before. A copy of the
+// script runs in a throwaway root whose scripts/test-pkgs.sh names three integration packages.
+func TestCoverCheckSkipsFloorsWhoseTestsDidNotRun(t *testing.T) {
+	root := copyScript(t, "cover-check.sh")
+	plant(t, root, map[string]string{"scripts/test-pkgs.sh": "#!/bin/sh\necho ./internal/harness/natsfixture ./natsclient ./processor/rule\n"})
+	if err := os.Chmod(filepath.Join(root, "scripts", "test-pkgs.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	eighty := [][2]int{{8, 1}, {2, 0}}
+	seventy := [][2]int{{7, 1}, {3, 0}}
+	// unit renders every floor's package into a unit profile at 80%, but for the dirs in below,
+	// at 70%.
+	unit := func(below ...string) string {
+		dirs := []string{"internal/harness/lifecycletest", "internal/harness/probe", "message", "payloadregistry", "natsclient"}
+		for _, tg := range d11Targets {
+			dirs = append(dirs, tg.dir)
+		}
+		var b strings.Builder
+		b.WriteString("mode: atomic\n")
+		for _, dir := range dirs {
+			blk := eighty
+			for _, d := range below {
+				if d == dir {
+					blk = seventy
+				}
+			}
+			b.WriteString(blocks(profile(module+dir, blk...)))
+		}
+		return b.String()
+	}
+	run := func(t *testing.T, unitProfile, integrationProfile, ran string) (string, error) {
+		t.Helper()
+		dir := t.TempDir()
+		u, i, p := filepath.Join(dir, "unit.out"), filepath.Join(dir, "integration.out"), filepath.Join(dir, "pkgs")
+		plant(t, dir, map[string]string{"unit.out": unitProfile, "integration.out": integrationProfile, "pkgs": ran})
+		cmd := exec.Command("bash", filepath.Join(root, "scripts", "cover-check.sh"), u, i, p)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	const skipped = "skipped: its integration tests did not run"
+	t.Run("floors whose package did not run", func(t *testing.T) {
+		// processor/rule at 70% and natsfixture absent would each fail if checked.
+		out, err := run(t, unit("processor/rule"), "mode: atomic\n", "./natsclient\n")
+		if err != nil {
+			t.Fatalf("err=%v, want a pass with two floors skipped\n%s", err, out)
+		}
+		for _, name := range []string{"processor/rule", "natsfixture"} {
+			if !strings.Contains(out, "cover: "+name+" "+skipped) {
+				t.Errorf("output does not name %s as skipped:\n%s", name, out)
+			}
+		}
+		// graph is a merged floor but not an integration package: it is still checked.
+		if !strings.Contains(out, "cover: graph 80.0%") || !strings.Contains(out, "cover: natsclient 80.0%") {
+			t.Errorf("graph or natsclient was not checked:\n%s", out)
+		}
+	})
+	t.Run("a floor whose package ran is still checked", func(t *testing.T) {
+		out, err := run(t, unit("natsclient"), profile(harness+"natsfixture", eighty...), "./natsclient ./internal/harness/natsfixture\n")
+		if err == nil || !strings.Contains(out, "cover: natsclient 70.0%") {
+			t.Fatalf("err=%v, want a failure naming natsclient\n%s", err, out)
+		}
+	})
+	t.Run("a listed package missing from the profile still fails", func(t *testing.T) {
+		out, err := run(t, unit(), "mode: atomic\n", "./processor/rule ./internal/harness/natsfixture/\n")
+		if err == nil || !strings.Contains(out, "cover: natsfixture: no statements") {
+			t.Fatalf("err=%v, want a failure naming natsfixture\n%s", err, out)
+		}
+	})
 }

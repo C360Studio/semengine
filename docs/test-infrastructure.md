@@ -212,14 +212,15 @@ A failed `Integration` job keeps what each failing package's NATS server held, a
 per server:
 
 - `server.log`: the container's log, up to 256 KiB.
-- `jetstream.json`: the account, every stream and every consumer as the server reported them: configuration, message
+- `jetstream.json`: every stream and every consumer as the server reported them: configuration, message
   counts and sequences, each consumer's delivered and acknowledged position and pending counts. Message bodies and
   key-value values are not copied. A read that failed is listed under `errors` beside what was read.
 
 The folders come from two places:
 
 - `<package>/<test>/` and `<package>/<test>-own-<container id>/`: a test that failed wrote them itself, at its end,
-  before the next reset emptied the shared server or its cleanup removed its own server. The fixture writes them
+  before the next reset emptied the shared server or its cleanup removed its own server. A test failed by the
+  shared server's end-of-test connection check, or by its reset, writes them too. The fixture writes them
   whenever `SEMENGINE_NATS_EVIDENCE_DIR` names a folder; set it to keep them from a local run too.
 - `leftover/<package> pid <n>-<container id>/` (spelled with `_` for spaces and slashes): a package that reached its
   `go test -timeout` panicked without running any cleanup, so its servers were still running when the job's next step,

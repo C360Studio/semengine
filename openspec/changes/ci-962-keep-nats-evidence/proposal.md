@@ -16,9 +16,10 @@ test cleanup at all.
 
 - **A failed test writes its server's evidence.** When `SEMENGINE_NATS_EVIDENCE_DIR` is set and a test has failed,
   natsfixture writes, before the server is emptied or removed, a folder per test holding `server.log` (the
-  container's log) and `jetstream.json` (the account, every stream and every consumer as the server reports them).
-  The shared server writes it from the reset's end-of-test check, an own server from its cleanup before `Stop`.
-  With the variable unset nothing changes.
+  container's log) and `jetstream.json` (every stream and consumer as the server reports them, and the errors of
+  any read that failed). The shared server registers the write before its reset assertions, so it runs after the
+  test's cleanups and the end-of-test connection check: a test failed by that check, or by a reset assertion, keeps
+  evidence too. An own server writes it from its cleanup before `Stop`. With the variable unset nothing changes.
 - **A dead test process's servers are collected after it.** A program, `internal/harness/natsfixture/natsevidence`,
   finds every container still carrying the fixture's label and writes the same two files for each. After a
   `go test -timeout` panic those containers are still running (no cleanup ran, and Ryuk is off).
@@ -35,17 +36,17 @@ Approving accepts the recommended option of each decision unless you name anothe
   `-failfast`) would empty it. A timeout can only be caught from outside. Other option: keep every failed test's
   container running and collect all of them afterwards; the shared server would then need a fresh container after
   each failure, which changes the fixture more.
-- **What is kept.** Recommended: the server log and `jetstream.json` (account info, stream infos, consumer infos).
+- **What is kept.** Recommended: the server log and `jetstream.json` (stream infos, consumer infos, read errors).
   Message bodies and key-value values are not copied. Other option: also copy every stream's messages, which can be
   large and holds nothing #951 or #953 needed beyond the counts and sequences the infos carry.
 - **`natsfixture.TB` gains `Failed() bool` and `Name() string`** so an own server knows its test failed and names
   its folder after it. `*testing.T` has both; the one other implementer, the scorecard program's `programTB`, already
   keeps a `failed` field. Other option: dump an own server only on timeout, missing every assertion failure in the 15
   test files outside `natsfixture` that start one.
-- **The CI guard lets failure-only steps follow the verify line.** Recommended: `merge-gate`'s "CI runs verify as two
-  parallel jobs" says each run line is its job's last step, followed only by `if: failure()` steps, and `toolcheck`'s
-  workflow test checks that. Other option: run the collector and upload inside `task verify`, which cannot upload an
-  artifact and would run on every local verify.
+- **The CI guard lets failure-only steps follow Integration's verify line.** Recommended: `merge-gate`'s "CI runs
+  verify as two parallel jobs" says `Checks` ends with its verify step and only `Integration` may append
+  `if: failure()` steps after its own, and `toolcheck`'s workflow test checks that. Other option: run the collector
+  and upload inside `task verify`, which cannot upload an artifact and would run on every local verify.
 - **Shown on this pull request.** Recommended: one throwaway commit that makes one package fail an assertion and
   another time out, so one CI run shows both ways; it is reverted before review, and the run links go in the PR.
 

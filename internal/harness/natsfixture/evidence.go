@@ -38,9 +38,8 @@ type evidenceStream struct {
 // evidence is the content of jetstream.json. A read that failed is recorded in Errors beside what
 // was read, so the file is partial rather than absent.
 type evidence struct {
-	Account *jetstream.AccountInfo `json:"account,omitempty"`
-	Streams []evidenceStream       `json:"streams"`
-	Errors  []string               `json:"errors,omitempty"`
+	Streams []evidenceStream `json:"streams"`
+	Errors  []string         `json:"errors,omitempty"`
 }
 
 // keepEvidence writes the fixture's server evidence to <EvidenceEnv>/<package>/<name> when
@@ -69,7 +68,7 @@ func (f *Fixture) keepEvidence(name string, logf func(format string, args ...any
 }
 
 // writeEvidence writes server.log (log, with logErr appended when the read failed) and
-// jetstream.json (the account, stream and consumer information read from the broker at url) into
+// jetstream.json (the stream and consumer information read from the broker at url) into
 // folder. server.log is written whatever the broker does.
 func writeEvidence(ctx context.Context, folder, url string, log []byte, logErr error) error {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
@@ -92,7 +91,7 @@ func writeEvidence(ctx context.Context, folder, url string, log []byte, logErr e
 	return errors.Join(errs...)
 }
 
-// readJetStream reads the account, every stream and every stream's consumers from the broker at
+// readJetStream reads every stream and every stream's consumers from the broker at
 // url, recording each failed read and carrying on with the rest.
 func readJetStream(ctx context.Context, url string) evidence {
 	ev := evidence{Streams: []evidenceStream{}}
@@ -110,11 +109,6 @@ func readJetStream(ctx context.Context, url string) evidence {
 	if err != nil {
 		ev.Errors = append(ev.Errors, "jetstream: "+err.Error())
 		return ev
-	}
-	if info, err := js.AccountInfo(ctx); err != nil {
-		ev.Errors = append(ev.Errors, "account info: "+err.Error())
-	} else {
-		ev.Account = info
 	}
 	streams := js.ListStreams(ctx)
 	for info := range streams.Info() {

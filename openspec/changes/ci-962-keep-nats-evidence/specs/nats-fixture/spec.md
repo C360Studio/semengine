@@ -6,20 +6,33 @@
 
 When the environment variable `SEMENGINE_NATS_EVIDENCE_DIR` names a folder and a test has failed, natsfixture SHALL
 write under it one folder per test and server holding `server.log`, the container's log, and `jetstream.json`, the
-account, stream and consumer information as the server reports them. The shared server SHALL write it at the end of
-the failed test, before a later reset can empty it; an own server SHALL write it in `New`'s cleanup before `Stop`.
-
-#### Scenario: A failed test on the shared server
-
-- **WHEN** the variable is set and a test that created a stream and a durable consumer on the shared server fails
-- **THEN** that test's folder holds `server.log` with the server's ready line and `jetstream.json` naming the stream
-  and the consumer
+stream and consumer information as the server reports them. An own server SHALL write it in `New`'s cleanup before
+`Stop`.
 
 #### Scenario: A failed test with its own server
 
 - **WHEN** the variable is set and a test that created a stream and a durable consumer on its own server fails
 - **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer, and the
   container is gone after the test
+
+### Requirement: The shared server keeps evidence after its own checks
+
+Once the shared server is available, the reset SHALL register the failure-only evidence cleanup before its reset
+assertions, so it runs after the test's cleanups and the end-of-test connection check, before the next reset or
+`Stop`. A reset assertion or a connection check that first fails the test SHALL leave evidence too.
+
+#### Scenario: A test failed by the connection check
+
+- **WHEN** the variable is set and a test on the shared server creates a stream and a durable consumer, passes every
+  assertion, and ends with a client connection open
+- **THEN** the connection check fails the test, and that test's folder holds `server.log` with the server's ready
+  line and `jetstream.json` naming the stream and the consumer
+
+#### Scenario: A reset that fails with the server running
+
+- **WHEN** the variable is set, a connection no test closed holds a stream and a durable consumer on the running
+  shared server, and a test's reset fails on that open connection
+- **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer
 
 ### Requirement: Evidence is written only for a failure
 

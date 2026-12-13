@@ -314,14 +314,16 @@ func TestVerifyGroups(t *testing.T) {
 // As above, the expected values are constants here, never read from the files under test.
 var (
 	requiredNeeds = []string{"checks", "integration"}
-	// verifyJobs are the two CI jobs that run task verify, each with its limit and its last step.
+	// verifyJobs are the two CI jobs that run task verify, each with its limit, its last step, and
+	// whether steps that run only on failure (keeping a failed run's evidence) may follow it.
 	verifyJobs = []struct {
-		job   string
-		limit int
-		run   string
+		job          string
+		limit        int
+		run          string
+		failureAfter bool
 	}{
-		{"checks", 15, "task verify -- checks"},
-		{"integration", 40, "task verify -- integration"},
+		{"checks", 15, "task verify -- checks", false},
+		{"integration", 40, "task verify -- integration", true},
 	}
 	mergeCheckPermissions = map[string]string{"contents": "read", "issues": "read", "pull-requests": "read"}
 	// The probe also reads the head's Merge check check run: ateam v0.4.0 answers awaiting=false
@@ -514,6 +516,9 @@ jobs:
 		{"both jobs run the checks group", "      - run: task verify -- integration\n", "      - run: task verify -- checks\n",
 			[]string{"job integration", "task verify -- integration"}},
 		{"checks runs a step after its verify line", "      - run: task verify -- checks\n", "      - run: task verify -- checks\n      - run: echo done\n",
+			[]string{"job checks", "task verify -- checks"}},
+		{"checks runs a failure-only step after its verify line", "      - run: task verify -- checks\n",
+			"      - run: task verify -- checks\n      - if: failure()\n        run: echo collect\n",
 			[]string{"job checks", "task verify -- checks"}},
 		{"integration runs an always step after its verify line", "      - run: task verify -- integration\n",
 			"      - run: task verify -- integration\n      - if: always()\n        run: echo done\n",
@@ -782,14 +787,16 @@ func ciWorkflowViolations(t *testing.T, data []byte) []string {
 		if v.Needs != nil {
 			violations = append(violations, fmt.Sprintf("ci.yml: job %s needs %v; the merge-gate spec requires checks and integration to need no job, so they run in parallel", want.job, v.Needs))
 		}
-		// The run line is the last step; only steps that run when the job has failed, such as
-		// keeping a failed run's evidence, may follow it.
 		last := len(v.Steps) - 1
-		for last >= 0 && onFailureOnly(v.Steps[last].If) {
+		for want.failureAfter && last >= 0 && onFailureOnly(v.Steps[last].If) {
 			last--
 		}
 		if last < 0 || v.Steps[last].Run != want.run {
-			violations = append(violations, fmt.Sprintf("ci.yml: job %s does not end with `%s`; the merge-gate spec requires that run line as its last step, followed only by `if: failure()` steps", want.job, want.run))
+			rule := "that run line as its last step"
+			if want.failureAfter {
+				rule += ", followed only by `if: failure()` steps"
+			}
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s does not end with `%s`; the merge-gate spec requires %s", want.job, want.run, rule))
 		}
 	}
 	if v, ok := wf.Jobs["checks"]; ok {

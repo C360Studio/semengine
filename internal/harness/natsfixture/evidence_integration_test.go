@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nats-io/nats.go"
@@ -106,12 +107,20 @@ func openConn(t testing.TB, url string) *nats.Conn {
 	})
 }
 
-// nats-fixture › "A failed test leaves its server's evidence", scenario "A failed test on the
-// shared server".
-func TestFailedTestKeepsSharedServerEvidence(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv(EvidenceEnv, dir)
-	var s Shared
+// failRecorder records what the fixture reports instead of failing the test, runs the cleanups it
+// was given when asked, and reports Failed once anything was recorded: a test the fixture itself
+// fails, watched from outside.
+type failRecorder struct{ *recordingTB }
+
+func (r failRecorder) Failed() bool { return len(r.fatals)+len(r.errors) > 0 }
+
+func newFailRecorder(t *testing.T) failRecorder {
+	return failRecorder{&recordingTB{TB: t, ctx: t.Context()}}
+}
+
+// sharedServer is a shared server that t's cleanup stops.
+func sharedServer(t *testing.T) *Shared {
+	s := &Shared{}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), stopBound)
 		defer cancel()
@@ -119,16 +128,69 @@ func TestFailedTestKeepsSharedServerEvidence(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	t.Run("failed", func(t *testing.T) {
-		tb := failedTB{t}
-		url := s.Reset(tb)
-		js, err := jetstream.New(openConn(tb, url))
-		if err != nil {
-			t.Fatal(err)
-		}
-		makeStreamAndConsumer(t, js)
-	})
-	requireEvidence(t, filepath.Join(dir, evidencePackage, "TestFailedTestKeepsSharedServerEvidence_failed"))
+	return s
+}
+
+// recorded reports whether any recorded message contains want.
+func recorded(msgs []string, want string) bool {
+	return slices.ContainsFunc(msgs, func(m string) bool { return strings.Contains(m, want) })
+}
+
+// nats-fixture › "A failed test leaves its server's evidence", scenario "A test failed by the
+// connection check". Every assertion of the test passes; only the end-of-test connection check
+// fails it, so the evidence must be kept after that check.
+func TestLeakCheckFailureKeepsSharedServerEvidence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	s := sharedServer(t)
+	rec := newFailRecorder(t)
+	url := s.Reset(rec)
+	if rec.Failed() {
+		t.Fatalf("Reset failed: fatals %q, errors %q", rec.fatals, rec.errors)
+	}
+	nc, err := nats.Connect(url, nats.MaxReconnects(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeStreamAndConsumer(t, js)
+	rec.runCleanups() // the test ends with nc still open
+	nc.Close()
+	if !recorded(rec.errors, "still open after the test ended") {
+		t.Fatalf("the connection check did not fail the test: errors %q", rec.errors)
+	}
+	requireEvidence(t, filepath.Join(dir, evidencePackage, "TestLeakCheckFailureKeepsSharedServerEvidence"))
+}
+
+// nats-fixture › "A failed test leaves its server's evidence", scenario "A reset that fails with
+// the server running".
+func TestResetFailureKeepsSharedServerEvidence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	s := sharedServer(t)
+	var url string
+	t.Run("start", func(t *testing.T) { url = s.Reset(t) })
+	// A connection no test closed, as an earlier test can leave one, fails the next reset.
+	nc, err := nats.Connect(url, nats.MaxReconnects(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeStreamAndConsumer(t, js)
+	rec := newFailRecorder(t)
+	s.Reset(rec)
+	rec.runCleanups()
+	nc.Close()
+	if !recorded(rec.fatals, "a connection from an earlier test is still open") {
+		t.Fatalf("the reset did not fail on the open connection: fatals %q", rec.fatals)
+	}
+	requireEvidence(t, filepath.Join(dir, evidencePackage, "TestResetFailureKeepsSharedServerEvidence"))
 }
 
 // nats-fixture › "A failed test leaves its server's evidence", scenario "A failed test with its

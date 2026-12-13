@@ -19,9 +19,16 @@ when it scanned no test file.
 
 - **WHEN** a call is `context.WithTimeout`, `context.WithDeadline`, `context.WithTimeoutCause` or
   `context.WithDeadlineCause` whose parent is not `context.Background()`, `context.TODO()` or a
-  `context.WithoutCancel(...)` call and none of whose other arguments names `time.Hour`; or a call named `Eventually`,
+  `context.WithoutCancel(...)` call and whose budget is not the hour fallback; or a call named `Eventually`,
   `Eventuallyf`, `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver
 - **THEN** it is a deadline call; a parent held in a variable counts, because the check does not follow assignments
+
+#### Scenario: The hour fallback
+
+- **WHEN** the second argument, grouping parentheses ignored, is exactly `time.Hour` for `WithTimeout` or
+  `WithTimeoutCause`, or exactly `time.Now().Add(time.Hour)` for `WithDeadline` or `WithDeadlineCause`
+- **THEN** the call is not a deadline call; any other budget counts under the parent and comment rules, and a
+  `time.Hour` inside another calculation or in a cause grants no exception
 
 #### Scenario: What counts as failing the test
 
@@ -67,9 +74,16 @@ when it scanned no test file.
 
 #### Scenario: A cleanup deadline and the hour fallback
 
-- **WHEN** a test file gains `context.WithTimeout(context.Background(), 30*time.Second)` or
-  `context.WithTimeout(t.Context(), time.Hour)`
+- **WHEN** a test file gains `context.WithTimeout(context.Background(), 30*time.Second)`,
+  `context.WithTimeout(t.Context(), time.Hour)` or `context.WithDeadline(t.Context(), time.Now().Add(time.Hour))`
 - **THEN** the contract test passes
+
+#### Scenario: A short budget that mentions an hour
+
+- **WHEN** a test file in a package with no recorded count gains
+  `context.WithTimeout(t.Context(), min(2*time.Second, time.Hour))` or
+  `context.WithTimeoutCause(t.Context(), 2*time.Second, fmt.Errorf("expected %v", time.Hour))`
+- **THEN** the contract test fails naming the package, the file and line, and the call
 
 #### Scenario: A package's count rises
 

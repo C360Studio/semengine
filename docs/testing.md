@@ -570,10 +570,12 @@ including those.
   `// Own deadline: <reason>` escape and the same reasons. It counts a context deadline (or its `Cause` form) whose
   parent is anything but `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, the roots a
   cleanup uses because the test's context is already cancelled when cleanup runs; a parent held in a variable counts
-  as the test's own, since the check does not follow assignments. A deadline with an argument naming `time.Hour` is
-  not counted: it cannot fire before `go test -timeout`. It counts a call named `Eventually`, `Eventuallyf`,
-  `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver. The tree held about 370 such calls when
-  the check arrived, so each package's count is recorded in `internal/harness/contract/owndeadline_record_test.go`.
+  as the test's own, since the check does not follow assignments. A deadline whose budget is exactly `time.Hour` (a
+  timeout) or `time.Now().Add(time.Hour)` (a deadline) is not counted: it cannot fire before `go test -timeout`. Any
+  other budget counts, even one that mentions `time.Hour`, such as `min(2*time.Second, time.Hour)`. It counts a call
+  named `Eventually`, `Eventuallyf`, `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver. The
+  tree held about 370 such calls when the check arrived, so each package's count is recorded in
+  `internal/harness/contract/owndeadline_record_test.go`.
   The test fails when a package has more unmarked calls than its count, so add none; and it fails when a package has
   fewer, so a change that removes or marks one lowers the count in the same change (a package at zero has no
   entry). The check cannot see a `time.After` stored in a variable, a deadline on a cleanup root that bounds work that

@@ -22,7 +22,8 @@ class left to review came back.
 - Existing calls are not rewritten here. `internal/harness/contract/owndeadline_record_test.go` records each
   package's count; the test fails when a package has more (naming every call) and when it has fewer and the record
   was not lowered (naming the count to write). The cleanup is #937, #554, #502 and the package issues after this one.
-- Sensitivity cases: one per spelling, the cleanup roots and hour fallback passing, a rise, a fall, a stale entry.
+- Sensitivity cases: one per spelling, the cleanup roots and two hour forms passing, a short budget naming an hour
+  failing, a rise, a fall, a stale entry.
 - `docs/testing.md`, the `AGENTS.md` row and the `.agents/rules-index.md` row say what the check sees and still
   cannot see.
 
@@ -36,8 +37,10 @@ Approving accepts the recommended option of each decision unless you name anothe
   assignments. Cost: a cleanup deadline on a variable parent is refused until it spells its root inline or is marked.
   Other option: only a parent that calls `.Context()` (`t.Context()`, `b.Context()`), which misses the common
   `ctx := t.Context()` then `WithTimeout(ctx, ...)` shape (38 sites today).
-- **The hour fallback.** Recommended: a deadline any of whose duration arguments names `time.Hour` is not counted. A
-  named constant worth an hour is counted; its cleanup renames or marks it.
+- **The hour fallback.** Recommended: check only the second argument, grouping parentheses ignored. For `WithTimeout`
+  and `WithTimeoutCause`, exempt the direct duration `time.Hour`; for `WithDeadline` and `WithDeadlineCause`, exempt
+  `time.Now().Add(time.Hour)`. Any other budget counts, so `time.Hour` inside another calculation or in a cause
+  grants no exception. A named constant worth an hour is counted; its cleanup renames or marks it.
 - **Polling calls on any receiver.** Recommended: the six names on any receiver, so `require.New(t)` and testify
   suites are covered; nothing else in the tree uses those names. Other option: only the `require.` and `assert.`
   packages, the issue's four.

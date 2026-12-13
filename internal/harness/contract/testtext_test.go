@@ -192,7 +192,8 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 			"\tc3, cancel3 := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)\n" +
 			// The hour fallback cannot fire before go test -timeout.
 			"\tc4, cancel4 := context.WithTimeout(t.Context(), time.Hour)\n" +
-			"\tc5, cancel5 := context.WithDeadline(ctx, time.Now().Add(2*time.Hour))\n" +
+			"\tc5, cancel5 := context.WithDeadline(ctx, time.Now().Add(time.Hour))\n" +
+			"\tc7, cancel7 := context.WithTimeoutCause(t.Context(), (time.Hour), errSlow)\n" +
 			"\t" + ownDeadlineNote + " the deadline is the behaviour under test\n" +
 			"\tc6, cancel6 := context.WithTimeout(t.Context(), time.Millisecond)\n" +
 			"\t" + ownDeadlineNote + " a synctest bubble's fake clock\n" +
@@ -217,6 +218,9 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 		{"assert never", "\tassert.Never(t, done, time.Second, time.Millisecond)\n", "Never"},
 		{"suite eventually with t", "\ts.EventuallyWithT(func(c *assert.CollectT) {}, time.Second, time.Millisecond)\n", "EventuallyWithT"},
 		{"formatted never", "\tr.Neverf(done, time.Second, time.Millisecond, \"%s\", x)\n", "Neverf"},
+		{"hour inside a shorter budget", "\tctx, cancel := context.WithTimeout(t.Context(), min(2*time.Second, time.Hour))\n", "context.WithTimeout"},
+		{"hour only in the cause", "\tctx, cancel := context.WithTimeoutCause(t.Context(), 2*time.Second, fmt.Errorf(\"expected %v\", time.Hour))\n", "context.WithTimeoutCause"},
+		{"two hours from now", "\tctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(2*time.Hour))\n", "context.WithDeadline"},
 		{"other comment above", "\t// Waits for the worker.\n\tctx, cancel := context.WithTimeout(t.Context(), time.Second)\n", "context.WithTimeout"},
 		{"empty reason", "\t" + ownDeadlineNote + "  \n\trequire.Eventually(t, done, time.Second, time.Millisecond)\n", "Eventually"},
 	} {
@@ -332,8 +336,8 @@ func ownDeadlineCountViolations(calls map[string][]string, record map[string]int
 
 // ownDeadlineCall names a test's own deadline call, or returns "". It is a context.WithTimeout or
 // context.WithDeadline (or their Cause forms) whose parent is not a cleanup root (context.Background(),
-// context.TODO() or a context.WithoutCancel(...) call) and whose other arguments do not name time.Hour, the
-// fallback that cannot fire first; or a polling call named in pollCalls on any receiver. A parent held in a variable
+// context.TODO() or a context.WithoutCancel(...) call) and whose budget is not the hour fallback
+// (isHourFallback), which cannot fire before go test -timeout; or a polling call named in pollCalls on any receiver. A parent held in a variable
 // counts as the test's own context: the check does not follow assignments.
 func ownDeadlineCall(call *ast.CallExpr) string {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
@@ -351,19 +355,37 @@ func ownDeadlineCall(call *ast.CallExpr) string {
 			return ""
 		}
 	}
-	for _, arg := range call.Args[1:] {
-		hour := false
-		ast.Inspect(arg, func(n ast.Node) bool {
-			if s, ok := n.(*ast.SelectorExpr); ok && isIdent(s.X, "time") && s.Sel.Name == "Hour" {
-				hour = true
-			}
-			return !hour
-		})
-		if hour {
-			return ""
-		}
+	if isHourFallback(sel.Sel.Name, call.Args[1]) {
+		return ""
 	}
 	return "context." + sel.Sel.Name
+}
+
+// isHourFallback reports whether a deadline's budget is one of the two direct hour forms: time.Hour for a timeout,
+// time.Now().Add(time.Hour) for a deadline, grouping parentheses ignored. Any other expression counts, even one
+// that mentions time.Hour, because only these two cannot be shorter than an hour.
+func isHourFallback(fn string, budget ast.Expr) bool {
+	isHour := func(e ast.Expr) bool {
+		s, ok := ast.Unparen(e).(*ast.SelectorExpr)
+		return ok && isIdent(s.X, "time") && s.Sel.Name == "Hour"
+	}
+	if strings.HasPrefix(fn, "WithTimeout") {
+		return isHour(budget)
+	}
+	add, ok := ast.Unparen(budget).(*ast.CallExpr)
+	if !ok || len(add.Args) != 1 || !isHour(add.Args[0]) {
+		return false
+	}
+	addSel, ok := add.Fun.(*ast.SelectorExpr)
+	if !ok || addSel.Sel.Name != "Add" {
+		return false
+	}
+	now, ok := ast.Unparen(addSel.X).(*ast.CallExpr)
+	if !ok || len(now.Args) != 0 {
+		return false
+	}
+	nowSel, ok := now.Fun.(*ast.SelectorExpr)
+	return ok && isIdent(nowSel.X, "time") && nowSel.Sel.Name == "Now"
 }
 
 func isIdent(e ast.Expr, name string) bool {

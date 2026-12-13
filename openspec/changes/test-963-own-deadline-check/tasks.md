@@ -14,8 +14,10 @@ One PR. Gates per code task: `task verify` on a clean tree.
   compares each package's unmarked calls with `internal/harness/contract/owndeadline_record_test.go`, failing on a
   rise (naming every call) and on a fall the record does not follow (naming the count to record). Premises:
   `internal/harness/contract/testtext_test.go` (`ownDeadlineViolations`). Check: the test passes on the tree;
-  `TestNoOwnDeadlineCallsSensitivity` fails one case per spelling and passes the cleanup roots, the hour fallback
-  and a marked call.
+  `TestNoOwnDeadlineCallsSensitivity` fails one case per spelling and passes the cleanup roots, the two direct hour
+  forms (`time.Hour`, `time.Now().Add(time.Hour)`) and a marked call; it fails
+  `context.WithTimeout(t.Context(), min(2*time.Second, time.Hour))` and
+  `context.WithTimeoutCause(t.Context(), 2*time.Second, fmt.Errorf("expected %v", time.Hour))`.
 - [ ] 1.2 Shown able to fail on the real tree: a new `context.WithTimeout(t.Context(), ...)` in a package with no
   record fails naming it; marking one recorded call without lowering the record fails naming the count; dropping
   `Eventually` from the checker fails the sensitivity cases. Check: the output quoted in `notes/1.2.md`.

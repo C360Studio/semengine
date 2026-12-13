@@ -9,7 +9,6 @@ One PR. Gates per code task: `task verify` on a clean tree.
   (<https://github.com/C360Studio/semengine/pull/976#issuecomment-7673345935>); the review at `ffe3ab03`
   (<https://github.com/C360Studio/semengine/pull/976#issuecomment-7674226666>) changed the test's package, so the
   proposal is judged again.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The check
 

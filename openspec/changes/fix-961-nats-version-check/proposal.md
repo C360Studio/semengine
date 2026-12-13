@@ -1,6 +1,7 @@
 # Proposal: fix-961-nats-version-check
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:96019e18ad7e
 
 Track: `quick`. It changes one Requirement ("One image pin") in one capability (`harness-boundaries`) and adds no
 Requirement. Closes #961.

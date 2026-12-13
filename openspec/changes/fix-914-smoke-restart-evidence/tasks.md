@@ -6,7 +6,8 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 - [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
   Judged by codex (gpt-6.3-astra, high) at `sha256:a0c04a964cfc`:
-  <https://github.com/C360Studio/semengine/pull/978#issuecomment-7676344112>
+  <https://github.com/C360Studio/semengine/pull/978#issuecomment-7676344112>; after review round 1 re-judged at
+  `sha256:308e2e9fe188`: <https://github.com/C360Studio/semengine/pull/978#issuecomment-7679536270>
 
 ## 1. The fix
 
@@ -32,14 +33,16 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 2. Review round 1
 
-- [ ] 2.1 A helper whose test process ended exits even when the test binary's stderr is a full pipe nobody reads: on
+- [x] 2.1 A helper whose test process ended exits even when the test binary's stderr is a full pipe nobody reads: on
   stdin end-of-file the watcher writes the reason to the stderr file, only then arms a two-second nonzero exit with
   `time.AfterFunc`, attempts the inherited write directly and exits nonzero as soon as it returns. Test first:
   `TestHelperEndsWhenItsTestStderrIsStalled` runs the helper-parent outside `Start` with its stderr a pipe it fills,
   idle and with a `prochost.Stderr()` write already waiting, and requires the grandchild gone within the failure bound
   and its reason in its stderr file before the pipe is read. Premises: review record
   <https://github.com/C360Studio/semengine/pull/978#issuecomment-7678401564>, `prochost.go:83-84`. Check: seen to
-  fail on `be4891ab`, quoted in `notes/2.1.md`; `task verify`.
+  fail on `be4891ab`, quoted in `notes/2.1.md`; `task verify`. Evidence: the test failed on `be4891ab` and fails
+  again without the `time.AfterFunc` line (`notes/2.1.md`); `task verify` passed on a clean tree after the
+  re-judgment (`verify: ok`).
 
 ## 3. Review and archive
 

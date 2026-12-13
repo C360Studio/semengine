@@ -49,6 +49,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 5. Review and archive
 
-- [ ] 5.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 5.2 Archive: `openspec archive ci-962-keep-nats-evidence` in one documents-only commit, syncing both deltas.
+- [x] 5.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL
+  (<https://github.com/C360Studio/semengine/pull/979#issuecomment-7682777844>, APPROVE at b0fdbe11).
+- [x] 5.2 Archive: `openspec archive ci-962-keep-nats-evidence` in one documents-only commit, syncing both deltas.
   Check: `task spec:check`.

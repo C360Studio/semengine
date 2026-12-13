@@ -63,6 +63,6 @@ run 48: 263ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2} {Name:S2 Rout
 run 49: 332ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2} {Name:S2 Routed:2 Current:true Leader:false Peers:0} {Name:S3 Routed:2 Current:true Leader:false Peers:0}] leaderList=S1:[S2 S3]
 ```
 
-Without the debug line, on the change as committed: 40 of 40 targeted runs passed, and 5 of 5 runs of the whole
+Without the debug line, on the change committed as `4905bb5a`: 40 of 40 targeted runs passed, and 5 of 5 runs of the whole
 package under `go test -race -failfast -tags=integration -count=1 -shuffle=on -timeout 4m ./internal/maxdelivery`
 passed (about 15.5 s each, load 7.4 to 7.9 on 12 cores).

@@ -12,14 +12,15 @@ name created again, can read the deleted data back. The reset deleted the same n
 deletion's files are still being removed, the server ignores the failed move of the test's own delete and keeps the
 files, and the next stream of that name serves them (#953, `nats-server` `fileStore.Delete`, "Ignore errors.").
 
-The survey (`notes/survey.md`) read every call that deletes a stream, bucket or object store in an integration test
-on `origin/main` at `9525bf3d`: 40 sites, and the four callers of graph-index's delete helper. For each one that deletes a name holding data and then recreates it, a `go test -overlay` copy put the server in the
-failed-move state at once by planting a non-empty dot-prefixed directory in the container before the delete. Three
-tests fail with the plant: `TestWatchLossClosesAndRecovers` (output/websocket: the snapshot after recovery holds the
-deleted entity too), and `TestDeletingRecordsRebuildsEveryEntity` and `TestRestartWithoutRecordsListsOnce`
-(graph-index: the restarted component finds the deleted records and rebuilds nothing). Eleven other recreating
-tests pass with the plant, two of them callers of the same graph-index helper: they read nothing the old data
-changes. The rest never create the name again, or delete it while it is empty.
+The survey (`notes/survey.md`) read every call that deletes a stream, bucket or object store in an integration test on
+`origin/main` at `9525bf3d`: 40 sites, and the four callers of graph-index's delete helper. For each one that deletes a
+name holding data and then recreates it, a `go test -overlay` copy put the server in the failed-move state at once by
+planting a non-empty dot-prefixed directory in the container before the delete. Three tests fail with the plant:
+`TestWatchLossClosesAndRecovers` (output/websocket: the snapshot after recovery holds the deleted entity too), and
+`TestDeletingRecordsRebuildsEveryEntity` and `TestRestartWithoutRecordsListsOnce` (graph-index: the restarted component
+finds the deleted records and rebuilds nothing). Eleven other recreating tests pass with the plant, two of them callers
+of the same graph-index helper: they read nothing the old data changes. The rest never create the name again, or delete
+it while it is empty.
 
 ## What changes
 

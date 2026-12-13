@@ -1,6 +1,7 @@
 # Proposal: test-963-own-deadline-check
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:72e1dbb80078
 
 Track: `quick`. It changes one Requirement ("No own deadlines in tests") in one capability (`harness-boundaries`) and
 adds no Requirement. Closes #963. Milestone `test-discipline`.

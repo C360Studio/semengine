@@ -583,8 +583,9 @@ including those.
   The test fails when a package has more unmarked calls than its count, so add none; and it fails when a package has
   fewer, so a change that removes or marks one lowers the count in the same change (a package at zero has no
   entry). The check cannot see a `time.After` stored in a variable, a deadline on a cleanup root that bounds work that
-  must finish, a deadline made in a file that is not a test file (a harness helper), or a helper that takes a duration
-  bound, so a reviewer checks those.
+  must finish, a deadline made in a file that is not a test file (a harness helper), a helper that takes a duration
+  bound, or a change that removes one call and adds another in the same package, which leaves the count unchanged, so
+  a reviewer checks those.
 - Removing a deadline is safe only when a wrong implementation hangs. Where the awaited call has a shorter fallback of
   its own (a 30 s context, a library timeout), make that fallback unreachable (derive from `t.Context()`, or give it a
   budget of an hour) so a hang is the only wrong outcome; otherwise the old deadline was the assertion.

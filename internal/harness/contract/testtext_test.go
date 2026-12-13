@@ -194,6 +194,12 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 			"\tc4, cancel4 := context.WithTimeout(t.Context(), time.Hour)\n" +
 			"\tc5, cancel5 := context.WithDeadline(ctx, time.Now().Add(time.Hour))\n" +
 			"\tc7, cancel7 := context.WithTimeoutCause(t.Context(), (time.Hour), errSlow)\n" +
+			// Grouping parentheses change nothing.
+			"\tc8, cancel8 := context.WithDeadline(t.Context(), (time.Now().Add)(time.Hour))\n" +
+			"\tc9, cancel9 := context.WithDeadlineCause(t.Context(), (time.Now)().Add(time.Hour), errSlow)\n" +
+			"\tc10, cancel10 := context.WithTimeout((context.Background()), time.Second)\n" +
+			"\tc11, cancel11 := context.WithTimeout((context.WithoutCancel)(t.Context()), time.Second)\n" +
+			"\tc12, cancel12 := (context.WithTimeout)(t.Context(), (time.Hour))\n" +
 			"\t" + ownDeadlineNote + " the deadline is the behaviour under test\n" +
 			"\tc6, cancel6 := context.WithTimeout(t.Context(), time.Millisecond)\n" +
 			"\t" + ownDeadlineNote + " a synctest bubble's fake clock\n" +
@@ -218,6 +224,12 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 		{"assert never", "\tassert.Never(t, done, time.Second, time.Millisecond)\n", "Never"},
 		{"suite eventually with t", "\ts.EventuallyWithT(func(c *assert.CollectT) {}, time.Second, time.Millisecond)\n", "EventuallyWithT"},
 		{"formatted never", "\tr.Neverf(done, time.Second, time.Millisecond, \"%s\", x)\n", "Neverf"},
+		{"formatted eventually", "\trequire.Eventuallyf(t, done, time.Second, time.Millisecond, \"%s\", x)\n", "Eventuallyf"},
+		{"formatted eventually with t", "\tassert.EventuallyWithTf(t, f, time.Second, time.Millisecond, \"%s\", x)\n", "EventuallyWithTf"},
+		{"parenthesized timeout", "\tctx, cancel := (context.WithTimeout)(t.Context(), time.Second)\n", "context.WithTimeout"},
+		{"parenthesized poll", "\t(require.Never)(t, done, time.Second, time.Millisecond)\n", "Never"},
+		{"parenthesized short budget", "\tctx, cancel := context.WithTimeout(t.Context(), (2 * time.Second))\n", "context.WithTimeout"},
+		{"parenthesized test context", "\tctx, cancel := context.WithTimeout((t.Context()), time.Second)\n", "context.WithTimeout"},
 		{"hour inside a shorter budget", "\tctx, cancel := context.WithTimeout(t.Context(), min(2*time.Second, time.Hour))\n", "context.WithTimeout"},
 		{"hour only in the cause", "\tctx, cancel := context.WithTimeoutCause(t.Context(), 2*time.Second, fmt.Errorf(\"expected %v\", time.Hour))\n", "context.WithTimeoutCause"},
 		{"two hours from now", "\tctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(2*time.Hour))\n", "context.WithDeadline"},
@@ -231,6 +243,29 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 				want = "x/x_test.go:5 "
 			}
 			requireViolation(t, ownDeadlineViolations(t, root, files, nil), "x: 1 deadline call(s)", "allows 0", want+tc.spelling)
+		})
+	}
+
+	// A //line directive remaps reported positions; the reason must still be on the physical line above, and the
+	// physical line is the one reported. A remap past the end of the file must not index out of range.
+	for _, target := range []string{"5", "900"} {
+		t.Run("line directive to "+target, func(t *testing.T) {
+			root, files := writeTree(t, test("\t"+ownDeadlineNote+" the deadline is the behaviour under test\n"+
+				"\ta, ca := context.WithTimeout(t.Context(), time.Millisecond)\n"+
+				"//line x.go:"+target+"\n"+
+				"\tb, cb := context.WithTimeout(t.Context(), time.Second)\n"))
+			violations := ownDeadlineViolations(t, root, files, nil)
+			requireViolation(t, violations, "x: 1 deadline call(s)", "x/x_test.go:7 context.WithTimeout")
+		})
+		t.Run("timer arm after line directive to "+target, func(t *testing.T) {
+			root, files := writeTree(t, test("\tselect {\n\t"+ownDeadlineNote+" Stop must return first\n"+
+				"\t"+ownDeadlineArm+"time.Second):\n\t\tt.Fatal(\"x\")\n\t}\n"+
+				"\tselect {\n//line x.go:"+target+"\n\t"+ownDeadlineArm+"time.Second):\n\t\tt.Fatal(\"y\")\n\t}\n"))
+			violations := ownDeadlineViolations(t, root, files, nil)
+			requireViolation(t, violations, "x/x_test.go:11:", ownDeadlineNote)
+			if len(violations) != 1 {
+				t.Fatalf("want only the unmarked arm refused, got %q", violations)
+			}
 		})
 	}
 
@@ -275,6 +310,8 @@ func ownDeadlineViolations(t *testing.T, root string, files []string, record map
 			continue
 		}
 		lines := readLines(t, root, name)
+		// marked takes a physical line (PositionFor with adjusted false): a //line directive must neither move the
+		// reason lookup to another line nor the report away from the call.
 		marked := func(line int) bool {
 			if line < 2 {
 				return false
@@ -288,13 +325,13 @@ func ownDeadlineViolations(t *testing.T, root string, files []string, record map
 				if !isTimerReceive(n.Comm) || !failsTest(n.Body) {
 					return true
 				}
-				if line := fset.Position(n.Case).Line; !marked(line) {
+				if line := fset.PositionFor(n.Case, false).Line; !marked(line) {
 					violations = append(violations, fmt.Sprintf("%s:%d: a timer arm that fails the test without `%s <reason>` on the line above; "+
 						"wait on the ordering event and let go test -timeout bound it", name, line, ownDeadlineNote))
 				}
 			case *ast.CallExpr:
 				if what := ownDeadlineCall(n); what != "" {
-					if line := fset.Position(n.Pos()).Line; !marked(line) {
+					if line := fset.PositionFor(n.Pos(), false).Line; !marked(line) {
 						pkg := path.Dir(name)
 						calls[pkg] = append(calls[pkg], fmt.Sprintf("%s:%d %s", name, line, what))
 					}
@@ -337,10 +374,11 @@ func ownDeadlineCountViolations(calls map[string][]string, record map[string]int
 // ownDeadlineCall names a test's own deadline call, or returns "". It is a context.WithTimeout or
 // context.WithDeadline (or their Cause forms) whose parent is not a cleanup root (context.Background(),
 // context.TODO() or a context.WithoutCancel(...) call) and whose budget is not the hour fallback
-// (isHourFallback), which cannot fire before go test -timeout; or a polling call named in pollCalls on any receiver. A parent held in a variable
-// counts as the test's own context: the check does not follow assignments.
+// (isHourFallback), which cannot fire before go test -timeout; or a polling call named in pollCalls on any
+// receiver. Grouping parentheses around a callee or parent change nothing. A parent held in a variable counts as the
+// test's own context: the check does not follow assignments.
 func ownDeadlineCall(call *ast.CallExpr) string {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return ""
 	}
@@ -350,8 +388,8 @@ func ownDeadlineCall(call *ast.CallExpr) string {
 	if !contextDeadlines[sel.Sel.Name] || !isIdent(sel.X, "context") || len(call.Args) < 2 {
 		return ""
 	}
-	if parent, ok := call.Args[0].(*ast.CallExpr); ok {
-		if fun, ok := parent.Fun.(*ast.SelectorExpr); ok && isIdent(fun.X, "context") && cleanupRoots[fun.Sel.Name] {
+	if parent, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr); ok {
+		if fun, ok := ast.Unparen(parent.Fun).(*ast.SelectorExpr); ok && isIdent(fun.X, "context") && cleanupRoots[fun.Sel.Name] {
 			return ""
 		}
 	}
@@ -376,7 +414,7 @@ func isHourFallback(fn string, budget ast.Expr) bool {
 	if !ok || len(add.Args) != 1 || !isHour(add.Args[0]) {
 		return false
 	}
-	addSel, ok := add.Fun.(*ast.SelectorExpr)
+	addSel, ok := ast.Unparen(add.Fun).(*ast.SelectorExpr)
 	if !ok || addSel.Sel.Name != "Add" {
 		return false
 	}
@@ -384,7 +422,7 @@ func isHourFallback(fn string, budget ast.Expr) bool {
 	if !ok || len(now.Args) != 0 {
 		return false
 	}
-	nowSel, ok := now.Fun.(*ast.SelectorExpr)
+	nowSel, ok := ast.Unparen(now.Fun).(*ast.SelectorExpr)
 	return ok && isIdent(nowSel.X, "time") && nowSel.Sel.Name == "Now"
 }
 

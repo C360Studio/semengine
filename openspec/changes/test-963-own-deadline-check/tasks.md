@@ -36,6 +36,11 @@ One PR. Gates per code task: `task verify` on a clean tree.
   Merging `main` after #978 brought one more `context.WithTimeout(t.Context(), failureBound)` into
   `internal/harness/prochost/prochost_test.go`; the check refused it (`internal/harness/prochost: 11 deadline call(s)
   ..., the record allows 10`), and the record takes it as an existing call (`prochost` 11, 370 calls in all).
+  Review round 1 (<https://github.com/C360Studio/semengine/pull/980#issuecomment-7681097613>): grouping parentheses
+  around a callee, a parent or the hour form's `Add`/`Now` no longer change the decision; reason lookups and reports
+  use the physical line, so a `//line` directive neither borrows a reason nor panics (timer arms too); `Eventuallyf`
+  and `EventuallyWithTf` have refusal cases. Each piece is shown needed, and why examples cover the inputs:
+  `notes/1.1.md`.
 
 ## 2. Review and archive
 

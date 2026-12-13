@@ -17,9 +17,10 @@ first; the helper SHALL then attempt the copy to the stderr the test binary was 
 
 #### Scenario: A helper's line outlives its test process
 
-- **WHEN** a helper writes a line through `prochost.Stderr()` after its test process ended without running its
-  cleanups, as the `-timeout` alarm's panic ends it, and the stderr the test binary was given is still read
-- **THEN** the line is in the helper's stderr file and in the stderr the test binary was given
+- **WHEN** a helper writes a line through `prochost.Stderr()` after its test process ended without running cleanups
+- **THEN** the helper records the line in its local stderr file first and attempts the inherited copy itself. If the
+  copy completes successfully before the helper exits, the test binary's stderr holds the line too. A pending copy
+  may be lost at exit.
 
 ### Requirement: A helper that exits on its own says why
 
@@ -31,8 +32,8 @@ be lost at exit.
 #### Scenario: The exit line
 
 - **WHEN** the test process ends and its helper exits on its own
-- **THEN** the helper's stderr file holds a line naming the reason and its exit status is non-zero, and a stderr the
-  test binary was given that is still read holds the line too
+- **THEN** the local stderr file holds the reason and the exit status is nonzero. The test binary's stderr also holds
+  the reason if the inherited write succeeds within the two-second window. A pending copy may be lost at exit.
 
 #### Scenario: The test binary's stderr is a full pipe nobody reads
 

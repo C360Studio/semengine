@@ -53,20 +53,14 @@ func parkUntilSIGTERM() <-chan os.Signal {
 // block parks the helper until SIGTERM, or until a signal it does not catch ends it.
 func block() { <-parkUntilSIGTERM() }
 
-// parkLogLine is what the park-log helper writes through Stderr on SIGUSR1.
-const parkLogLine = "park-log helper logs on SIGUSR1"
+// parkLogLine is what the park-log helper writes through Stderr as it starts.
+const parkLogLine = "park-log helper logs as it starts"
 
-// parkLog parks as block does and, on SIGUSR1, writes parkLogLine through Stderr from a goroutine
-// of its own, so the write may stay blocked while the helper waits.
+// parkLog writes parkLogLine through Stderr as it starts, then parks as block does. Into a full
+// pipe nobody reads, the write never returns, and the helper stays inside it.
 func parkLog() {
-	terminated := parkUntilSIGTERM()
-	logs := make(chan os.Signal, 1)
-	signal.Notify(logs, syscall.SIGUSR1)
-	go func() {
-		<-logs
-		fmt.Fprintln(Stderr(), parkLogLine)
-	}()
-	<-terminated
+	fmt.Fprintln(Stderr(), parkLogLine)
+	block()
 }
 
 // checkpoints reads one request per line from the FIFO named by HELPER_REQUESTS and, for request
@@ -555,8 +549,8 @@ func TestHelperEndsWhenItsTestProcessEnds(t *testing.T) {
 // process-host › "A helper ends when its test process ends", when the stderr the test process was
 // given is a pipe that is full and whose reader has stopped reading: the helper still exits, with
 // the reason in its own stderr file, while the pipe stays full. The helper-parent runs outside
-// Start, so its stderr can be that pipe. In the "logging" row a write through Stderr is already
-// under way into the full pipe when the helper-parent ends.
+// Start, so its stderr can be that pipe, filled before the helper-parent starts. In the "logging"
+// row a write through Stderr is already under way into the full pipe when the helper-parent ends.
 func TestHelperEndsWhenItsTestStderrIsStalled(t *testing.T) {
 	for _, row := range []struct{ name, grandchild string }{{"idle", "park"}, {"logging", "park-log"}} {
 		t.Run(row.name, func(t *testing.T) {
@@ -568,6 +562,8 @@ func TestHelperEndsWhenItsTestStderrIsStalled(t *testing.T) {
 			// Registered first, so it runs last: closing the reader would let a blocked write fail
 			// and end the grandchild, which must have ended before it.
 			t.Cleanup(func() { _ = reader.Close(); _ = writer.Close() })
+			// Full before any child holds the pipe, so the grandchild's first write into it blocks.
+			fillPipe(t, writer)
 
 			parent := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$")
 			parent.Env = append(os.Environ(), markerEnv+"=parent", "TMPDIR="+dir, "HELPER_DIR="+dir,
@@ -590,14 +586,10 @@ func TestHelperEndsWhenItsTestStderrIsStalled(t *testing.T) {
 			g := readGrandchild(t, dir)
 			t.Cleanup(func() { g.kill(t) })
 			if !g.running() {
-				t.Fatalf("grandchild %d (started %s) not running before the pipe was filled", g.pid, g.identity)
+				t.Fatalf("grandchild %d (started %s) not running before its test process was killed", g.pid, g.identity)
 			}
 
-			fillPipe(t, writer)
 			if row.grandchild == "park-log" {
-				if err := syscall.Kill(g.pid, syscall.SIGUSR1); err != nil {
-					t.Fatal(err)
-				}
 				// Stderr writes the file before the pipe, so once the line is in the file the write
 				// into the full pipe has begun or is next. Setup, not the deadline under test, so it
 				// waits under the test's own context.
@@ -627,7 +619,8 @@ func TestHelperEndsWhenItsTestStderrIsStalled(t *testing.T) {
 }
 
 // fillPipe writes to w until the pipe holds no more, then leaves w blocking again, so the next
-// write by anyone holding the pipe blocks until its reader reads.
+// write by anyone holding the pipe blocks until its reader reads. Call it before any child holds
+// the pipe: the non-blocking flag belongs to the pipe end every holder shares.
 func fillPipe(t *testing.T, w *os.File) {
 	t.Helper()
 	fd := int(w.Fd())

@@ -41,10 +41,10 @@ const (
 	// it as the first of cmd.ExtraFiles, which a child receives as descriptor 3.
 	testStderrFD = 3
 	// exitCopyBudget bounds how long a helper whose test process has ended allows for its exit
-	// line to reach the test binary's stderr. A reader that drains takes the line at once; a pipe
-	// that is full and no longer read would block the write for good and keep the helper alive,
-	// so after the budget the helper exits and that copy is lost. The line is in its stderr file
-	// either way. Kept well under the failure bounds of the tests that wait for the exit.
+	// line to reach the test binary's stderr. A pipe that is full and no longer read, or one read
+	// too slowly, would hold the write and keep the helper alive, so after the budget the helper
+	// exits and a copy still pending is lost. The line is in its stderr file either way. Kept well
+	// under the failure bounds of the tests that wait for the exit.
 	exitCopyBudget = 2 * time.Second
 )
 
@@ -76,9 +76,10 @@ func Stderr() io.Writer {
 // While fn runs, the helper watches its stdin, the pipe Start holds the write end of. A test
 // process that ends without its cleanups (killed, interrupted, os.Exit, a panic off the test
 // goroutine) leaves nothing to stop its helpers; the kernel closes the pipe whichever way it
-// ended, so the helper reads end-of-file, writes why to its stderr file and exits 1 (#208). It then
-// attempts the copy to the test binary's stderr, with a timer that exits 1 after exitCopyBudget, so
-// a stalled reader of that stderr cannot keep it alive; a copy still pending then is lost. fn must not read stdin.
+// ended, so the helper reads end-of-file and, in this order, writes why to its stderr file, arms a
+// timer that exits 1 after exitCopyBudget, attempts the copy to the test binary's stderr, and exits 1
+// as soon as that write returns (#208). A stalled reader of that stderr therefore cannot keep it
+// alive; a copy still pending when the timer fires is lost. fn must not read stdin.
 func Helper(name string, fn func()) {
 	if name == "" || os.Getenv(markerEnv) != name {
 		return

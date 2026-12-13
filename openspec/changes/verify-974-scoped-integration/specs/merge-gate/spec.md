@@ -54,13 +54,11 @@ after `--` to it.
 
 ### Requirement: How the changed files are found
 
-`scripts/changed-files.sh` SHALL print the changed files, one per line, for both `scripts/tools-changed.sh` and
-`scripts/integration-changed.sh`. Outside GitHub Actions, the changed files SHALL be what
-`git diff --name-only --no-renames` reports against `git merge-base HEAD origin/main`, plus untracked files that git
-does not ignore. In a `pull_request` run the base SHALL be the merge base with `origin/$GITHUB_BASE_REF`, and CI's
-`checks` and `integration` jobs SHALL check out with `fetch-depth: 0`. A `push` run, any other event, or a git command
-that fails SHALL make the script exit 3 with the reason on standard error, and each caller SHALL then run every test
-of its lane, saying why.
+`scripts/changed-files.sh` SHALL print the changed files, one per line, for `scripts/tools-changed.sh` and
+`scripts/integration-changed.sh`. Outside GitHub Actions they SHALL be what `git diff --name-only --no-renames`
+reports against `git merge-base HEAD origin/main`, plus untracked files git does not ignore. In a `pull_request` run
+the base SHALL be the merge base with `origin/$GITHUB_BASE_REF`, and CI's `checks` and `integration` jobs SHALL check
+out with `fetch-depth: 0`.
 
 #### Scenario: A push to main
 
@@ -76,3 +74,16 @@ of its lane, saying why.
 
 - **WHEN** the `checks` or `integration` job's checkout step in `.github/workflows/ci.yml` has no `fetch-depth: 0`
 - **THEN** `TestCIWorkflowPinned` fails naming the job and the setting
+
+## ADDED Requirements
+
+### Requirement: Every test runs when the changed files cannot be found
+
+A `push` run, any other event, or a git command that fails SHALL make `scripts/changed-files.sh` exit 3 with the
+reason on standard error, and each caller SHALL then run every test of its lane, saying why.
+
+#### Scenario: Another CI event
+
+- **WHEN** `GITHUB_ACTIONS` is `true` and `GITHUB_EVENT_NAME` is `workflow_dispatch`
+- **THEN** `scripts/changed-files.sh` exits 3 naming the event, and `task test:tools` runs
+- **AND** the test that verifies this is `TestChangedFiles`

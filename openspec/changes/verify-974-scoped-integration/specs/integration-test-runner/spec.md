@@ -7,8 +7,7 @@
 `task test:integration` SHALL run `go test -race -failfast -tags=integration -count=1 -p 2 -shuffle=on -timeout 10m
 -coverprofile=coverage/integration.coverprofile <packages>`, with the packages given after `--`, or else the
 integration packages. The same task SHALL run locally and in CI. A pinning test SHALL fail when the command, with the
-`coverage/integration.tree` and `coverage/integration.pkgs` lines in the requirement "The task records which tree
-its profile measured", differs from this requirement.
+record lines of "The task records which tree its profile measured", differs from this requirement.
 
 #### Scenario: Task and CI converge
 
@@ -79,8 +78,8 @@ above it that holds a `.go` file, or to no package.
 
 `scripts/integration-changed.sh` SHALL print the integration packages it runs and those it skips, then run
 `task test:integration -- <packages>`. When no package is reached it SHALL run no test, print that it skipped every
-integration package, and write an empty `coverage/integration.pkgs`, a profile with no blocks to
-`coverage/integration.coverprofile`, and the tree fingerprint to `coverage/integration.tree`.
+integration package, and write an empty `coverage/integration.pkgs` and the tree fingerprint to
+`coverage/integration.tree`.
 
 #### Scenario: A change no integration package reaches
 

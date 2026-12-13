@@ -4,33 +4,35 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. The first ruling, No at `sha256:4805f4a4358d`
   (<https://github.com/C360Studio/semengine/pull/979#issuecomment-7676814919>), moved the shared server's evidence
   cleanup ahead of the reset assertions, dropped the account read, and kept failure-only steps to Integration.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:ccf9c4baeaff`:
+  <https://github.com/C360Studio/semengine/pull/979#issuecomment-7677358736>
 
 ## 1. Evidence in the test process
 
-- [ ] 1.1 `writeEvidence` (design D1) and the two callers (D2); `natsfixture.TB` gains `Failed() bool` and
+- [x] 1.1 `writeEvidence` (design D1) and the two callers (D2); `natsfixture.TB` gains `Failed() bool` and
   `programTB` implements it. Check: the `natsfixture` integration tests for a failed shared-server test, a failed
   own-server test and the unset variable pass, and each fails first without its caller's write; the shared-server
   tests are a test failed only by the connection check and a reset that fails with the server running.
-- [ ] 1.2 Shown able to fail: with either caller's write removed, its test fails, and with the shared server's
+- [x] 1.2 Shown able to fail: with either caller's write removed, its test fails, and with the shared server's
   evidence cleanup registered after the connection check, both shared-server tests fail. Check: output in
   `notes/1.2.md`.
 
 ## 2. Evidence after the process
 
-- [ ] 2.1 `internal/harness/natsfixture/natsevidence` (D3), its doc comment naming #962 and the timeout it serves.
+- [x] 2.1 `internal/harness/natsfixture/natsevidence` (D3), its doc comment naming #962 and the timeout it serves.
   Check: its integration test against an own server's container passes, and fails with the collect step removed.
 
 ## 3. CI and docs
 
-- [ ] 3.1 `ci.yml`'s `Integration` job sets the variable and runs the two `if: failure()` steps (D4), with
+- [x] 3.1 `ci.yml`'s `Integration` job sets the variable and runs the two `if: failure()` steps (D4), with
   `actions/upload-artifact` pinned by commit; `TestCIWorkflowPinned` lets only `if: failure()` steps follow
   Integration's verify line, and none follow Checks'. Check: `task test:tools`; the sensitivity cases with an
   `if: always()` step after Integration's line and an `if: failure()` step after Checks' line fail; `task verify`.
-- [ ] 3.2 `docs/test-infrastructure.md` says where the evidence is and what each file holds. Check: `task docs:check`.
+- [x] 3.2 `docs/test-infrastructure.md` says where the evidence is and what each file holds. Check: `task docs:check`.
 - [ ] 3.3 A throwaway commit makes one package fail an assertion and another time out; the run's artifact holds both
   folders; the commit is reverted. The run links, and the passing head run's `Integration` time against three recent
   `main` runs, are in `notes/3.3.md`. Check: the run links open.

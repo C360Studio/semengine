@@ -7,6 +7,8 @@
 // test log. A helper also ends when its test process ends without that cleanup (killed,
 // interrupted, crashed); #208 is the failure this code exists for (see Helper). A helper's stdin is
 // reserved for this, and a helper stopped by Pause is not promised to end until it is resumed.
+// That cleanup never runs when go test -timeout panics, so a helper writes what the test output
+// must show even then through Stderr, which also reaches the test binary's own stderr.
 // Test-only: the contract test TestImportGraph refuses any production import.
 //
 // A helper that must stay up waits for SIGTERM (signal.Notify, then receive), never on a bare
@@ -35,7 +37,37 @@ const (
 	// group. A SIGKILLed child is reaped at once; the budget only decides when the cleanup reports
 	// a child that is not, and the cleanup still joins it afterwards.
 	cleanupBudget = 30 * time.Second
+	// testStderrFD is the descriptor a helper inherits the test binary's stderr on: Start passes
+	// it as the first of cmd.ExtraFiles, which a child receives as descriptor 3.
+	testStderrFD = 3
+	// exitCopyBudget bounds how long a helper whose test process has ended allows for its exit
+	// line to reach the test binary's stderr. A pipe that is full and no longer read, or one read
+	// too slowly, would hold the write and keep the helper alive, so after the budget the helper
+	// exits and a copy still pending is lost. The line is in its stderr file either way. Kept well
+	// under the failure bounds of the tests that wait for the exit.
+	exitCopyBudget = 2 * time.Second
 )
+
+// testStderr is the test binary's stderr inside a helper, set by Helper before fn runs; nil
+// outside a helper.
+var testStderr *os.File
+
+// Stderr returns where a helper writes what its test's output must show even when the test
+// process ends without running its cleanups, as a go test -timeout panic ends it. Inside a helper
+// each write goes to the helper's stderr file, then to the stderr the test binary was given; the
+// helper writes both itself, so nothing in the test process has to be alive. Outside a helper it
+// is os.Stderr.
+//
+// Only writes through this writer are copied: a helper's own panic trace stays in its stderr file,
+// which the test's cleanup prints when the test fails. A write returns once both copies are
+// written, so while the test binary's stderr is a full pipe nobody reads, writes through this
+// writer block; the helper's exit when its test process ends does not wait for them (see Helper).
+func Stderr() io.Writer {
+	if testStderr == nil {
+		return os.Stderr
+	}
+	return io.MultiWriter(os.Stderr, testStderr)
+}
 
 // Helper runs fn and exits the process when the environment marker names this helper, and
 // otherwise returns at once. Call it from the test binary's TestHelperProcess, once per helper;
@@ -44,18 +76,26 @@ const (
 // While fn runs, the helper watches its stdin, the pipe Start holds the write end of. A test
 // process that ends without its cleanups (killed, interrupted, os.Exit, a panic off the test
 // goroutine) leaves nothing to stop its helpers; the kernel closes the pipe whichever way it
-// ended, so the helper reads end-of-file, says so on stderr and exits 1 (#208). fn must not read
-// stdin.
+// ended, so the helper reads end-of-file and, in this order, writes why to its stderr file, arms a
+// timer that exits 1 after exitCopyBudget, attempts the copy to the test binary's stderr, and exits 1
+// as soon as that write returns (#208). A stalled reader of that stderr therefore cannot keep it
+// alive; a copy still pending when the timer fires is lost. fn must not read stdin.
 func Helper(name string, fn func()) {
 	if name == "" || os.Getenv(markerEnv) != name {
 		return
 	}
+	testStderr = os.NewFile(testStderrFD, "test-stderr")
 	go func() {
 		how := "stdin reached end-of-file"
 		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
 			how = "reading stdin: " + err.Error()
 		}
-		fmt.Fprintf(os.Stderr, "prochost: helper %s exiting: test process ended (%s)\n", name, how)
+		line := fmt.Sprintf("prochost: helper %s exiting: test process ended (%s)\n", name, how)
+		_, _ = io.WriteString(os.Stderr, line)
+		// The copy may block for good, behind this write or behind an earlier one through Stderr
+		// that holds the file; the timer ends the helper either way.
+		time.AfterFunc(exitCopyBudget, func() { os.Exit(1) })
+		_, _ = io.WriteString(testStderr, line)
 		os.Exit(1)
 	}()
 	fn()
@@ -81,9 +121,9 @@ type Process struct {
 }
 
 // Start re-executes the test binary to run the helper name, with env added to this process's
-// environment, in a new process group. Output goes to files under t.TempDir(). t's cleanup kills
-// the group, waits for the child and, if t has failed by then, writes the child's stdout and stderr
-// to the test log.
+// environment, in a new process group. Output goes to files under t.TempDir(), and the child also
+// inherits this process's stderr for Stderr. t's cleanup kills the group, waits for the child and,
+// if t has failed by then, writes the child's stdout and stderr to the test log.
 func Start(t testing.TB, name string, env ...string) (*Process, error) {
 	t.Helper()
 	if name == "" {
@@ -104,6 +144,9 @@ func Start(t testing.TB, name string, env ...string) (*Process, error) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$")
 	cmd.Env = append(append(os.Environ(), env...), markerEnv+"="+name)
 	cmd.Stdout, cmd.Stderr = stdout, stderr // files, so Wait copies nothing
+	// Descriptor 3 in the child (testStderrFD): a file, so the child gets it directly and nothing
+	// in this process copies; see Stderr.
+	cmd.ExtraFiles = []*os.File{os.Stderr}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// The helper exits when this pipe reaches end-of-file (see Helper). cmd keeps the write end
 	// open, and the reaper holds cmd until the child has exited, so the end closes only when the

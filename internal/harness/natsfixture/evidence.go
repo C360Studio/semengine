@@ -43,58 +43,55 @@ type evidence struct {
 	Errors  []string         `json:"errors,omitempty"`
 }
 
-// snapshot is an own server's evidence read just before an explicit Stop removed it, kept until
-// the test's cleanup knows whether the test failed.
-type snapshot struct {
-	id     string
-	log    []byte
-	logErr error
-	ev     evidence
-}
-
-// keepEvidence writes the fixture's server evidence to <EvidenceEnv>/<package>/<name> when
-// EvidenceEnv is set: read from the container while the fixture holds one, or else the snapshot an
-// explicit Stop took before removing it. A write failure goes to logf: the test has already failed,
-// and the evidence only helps explain why.
+// keepEvidence writes the fixture's server evidence, read from its container, to
+// <EvidenceEnv>/<package>/<name> when EvidenceEnv is set and the fixture holds a container. A
+// write failure goes to logf: the test has already failed, and the evidence only helps explain why.
 func (f *Fixture) keepEvidence(name string, logf func(format string, args ...any)) {
 	dir := os.Getenv(EvidenceEnv)
 	if dir == "" {
 		return
 	}
 	f.mu.Lock()
-	c, url, snap := f.container, f.url, f.snap
+	c, url := f.container, f.url
 	f.mu.Unlock()
-	if c == nil && snap == nil {
+	if c == nil {
 		return
 	}
 	folder := filepath.Join(dir, safeName(testPackage()), safeName(name))
-	var err error
-	if c != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), evidenceBudget)
-		log, logErr := containerLogs(ctx, c)
-		err = writeEvidence(folder, log, logErr, readJetStream(ctx, url))
-		cancel()
-	} else {
-		err = writeEvidence(folder, snap.log, snap.logErr, snap.ev)
-	}
-	if err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), evidenceBudget)
+	defer cancel()
+	log, logErr := containerLogs(ctx, c)
+	if err := writeEvidence(folder, log, logErr, readJetStream(ctx, url)); err != nil {
 		logf("natsfixture: keep server evidence in %s: %v", folder, err)
 		return
 	}
 	logf("natsfixture: server evidence kept in %s", folder)
 }
 
-// takeSnapshot reads the container's log and JetStream state under ctx, bounded by evidenceBudget,
-// and keeps them on the fixture for a cleanup that runs after the container is gone. A paused or
-// unreachable broker costs at most the connect's dial timeout and is recorded as a read error.
-func (f *Fixture) takeSnapshot(ctx context.Context, c testcontainers.Container, id, url string) {
+// ownFolder is where an own server's evidence goes: one folder per test and container, so two
+// fixtures never share one.
+func ownFolder(dir, testName, id string) string {
+	return filepath.Join(dir, safeName(testPackage()), safeName(testName+"-own-"+shortID(id)))
+}
+
+// writeProvisional writes the container's log and JetStream state, read under ctx bounded by
+// evidenceBudget, to the fixture's own folder before an explicit Stop removes the container. The
+// files are on disk before the removal, so a go test -timeout panic later in the test, which runs
+// no cleanup, still leaves them for the upload; New's cleanup removes them if the test passes. A
+// paused or unreachable broker costs at most the connect's dial timeout and is recorded as a read
+// error. A write failure goes to the fixture's log.
+func (f *Fixture) writeProvisional(ctx context.Context, c testcontainers.Container, folder, url string) {
 	ctx, cancel := context.WithTimeout(ctx, evidenceBudget)
 	defer cancel()
 	log, logErr := containerLogs(ctx, c)
-	snap := &snapshot{id: id, log: log, logErr: logErr, ev: readJetStream(ctx, url)}
+	err := writeEvidence(folder, log, logErr, readJetStream(ctx, url))
 	f.mu.Lock()
-	f.snap = snap
+	f.provisional = folder
+	logf := f.logf
 	f.mu.Unlock()
+	if err != nil && logf != nil {
+		logf("natsfixture: keep server evidence in %s: %v", folder, err)
+	}
 }
 
 // writeEvidence writes server.log (log, with logErr appended when the read failed) and

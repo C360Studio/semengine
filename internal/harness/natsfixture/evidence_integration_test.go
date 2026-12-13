@@ -95,6 +95,19 @@ func listDir(t *testing.T, dir string) []string {
 	return names
 }
 
+// files names the regular files under dir: evidence is files, and an emptied folder holds none.
+func files(t *testing.T, dir string) []string {
+	t.Helper()
+	var names []string
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error {
+		if d != nil && d.Type().IsRegular() {
+			names = append(names, p)
+		}
+		return nil
+	})
+	return names
+}
+
 // openConn opens a connection to url that the test's cleanup closes before the reset's own
 // end-of-test check.
 func openConn(t testing.TB, url string) *nats.Conn {
@@ -217,7 +230,9 @@ func TestFailedTestKeepsOwnServerEvidence(t *testing.T) {
 // nats-fixture › "A failed test leaves its server's evidence", scenarios "A test fails before
 // stopping its own server" and "A test stops its own server and then fails". The test removes its
 // server itself, as a test of an outage does, so the container is gone before the cleanup learns
-// the test failed; only the snapshot Stop kept can supply the evidence.
+// the test failed; only the files Stop wrote before removing it can supply the evidence. They are
+// checked before any cleanup runs, as the upload sees them after a go test -timeout panic, and
+// again after the failed test's cleanup.
 func TestExplicitStopKeepsOwnServerEvidence(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(EvidenceEnv, dir)
@@ -240,18 +255,21 @@ func TestExplicitStopKeepsOwnServerEvidence(t *testing.T) {
 			if containerExists(t, id) {
 				t.Fatalf("container %s still exists after Stop", id)
 			}
+			folder := filepath.Join(dir, evidencePackage, safeTestName(t.Name())+"-own-"+id[:12])
+			requireEvidence(t, folder) // no cleanup has run: a timeout panic here leaves this
 			if order == "failure after Stop" {
 				rec.Errorf("the test's assertion fails")
 			}
 			rec.runCleanups()
-			requireEvidence(t, filepath.Join(dir, evidencePackage, safeTestName(t.Name())+"-own-"+id[:12]))
+			requireEvidence(t, folder)
 		})
 	}
 }
 
-// nats-fixture › "Evidence is written only for a failure": a passing test that stops its own
-// server writes nothing, though Stop kept a snapshot.
-func TestExplicitStopWithoutFailureWritesNothing(t *testing.T) {
+// nats-fixture › "Evidence is written only for a failure", scenario "A passing test that stops its
+// own server": Stop writes the files before removing the server, and the passing test's cleanup
+// removes them.
+func TestExplicitStopWithoutFailureLeavesNothing(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(EvidenceEnv, dir)
 	rec := newFailRecorder(t)
@@ -260,16 +278,18 @@ func TestExplicitStopWithoutFailureWritesNothing(t *testing.T) {
 	if err := f.Start(t.Context()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	id := f.containerID
 	makeStreamAndConsumer(t, f.JetStream())
 	if err := stop(t, f); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
+	requireEvidence(t, filepath.Join(dir, evidencePackage, safeTestName(t.Name())+"-own-"+id[:12]))
 	rec.runCleanups()
 	if rec.Failed() {
 		t.Fatalf("the fixture reported %q %q", rec.fatals, rec.errors)
 	}
-	if got := listDir(t, dir); len(got) != 1 {
-		t.Errorf("a passing test that stopped its own server wrote evidence: %v", got)
+	if got := files(t, dir); len(got) != 0 {
+		t.Errorf("a passing test that stopped its own server left evidence: %v", got)
 	}
 }
 

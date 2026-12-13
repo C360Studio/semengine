@@ -19,8 +19,8 @@ no test deadline of its own, a wrong wait now ends as a `go test -timeout` panic
   container's log) and `jetstream.json` (every stream and consumer as the server reports them, and the errors of
   any read that failed). The shared server registers the write before its reset assertions, so it runs after the
   test's cleanups and the end-of-test connection check: a test failed by that check, or by a reset assertion, keeps
-  evidence too. An own server writes it from its cleanup before `Stop`, or, when the test stopped it itself, from a
-  snapshot that `Stop` kept before removing the container. With the variable unset nothing changes.
+  evidence too. An own server writes it from its cleanup before `Stop`, or from `Stop` itself, before removal, when
+  the test stops it; a passing test's cleanup deletes those. With the variable unset nothing changes.
 - **A dead test process's servers are collected after it.** A program, `internal/harness/natsfixture/natsevidence`,
   finds every container still carrying the fixture's label and writes the same two files for each. After a
   `go test -timeout` panic those containers are still running (no cleanup ran, and Ryuk is off).

@@ -44,10 +44,14 @@ minutes.
   connection check that first fails the test leaves evidence too;
 - `New`'s cleanup writes the same folder (suffixed `-own-<short container id>`) before `Stop`; `TB` gains `Failed()`
   and `Name()` for it. A test may stop its own server itself (an outage test does), which removes the container before
-  the cleanup knows the verdict. So with the variable set, an explicit `Stop` first reads the log and JetStream state
-  into a snapshot on the fixture, bounded by the evidence budget and the connect's 5-second dial timeout, so a paused
-  server is still removed; the cleanup writes the snapshot when the test failed and the container is gone. The
-  cleanups' own Stops (`New`'s, and `Shared.Stop` after `m.Run`) take no snapshot: they run after evidence was kept.
+  the cleanup knows the verdict, and a later `go test -timeout` panic would skip the cleanup altogether. So with
+  evidence enabled, before explicitly removing an own server, `Stop` uses the same writer to save its bounded log and
+  JetStream reads in a fresh, fixture-specific folder under the artifact root (the `-own-<short container id>` folder
+  above). `New`'s cleanup discards only that fixture's provisional files on success. On failure or process timeout the
+  files remain available for upload. A passing test leaves no evidence. With the variable unset nothing is written.
+  Cleanup's own Stops (`New`'s, and `Shared.Stop` after `m.Run`) take no snapshot. The reads are bounded by the
+  evidence budget and the connect's 5-second dial timeout, so a paused server is still removed; removal never waits
+  on a broker reply.
 
 A failure to write is reported with `t.Logf` and does not fail the test further: the test has already failed, and
 the evidence is a diagnostic. Path parts are made safe by replacing every byte outside `[A-Za-z0-9._-]` with `_`.

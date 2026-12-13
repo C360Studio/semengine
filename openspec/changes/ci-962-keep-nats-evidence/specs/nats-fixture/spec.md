@@ -15,11 +15,20 @@ stream and consumer information as the server reports them. An own server SHALL 
 - **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer, and the
   container is gone after the test
 
-### Requirement: An explicit Stop keeps a snapshot
+### Requirement: An explicit Stop writes the evidence before removal
 
-With the variable set, an explicit `Stop` of an own server SHALL first keep a snapshot of the same two reads, bounded
-and recorded as read errors when the server does not answer, and `New`'s cleanup SHALL write that snapshot when the
-test failed and the container is already gone.
+With evidence enabled, before explicitly removing an own server, `Stop` SHALL use the existing writer to save its
+bounded log and JetStream reads in a fresh, fixture-specific folder under the artifact root. `New`'s cleanup SHALL
+discard only that fixture's provisional files on success. On failure or process timeout the files SHALL remain
+available for upload. A passing test SHALL leave no evidence. With the variable unset nothing SHALL be written.
+Cleanup's own Stops SHALL take no snapshot. A read the server does not answer SHALL be bounded and recorded as a read
+error, and a failure to write SHALL be logged without failing the test.
+
+#### Scenario: A test times out after stopping its own server
+
+- **WHEN** the variable is set and a test creates a stream and a durable consumer on its own server and stops the
+  server itself, and no cleanup runs after it
+- **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer
 
 #### Scenario: A test fails before stopping its own server
 
@@ -54,7 +63,8 @@ assertions, so it runs after the test's cleanups and the end-of-test connection 
 
 ### Requirement: Evidence is written only for a failure
 
-With the variable unset, or for a test that passed, natsfixture SHALL write nothing. `natsfixture.TB` SHALL include
+With the variable unset natsfixture SHALL write nothing, and a test that passed SHALL leave nothing. `natsfixture.TB`
+SHALL include
 `Failed() bool` and `Name() string`, which the fixture reads to know its test failed and to name its folder.
 
 #### Scenario: Nothing without a failure or the variable
@@ -65,7 +75,7 @@ With the variable unset, or for a test that passed, natsfixture SHALL write noth
 #### Scenario: A passing test that stops its own server
 
 - **WHEN** the variable is set and a passing test stops its own server itself
-- **THEN** nothing is written, though `Stop` kept a snapshot
+- **THEN** nothing is left: the cleanup removes the files `Stop` wrote
 
 ### Requirement: Evidence is partial, never absent
 

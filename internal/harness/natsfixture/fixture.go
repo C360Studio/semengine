@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	neturl "net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -90,11 +91,12 @@ type Fixture struct {
 	url           string
 	nc            *nats.Conn
 	js            jetstream.JetStream
-	maxPayload    int64     // broker max_payload in bytes, from WithMaxPayload
-	maxPayloadSet bool      // unset leaves the broker default
-	maxPending    int64     // broker max_pending in bytes, from WithMaxPending
-	maxPendingSet bool      // unset leaves the broker default
-	snap          *snapshot // evidence an explicit Stop read before removing the container
+	maxPayload    int64  // broker max_payload in bytes, from WithMaxPayload
+	maxPayloadSet bool   // unset leaves the broker default
+	maxPending    int64  // broker max_pending in bytes, from WithMaxPending
+	maxPendingSet bool   // unset leaves the broker default
+	testName      string // the test New was given; empty on a shared server
+	provisional   string // evidence folder an explicit Stop wrote, removed if the test passes
 }
 
 // Option configures a fixture's broker; New applies it before any Docker call.
@@ -142,19 +144,24 @@ type TB interface {
 // caller's cleanup. It makes no Docker call.
 func New(t TB, opts ...Option) *Fixture {
 	t.Helper()
-	f := &Fixture{errorf: t.Errorf, logf: t.Logf, readPort: readMappedPort}
+	f := &Fixture{errorf: t.Errorf, logf: t.Logf, readPort: readMappedPort, testName: t.Name()}
 	for _, opt := range opts {
 		opt(f)
 	}
 	t.Cleanup(func() {
-		if t.Failed() {
-			f.mu.Lock()
-			id := f.containerID
-			if id == "" && f.snap != nil {
-				id = f.snap.id // the test stopped its server itself
-			}
-			f.mu.Unlock()
+		f.mu.Lock()
+		id, provisional := f.containerID, f.provisional
+		f.mu.Unlock()
+		switch {
+		case t.Failed() && id != "":
 			f.keepEvidence(t.Name()+"-own-"+shortID(id), t.Logf)
+		case t.Failed() && provisional != "":
+			t.Logf("natsfixture: server evidence kept in %s", provisional)
+		case provisional != "":
+			// The test passed: what its explicit Stop wrote is not evidence of anything.
+			if err := os.RemoveAll(provisional); err != nil {
+				t.Logf("natsfixture: remove unneeded server evidence %s: %v", provisional, err)
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()

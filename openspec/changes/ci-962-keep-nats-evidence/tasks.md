@@ -39,10 +39,11 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 4. Round-1 review fixes
 
-- [x] 4.1 An explicit `Stop` of an own server keeps a snapshot when the variable is set, and `New`'s cleanup writes it
-  when the test failed (design D2). Check: `TestExplicitStopKeepsOwnServerEvidence` (failure before and after Stop)
-  and `TestExplicitStopWithoutFailureWritesNothing` pass, and both orders fail with the snapshot removed; the
-  paused-server and repeated-Stop tests pass with the variable set; the test choice is in `notes/4.1.md`.
+- [x] 4.1 An explicit `Stop` of an own server writes the two files before removing it when the variable is set, and
+  `New`'s cleanup removes them when the test passed (design D2). Check: `TestExplicitStopKeepsOwnServerEvidence`
+  (failure before and after Stop, files checked before any cleanup and after it) and
+  `TestExplicitStopWithoutFailureLeavesNothing` pass, and fail against an in-memory snapshot and without the removal;
+  the paused-server and repeated-Stop tests pass with the variable set; the test choice is in `notes/4.1.md`.
 - [x] 4.2 `docs/test-infrastructure.md` says the timeout folders hold the state when the collector read it, and the
   delta's "Own server per test" lists the six `TB` methods. Check: `task docs:check`; `task spec:check`.
 

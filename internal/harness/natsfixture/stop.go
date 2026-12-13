@@ -18,16 +18,17 @@ import (
 // (never started, a start that rolled back cleanly, or already stopped) returns nil without any
 // call.
 //
-// With EvidenceEnv set, Stop first keeps a snapshot of the server's log and JetStream state, so a
-// test that stops its own server and then fails, or failed before stopping it, still leaves
-// evidence: the cleanup New registered writes the snapshot if the test failed.
+// With EvidenceEnv set, Stop on a fixture from New first writes the server's log and JetStream
+// state to the test's own evidence folder, so a test that stops its own server and then fails,
+// times out, or failed before stopping it still leaves evidence. The cleanup New registered
+// removes the folder if the test passed.
 func (f *Fixture) Stop(ctx context.Context) error {
 	return f.stop(ctx, true)
 }
 
-// stop is Stop; snapshot says whether to keep the evidence snapshot first. The cleanups that
-// already kept a failed test's evidence pass false.
-func (f *Fixture) stop(ctx context.Context, snapshot bool) error {
+// stop is Stop; evidence says whether to write the evidence files first. The cleanups, which
+// keep a failed test's evidence themselves, pass false.
+func (f *Fixture) stop(ctx context.Context, evidence bool) error {
 	if ctx == nil {
 		return errors.New("natsfixture: Stop with a nil context")
 	}
@@ -38,12 +39,12 @@ func (f *Fixture) stop(ctx context.Context, snapshot bool) error {
 		return fmt.Errorf("natsfixture: stop not begun: %w", err)
 	}
 
-	if snapshot && os.Getenv(EvidenceEnv) != "" {
+	if dir := os.Getenv(EvidenceEnv); evidence && dir != "" {
 		f.mu.Lock()
-		c, id, url := f.container, f.containerID, f.url
+		c, id, url, name := f.container, f.containerID, f.url, f.testName
 		f.mu.Unlock()
-		if c != nil {
-			f.takeSnapshot(ctx, c, id, url)
+		if c != nil && name != "" {
+			f.writeProvisional(ctx, c, ownFolder(dir, name, id), url)
 		}
 	}
 

@@ -34,10 +34,11 @@ run 14: 499ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2} {Name:S2 Rout
 - `Jsz` reports `Meta.Size` from the Raft group's own size (`server/monitor.go:3348-3356`), which does not read those
   records.
 
-## With the change: the seed leads and the wait ends
+## First proposal, not adopted: the metadata group size
 
-The same debug line, plus the `Jsz` metadata group size (`MetaSize`), with convergence judged on the leader's
-`MetaSize`: 30 of 30 runs passed. The seed led in 4 of them (runs 12, 20, 22 and 27); the final state of each:
+The first proposal judged convergence on the leader's `Jsz` metadata group size (`MetaSize`). The judge ruled it out
+because that size says nothing about received stats, which stream placement needs. With the same debug line plus
+`MetaSize`, 30 of 30 runs passed. The seed led in 4 of them (runs 12, 20, 22 and 27); the final state of each:
 
 ```text
 run 12: 184ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2 MetaSize:3} {Name:S2 Routed:2 Current:true Leader:false Peers:0 MetaSize:3} {Name:S3 Routed:2 Current:true Leader:false Peers:0 MetaSize:3}]
@@ -46,6 +47,22 @@ run 22: 246ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2 MetaSize:3} {N
 run 27: 172ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2 MetaSize:3} {Name:S2 Routed:2 Current:true Leader:false Peers:0 MetaSize:3} {Name:S3 Routed:2 Current:true Leader:false Peers:0 MetaSize:3}]
 ```
 
+Without the debug line: 40 of 40 targeted runs passed, and 5 of 5 shuffled whole-package runs passed.
+
+## The revised change: count the leader's remote peers
+
+Convergence requires the leader to list exactly two names other than its own in `JetStreamClusterPeers()`. The debug
+line also printed the leader's raw list (`leaderList=<leader>:<names>`): 60 of 60 runs passed. The seed led in 4 of
+them (runs 29, 30, 48 and 49) and listed only the other two; in the other 56 the leader listed all three. The final
+state of each seed-led run:
+
+```text
+run 29: 498ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2} {Name:S2 Routed:2 Current:true Leader:false Peers:0} {Name:S3 Routed:2 Current:true Leader:false Peers:0}] leaderList=S1:[S3 S2]
+run 30: 275ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2} {Name:S2 Routed:2 Current:true Leader:false Peers:0} {Name:S3 Routed:2 Current:true Leader:false Peers:0}] leaderList=S1:[S2 S3]
+run 48: 263ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2} {Name:S2 Routed:2 Current:true Leader:false Peers:0} {Name:S3 Routed:2 Current:true Leader:false Peers:0}] leaderList=S1:[S2 S3]
+run 49: 332ms [{Name:S1 Routed:2 Current:true Leader:true Peers:2} {Name:S2 Routed:2 Current:true Leader:false Peers:0} {Name:S3 Routed:2 Current:true Leader:false Peers:0}] leaderList=S1:[S2 S3]
+```
+
 Without the debug line, on the change as committed: 40 of 40 targeted runs passed, and 5 of 5 runs of the whole
 package under `go test -race -failfast -tags=integration -count=1 -shuffle=on -timeout 4m ./internal/maxdelivery`
-passed (about 15 s each).
+passed (about 15.5 s each, load 7.4 to 7.9 on 12 cores).

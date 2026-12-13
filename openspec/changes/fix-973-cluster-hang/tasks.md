@@ -9,11 +9,12 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 1. The fix
 
-- [ ] 1.1 `runThreeNodeCluster`'s convergence check counts the leader's metadata group members from
-  `Jsz(nil).Meta.Size` instead of `len(JetStreamClusterPeers())`, and its comments say why. Premises:
-  `internal/maxdelivery/runtime_integration_test.go:313-396`; `nats-server` v2.15.3 `jetstream_cluster.go:961-988`,
-  `server.go:836-850`, `monitor.go:3348-3356`. Check: `-run TestThreeNodeCluster` under `-race -tags integration`
-  passes 40 runs in a row and the shuffled package passes 5 runs; `task verify`.
+- [ ] 1.1 In `runThreeNodeCluster`, count the two names other than the reporting server's own name in the leader's
+  `JetStreamClusterPeers()`. Require exactly two remote peers, one leader, two distinct routes per node and current
+  metadata on every node. Explain why the leader can omit itself. Keep the existing startup sequence, delivery
+  assertions and verification plan. Premises: `internal/maxdelivery/runtime_integration_test.go:313-396`;
+  `nats-server` v2.15.3 `jetstream_cluster.go:961-988`, `server.go:836-850`. Check: `-run TestThreeNodeCluster` under
+  `-race -tags integration` passes 40 runs in a row and the shuffled package passes 5 runs; `task verify`.
 
 ## 2. Review and archive
 

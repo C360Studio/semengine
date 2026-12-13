@@ -22,9 +22,14 @@ One PR. Gates per code task: `task verify` on a clean tree.
   the change it passed 20 of 20 runs. `task verify` on a clean tree at `e161de4b`: `verify: ok`. Details:
   <https://github.com/C360Studio/semengine/pull/981#issuecomment-7678757993>
 
-- [ ] 1.2 In the merge of `main` that brings in #980, lower `processor/graph-embedding` in `ownDeadlineRecord`
-  (`internal/harness/contract/owndeadline_record_test.go`) from 2 to 1. Hold: #980 merges. Check:
+- [x] 1.2 In the merge of `main` that brings in #980, lower `processor/graph-embedding` in `ownDeadlineRecord`
+  (`internal/harness/contract/owndeadline_record_test.go`) from 2 to 1. #980 merged as `9525bf3d`. Check:
   `TestNoOwnDeadlineInTests` passes; `task verify`.
+
+- Evidence for 1.2: on the merged tree before the edit, `TestNoOwnDeadlineInTests` failed, reporting one unmarked
+  deadline call in `processor/graph-embedding` against a record of 2 and asking for the record to be lowered to 1;
+  with the record at 1 it passes. The edit is in merge commit `308b9ccf`.
+
 - [x] 1.3 A comment on #806 records #937's evidence: the CI failure's 5.07 s against 0.05 s on a pass. Check: the
   comment's URL. <https://github.com/C360Studio/semengine/issues/806#issuecomment-7678841961>
 

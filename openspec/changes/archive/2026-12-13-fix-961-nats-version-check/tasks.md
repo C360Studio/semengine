@@ -29,6 +29,8 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-961-nats-version-check` in one documents-only commit, syncing the
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `1a6f71b9` by codex (gpt-6.3-astra, high), round 2 after a REQUEST CHANGES at `ffe3ab03`:
+  <https://github.com/C360Studio/semengine/pull/976#issuecomment-7675318373>
+- [x] 2.2 Archive: `openspec archive fix-961-nats-version-check` in one documents-only commit, syncing the
   `harness-boundaries` delta. Check: `task spec:check`.

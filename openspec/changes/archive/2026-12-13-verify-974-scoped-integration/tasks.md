@@ -78,5 +78,5 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 
 ## 7. Archive
 
-- [ ] 7.1 After the approving review record: `openspec archive verify-974-scoped-integration` and spec sync, in one
+- [x] 7.1 After the approving review record: `openspec archive verify-974-scoped-integration` and spec sync, in one
   commit touching only documents. Check: `task spec:check`.

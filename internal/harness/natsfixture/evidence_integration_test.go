@@ -266,8 +266,8 @@ func TestExplicitStopKeepsOwnServerEvidence(t *testing.T) {
 	}
 }
 
-// nats-fixture › "Evidence is written only for a failure", scenario "A passing test that stops its
-// own server": Stop writes the files before removing the server, and the passing test's cleanup
+// nats-fixture › "A passing test's provisional evidence is discarded", scenario "A passing test that
+// stops its own server": Stop writes the files before removing the server, and the passing test's cleanup
 // removes them.
 func TestExplicitStopWithoutFailureLeavesNothing(t *testing.T) {
 	dir := t.TempDir()
@@ -298,8 +298,8 @@ func safeTestName(name string) string {
 	return strings.NewReplacer("/", "_", " ", "_").Replace(name)
 }
 
-// nats-fixture › "Evidence is written only for a failure", scenario "Nothing without a failure or
-// the variable".
+// nats-fixture › "Evidence is retained only for a failure", scenarios "A passing test" and "The
+// variable unset".
 func TestNoEvidenceWithoutFailureOrVariable(t *testing.T) {
 	var s Shared
 	t.Cleanup(func() {

@@ -6,8 +6,8 @@
 
 When the environment variable `SEMENGINE_NATS_EVIDENCE_DIR` names a folder and a test has failed, natsfixture SHALL
 write under it one folder per test and server holding `server.log`, the container's log, and `jetstream.json`, the
-stream and consumer information as the server reports them. An own server SHALL write it in `New`'s cleanup before
-`Stop`.
+stream and consumer information as the server reports them. If the test has not already stopped its own server,
+`New`'s cleanup SHALL write the evidence before calling `Stop`.
 
 #### Scenario: A failed test with its own server
 
@@ -68,16 +68,21 @@ assertions, so it runs after the test's cleanups and the end-of-test connection 
   shared server, and a test's reset fails on that open connection
 - **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer
 
-### Requirement: Evidence is written only for a failure
+### Requirement: Evidence is retained only for a failure
 
 With the variable unset natsfixture SHALL write nothing, and a test that passed SHALL leave nothing. `natsfixture.TB`
 SHALL include `Failed() bool` and `Name() string`, which the fixture reads to know its test failed and to name its
 folder.
 
-#### Scenario: Nothing without a failure or the variable
+#### Scenario: A passing test
 
-- **WHEN** a test passes, or fails with the variable unset
-- **THEN** nothing is written
+- **WHEN** a test passes
+- **THEN** no evidence remains after cleanup
+
+#### Scenario: The variable unset
+
+- **WHEN** the variable is unset
+- **THEN** no evidence is written, even on failure
 
 ### Requirement: Evidence is partial, never absent
 

@@ -1,7 +1,7 @@
 # Proposal: ci-962-keep-nats-evidence
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:ccf9c4baeaff
+Judged-by: codex (gpt-6.3-astra, high) sha256:eb2a3f670ad2
 
 Track: `design`. It adds Requirements to two capabilities (`nats-fixture`, `merge-gate`). Closes #962.
 

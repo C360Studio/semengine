@@ -12,7 +12,7 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 
 ## 2. One changed-files rule (D5)
 
-- [ ] 2.1 `scripts/changed-files.sh` from `scripts/tools-changed.sh:29-50`; `tools-changed.sh` calls it and runs
+- [x] 2.1 `scripts/changed-files.sh` from `scripts/tools-changed.sh:29-50`; `tools-changed.sh` calls it and runs
   `task test:tools` when it exits non-zero, after its reason. Tests first: `TestChangedFiles` (planted repositories:
   committed, uncommitted and untracked files, a rename, no `origin/main`, CI push, CI pull request, unknown event),
   and `TestToolsChanged` (`internal/harness/toolcheck/toolschanged_test.go:22`) keeps its cases, copying both
@@ -20,7 +20,7 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 
 ## 3. Selection (D1, D2, D3)
 
-- [ ] 3.1 `scripts/integration-changed.sh` and `task test:integration:changed`, which runs only that script. Tests
+- [x] 3.1 `scripts/integration-changed.sh` and `task test:integration:changed`, which runs only that script. Tests
   first, in planted modules with a stand-in `task` that records its arguments: `TestIntegrationChanged` with a library
   package `a`, an integration package `b` whose test imports `a` through `c`, and an integration package `d` that does
   not; a change in `a` runs `./b` only; a change to a `testdata` file of `d` runs `./d`; docs only runs nothing and
@@ -28,7 +28,7 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
   everything; a failing `go list` runs everything. A mutant that drops `./b` from the selection is caught;
   `task mutate:check` takes only a Go file, so the mutant is applied to the script by hand and the run recorded in
   `notes/3.1.md`. Check: `task verify`.
-- [ ] 3.2 `test:integration` writes `coverage/integration.pkgs` (`Taskfile.yml:137-147`); `verify.sh` lists
+- [x] 3.2 `test:integration` writes `coverage/integration.pkgs` (`Taskfile.yml:137-147`); `verify.sh` lists
   `test:integration:changed` in place of `test:integration` (`scripts/verify.sh:23,34`). Pins first:
   `TestUnitInvocationsPinned` (`internal/harness/toolcheck/mergegate_test.go:41-56`) gets the new line and the new
   task, and its sensitivity cases the package-list line dropped and `test:integration` left in verify; the verify group
@@ -37,7 +37,7 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 
 ## 4. Coverage (D4)
 
-- [ ] 4.1 `scripts/cover-check.sh` reads `coverage/integration.pkgs`, skips and names an integration or merged floor
+- [x] 4.1 `scripts/cover-check.sh` reads `coverage/integration.pkgs`, skips and names an integration or merged floor
   whose integration package did not run, and refuses a missing list (`:102-111`). Tests first, beside
   `TestCoverCheckRefusesAnUnmeasuredTree` (`internal/harness/toolcheck/cover_test.go:249`): a skipped floor is named
   and passes; a listed floor below 80% fails; a missing list fails. Check: `task verify`.

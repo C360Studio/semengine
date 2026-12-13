@@ -33,7 +33,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
   Integration's verify line, and none follow Checks'. Check: `task test:tools`; the sensitivity cases with an
   `if: always()` step after Integration's line and an `if: failure()` step after Checks' line fail; `task verify`.
 - [x] 3.2 `docs/test-infrastructure.md` says where the evidence is and what each file holds. Check: `task docs:check`.
-- [ ] 3.3 A throwaway commit makes one package fail an assertion and another time out; the run's artifact holds both
+- [x] 3.3 A throwaway commit makes one package fail an assertion and another time out; the run's artifact holds both
   folders; the commit is reverted. The run links, and the passing head run's `Integration` time against three recent
   `main` runs, are in `notes/3.3.md`. Check: the run links open.
 

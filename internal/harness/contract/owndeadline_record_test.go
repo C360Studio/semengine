@@ -29,7 +29,7 @@ var ownDeadlineRecord = map[string]int{
 	"pkg/lifecycle":                2,
 	"pkg/lifecyclecleanup":         1,
 	"processor/graph-clustering":   2,
-	"processor/graph-embedding":    2,
+	"processor/graph-embedding":    1,
 	"processor/graph-index":        6,
 	"processor/graph-ingest":       150,
 	"processor/graph-query":        3,

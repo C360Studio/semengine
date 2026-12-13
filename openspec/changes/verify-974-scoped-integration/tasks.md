@@ -44,13 +44,13 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 
 ## 5. Docs and rules
 
-- [ ] 5.1 `docs/testing.md` (`:44`, `:65-70`) and `docs/test-infrastructure.md` (`:117-120`) say what a verify pass
+- [x] 5.1 `docs/testing.md` (`:44`, `:65-70`) and `docs/test-infrastructure.md` (`:117-120`) say what a verify pass
   runs and how to run everything; the preflight skill (`:44-69`); `.agents/contracts/semengine-developer.md:435` only
   if its sentence turns false. Check: `task docs:check`.
-- [ ] 5.2 `AGENTS.md` § 3 row "Integration tests ... run under plain `go test`" and § 5 row "A step ends at a local
+- [x] 5.2 `AGENTS.md` § 3 row "Integration tests ... run under plain `go test`" and § 5 row "A step ends at a local
   clean-tree `task verify` pass", with their `.agents/rules-index.md` rows (`:64`), say that a pass runs the
   integration tests the change reaches and `main` runs all. Check: `task ateam:doctor` (size and row parity).
-- [ ] 5.3 The time on three kinds of change, timed: in a local clone at this branch's head with its `origin/main`
+- [x] 5.3 The time on three kinds of change, timed: in a local clone at this branch's head with its `origin/main`
   pointed at that head (this branch itself changes paths on the run-everything list), make one throwaway edit like
   each of #944 (a file under `openspec/`), #923 (a comment in `processor/graph-index-spatial`) and #954 (a comment in
   `processor/graph-ingest`), run `task test:integration:changed` and `task cover:check` for each, and record the

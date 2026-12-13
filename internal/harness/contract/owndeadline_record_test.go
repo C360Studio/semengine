@@ -15,7 +15,7 @@ var ownDeadlineRecord = map[string]int{
 	"internal/cache":               1,
 	"internal/harness/natsfixture": 11,
 	"internal/harness/probe":       2,
-	"internal/harness/prochost":    10,
+	"internal/harness/prochost":    11,
 	"internal/lifecycleguard":      2,
 	"internal/maxdelivery":         2,
 	"internal/smoke":               6,

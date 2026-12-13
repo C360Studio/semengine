@@ -33,6 +33,9 @@ One PR. Gates per code task: `task verify` on a clean tree.
   violation; `task ateam:doctor` and `task docs:check` pass (`AGENTS.md` 23,998 bytes). Failure output on the real
   tree and under mutants: `notes/1.2.md`. `task verify` on a clean tree at `98c07f8f` (12 cores, load 3.00 at start,
   5.25 at end): `verify: ok`.
+  Merging `main` after #978 brought one more `context.WithTimeout(t.Context(), failureBound)` into
+  `internal/harness/prochost/prochost_test.go`; the check refused it (`internal/harness/prochost: 11 deadline call(s)
+  ..., the record allows 10`), and the record takes it as an existing call (`prochost` 11, 370 calls in all).
 
 ## 2. Review and archive
 

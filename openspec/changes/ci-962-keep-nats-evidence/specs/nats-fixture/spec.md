@@ -18,11 +18,8 @@ stream and consumer information as the server reports them. An own server SHALL 
 ### Requirement: An explicit Stop writes the evidence before removal
 
 With evidence enabled, before explicitly removing an own server, `Stop` SHALL use the existing writer to save its
-bounded log and JetStream reads in a fresh, fixture-specific folder under the artifact root. `New`'s cleanup SHALL
-discard only that fixture's provisional files on success. On failure or process timeout the files SHALL remain
-available for upload. A passing test SHALL leave no evidence. With the variable unset nothing SHALL be written.
-Cleanup's own Stops SHALL take no snapshot. A read the server does not answer SHALL be bounded and recorded as a read
-error, and a failure to write SHALL be logged without failing the test.
+bounded log and JetStream reads in a fresh, fixture-specific folder under the artifact root. On failure or process
+timeout the files SHALL remain available for upload. Cleanup's own Stops SHALL take no snapshot.
 
 #### Scenario: A test times out after stopping its own server
 
@@ -41,6 +38,16 @@ error, and a failure to write SHALL be logged without failing the test.
 - **WHEN** the variable is set and a test creates a stream and a durable consumer on its own server, stops the server
   itself, and then fails an assertion
 - **THEN** that test's folder holds `server.log` and `jetstream.json` naming the stream and the consumer
+
+### Requirement: A passing test's provisional evidence is discarded
+
+`New`'s cleanup SHALL discard only that fixture's provisional files on success, so a passing test SHALL leave no
+evidence. With the variable unset nothing SHALL be written.
+
+#### Scenario: A passing test that stops its own server
+
+- **WHEN** the variable is set and a passing test stops its own server itself
+- **THEN** nothing is left: the cleanup removes the files `Stop` wrote
 
 ### Requirement: The shared server keeps evidence after its own checks
 
@@ -64,18 +71,13 @@ assertions, so it runs after the test's cleanups and the end-of-test connection 
 ### Requirement: Evidence is written only for a failure
 
 With the variable unset natsfixture SHALL write nothing, and a test that passed SHALL leave nothing. `natsfixture.TB`
-SHALL include
-`Failed() bool` and `Name() string`, which the fixture reads to know its test failed and to name its folder.
+SHALL include `Failed() bool` and `Name() string`, which the fixture reads to know its test failed and to name its
+folder.
 
 #### Scenario: Nothing without a failure or the variable
 
 - **WHEN** a test passes, or fails with the variable unset
 - **THEN** nothing is written
-
-#### Scenario: A passing test that stops its own server
-
-- **WHEN** the variable is set and a passing test stops its own server itself
-- **THEN** nothing is left: the cleanup removes the files `Stop` wrote
 
 ### Requirement: Evidence is partial, never absent
 

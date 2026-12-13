@@ -599,13 +599,12 @@ func TestHelperEndsWhenItsTestStderrIsStalled(t *testing.T) {
 					t.Fatal(err)
 				}
 				// Stderr writes the file before the pipe, so once the line is in the file the write
-				// into the full pipe has begun or is next.
-				ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-				_, err := probe.Await(ctx, func(context.Context) (string, error) {
+				// into the full pipe has begun or is next. Setup, not the deadline under test, so it
+				// waits under the test's own context.
+				_, err := probe.Await(t.Context(), func(context.Context) (string, error) {
 					data, err := os.ReadFile(g.stderr)
 					return string(data), err
 				}, func(s string) bool { return strings.Contains(s, parkLogLine) })
-				cancel()
 				if err != nil {
 					t.Fatalf("grandchild never logged %q: %v", parkLogLine, err)
 				}

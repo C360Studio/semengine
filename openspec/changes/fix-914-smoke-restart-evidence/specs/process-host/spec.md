@@ -6,8 +6,8 @@
 
 `internal/harness/prochost` SHALL start a child process by re-executing the running test binary with a named helper
 selected through an environment marker, in its own process group, with stdout and stderr captured in files under the
-test's temporary directory. What the helper writes through `prochost.Stderr()` SHALL go to its stderr file and,
-written by the helper itself, to the stderr the test binary was given.
+test's temporary directory. What the helper writes through `prochost.Stderr()` SHALL go to its local stderr file
+first; the helper SHALL then attempt the copy to the stderr the test binary was given itself.
 
 #### Scenario: Helper is started
 
@@ -18,20 +18,21 @@ written by the helper itself, to the stderr the test binary was given.
 #### Scenario: A helper's line outlives its test process
 
 - **WHEN** a helper writes a line through `prochost.Stderr()` after its test process ended without running its
-  cleanups, as the `-timeout` alarm's panic ends it
+  cleanups, as the `-timeout` alarm's panic ends it, and the stderr the test binary was given is still read
 - **THEN** the line is in the helper's stderr file and in the stderr the test binary was given
 
 ### Requirement: A helper that exits on its own says why
 
-When a helper exits because its test process ended, it SHALL write a line naming the reason to its stderr, then to
-the stderr the test binary was given, and SHALL exit with a non-zero status. It SHALL wait for the second copy no
-longer than a fixed bound, so a stderr that is not read cannot keep it running.
+When its test process ends, a helper SHALL write a line naming the reason to its local stderr file first, attempt
+the inherited copy itself, and exit with a non-zero status. It SHALL allow up to two seconds for the inherited copy:
+a working destination receives the line if the write completes in that interval, and pending inherited writes may
+be lost at exit.
 
 #### Scenario: The exit line
 
 - **WHEN** the test process ends and its helper exits on its own
-- **THEN** the helper's stderr and the stderr the test binary was given each hold a line naming the reason, and its
-  exit status is non-zero
+- **THEN** the helper's stderr file holds a line naming the reason and its exit status is non-zero, and a stderr the
+  test binary was given that is still read holds the line too
 
 #### Scenario: The test binary's stderr is a full pipe nobody reads
 

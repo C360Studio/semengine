@@ -20,8 +20,8 @@ name a start that never returned.
 - `prochost.Start` hands the helper the test binary's own stderr as an extra inherited file (descriptor 3). A new
   `prochost.Stderr()` returns a writer that writes to the helper's stderr file and then to that descriptor. The helper
   writes both copies itself, so nothing in the test process has to survive for the line to reach `go test`'s output.
-- The line a helper writes when its test process has ended goes to its stderr file, then to the inherited
-  descriptor; it waits for that copy at most 2 seconds, so a full pipe nobody reads cannot keep the helper alive.
+- When its test process ends, a helper writes the reason to its stderr file, then arms a two-second `time.AfterFunc`
+  exit and attempts the inherited copy, exiting as soon as it returns: a full pipe nobody reads loses the copy.
 - The smoke stack helper logs through `prochost.Stderr()`. Its handler's existing level setting (a `slog.LevelVar`) is
   Debug until the services' `StartAll` returns, then Info, so the component manager's existing Debug start and
   completion messages come through with component names and any failure messages. An outstanding start is a named
@@ -47,8 +47,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **Only what a helper writes through `prochost.Stderr()` is copied.** Recommended: a helper's own Go panic trace
   stays in its stderr file, which a test that is still running prints on failure. Other option: re-point descriptor 2
   inside the helper through a pipe and a copier, which loses a crash's trace from both places when the copier dies.
-- **The exit waits for its copy at most 2 seconds.** Recommended: a draining reader takes the line at once, and the
-  bound stays under the tests' 10-second failure bound. Other option: no wait, which drops the copy every time.
+- **A two-second timer ends the exit's copy.** Recommended: a draining reader takes the line at once; the bound stays
+  under the tests' 10-second failure bound. Other option: no attempt, which drops the copy every time.
 - **The settlement helpers in `processor/graph-ingest` are not changed.** Recommended: they can adopt
   `prochost.Stderr()` when one of them needs it; this change answers the smoke failure. Other option: switch them too.
 

@@ -40,6 +40,12 @@ const (
 	// testStderrFD is the descriptor a helper inherits the test binary's stderr on: Start passes
 	// it as the first of cmd.ExtraFiles, which a child receives as descriptor 3.
 	testStderrFD = 3
+	// exitCopyBudget bounds how long a helper whose test process has ended waits for its exit
+	// line to reach the test binary's stderr. A reader that drains takes the line at once; a pipe
+	// that is full and no longer read would block the write for good and keep the helper alive,
+	// so after the budget the helper exits without that copy. The line is in its stderr file
+	// either way. Kept well under the failure bounds of the tests that wait for the exit.
+	exitCopyBudget = 2 * time.Second
 )
 
 // testStderr is the test binary's stderr inside a helper, set by Helper before fn runs; nil
@@ -53,7 +59,9 @@ var testStderr *os.File
 // is os.Stderr.
 //
 // Only writes through this writer are copied: a helper's own panic trace stays in its stderr file,
-// which the test's cleanup prints when the test fails.
+// which the test's cleanup prints when the test fails. A write returns once both copies are
+// written, so while the test binary's stderr is a full pipe nobody reads, writes through this
+// writer block; the helper's exit when its test process ends does not wait for them (see Helper).
 func Stderr() io.Writer {
 	if testStderr == nil {
 		return os.Stderr
@@ -68,8 +76,9 @@ func Stderr() io.Writer {
 // While fn runs, the helper watches its stdin, the pipe Start holds the write end of. A test
 // process that ends without its cleanups (killed, interrupted, os.Exit, a panic off the test
 // goroutine) leaves nothing to stop its helpers; the kernel closes the pipe whichever way it
-// ended, so the helper reads end-of-file, says so through Stderr and exits 1 (#208). fn must not
-// read stdin.
+// ended, so the helper reads end-of-file, writes why to its stderr file and exits 1 (#208). It also
+// copies that line to the test binary's stderr, but waits for the copy at most exitCopyBudget, so
+// a stalled reader of that stderr cannot keep it alive. fn must not read stdin.
 func Helper(name string, fn func()) {
 	if name == "" || os.Getenv(markerEnv) != name {
 		return
@@ -80,7 +89,19 @@ func Helper(name string, fn func()) {
 		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
 			how = "reading stdin: " + err.Error()
 		}
-		fmt.Fprintf(Stderr(), "prochost: helper %s exiting: test process ended (%s)\n", name, how)
+		line := fmt.Sprintf("prochost: helper %s exiting: test process ended (%s)\n", name, how)
+		_, _ = io.WriteString(os.Stderr, line)
+		// The copy may block for good, behind this write or behind an earlier one through Stderr
+		// that holds the file; the exit does not depend on it.
+		copied := make(chan struct{})
+		go func() {
+			defer close(copied)
+			_, _ = io.WriteString(testStderr, line)
+		}()
+		select {
+		case <-copied:
+		case <-time.After(exitCopyBudget):
+		}
 		os.Exit(1)
 	}()
 	fn()

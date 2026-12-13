@@ -140,7 +140,9 @@ The packages under `internal/harness/` are test-only; a contract test refuses an
   resumed. A helper that must stay up waits for SIGTERM (`signal.Notify`, then receive) and never parks on a bare
   `select {}`, which the repository refuses. The test's cleanup does not run when `go test -timeout` ends the run,
   so a helper writes what the test output must show even then, such as its log, to `prochost.Stderr()`: the helper
-  itself writes each line to its stderr file and to the test binary's stderr.
+  itself writes each line to its stderr file and to the test binary's stderr. While that stderr is a full pipe nobody
+  reads, those writes wait; a helper whose test process has ended waits at most 2 seconds for its exit line's copy,
+  then exits.
 - `probe` lets a test observe what a component did instead of guessing from timing. `Callback` exposes entered and
   joined channels and a `Release` method for a blocked callback; `ObservedContext` signals when code first checks
   `ctx.Done()`; `Await` polls under your context and, on timeout, reports the last value and last error it saw.

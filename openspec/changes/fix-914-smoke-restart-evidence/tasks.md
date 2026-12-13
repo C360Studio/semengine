@@ -31,7 +31,7 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 - Evidence for 1.1 to 1.3: the test failed first and both smoke runs are quoted in `notes/1.1-1.3.md`; `task verify`
   passed on a clean tree at `c31cc900` (`verify: ok`).
 
-## 2. Review round 1
+## 2. Review rounds
 
 - [x] 2.1 A helper whose test process ended exits even when the test binary's stderr is a full pipe nobody reads: on
   stdin end-of-file the watcher writes the reason to the stderr file, only then arms a two-second nonzero exit with
@@ -43,6 +43,14 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
   fail on `be4891ab`, quoted in `notes/2.1.md`; `task verify`. Evidence: the test failed on `be4891ab` and fails
   again without the `time.AfterFunc` line (`notes/2.1.md`); `task verify` passed on a clean tree after the
   re-judgment (`verify: ok`).
+
+- [x] 2.2 Review round 2: the "logging" row no longer sends a signal it cannot order after its handler. The test
+  fills the pipe before it starts the helper-parent, and `park-log` writes its line through `prochost.Stderr()` as it
+  starts; the row waits for that line in the grandchild's stderr file before it kills the helper-parent. Premises:
+  review record <https://github.com/C360Studio/semengine/pull/978#issuecomment-7679872526>,
+  `prochost_test.go:56-69,596-610`. Evidence: with a 250 ms start delay in both helpers (a throwaway overlay) both rows
+  pass, and both fail again with the timer removed (`notes/2.2.md`); `task verify` passed on a clean tree
+  (`verify: ok`).
 
 ## 3. Review and archive
 

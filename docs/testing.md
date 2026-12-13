@@ -567,14 +567,28 @@ including those.
   fake clock; a deadline that is itself the behaviour under test; or a tool-package test whose timer arm is the only
   code that kills a helper process (such as `tail -f /dev/null`) that would outlive a `go test -timeout` panic. The
   check parses each test file and recognises a `select` arm that receives from `time.After(...)` or from a timer
-  channel `x.C` (any dotted name before `.C`). It cannot see a `time.After` stored in a variable, a
-  `context.WithTimeout` deadline, or a polling helper such as `require.Eventually`, so a reviewer checks those.
-  A `context.WithTimeout` on the test's own wait for work that must
-  finish is the same own-deadline shape and is treated as one; a context narrowed because the deadline is itself the
-  behaviour under test is not. Removing a deadline is safe only when a wrong implementation hangs. Where the awaited
-  call has a shorter fallback of its own (a 30 s context, a library timeout), make that fallback unreachable (derive
-  from `t.Context()`, or give it a budget of an hour) so a hang is the only wrong outcome; otherwise the old deadline
-  was the assertion.
+  channel `x.C` (any dotted name before `.C`).
+- A `context.WithTimeout` or `context.WithDeadline` on the test's own wait for work that must finish is the same
+  own-deadline shape, and so is a polling call such as `require.Eventually` or `require.Never`; a context narrowed
+  because the deadline is itself the behaviour under test is not. `TestNoOwnDeadlineInTests` sees both, with the same
+  `// Own deadline: <reason>` escape and the same reasons. It counts a context deadline (or its `Cause` form) whose
+  parent is anything but `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, the roots a
+  cleanup uses because the test's context is already cancelled when cleanup runs; a parent held in a variable counts
+  as the test's own, since the check does not follow assignments. A deadline whose budget is exactly `time.Hour` (a
+  timeout) or `time.Now().Add(time.Hour)` (a deadline) is not counted: it cannot fire before `go test -timeout`. Any
+  other budget counts, even one that mentions `time.Hour`, such as `min(2*time.Second, time.Hour)`. It counts a call
+  named `Eventually`, `Eventuallyf`, `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver. The
+  tree held about 370 such calls when the check arrived, so each package's count is recorded in
+  `internal/harness/contract/owndeadline_record_test.go`.
+  The test fails when a package has more unmarked calls than its count, so add none; and it fails when a package has
+  fewer, so a change that removes or marks one lowers the count in the same change (a package at zero has no
+  entry). The check cannot see a `time.After` stored in a variable, a deadline on a cleanup root that bounds work that
+  must finish, a deadline made in a file that is not a test file (a harness helper), a helper that takes a duration
+  bound, or a change that removes one call and adds another in the same package, which leaves the count unchanged, so
+  a reviewer checks those.
+- Removing a deadline is safe only when a wrong implementation hangs. Where the awaited call has a shorter fallback of
+  its own (a 30 s context, a library timeout), make that fallback unreachable (derive from `t.Context()`, or give it a
+  budget of an hour) so a hang is the only wrong outcome; otherwise the old deadline was the assertion.
 - Run with `-race`. `task test:unit` and `task test:integration` both do.
 - Pass contexts in. Derive test contexts from `t.Context()`. Narrow one with `context.WithTimeout` only when the
   deadline is the behaviour under test, never to bound a wait for work that must finish. Helpers take the caller's

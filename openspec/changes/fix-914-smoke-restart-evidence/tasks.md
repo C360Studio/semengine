@@ -16,11 +16,15 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 - [ ] 1.2 `prochost.Start` passes the test binary's stderr as `cmd.ExtraFiles[0]`; `prochost.Stderr()` writes to
   `os.Stderr`, then descriptor 3 inside a helper (to `os.Stderr` alone outside one); `Helper`'s exit line goes through
   it. Premises: `prochost.go:41-64,88-145`. Check: the test passes; `task test:unit`.
-- [ ] 1.3 The smoke stack helper's `slog` handler and exit error write through `prochost.Stderr()`; `docs/testing.md`
-  says a helper's lines written there reach the test output even on a timeout. Premises:
-  `internal/smoke/stack_integration_test.go:210-230`, `docs/testing.md:116-124,687-688`. Check: a throwaway smoke test
-  that times out under `go test -timeout` shows the stack's log lines in the output, quoted in `notes/1.1-1.3.md`;
-  `task verify`.
+- [ ] 1.3 During smoke startup, let the existing component manager's Debug start and completion messages through to
+  `prochost.Stderr()`, with component names and any failure messages, through the handler's existing `slog` level
+  setting (Debug until `StartAll` returns, then Info). In the warm-restart evidence, show the named starts and
+  outcomes after "starting the restarted stack" on a completed run, and show that a forced timeout retains the named
+  startup lines already emitted. Identify outstanding starts by name, allowing for concurrency. An unmatched entry
+  indicates an unfinished startup path, not proof of the underlying cause. `docs/testing.md` says a helper's lines
+  written to `prochost.Stderr()` reach the test output even on a timeout. Premises:
+  `internal/smoke/stack_integration_test.go:210-232,328-333`, `service/component_manager_lifecycle.go:73-128`,
+  `docs/testing.md:116-124,687-688`. Check: both runs quoted in `notes/1.1-1.3.md`; `task verify`.
 
 ## 2. Review and archive
 

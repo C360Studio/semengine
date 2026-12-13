@@ -828,8 +828,8 @@ func TestQueriesAreRefusedWhileTheFeedIsLost(t *testing.T) {
 		t.Fatalf("delete %s: %v", graph.BucketEntityStates, err)
 	}
 	// A deleted bucket closes the watch within two of nats.go's activity checks (measured 18 s at
-	// nats.go v1.54.0). This wait sees the close again at the go.mod version, bounded only by
-	// waitBound.
+	// nats.go v1.54.0). This wait sees the close again at the go.mod version, with no deadline of
+	// its own.
 	await(t, "Health naming the lost feed",
 		func(context.Context) (component.HealthStatus, error) { return h.c.Health(), nil },
 		func(s component.HealthStatus) bool { return strings.Contains(s.LastError, "ENTITY_STATES feed lost") })

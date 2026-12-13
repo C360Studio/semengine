@@ -35,6 +35,7 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-937-embedding-stop-wait` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `d9b48b05` by codex (gpt-6.3-astra, high): <https://github.com/C360Studio/semengine/pull/981#issuecomment-7682317476>
+- [x] 2.2 Archive: `openspec archive fix-937-embedding-stop-wait` in one documents-only commit. Check:
   `task spec:check`.

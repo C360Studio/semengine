@@ -24,7 +24,8 @@ import (
 // once under the race detector at one CPU; test:repeat runs five times without it at one CPU in
 // shuffled order, over the repeat packages (the unit packages but the repository guards) or the
 // packages given after --; both carry -timeout 5m, the one deadline their tests have; test:tools runs the tool
-// packages as test:unit runs the unit ones; test:tools:changed runs only scripts/tools-changed.sh.
+// packages as test:unit runs the unit ones; test:tools:changed runs only scripts/tools-changed.sh, and
+// test:integration:changed only scripts/integration-changed.sh.
 // harness-boundaries › "ateam doctor gates verify": ateam:doctor runs scripts/ateam doctor --check with the
 // four session variables unset and is verify's first step.
 // Neither line is read from the file under test: these constants are the spec.
@@ -33,14 +34,16 @@ const (
 	requiredRepeatCmd       = "go test -count=5 -cpu 1 -shuffle=on -timeout 5m {{.CLI_ARGS | default .PKGS}}"
 	requiredToolsCmd        = "go test -race -count=1 -cpu 1 {{.PKGS}}"
 	requiredToolsChangedCmd = "scripts/tools-changed.sh"
+	requiredIntChangedCmd   = "scripts/integration-changed.sh"
 	requiredAteamDoctorCmd  = "env -u ATEAM_SESSION_ID -u CLAUDE_SESSION_ID -u CODEX_SESSION_ID -u GEMINI_SESSION_ID scripts/ateam doctor --check"
 )
 
-// The fingerprint cover:check compares is written only after go test passed, because Task runs a
-// task's commands in order and stops at the first that fails.
+// The package list and the fingerprint cover:check reads are written only after go test passed,
+// because Task runs a task's commands in order and stops at the first that fails.
 var requiredIntegrationCmds = []string{
-	"rm -f coverage/integration.tree && mkdir -p coverage",
+	"rm -f coverage/integration.tree coverage/integration.pkgs && mkdir -p coverage",
 	"go test -race -failfast -tags=integration -count=1 -p 2 -shuffle=on -timeout 10m -coverprofile=coverage/integration.coverprofile {{.CLI_ARGS | default .PKGS}}",
+	"echo {{.CLI_ARGS | default .PKGS}} > coverage/integration.pkgs",
 	"scripts/tree-state.sh > coverage/integration.tree",
 }
 
@@ -55,6 +58,7 @@ var pinnedTestTasks = []struct {
 	{"test:integration", "integration-test-runner", "integration", requiredIntegrationCmds},
 	{"test:tools", "merge-gate", "tools", []string{requiredToolsCmd}},
 	{"test:tools:changed", "merge-gate", "", []string{requiredToolsChangedCmd}},
+	{"test:integration:changed", "integration-test-runner", "", []string{requiredIntChangedCmd}},
 	{"ateam:doctor", "harness-boundaries", "", []string{requiredAteamDoctorCmd}},
 }
 
@@ -108,9 +112,9 @@ func TestUnitInvocationsPinnedSensitivity(t *testing.T) {
 	verify := func(steps string) []byte {
 		return []byte("#!/usr/bin/env bash\nsteps=(ateam:doctor spec:check build\n  " + steps + ")\n")
 	}
-	goodTaskfile, goodVerify := taskfile(nil), verify("test:unit test:tools:changed test:integration cover:check test:repeat")
+	goodTaskfile, goodVerify := taskfile(nil), verify("test:unit test:tools:changed test:integration:changed cover:check test:repeat")
 	requireNoViolations(t, "clean fixture", unitInvocationViolations(goodTaskfile, goodVerify))
-	rm, goTest, fingerprint := requiredIntegrationCmds[0], requiredIntegrationCmds[1], requiredIntegrationCmds[2]
+	rm, goTest, record, fingerprint := requiredIntegrationCmds[0], requiredIntegrationCmds[1], requiredIntegrationCmds[2], requiredIntegrationCmds[3]
 	integration := func(cs ...string) map[string]string {
 		return map[string]string{"test:integration": pkgs("integration") + cmds(cs...)}
 	}
@@ -132,16 +136,28 @@ func TestUnitInvocationsPinnedSensitivity(t *testing.T) {
 			[]string{"test:repeat", requiredRepeatCmd}},
 		{"repeat task missing", taskfile(map[string]string{"test:repeat": ""}), goodVerify,
 			[]string{"test:repeat", "no such task"}},
-		{"integration shuffle dropped", taskfile(integration(rm, strings.Replace(goTest, " -shuffle=on", "", 1), fingerprint)),
+		{"integration shuffle dropped", taskfile(integration(rm, strings.Replace(goTest, " -shuffle=on", "", 1), record, fingerprint)),
 			goodVerify, []string{"test:integration", "integration-test-runner", goTest}},
-		{"integration fingerprint written before go test", taskfile(integration(rm, fingerprint, goTest)),
+		{"integration fingerprint written before go test", taskfile(integration(rm, record, fingerprint, goTest)),
 			goodVerify, []string{"test:integration", fingerprint}},
-		{"integration fingerprint not removed first", taskfile(integration(goTest, fingerprint)),
+		{"integration fingerprint not removed first", taskfile(integration(goTest, record, fingerprint)),
 			goodVerify, []string{"test:integration", rm}},
-		{"integration through a wrapper", taskfile(integration(rm, "scripts/run.sh "+goTest, fingerprint)),
+		{"integration through a wrapper", taskfile(integration(rm, "scripts/run.sh "+goTest, record, fingerprint)),
 			goodVerify, []string{"test:integration", goTest}},
 		{"integration task missing", taskfile(map[string]string{"test:integration": ""}), goodVerify,
 			[]string{"test:integration", "no such task"}},
+		// "The task records which tree its profile measured": the package list.
+		{"integration package list not recorded", taskfile(integration(rm, goTest, fingerprint)),
+			goodVerify, []string{"test:integration", record}},
+		{"integration package list not removed first", taskfile(integration(strings.Replace(rm, " coverage/integration.pkgs", "", 1), goTest, record, fingerprint)),
+			goodVerify, []string{"test:integration", rm}},
+		// "Integration tests run when a change can reach them".
+		{"integration:changed runs every package", taskfile(map[string]string{"test:integration:changed": cmds("task test:integration")}), goodVerify,
+			[]string{"test:integration:changed", requiredIntChangedCmd}},
+		{"verify runs every integration package", goodTaskfile, verify("test:unit test:tools:changed test:integration cover:check test:repeat"),
+			[]string{"scripts/verify.sh", "test:integration:changed", "missing"}},
+		{"verify runs both integration steps", goodTaskfile, verify("test:unit test:tools:changed test:integration test:integration:changed cover:check test:repeat"),
+			[]string{"scripts/verify.sh", "test:integration runs every integration package"}},
 		{"step removed from verify", goodTaskfile, verify("test:unit test:tools:changed cover:check"),
 			[]string{"scripts/verify.sh", "test:repeat", "missing"}},
 		{"repeat step not last", goodTaskfile, verify("test:unit test:tools:changed test:repeat cover:check"),
@@ -159,9 +175,9 @@ func TestUnitInvocationsPinnedSensitivity(t *testing.T) {
 			[]string{"test:tools", "scripts/test-pkgs.sh tools"}},
 		{"tools:changed runs the tool tests directly", taskfile(map[string]string{"test:tools:changed": cmds("task test:tools")}), goodVerify,
 			[]string{"test:tools:changed", requiredToolsChangedCmd}},
-		{"tool step removed from verify", goodTaskfile, verify("test:unit test:integration cover:check test:repeat"),
+		{"tool step removed from verify", goodTaskfile, verify("test:unit test:integration:changed cover:check test:repeat"),
 			[]string{"scripts/verify.sh", "test:tools:changed", "missing"}},
-		{"tool step before the unit step", goodTaskfile, verify("test:tools:changed test:unit test:integration cover:check test:repeat"),
+		{"tool step before the unit step", goodTaskfile, verify("test:tools:changed test:unit test:integration:changed cover:check test:repeat"),
 			[]string{"scripts/verify.sh", "test:tools:changed must follow test:unit"}},
 		{"doctor keeps a session variable", taskfile(map[string]string{"ateam:doctor": cmds(strings.Replace(requiredAteamDoctorCmd, "-u CLAUDE_SESSION_ID ", "", 1))}), goodVerify,
 			[]string{"ateam:doctor", "harness-boundaries", requiredAteamDoctorCmd}},
@@ -222,13 +238,16 @@ func unitInvocationViolations(taskfile, verify []byte) []string {
 	if len(steps) == 0 || steps[0] != "ateam:doctor" {
 		violations = append(violations, fmt.Sprintf("scripts/verify.sh: ateam:doctor must be the first step; the steps are %v", steps))
 	}
-	for _, step := range []string{"test:unit", "test:tools:changed", "test:repeat"} {
+	for _, step := range []string{"test:unit", "test:tools:changed", "test:integration:changed", "test:repeat"} {
 		if !slices.Contains(steps, step) {
 			violations = append(violations, fmt.Sprintf("scripts/verify.sh: step %s is missing from %v", step, steps))
 		}
 	}
 	if u, c := slices.Index(steps, "test:unit"), slices.Index(steps, "test:tools:changed"); u >= 0 && c >= 0 && c < u {
 		violations = append(violations, fmt.Sprintf("scripts/verify.sh: test:tools:changed must follow test:unit; the steps are %v", steps))
+	}
+	if slices.Contains(steps, "test:integration") {
+		violations = append(violations, fmt.Sprintf("scripts/verify.sh: step test:integration runs every integration package; the integration-test-runner spec requires test:integration:changed in its place; the steps are %v", steps))
 	}
 	if i := slices.Index(steps, "test:repeat"); i >= 0 && i != len(steps)-1 {
 		violations = append(violations, fmt.Sprintf("scripts/verify.sh: test:repeat must be the last step; %v follow it", steps[i+1:]))
@@ -237,18 +256,18 @@ func unitInvocationViolations(taskfile, verify []byte) []string {
 }
 
 // merge-gate › "Verify runs in groups": scripts/verify.sh walks its one step list and runs every
-// step with no group, every step but test:integration and cover:check for checks, and only
-// ateam:doctor, test:integration and cover:check for integration; any other group runs no step
+// step with no group, every step but test:integration:changed and cover:check for checks, and only
+// ateam:doctor, test:integration:changed and cover:check for integration; any other group runs no step
 // and names both. The script runs in a planted git repository with a stand-in task that logs its
 // argument and passes. The lists are constants here, never read from the script under test.
 var (
 	verifyAllSteps = []string{"ateam:doctor", "spec:check", "docs:check", "fmt:check", "tidy:check",
 		"cleanup-roots:check", "build", "vet", "lint", "vuln", "ledger:check", "test:unit", "test:tools:changed",
-		"test:integration", "cover:check", "test:repeat"}
+		"test:integration:changed", "cover:check", "test:repeat"}
 	verifyChecksSteps = []string{"ateam:doctor", "spec:check", "docs:check", "fmt:check", "tidy:check",
 		"cleanup-roots:check", "build", "vet", "lint", "vuln", "ledger:check", "test:unit", "test:tools:changed",
 		"test:repeat"}
-	verifyIntegrationSteps = []string{"ateam:doctor", "test:integration", "cover:check"}
+	verifyIntegrationSteps = []string{"ateam:doctor", "test:integration:changed", "cover:check"}
 )
 
 func TestVerifyGroups(t *testing.T) {
@@ -306,8 +325,9 @@ func TestVerifyGroups(t *testing.T) {
 // and integration's 40; each of the two needs no job and ends with its own task verify -- <group>
 // line; required runs under if: always(), and its step, which takes its results from
 // needs.*.result, exits 0 only when every needed job succeeded; the pull_request trigger lists
-// exactly four activity types; every job runs on the one label ubuntu-24.04; checks' checkout
-// fetches full history (fetch-depth: 0), so scripts/tools-changed.sh finds the base. The step is
+// exactly four activity types; every job runs on the one label ubuntu-24.04; checks' and
+// integration's checkouts fetch full history (fetch-depth: 0), so scripts/changed-files.sh finds
+// the base. The step is
 // shown by running its script as the workflow writes it, with each set of results planted.
 // .github/workflows/merge-check.yml is held to the merge-check workflow requirement (see
 // mergeCheckWorkflowViolations), and every ateam install line in the two files names one release.
@@ -399,6 +419,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
       - run: task verify -- integration
   required:
     runs-on: ubuntu-24.04
@@ -593,6 +615,8 @@ jobs:
 		// "How the changed files are found": the scenario "Full history dropped from CI".
 		{"fetch-depth dropped", "        with:\n          fetch-depth: 0\n", "",
 			[]string{"job checks", "fetch-depth: 0"}},
+		{"integration fetch-depth dropped", "        with:\n          fetch-depth: 0\n      - run: task verify -- integration\n",
+			"      - run: task verify -- integration\n", []string{"job integration", "fetch-depth: 0"}},
 		// "Pins differ", from the ci.yml side.
 		{"ci.yml on another release", "ateam@v0.6.5", "ateam@v0.3.4",
 			[]string{"v0.3.4", "v0.6.5", "one version"}},
@@ -799,12 +823,16 @@ func ciWorkflowViolations(t *testing.T, data []byte) []string {
 			violations = append(violations, fmt.Sprintf("ci.yml: job %s does not end with `%s`; the merge-gate spec requires %s", want.job, want.run, rule))
 		}
 	}
-	if v, ok := wf.Jobs["checks"]; ok {
+	for _, job := range []string{"checks", "integration"} {
+		v, ok := wf.Jobs[job]
+		if !ok {
+			continue
+		}
 		i := slices.IndexFunc(v.Steps, func(s ciStep) bool { return strings.HasPrefix(s.Uses, "actions/checkout@") })
 		if i < 0 {
-			violations = append(violations, "ci.yml: job checks has no actions/checkout step; the merge-gate spec requires one with fetch-depth: 0")
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s has no actions/checkout step; the merge-gate spec requires one with fetch-depth: 0", job))
 		} else if depth, ok := v.Steps[i].With["fetch-depth"].(int); !ok || depth != 0 {
-			violations = append(violations, fmt.Sprintf("ci.yml: job checks checks out with fetch-depth %v; the merge-gate spec (\"How the changed files are found\") requires fetch-depth: 0", v.Steps[i].With["fetch-depth"]))
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s checks out with fetch-depth %v; the merge-gate spec (\"How the changed files are found\") requires fetch-depth: 0", job, v.Steps[i].With["fetch-depth"]))
 		}
 	}
 	return violations

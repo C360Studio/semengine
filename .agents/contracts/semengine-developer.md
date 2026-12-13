@@ -432,7 +432,8 @@ The reasoning behind these rules, and the mutation procedure step by step, is in
   under test is not. Where the awaited call has a shorter fallback of its own, make it unreachable, or the old deadline
   was the assertion (`docs/testing.md`, "Concurrency and cleanup"; #392, #500).
 - Run gates through the Task entrypoint: focused tests during iteration, then `task verify` before an implementation
-  push; `scripts/verify.sh` lists the gates it runs, including `task test:integration` and `task cover:check`.
+  push; `scripts/verify.sh` lists the gates it runs, including `task test:integration:changed` (the integration tests
+  the change can reach; a push to `main` runs them all) and `task cover:check`.
   Consumer lanes are added to the gate graph when their packages and workload exist; until then there is no such
   gate to claim.
 - For paid LLM calls, cloud runs, prolonged CI, or other costly operations, validate monitor filters and actively poll

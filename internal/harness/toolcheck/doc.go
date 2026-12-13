@@ -13,8 +13,11 @@
 //   - ateamtemplates_test.go: .github/workflows/ci.yml and merge-check.yml, Taskfile.yml,
 //     .agents/ateam.json, .agents/review-policy.json, scripts/ateam and the files ateam init writes
 //     under .agents/, .claude/, .codex/ and .gemini/.
+//   - changedfiles_test.go: scripts/changed-files.sh.
 //   - cleanuproots_test.go: scripts/cleanup-roots-check.sh.
 //   - cover_test.go: scripts/cover-check.sh and scripts/tree-state.sh.
+//   - integrationchanged_test.go: scripts/integration-changed.sh, scripts/changed-files.sh,
+//     scripts/test-pkgs.sh and scripts/tree-state.sh.
 //   - ledgercheck_test.go: Taskfile.yml.
 //   - lintports_test.go: scripts/lint-test-ports.sh.
 //   - mergegate_test.go: Taskfile.yml, scripts/verify.sh, .github/workflows/ci.yml and
@@ -25,7 +28,7 @@
 //     service/base.go, service/service_manager.go and service/component_manager.go.
 //   - specwiring_test.go: Taskfile.yml.
 //   - testpkgs_test.go: scripts/test-pkgs.sh.
-//   - toolschanged_test.go: scripts/tools-changed.sh.
+//   - toolschanged_test.go: scripts/tools-changed.sh and scripts/changed-files.sh.
 //
 // repo_test.go reads go.mod's location only, to find the repository root. The package has no
 // non-test code; this file exists so the directory is an ordinary package.

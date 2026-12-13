@@ -118,6 +118,8 @@ connection from an earlier test is still open. Look for the first failure.
   prints the list), each package in a random order it prints as `-test.shuffle <seed>`. Rerun one package's order with
   `go test -tags integration -shuffle=<seed> ./<package>`.
 - `task test:integration -- ./natsclient` runs one package.
+- `task test:integration:changed`, the step `task verify` runs, runs only the packages a change can reach through
+  Go's imports, or every package for a change the imports cannot see (`docs/testing.md`, "Integration tests").
 - Plain `go test -tags integration ./natsclient` works too, with the same behaviour: natsfixture turns Ryuk off
   itself.
 - Two runs at the same time, from two worktrees, are fine. Nothing waits for another run.

@@ -1,0 +1,48 @@
+# Proposal: fix-973-cluster-hang
+
+Approved-by:
+
+Track: `quick`. One test file changes; no spec Requirement is added and no capability under `openspec/specs/` changes.
+Closes #973. Milestone `test-discipline`.
+
+## Why
+
+`TestThreeNodeClusterReplicasOneRetainsAndHandlesOccurrenceOnce` (`internal/maxdelivery`) waits in
+`runThreeNodeCluster` (`runtime_integration_test.go:323-356`) until the three embedded servers converge. One
+condition is that the metadata leader counts three peers with `JetStreamClusterPeers`. When the seed node wins the
+leader election, that count stays at two for good, and the wait runs into the 10-minute `go test` timeout.
+
+The cause, measured and read in the pinned `nats-server` (v2.15.3). `JetStreamClusterPeers` lists only the members
+the leader has recorded as JetStream servers (`jetstream_cluster.go:961-988`). A server records itself only when it is
+built with JetStream on (`server.go:836-850`); later updates touch that record only if it exists (`events.go:1030-1041`).
+The seed starts without JetStream and turns it on by a reload, so it never records itself, and as leader it leaves
+itself out. With a debug line printing each node's state (`notes/probe.md`), 2 of 15 targeted runs hung, both with
+the seed as leader counting two peers while every node was routed and current. How often the seed wins depends on
+timing; the issue's three full `task verify` runs all hung there.
+
+## What changes
+
+- The convergence check reads the leader's metadata group size from `Jsz` (`Meta.Size`, the Raft group's size, which
+  does not depend on those records) instead of counting `JetStreamClusterPeers`. Every other condition stays.
+
+Tried before this proposal (`notes/probe.md`): with the change, 30 runs with the debug line all passed, the seed
+leading in 4 of them (each would have hung before); then 40 targeted runs and 5 shuffled whole-package runs under
+`-race` all passed.
+
+## Decisions you are making by approving
+
+Approving accepts the recommended option of each decision unless you name another.
+
+- **Read the metadata group size instead of the peer list.** Recommended: it is what "three members" means, and the
+  rest of the test already waits until every node sees the capture stream before it relies on placement. Other
+  options: start the seed with JetStream on (the server starts clustered JetStream only with a route, and a route to a
+  node not yet listening needs a picked port, which the tests' no-fixed-port rule forbids); drop the condition (streams
+  could then be created before the third node joins).
+- **No upstream issue now.** The server not recording itself after a reload turns JetStream on is `nats-server`
+  behaviour; no production code here turns JetStream on by reload. Filing with `nats-server` needs the owner. Other
+  option: the owner files it upstream.
+
+## Impact
+
+`internal/maxdelivery/runtime_integration_test.go` only. No production code, exported symbol, spec, harness or CI
+change.

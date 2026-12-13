@@ -1,0 +1,29 @@
+# Tasks: fix-914-smoke-restart-evidence
+
+One PR. Gates per code task: `task verify` on a clean tree. The test is seen to fail before the fix.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The fix
+
+- [ ] 1.1 Test first: `TestHelperEndsWhenItsTestProcessEnds` also reads the helper-parent's stderr file once the
+  grandchild is gone and requires the grandchild's exit line in it, for each of the four ways the parent ends.
+  Premises: `internal/harness/prochost/prochost_test.go:402-523`. Check: seen to fail on the base, quoted in
+  `notes/1.1-1.3.md`.
+- [ ] 1.2 `prochost.Start` passes the test binary's stderr as `cmd.ExtraFiles[0]`; `prochost.Stderr()` writes to
+  `os.Stderr`, then descriptor 3 inside a helper (to `os.Stderr` alone outside one); `Helper`'s exit line goes through
+  it. Premises: `prochost.go:41-64,88-145`. Check: the test passes; `task test:unit`.
+- [ ] 1.3 The smoke stack helper's `slog` handler and exit error write through `prochost.Stderr()`; `docs/testing.md`
+  says a helper's lines written there reach the test output even on a timeout. Premises:
+  `internal/smoke/stack_integration_test.go:210-230`, `docs/testing.md:116-124,687-688`. Check: a throwaway smoke test
+  that times out under `go test -timeout` shows the stack's log lines in the output, quoted in `notes/1.1-1.3.md`;
+  `task verify`.
+
+## 2. Review and archive
+
+- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 2.2 Archive: `openspec archive fix-914-smoke-restart-evidence` in one documents-only commit. Check:
+  `task spec:check`.

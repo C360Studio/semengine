@@ -22,7 +22,8 @@ One PR. Gates per code task: `task verify` on a clean tree.
 ## 3. CI and docs
 
 - [ ] 3.1 `ci.yml`'s `Integration` job sets the variable and runs the two `if: failure()` steps (D4), with
-  `actions/upload-artifact` pinned by commit. Check: `task test:tools`; `task verify`.
+  `actions/upload-artifact` pinned by commit; `TestCIWorkflowPinned` lets only `if: failure()` steps follow the
+  verify line. Check: `task test:tools`, the sensitivity case with an `if: always()` step failing; `task verify`.
 - [ ] 3.2 `docs/test-infrastructure.md` says where the evidence is and what each file holds. Check: `task docs:check`.
 - [ ] 3.3 A throwaway commit makes one package fail an assertion and another time out; the run's artifact holds both
   folders; the commit is reverted. The run links, and the passing head run's `Integration` time against three recent

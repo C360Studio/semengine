@@ -42,6 +42,10 @@ Approving accepts the recommended option of each decision unless you name anothe
   its folder after it. `*testing.T` has both; the one other implementer, the scorecard program's `programTB`, already
   keeps a `failed` field. Other option: dump an own server only on timeout, missing every assertion failure in the 15
   test files outside `natsfixture` that start one.
+- **The CI guard lets failure-only steps follow the verify line.** Recommended: `merge-gate`'s "CI runs verify as two
+  parallel jobs" says each run line is its job's last step, followed only by `if: failure()` steps, and `toolcheck`'s
+  workflow test checks that. Other option: run the collector and upload inside `task verify`, which cannot upload an
+  artifact and would run on every local verify.
 - **Shown on this pull request.** Recommended: one throwaway commit that makes one package fail an assertion and
   another time out, so one CI run shows both ways; it is reverted before review, and the run links go in the PR.
 
@@ -50,5 +54,6 @@ Approving accepts the recommended option of each decision unless you name anothe
 Harness code only: `internal/harness/natsfixture` (evidence writer, `TB.Failed`, `TB.Name`), the new
 `natsevidence` program, `internal/harness/scorecard/tb.go` (`Failed`, `Name`), `.github/workflows/ci.yml` (an env
 line on one step, two `if: failure()` steps, one new pinned action, `actions/upload-artifact`),
-`docs/test-infrastructure.md`, and the two spec deltas. No production code. `scripts/gate-files.sh` is absent from
+`internal/harness/toolcheck/mergegate_test.go` (the guard above), `docs/test-infrastructure.md`, and the two spec
+deltas. No production code. `scripts/gate-files.sh` is absent from
 this repository; the change edits `ci.yml`, a CI workflow.

@@ -56,6 +56,9 @@ does it.
 after it, a step `if: failure()` runs D3, and a step `if: failure()` runs
 `actions/upload-artifact` (pinned by commit like every other action) with `name: nats-evidence`,
 `if-no-files-found: warn` and a 14-day retention. A passing job skips both, so it uploads nothing and adds no time.
+`toolcheck`'s `TestCIWorkflowPinned` requires the run line to be the last step
+(`internal/harness/toolcheck/mergegate_test.go:768`); it now skips trailing `if: failure()` steps first, and its
+sensitivity test gains a clean case with two such steps and a failing one with an `if: always()` step.
 
 ## Proof
 

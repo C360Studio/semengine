@@ -19,3 +19,22 @@ only when the job has failed SHALL run `natsevidence` on that folder and then up
 
 - **WHEN** the `Integration` job passes
 - **THEN** the run has no `nats-evidence` artifact
+
+## MODIFIED Requirements
+
+### Requirement: CI runs verify as two parallel jobs
+
+In `.github/workflows/ci.yml` the job `checks` SHALL run `task verify -- checks` and the job `integration` SHALL run
+`task verify -- integration`, neither needing the other, so they run in parallel. Each run line SHALL be its job's
+last step, followed only by steps that run when the job has failed (`if: failure()`). Local `task verify` with no
+argument stays the full gate (owner ruling of 2026-11-11, #599).
+
+#### Scenario: A job loses its group
+
+- **WHEN** the `integration` job runs `task verify` with no group, or both jobs run the same group
+- **THEN** the contract test fails naming the job and its required run line
+
+#### Scenario: A step that always runs follows the run line
+
+- **WHEN** a step without `if: failure()` follows a job's run line
+- **THEN** the contract test fails naming the job and its required run line

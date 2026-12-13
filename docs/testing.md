@@ -138,7 +138,11 @@ The packages under `internal/harness/` are test-only; a contract test refuses an
   interrupted, crashed), so a killed run leaves no helper behind. A helper's standard input is reserved for
   that, so a helper function must not read it, and a helper paused with `Pause` is not promised to end until it is
   resumed. A helper that must stay up waits for SIGTERM (`signal.Notify`, then receive) and never parks on a bare
-  `select {}`, which the repository refuses.
+  `select {}`, which the repository refuses. The test's cleanup does not run when `go test -timeout` ends the run,
+  so a helper writes what the test output must show even then, such as its log, to `prochost.Stderr()`: the helper
+  itself writes each line to its stderr file and to the test binary's stderr. While that stderr is a full pipe nobody
+  reads, those writes wait; a helper whose test process has ended waits at most 2 seconds for its exit line's copy,
+  then exits.
 - `probe` lets a test observe what a component did instead of guessing from timing. `Callback` exposes entered and
   joined channels and a `Release` method for a blocked callback; `ObservedContext` signals when code first checks
   `ctx.Done()`; `Await` polls under your context and, on timeout, reports the last value and last error it saw.
@@ -563,14 +567,28 @@ including those.
   fake clock; a deadline that is itself the behaviour under test; or a tool-package test whose timer arm is the only
   code that kills a helper process (such as `tail -f /dev/null`) that would outlive a `go test -timeout` panic. The
   check parses each test file and recognises a `select` arm that receives from `time.After(...)` or from a timer
-  channel `x.C` (any dotted name before `.C`). It cannot see a `time.After` stored in a variable, a
-  `context.WithTimeout` deadline, or a polling helper such as `require.Eventually`, so a reviewer checks those.
-  A `context.WithTimeout` on the test's own wait for work that must
-  finish is the same own-deadline shape and is treated as one; a context narrowed because the deadline is itself the
-  behaviour under test is not. Removing a deadline is safe only when a wrong implementation hangs. Where the awaited
-  call has a shorter fallback of its own (a 30 s context, a library timeout), make that fallback unreachable (derive
-  from `t.Context()`, or give it a budget of an hour) so a hang is the only wrong outcome; otherwise the old deadline
-  was the assertion.
+  channel `x.C` (any dotted name before `.C`).
+- A `context.WithTimeout` or `context.WithDeadline` on the test's own wait for work that must finish is the same
+  own-deadline shape, and so is a polling call such as `require.Eventually` or `require.Never`; a context narrowed
+  because the deadline is itself the behaviour under test is not. `TestNoOwnDeadlineInTests` sees both, with the same
+  `// Own deadline: <reason>` escape and the same reasons. It counts a context deadline (or its `Cause` form) whose
+  parent is anything but `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, the roots a
+  cleanup uses because the test's context is already cancelled when cleanup runs; a parent held in a variable counts
+  as the test's own, since the check does not follow assignments. A deadline whose budget is exactly `time.Hour` (a
+  timeout) or `time.Now().Add(time.Hour)` (a deadline) is not counted: it cannot fire before `go test -timeout`. Any
+  other budget counts, even one that mentions `time.Hour`, such as `min(2*time.Second, time.Hour)`. It counts a call
+  named `Eventually`, `Eventuallyf`, `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver. The
+  tree held about 370 such calls when the check arrived, so each package's count is recorded in
+  `internal/harness/contract/owndeadline_record_test.go`.
+  The test fails when a package has more unmarked calls than its count, so add none; and it fails when a package has
+  fewer, so a change that removes or marks one lowers the count in the same change (a package at zero has no
+  entry). The check cannot see a `time.After` stored in a variable, a deadline on a cleanup root that bounds work that
+  must finish, a deadline made in a file that is not a test file (a harness helper), a helper that takes a duration
+  bound, or a change that removes one call and adds another in the same package, which leaves the count unchanged, so
+  a reviewer checks those.
+- Removing a deadline is safe only when a wrong implementation hangs. Where the awaited call has a shorter fallback of
+  its own (a 30 s context, a library timeout), make that fallback unreachable (derive from `t.Context()`, or give it a
+  budget of an hour) so a hang is the only wrong outcome; otherwise the old deadline was the assertion.
 - Run with `-race`. `task test:unit` and `task test:integration` both do.
 - Pass contexts in. Derive test contexts from `t.Context()`. Narrow one with `context.WithTimeout` only when the
   deadline is the behaviour under test, never to bound a wait for work that must finish. Helpers take the caller's
@@ -702,7 +720,8 @@ When a test waits on asynchronous or external state and fails, its message shoul
 time, the attempts, the last value seen and the last error. `probe.Await` reports all of those except the condition;
 name the condition yourself when you report its error. The NATS fixture writes a failed start's container log to the
 test output, and a cleanup `Stop` that fails reports the connection-close or container-removal error. A `prochost`
-helper's output goes to files in the test's temporary directory and is written to the test output when the test fails.
+helper's output goes to files in the test's temporary directory and is written to the test output when the test fails;
+what it writes to `prochost.Stderr()` also reaches the test output while it runs, so a timeout keeps it.
 A test that uses randomness prints its seed.
 
 ## What the pull request records

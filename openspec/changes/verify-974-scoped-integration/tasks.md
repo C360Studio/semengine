@@ -8,8 +8,7 @@ are at base `b1b70571`. Gate files this change edits: `Taskfile.yml`, `scripts/v
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`). A judge cannot: the change edits gate files.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`). A judge cannot: the change edits gate files.
 
 ## 2. One changed-files rule (D5)
 

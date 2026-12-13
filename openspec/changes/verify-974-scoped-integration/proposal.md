@@ -1,6 +1,6 @@
 # Proposal: verify-974-scoped-integration
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-13) sha256:6814d253cc87
 
 Track: `design` (changes the `integration-test-runner` and `merge-gate` capabilities). Closes #974. Milestone
 `test-discipline`; merges after #975 and #976. Gate files change: `Taskfile.yml`, `scripts/`, `ci.yml`, `AGENTS.md`.

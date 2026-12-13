@@ -24,5 +24,6 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-973-cluster-hang` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `daaca6c1` by codex (gpt-6.3-astra, high): <https://github.com/C360Studio/semengine/pull/975#issuecomment-7674540513>
+- [x] 2.2 Archive: `openspec archive fix-973-cluster-hang` in one documents-only commit. Check: `task spec:check`.

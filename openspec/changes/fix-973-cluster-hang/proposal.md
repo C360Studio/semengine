@@ -1,6 +1,7 @@
 # Proposal: fix-973-cluster-hang
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:e3a84f690621
 
 Track: `quick`. One test file changes; no spec Requirement is added and no capability under `openspec/specs/` changes.
 Closes #973. Milestone `test-discipline`.

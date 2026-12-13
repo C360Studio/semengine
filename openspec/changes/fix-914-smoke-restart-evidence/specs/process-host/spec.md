@@ -23,12 +23,18 @@ written by the helper itself, to the stderr the test binary was given.
 
 ### Requirement: A helper that exits on its own says why
 
-When a helper exits because its test process ended, it SHALL write a line naming the reason through
-`prochost.Stderr()`, so to its stderr and to the stderr the test binary was given, and SHALL exit with a non-zero
-status.
+When a helper exits because its test process ended, it SHALL write a line naming the reason to its stderr, then to
+the stderr the test binary was given, and SHALL exit with a non-zero status. It SHALL wait for the second copy no
+longer than a fixed bound, so a stderr that is not read cannot keep it running.
 
 #### Scenario: The exit line
 
 - **WHEN** the test process ends and its helper exits on its own
 - **THEN** the helper's stderr and the stderr the test binary was given each hold a line naming the reason, and its
   exit status is non-zero
+
+#### Scenario: The test binary's stderr is a full pipe nobody reads
+
+- **WHEN** the test process ends while the stderr it was given is a pipe that is full and no longer read, with or
+  without a write through `prochost.Stderr()` already waiting on that pipe
+- **THEN** the helper's pid is gone within the test's failure bound, and its stderr holds a line naming the reason

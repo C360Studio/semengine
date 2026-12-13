@@ -30,8 +30,18 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 - Evidence for 1.1 to 1.3: the test failed first and both smoke runs are quoted in `notes/1.1-1.3.md`; `task verify`
   passed on a clean tree at `c31cc900` (`verify: ok`).
 
-## 2. Review and archive
+## 2. Review round 1
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-914-smoke-restart-evidence` in one documents-only commit. Check:
+- [ ] 2.1 A helper whose test process ended exits even when the test binary's stderr is a full pipe nobody reads: the
+  exit line goes to the stderr file first, and the copy to the inherited descriptor runs in a goroutine the exit waits
+  for at most `exitCopyBudget` (2 s). Test first: `TestHelperEndsWhenItsTestStderrIsStalled` runs the helper-parent
+  outside `Start` with its stderr a pipe it fills, idle and with a `prochost.Stderr()` write already waiting, and
+  requires the grandchild gone and its reason in its stderr file before the pipe is read. Premises: review record
+  <https://github.com/C360Studio/semengine/pull/978#issuecomment-7678401564>, `prochost.go:83-84`. Check: seen to
+  fail on `be4891ab`, quoted in `notes/2.1.md`; `task verify`.
+
+## 3. Review and archive
+
+- [ ] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 3.2 Archive: `openspec archive fix-914-smoke-restart-evidence` in one documents-only commit. Check:
   `task spec:check`.

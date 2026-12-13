@@ -1,0 +1,28 @@
+# Tasks: fix-937-embedding-stop-wait
+
+One PR. Gates per code task: `task verify` on a clean tree.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The fix
+
+- [ ] 1.1 In `TestStopWithEndedContextInitiatesTeardownAndRetries`, wait for the `feeds`, `repairs`, `worked` and
+  `cached` goroutines to end with no deadline of the test's own, and say in its doc comment that `feeds` can take up
+  to the follower's drain budget. Premises: `processor/graph-embedding/hop1_integration_test.go:632-660`;
+  `processor/graph-embedding/component.go:367-374`; `graph/follower/follower.go:275-345`. Check: the test is shown
+  able to fail (a `Stop` that does not end the run context hangs it); `-run TestStopWithEndedContext` under `-race
+  -tags integration` passes 20 runs; `task verify`.
+- [ ] 1.2 In the merge of `main` that brings in #980, lower `processor/graph-embedding` in `ownDeadlineRecord`
+  (`internal/harness/contract/owndeadline_record_test.go`) from 2 to 1. Hold: #980 merges. Check:
+  `TestNoOwnDeadlineInTests` passes; `task verify`.
+- [ ] 1.3 A comment on #806 records #937's evidence: the CI failure's 5.07 s against 0.05 s on a pass. Check: the
+  comment's URL.
+
+## 2. Review and archive
+
+- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 2.2 Archive: `openspec archive fix-937-embedding-stop-wait` in one documents-only commit. Check:
+  `task spec:check`.

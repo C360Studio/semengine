@@ -54,6 +54,8 @@ One PR. Gates per code task: `task verify` on a clean tree. The test is seen to 
 
 ## 3. Review and archive
 
-- [ ] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 3.2 Archive: `openspec archive fix-914-smoke-restart-evidence` in one documents-only commit. Check:
+- [x] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `95b4c890` by codex (gpt-6.3-astra, high), round 3:
+  <https://github.com/C360Studio/semengine/pull/978#issuecomment-7680471076>
+- [x] 3.2 Archive: `openspec archive fix-914-smoke-restart-evidence` in one documents-only commit. Check:
   `task spec:check`.

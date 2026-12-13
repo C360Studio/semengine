@@ -210,7 +210,7 @@ func (e *smokeEntity) UnmarshalJSON(data []byte) error {
 func TestHelperProcess(t *testing.T) {
 	prochost.Helper(stackHelper, func() {
 		if err := runStack(t.Context()); err != nil {
-			fmt.Fprintf(os.Stderr, "smoke stack: %v\n", err)
+			fmt.Fprintf(prochost.Stderr(), "smoke stack: %v\n", err)
 			os.Exit(1)
 		}
 	})
@@ -222,7 +222,13 @@ func TestHelperProcess(t *testing.T) {
 func runStack(ctx context.Context) (result error) {
 	terminated := make(chan os.Signal, 1)
 	signal.Notify(terminated, syscall.SIGTERM)
-	var handler slog.Handler = slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})
+	// The log goes through prochost.Stderr, so it reaches the test output even when go test -timeout
+	// ends the test. Until the services' StartAll returns it runs at Debug: the component manager
+	// logs each component's "Starting component" and "Component started successfully" at Debug, so
+	// a Start that never returns is the one named without its success line. Info after that.
+	level := new(slog.LevelVar)
+	level.Set(slog.LevelDebug)
+	var handler slog.Handler = slog.NewTextHandler(prochost.Stderr(), &slog.HandlerOptions{Level: level})
 	// Only case 2 sets envHold; every other boot runs with the plain logger.
 	if local := os.Getenv(envHold); local != "" {
 		handler = &holdOnIngested{inner: handler, suffix: ".fleet.ops." + local}
@@ -321,7 +327,9 @@ func runStack(ctx context.Context) (result error) {
 	}); err != nil {
 		return fmt.Errorf("configure the services: %w", err)
 	}
-	if err := manager.StartAll(ctx); err != nil {
+	err = manager.StartAll(ctx)
+	level.Set(slog.LevelInfo)
+	if err != nil {
 		stop("stop the services after a failed start", manager.StopAll)
 		return fmt.Errorf("start the services: %w", err)
 	}

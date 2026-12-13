@@ -126,12 +126,15 @@ func (f *Fixture) brokerConfigFile() string {
 }
 
 // TB is what New uses of its caller: a test passes its *testing.T, and a program run by Task
-// passes its own, which runs the cleanups when it exits and treats an Errorf as a failure.
+// passes its own, which runs the cleanups when it exits and treats an Errorf as a failure. Failed
+// and Name tell the cleanup whether, and under what name, to keep the server's evidence.
 type TB interface {
 	Helper()
 	Errorf(format string, args ...any)
 	Logf(format string, args ...any)
 	Cleanup(func())
+	Failed() bool
+	Name() string
 }
 
 // New binds a fixture to its caller and registers a Stop, under fresh bounded authority, as the
@@ -143,6 +146,12 @@ func New(t TB, opts ...Option) *Fixture {
 		opt(f)
 	}
 	t.Cleanup(func() {
+		if t.Failed() {
+			f.mu.Lock()
+			id := f.containerID
+			f.mu.Unlock()
+			f.keepEvidence(t.Name()+"-own-"+shortID(id), t.Logf)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
 		if err := f.Stop(ctx); err != nil {

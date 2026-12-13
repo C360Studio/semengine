@@ -156,6 +156,10 @@ func (s *Shared) Reset(t testing.TB) string {
 	nc.Close()
 
 	t.Cleanup(func() {
+		// Before anything else touches the server: the next test's reset empties it.
+		if t.Failed() {
+			s.f.keepEvidence(t.Name(), t.Logf)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), connWaitBudget)
 		defer cancel()
 		checkConn, err := connect(ctx, url)

@@ -38,15 +38,17 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **What is kept.** Recommended: the server log and `jetstream.json` (account info, stream infos, consumer infos).
   Message bodies and key-value values are not copied. Other option: also copy every stream's messages, which can be
   large and holds nothing #951 or #953 needed beyond the counts and sequences the infos carry.
-- **`natsfixture.TB` gains `Failed() bool`** so an own server knows its test failed. `*testing.T` already has it; the
-  one other implementer, the scorecard program's `programTB`, already keeps a `failed` field. Other option: dump an
-  own server only on timeout, missing every assertion failure in the 15 test files outside `natsfixture` that start one.
+- **`natsfixture.TB` gains `Failed() bool` and `Name() string`** so an own server knows its test failed and names
+  its folder after it. `*testing.T` has both; the one other implementer, the scorecard program's `programTB`, already
+  keeps a `failed` field. Other option: dump an own server only on timeout, missing every assertion failure in the 15
+  test files outside `natsfixture` that start one.
 - **Shown on this pull request.** Recommended: one throwaway commit that makes one package fail an assertion and
   another time out, so one CI run shows both ways; it is reverted before review, and the run links go in the PR.
 
 ## Impact
 
-Harness code only: `internal/harness/natsfixture` (evidence writer, `TB.Failed`), the new `natsevidence` program,
-`internal/harness/scorecard/tb.go` (`Failed`), `.github/workflows/ci.yml` (one env line, two `if: failure()` steps,
-one new pinned action, `actions/upload-artifact`), `docs/test-infrastructure.md`, and the two spec deltas. No
-production code. `scripts/gate-files.sh` is absent from this repository; the change edits `ci.yml`, a CI workflow.
+Harness code only: `internal/harness/natsfixture` (evidence writer, `TB.Failed`, `TB.Name`), the new
+`natsevidence` program, `internal/harness/scorecard/tb.go` (`Failed`, `Name`), `.github/workflows/ci.yml` (an env
+line on one step, two `if: failure()` steps, one new pinned action, `actions/upload-artifact`),
+`docs/test-infrastructure.md`, and the two spec deltas. No production code. `scripts/gate-files.sh` is absent from
+this repository; the change edits `ci.yml`, a CI workflow.

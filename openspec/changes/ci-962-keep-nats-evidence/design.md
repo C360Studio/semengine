@@ -27,17 +27,19 @@ evidence from local runs unless a developer sets the variable; the `Checks` job.
 
 ## Decisions
 
-**D1. One writer, two callers.** `writeEvidence(ctx, dir, url, log []byte)` connects to `url`, reads
+**D1. One writer, three callers.** `writeEvidence(ctx, folder, url, log, logErr)` connects to `url`, reads
 `AccountInfo`, every stream's `StreamInfo` and every consumer's `ConsumerInfo` through `jetstream`, and writes
 `server.log` and `jetstream.json` (`{"account":…,"streams":[{"info":…,"consumers":[…]}]}`, indented) into `dir`. A
 read that fails is written into `jetstream.json` as an `"error"` string beside whatever was read, and the log is
-written whatever the connection does: evidence is partial, never absent. Both callers use a fresh 30-second context
-(the test's own is cancelled in cleanup).
+written whatever the connection does: evidence is partial, never absent. The two callers in the test process use a
+fresh 30-second context (the test's own has ended when cleanups run); the program bounds its whole run at five
+minutes.
 
 **D2. In the test process.** When `SEMENGINE_NATS_EVIDENCE_DIR` is set and `t.Failed()`:
 
 - the shared server's end-of-test check writes `<dir>/<package>/<test name>/` before its connection check;
-- `New`'s cleanup writes the same folder (suffixed `-own-<short container id>`) before `Stop`.
+- `New`'s cleanup writes the same folder (suffixed `-own-<short container id>`) before `Stop`; `TB` gains `Failed()`
+  and `Name()` for it.
 
 A failure to write is reported with `t.Logf` and does not fail the test further: the test has already failed, and
 the evidence is a diagnostic. Path parts are made safe by replacing every byte outside `[A-Za-z0-9._-]` with `_`.
@@ -49,8 +51,9 @@ container, exits 0 when there is nothing to collect, and non-zero only when Dock
 failures are printed and written beside the files. It removes nothing: the runner is discarded and locally the sweep
 does it.
 
-**D4. CI.** In the `Integration` job: `env: SEMENGINE_NATS_EVIDENCE_DIR: ${{ runner.temp }}/nats-evidence`; after
-`task verify -- integration`, a step `if: failure()` runs D3, and a step `if: failure()` runs
+**D4. CI.** In the `Integration` job, the `task verify -- integration` step sets
+`SEMENGINE_NATS_EVIDENCE_DIR: ${{ runner.temp }}/nats-evidence` (a job-level `env` cannot read the `runner` context);
+after it, a step `if: failure()` runs D3, and a step `if: failure()` runs
 `actions/upload-artifact` (pinned by commit like every other action) with `name: nats-evidence`,
 `if-no-files-found: warn` and a 14-day retention. A passing job skips both, so it uploads nothing and adds no time.
 

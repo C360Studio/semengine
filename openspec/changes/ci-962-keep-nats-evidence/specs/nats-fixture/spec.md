@@ -24,7 +24,7 @@ the failed test, before a later reset can empty it; an own server SHALL write it
 ### Requirement: Evidence is written only for a failure
 
 With the variable unset, or for a test that passed, natsfixture SHALL write nothing. `natsfixture.TB` SHALL include
-`Failed() bool`, which the fixture reads to know its test failed.
+`Failed() bool` and `Name() string`, which the fixture reads to know its test failed and to name its folder.
 
 #### Scenario: Nothing without a failure or the variable
 

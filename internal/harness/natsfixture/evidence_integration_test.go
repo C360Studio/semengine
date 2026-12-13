@@ -1,0 +1,225 @@
+//go:build integration
+
+package natsfixture
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+// evidencePackage is this package's import path as a folder name, spelled from the requirement
+// (one folder per package, every byte outside [A-Za-z0-9._-] made '_'), not read from the fixture.
+const evidencePackage = "github.com_c360studio_semengine_internal_harness_natsfixture"
+
+// failedTB reports its test failed without failing it, so the cleanups that keep a failed test's
+// evidence run while the real test still passes or fails on its own assertions.
+type failedTB struct{ testing.TB }
+
+func (failedTB) Failed() bool { return true }
+
+// makeStreamAndConsumer creates the stream EVIDENCE and the durable consumer watcher on js.
+func makeStreamAndConsumer(t *testing.T, js jetstream.JetStream) {
+	t.Helper()
+	if _, err := CreateStream(t.Context(), js, jetstream.FileStorage, "EVIDENCE", "evidence.>"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := js.CreateOrUpdateConsumer(t.Context(), "EVIDENCE", jetstream.ConsumerConfig{Durable: "watcher"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// requireEvidence checks folder holds server.log with the server's ready line and jetstream.json
+// naming the stream EVIDENCE and its consumer watcher. It decodes the JSON generically, by the
+// field names the server's own API uses, rather than through the writer's types.
+func requireEvidence(t *testing.T, folder string) {
+	t.Helper()
+	log, err := os.ReadFile(filepath.Join(folder, "server.log"))
+	if err != nil {
+		t.Fatalf("server.log: %v; folder holds %v", err, listDir(t, filepath.Dir(folder)))
+	}
+	if !bytes.Contains(log, []byte(readyLog)) {
+		t.Errorf("server.log has no %q line:\n%s", readyLog, log)
+	}
+	raw, err := os.ReadFile(filepath.Join(folder, "jetstream.json"))
+	if err != nil {
+		t.Fatalf("jetstream.json: %v", err)
+	}
+	var doc struct {
+		Streams []struct {
+			Info struct {
+				Config struct {
+					Name string `json:"name"`
+				} `json:"config"`
+			} `json:"info"`
+			Consumers []struct {
+				Name string `json:"name"`
+			} `json:"consumers"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("jetstream.json does not decode: %v\n%s", err, raw)
+	}
+	for _, s := range doc.Streams {
+		if s.Info.Config.Name == "EVIDENCE" {
+			if !slices.ContainsFunc(s.Consumers, func(c struct {
+				Name string `json:"name"`
+			}) bool {
+				return c.Name == "watcher"
+			}) {
+				t.Errorf("stream EVIDENCE has no consumer watcher in jetstream.json:\n%s", raw)
+			}
+			return
+		}
+	}
+	t.Errorf("jetstream.json names no stream EVIDENCE:\n%s", raw)
+}
+
+// listDir names what dir holds, for a failure message.
+func listDir(t *testing.T, dir string) []string {
+	t.Helper()
+	var names []string
+	_ = filepath.WalkDir(dir, func(p string, _ os.DirEntry, _ error) error {
+		names = append(names, p)
+		return nil
+	})
+	return names
+}
+
+// openConn opens a connection to url that the test's cleanup closes before the reset's own
+// end-of-test check.
+func openConn(t testing.TB, url string) *nats.Conn {
+	return Open(t, url, func(_ context.Context, u string) (*nats.Conn, func(context.Context) error, error) {
+		nc, err := nats.Connect(u, nats.MaxReconnects(0))
+		if err != nil {
+			return nil, nil, err
+		}
+		return nc, func(context.Context) error { nc.Close(); return nil }, nil
+	})
+}
+
+// nats-fixture › "A failed test leaves its server's evidence", scenario "A failed test on the
+// shared server".
+func TestFailedTestKeepsSharedServerEvidence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	var s Shared
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), stopBound)
+		defer cancel()
+		if err := s.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("failed", func(t *testing.T) {
+		tb := failedTB{t}
+		url := s.Reset(tb)
+		js, err := jetstream.New(openConn(tb, url))
+		if err != nil {
+			t.Fatal(err)
+		}
+		makeStreamAndConsumer(t, js)
+	})
+	requireEvidence(t, filepath.Join(dir, evidencePackage, "TestFailedTestKeepsSharedServerEvidence_failed"))
+}
+
+// nats-fixture › "A failed test leaves its server's evidence", scenario "A failed test with its
+// own server".
+func TestFailedTestKeepsOwnServerEvidence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	var id string
+	t.Run("failed", func(t *testing.T) {
+		// Own server: tests that an own server's cleanup keeps its evidence before Stop.
+		f := New(failedTB{t})
+		if err := f.Start(t.Context()); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		id = f.containerID
+		makeStreamAndConsumer(t, f.JetStream())
+	})
+	requireEvidence(t, filepath.Join(dir, evidencePackage, "TestFailedTestKeepsOwnServerEvidence_failed-own-"+id[:12]))
+	if containerExists(t, id) {
+		t.Errorf("container %s still exists after the test; Stop should follow the evidence", id)
+	}
+}
+
+// nats-fixture › "Evidence is written only for a failure", scenario "Nothing without a failure or
+// the variable".
+func TestNoEvidenceWithoutFailureOrVariable(t *testing.T) {
+	var s Shared
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), stopBound)
+		defer cancel()
+		if err := s.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	t.Run("passed", func(t *testing.T) {
+		js, err := jetstream.New(openConn(t, s.Reset(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		makeStreamAndConsumer(t, js)
+	})
+	if got := listDir(t, dir); len(got) != 1 {
+		t.Errorf("a passing test wrote evidence: %v", got)
+	}
+
+	// Unset, a relative folder would land in the working directory; it stays empty.
+	t.Setenv(EvidenceEnv, "")
+	work := t.TempDir()
+	t.Chdir(work)
+	t.Run("failed without the variable", func(t *testing.T) {
+		tb := failedTB{t}
+		js, err := jetstream.New(openConn(tb, s.Reset(tb)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		makeStreamAndConsumer(t, js)
+	})
+	if got := listDir(t, work); len(got) != 1 {
+		t.Errorf("a failed test with the variable unset wrote evidence: %v", got)
+	}
+}
+
+// nats-fixture › "Evidence from servers a dead test process left", scenario "A server left
+// running". The container is this test's own, standing in for one a killed process left: the
+// collector reads only Docker and the broker, never the fixture.
+func TestCollectLeftoversReadsARunningServer(t *testing.T) {
+	f := startFixture(t)
+	makeStreamAndConsumer(t, f.JetStream())
+	dir := t.TempDir()
+	var out bytes.Buffer
+	if err := collectLeftovers(t.Context(), dir, processLabel(), &out); err != nil {
+		t.Fatalf("collectLeftovers: %v\n%s", err, out.String())
+	}
+	folder := fmt.Sprintf("%s_pid_%d-%s", evidencePackage, os.Getpid(), f.containerID[:12])
+	requireEvidence(t, filepath.Join(dir, "leftover", folder))
+	if !containerExists(t, f.containerID) {
+		t.Error("the collector removed the container")
+	}
+}
+
+// nats-fixture › "The collector removes nothing", scenario "Nothing to collect".
+func TestCollectLeftoversWithNothingToCollect(t *testing.T) {
+	dir := t.TempDir()
+	var out bytes.Buffer
+	if err := collectLeftovers(t.Context(), dir, testLabel+"=no such process", &out); err != nil {
+		t.Fatalf("collectLeftovers with no container: %v", err)
+	}
+	if got := listDir(t, dir); len(got) != 1 {
+		t.Errorf("collectLeftovers with no container wrote %v", got)
+	}
+}

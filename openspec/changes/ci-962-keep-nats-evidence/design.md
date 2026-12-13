@@ -1,0 +1,73 @@
+# Design: ci-962-keep-nats-evidence
+
+Issue #962. Base `8d55de36`. Every `file:line` below is at that commit.
+
+## Context
+
+- **The integration run** is `go test -race -failfast -tags=integration -count=1 -p 2 -shuffle=on -timeout 10m`
+  (`Taskfile.yml:146`). With `-failfast` a package starts no new test after its first failure, so `TestMain`'s
+  `shared.Stop` removes the shared server soon after it. With `-timeout` the test binary panics and exits: no
+  `t.Cleanup` and no code after `m.Run` runs.
+- **Shared server** (`internal/harness/natsfixture/shared.go:54`): each test's `Reset` empties the server and
+  registers an end-of-test connection check (`:163`), which runs after the test's own cleanups.
+- **Own server** (`fixture.go:139`): `New` registers `Stop` on `t.Cleanup` (`:145`). `TB` (`:130`) has `Helper`,
+  `Errorf`, `Logf`, `Cleanup`; its implementers are `*testing.T` and `internal/harness/scorecard/tb.go`'s
+  `programTB`, which has a `failed` field.
+- **Containers left behind** carry the label `org.c360studio.semengine.test` valued `<package> pid <n>`
+  (`sweep.go:46`); Ryuk is off, so nothing removes them before the next run's 30-minute sweep. The broker's password
+  is in the container's command (`--auth <token>`, `fixture.go:224`), so `docker inspect` gives what a client needs.
+- **Logs**: `containerLogs` reads a container's log capped at 256 KiB (`deps.go:52`).
+- **CI** (`.github/workflows/ci.yml`): the `Integration` job ends with `task verify -- integration` and uploads
+  nothing. PR #977 (#974) also edits this file and merges first; this change merges `main` after it.
+
+## Goals / Non-Goals
+
+Goals: the issue's "Done when" list. Non-goals: the helper process's log on a timeout (#914); message bodies; keeping
+evidence from local runs unless a developer sets the variable; the `Checks` job.
+
+## Decisions
+
+**D1. One writer, two callers.** `writeEvidence(ctx, dir, url, log []byte)` connects to `url`, reads
+`AccountInfo`, every stream's `StreamInfo` and every consumer's `ConsumerInfo` through `jetstream`, and writes
+`server.log` and `jetstream.json` (`{"account":…,"streams":[{"info":…,"consumers":[…]}]}`, indented) into `dir`. A
+read that fails is written into `jetstream.json` as an `"error"` string beside whatever was read, and the log is
+written whatever the connection does: evidence is partial, never absent. Both callers use a fresh 30-second context
+(the test's own is cancelled in cleanup).
+
+**D2. In the test process.** When `SEMENGINE_NATS_EVIDENCE_DIR` is set and `t.Failed()`:
+
+- the shared server's end-of-test check writes `<dir>/<package>/<test name>/` before its connection check;
+- `New`'s cleanup writes the same folder (suffixed `-own-<short container id>`) before `Stop`.
+
+A failure to write is reported with `t.Logf` and does not fail the test further: the test has already failed, and
+the evidence is a diagnostic. Path parts are made safe by replacing every byte outside `[A-Za-z0-9._-]` with `_`.
+
+**D3. After the job.** `go run ./internal/harness/natsfixture/natsevidence <dir>` lists containers with the label,
+and for each writes `<dir>/leftover/<label value>-<short id>/`: `server.log` from Docker and, while the container
+runs, `jetstream.json` through its mapped client port and the `--auth` token from its command. It prints one line per
+container, exits 0 when there is nothing to collect, and non-zero only when Docker cannot be listed; per-container
+failures are printed and written beside the files. It removes nothing: the runner is discarded and locally the sweep
+does it.
+
+**D4. CI.** In the `Integration` job: `env: SEMENGINE_NATS_EVIDENCE_DIR: ${{ runner.temp }}/nats-evidence`; after
+`task verify -- integration`, a step `if: failure()` runs D3, and a step `if: failure()` runs
+`actions/upload-artifact` (pinned by commit like every other action) with `name: nats-evidence`,
+`if-no-files-found: warn` and a 14-day retention. A passing job skips both, so it uploads nothing and adds no time.
+
+## Proof
+
+- Integration tests in `natsfixture`: a subtest whose `testing.TB` reports `Failed()` creates a stream and a durable
+  consumer on the shared server and on an own server; after it, each folder exists and `jetstream.json` names that
+  stream and consumer, and `server.log` holds the ready line. With the variable unset, nothing is written. A test
+  runs `natsevidence`'s collect function against an own server's label value and finds the same.
+- Shown able to fail: dropping either caller's write makes its test fail (mutation run quoted in notes).
+- CI: one throwaway commit adds a failing assertion in one package and a test that waits on `t.Context()` past
+  `-timeout` in another, each after creating a stream and consumer; the run's artifact holds both packages' folders.
+  The commit is reverted; both run links and the passing run's job time against recent `main` runs go in the PR.
+
+## Risks
+
+- A test that fails while the server is unreachable gets a log and an error line, not stream state (D1).
+- A large log is capped at 256 KiB, the start-failure cap.
+- `jetstream.json` may hold subjects and stream names only; no secrets beyond the per-run broker token, which is
+  not written.

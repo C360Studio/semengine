@@ -1,0 +1,52 @@
+# Proposal: ci-962-keep-nats-evidence
+
+Approved-by:
+
+Track: `design`. It adds Requirements to two capabilities (`nats-fixture`, `merge-gate`). Closes #962.
+
+## Why
+
+A failed `Integration` job leaves only its log. The NATS server each package ran against goes with the runner,
+so issues #951 ("which consumer stayed"), #953 (did the recreated stream still hold the old messages) and #900 (keys missing
+after a first push) could not be explained from what CI kept. Nine flakes since October closed with no cause found.
+And since a test sets no deadline of its own, a wrong wait now ends as a `go test -timeout` panic, which runs no
+test cleanup at all.
+
+## What changes
+
+- **A failed test writes its server's evidence.** When `SEMENGINE_NATS_EVIDENCE_DIR` is set and a test has failed,
+  natsfixture writes, before the server is emptied or removed, a folder per test holding `server.log` (the
+  container's log) and `jetstream.json` (the account, every stream and every consumer as the server reports them).
+  The shared server writes it from the reset's end-of-test check, an own server from its cleanup before `Stop`.
+  With the variable unset nothing changes.
+- **A dead test process's servers are collected after it.** A program, `internal/harness/natsfixture/natsevidence`,
+  finds every container still carrying the fixture's label and writes the same two files for each. After a
+  `go test -timeout` panic those containers are still running (no cleanup ran, and Ryuk is off).
+- **CI keeps it.** The `Integration` job sets the variable; on failure it runs the program, then uploads the folder
+  as a run artifact. A passing job runs neither step and uploads nothing.
+- `docs/test-infrastructure.md` says where to find it and how to read it.
+
+## Decisions you are making by approving
+
+Approving accepts the recommended option of each decision unless you name another.
+
+- **Two collection paths.** Recommended: in the test process for an assertion failure, and a program after the job
+  for a timeout. An assertion failure must be caught in-process: the shared server's next reset (or `Stop` after
+  `-failfast`) would empty it. A timeout can only be caught from outside. Other option: keep every failed test's
+  container running and collect all of them afterwards; the shared server would then need a fresh container after
+  each failure, which changes the fixture more.
+- **What is kept.** Recommended: the server log and `jetstream.json` (account info, stream infos, consumer infos).
+  Message bodies and key-value values are not copied. Other option: also copy every stream's messages, which can be
+  large and holds nothing #951 or #953 needed beyond the counts and sequences the infos carry.
+- **`natsfixture.TB` gains `Failed() bool`** so an own server knows its test failed. `*testing.T` already has it; the
+  one other implementer, the scorecard program's `programTB`, already keeps a `failed` field. Other option: dump an
+  own server only on timeout, missing every assertion failure in the 15 test files outside `natsfixture` that start one.
+- **Shown on this pull request.** Recommended: one throwaway commit that makes one package fail an assertion and
+  another time out, so one CI run shows both ways; it is reverted before review, and the run links go in the PR.
+
+## Impact
+
+Harness code only: `internal/harness/natsfixture` (evidence writer, `TB.Failed`), the new `natsevidence` program,
+`internal/harness/scorecard/tb.go` (`Failed`), `.github/workflows/ci.yml` (one env line, two `if: failure()` steps,
+one new pinned action, `actions/upload-artifact`), `docs/test-infrastructure.md`, and the two spec deltas. No
+production code. `scripts/gate-files.sh` is absent from this repository; the change edits `ci.yml`, a CI workflow.

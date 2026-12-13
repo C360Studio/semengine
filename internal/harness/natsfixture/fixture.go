@@ -153,10 +153,12 @@ func New(t TB, opts ...Option) *Fixture {
 		id, provisional := f.containerID, f.provisional
 		f.mu.Unlock()
 		switch {
+		case t.Failed() && provisional != "":
+			// Written before Stop tried to remove the server; a failed Stop may have stopped it
+			// since, so a fresh read could only replace this with a connection error.
+			t.Logf("natsfixture: server evidence kept in %s", provisional)
 		case t.Failed() && id != "":
 			f.keepEvidence(t.Name()+"-own-"+shortID(id), t.Logf)
-		case t.Failed() && provisional != "":
-			t.Logf("natsfixture: server evidence kept in %s", provisional)
 		case provisional != "":
 			// The test passed: what its explicit Stop wrote is not evidence of anything.
 			if err := os.RemoveAll(provisional); err != nil {

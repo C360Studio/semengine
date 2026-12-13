@@ -79,14 +79,17 @@ func ownFolder(dir, testName, id string) string {
 // files are on disk before the removal, so a go test -timeout panic later in the test, which runs
 // no cleanup, still leaves them for the upload; New's cleanup removes them if the test passes. A
 // paused or unreachable broker costs at most the connect's dial timeout and is recorded as a read
-// error. A write failure goes to the fixture's log.
+// error. Only a write that succeeded is recorded, so a retried Stop tries again and a passing
+// test's cleanup removes nothing it did not write; a write failure goes to the fixture's log.
 func (f *Fixture) writeProvisional(ctx context.Context, c testcontainers.Container, folder, url string) {
 	ctx, cancel := context.WithTimeout(ctx, evidenceBudget)
 	defer cancel()
 	log, logErr := containerLogs(ctx, c)
 	err := writeEvidence(folder, log, logErr, readJetStream(ctx, url))
 	f.mu.Lock()
-	f.provisional = folder
+	if err == nil {
+		f.provisional = folder
+	}
 	logf := f.logf
 	f.mu.Unlock()
 	if err != nil && logf != nil {

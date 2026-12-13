@@ -21,7 +21,8 @@ import (
 // With EvidenceEnv set, Stop on a fixture from New first writes the server's log and JetStream
 // state to the test's own evidence folder, so a test that stops its own server and then fails,
 // times out, or failed before stopping it still leaves evidence. The cleanup New registered
-// removes the folder if the test passed.
+// removes the folder if the test passed. Once written, the folder is never written again: a retried
+// Stop, or the cleanup after a Stop that failed, keeps it.
 func (f *Fixture) Stop(ctx context.Context) error {
 	return f.stop(ctx, true)
 }
@@ -41,9 +42,11 @@ func (f *Fixture) stop(ctx context.Context, evidence bool) error {
 
 	if dir := os.Getenv(EvidenceEnv); evidence && dir != "" {
 		f.mu.Lock()
-		c, id, url, name := f.container, f.containerID, f.url, f.testName
+		c, id, url, name, written := f.container, f.containerID, f.url, f.testName, f.provisional != ""
 		f.mu.Unlock()
-		if c != nil && name != "" {
+		// A Stop that wrote the evidence and then failed to remove the container may have
+		// stopped the server already, so a retry keeps what the first attempt wrote.
+		if c != nil && name != "" && !written {
 			f.writeProvisional(ctx, c, ownFolder(dir, name, id), url)
 		}
 	}

@@ -266,6 +266,79 @@ func TestExplicitStopKeepsOwnServerEvidence(t *testing.T) {
 	}
 }
 
+// nats-fixture › "An explicit Stop writes the evidence before removal": a Stop that wrote the
+// evidence and then failed to remove the server (Docker stopped it, but the remove request failed:
+// a Stop deadline or a dropped Docker connection between the two) keeps the container and its ID
+// for a retry. Neither a retried Stop nor the failed test's cleanup may replace those files with
+// a read of the stopped server. The test builds that state from Stop's own first step and a Docker
+// stop, because no real removal failure can be made to happen on demand.
+func TestPartialStopKeepsTheFirstEvidence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	for _, next := range []string{"cleanup", "retried Stop"} {
+		t.Run(next, func(t *testing.T) {
+			rec := newFailRecorder(t)
+			// Own server: tests that a partly failed Stop keeps the evidence it wrote.
+			f := New(rec)
+			if err := f.Start(t.Context()); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+			id := f.containerID
+			makeStreamAndConsumer(t, f.JetStream())
+			folder := filepath.Join(dir, evidencePackage, safeTestName(t.Name())+"-own-"+id[:12])
+
+			f.writeProvisional(t.Context(), f.container, ownFolder(dir, rec.Name(), id), f.url)
+			if err := f.container.Stop(t.Context(), nil); err != nil {
+				t.Fatalf("docker stop: %v", err)
+			}
+			requireEvidence(t, folder)
+			rec.Errorf("the test's Stop failed")
+
+			if next == "retried Stop" {
+				if err := stop(t, f); err != nil {
+					t.Fatalf("retried Stop: %v", err)
+				}
+			}
+			rec.runCleanups()
+			if containerExists(t, id) {
+				t.Errorf("container %s still exists after the cleanup", id)
+			}
+			requireEvidence(t, folder)
+		})
+	}
+}
+
+// nats-fixture › "Evidence is partial, never absent": a Stop whose write fails records no
+// folder, so the passing test's cleanup removes nothing it did not write.
+func TestFailedEvidenceWriteRecordsNoFolder(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(EvidenceEnv, dir)
+	rec := newFailRecorder(t)
+	// Own server: tests a Stop whose evidence write fails.
+	f := New(rec)
+	if err := f.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	// A file where the evidence folder goes makes the write fail.
+	blocker := filepath.Join(dir, evidencePackage, safeTestName(t.Name())+"-own-"+f.containerID[:12])
+	if err := os.MkdirAll(filepath.Dir(blocker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocker, []byte("not ours"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := stop(t, f); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	rec.runCleanups()
+	if rec.Failed() {
+		t.Fatalf("the fixture reported %q %q", rec.fatals, rec.errors)
+	}
+	if got, err := os.ReadFile(blocker); err != nil || string(got) != "not ours" {
+		t.Errorf("the cleanup removed or changed a file it did not write: %q, %v", got, err)
+	}
+}
+
 // nats-fixture › "A passing test's provisional evidence is discarded", scenario "A passing test that
 // stops its own server": Stop writes the files before removing the server, and the passing test's cleanup
 // removes them.

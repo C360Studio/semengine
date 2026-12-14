@@ -45,7 +45,7 @@ func TestConfigManager_ShutdownSequence(t *testing.T) {
 	require.NoError(t, err)
 
 	// Start the manager
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	err = cm.Start(ctx)
 	require.NoError(t, err)
@@ -113,7 +113,7 @@ func TestConfigManager_ConcurrentShutdown(t *testing.T) {
 	cm, err := NewConfigManager(cfg, natsClient, slog.Default())
 	require.NoError(t, err)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	err = cm.Start(ctx)
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestConfigManager_ConcurrentShutdown(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestStartContextEndingKeepsDelivering(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	manager := newIdentityManager(t, tc, "acme", "dep")
@@ -183,7 +183,7 @@ func TestStartContextEndingKeepsDelivering(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	cfg := identityTestConfig("acme", "dep")
@@ -212,6 +212,7 @@ func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 	<-applied
 	direct := manager.WatchModelRegistry()
 
+	// Own deadline: the config-manager spec names a one-second Stop for this scenario; Stop returning within it is the behaviour under test.
 	stopCtx, stopCancel := context.WithTimeout(ctx, time.Second)
 	defer stopCancel()
 	require.NoError(t, manager.Stop(stopCtx), "a live model-registry watcher must not hold Stop")
@@ -227,7 +228,7 @@ func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestChannelsRequestedAfterStopAreClosed(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	manager := newIdentityManager(t, tc, "acme", "dep")
@@ -248,7 +249,7 @@ func TestChannelsRequestedAfterStopAreClosed(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestSecondStartIsRefusedAsAlreadyStarted(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	manager := newIdentityManager(t, tc, "acme", "dep")
@@ -270,7 +271,7 @@ func TestSecondStartIsRefusedAsAlreadyStarted(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestBlockedKeyFamilyHandlerHoldsStop(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	entered := make(chan struct{}, 1)
@@ -296,6 +297,7 @@ func TestBlockedKeyFamilyHandlerHoldsStop(t *testing.T) {
 	require.NoError(t, family.Put(ctx, "a", []byte(`"a"`)))
 	<-entered
 
+	// Own deadline: Stop while a key-family handler is blocked must return when its context ends: the deadline is the behaviour under test.
 	blockedCtx, blockedCancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer blockedCancel()
 	err = manager.Stop(blockedCtx)
@@ -319,7 +321,7 @@ func TestBlockedKeyFamilyHandlerHoldsStop(t *testing.T) {
 // spec: config-manager / Stop(ctx) stops the Manager
 func TestStopWithABackloggedKeyFamilyLeavesNoWatchDelivery(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	// Fill the family once, through a Manager whose handler does not block.
@@ -362,16 +364,12 @@ func TestStopWithABackloggedKeyFamilyLeavesNoWatchDelivery(t *testing.T) {
 		require.NoError(t, natsfixture.AwaitNativeDeliveryBlocked(ctx, 10*time.Second), "cycle %d", cycle)
 
 		stopped := make(chan error, 1)
-		go func() {
-			stopCtx, stopCancel := context.WithTimeout(ctx, 30*time.Second)
-			defer stopCancel()
-			stopped <- manager.Stop(stopCtx)
-		}()
+		go func() { stopped <- manager.Stop(ctx) }()
 		// Every watch's consumer gone from the server orders the release after the watches'
 		// Stop calls, so the released handler cannot read the backlog out before them.
 		awaitWatchConsumers(t, ctx, tc, manager.bucketName, 0)
 		releaseHandler()
-		// A Stop still waiting at its 30 s context returns that context's error, which fails here.
+		// A Stop that never finishes hangs here until go test -timeout.
 		require.NoError(t, <-stopped, "cycle %d: Stop once the handler is released", cycle)
 		if err := natsfixture.AwaitNoStacks(ctx, 10*time.Second, natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after Stop returned: %v", cycle, err)
@@ -413,7 +411,7 @@ func TestStopHonoursItsDeadlineWhenAConsumerDeleteIsDenied(t *testing.T) {
 	})
 	require.True(t, server.ReadyForConnections(5*time.Second))
 
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	client, closeClient, err := openClient(ctx, strings.Replace(server.ClientURL(), "nats://", "nats://edge:edge@", 1))
 	require.NoError(t, err)
@@ -433,6 +431,7 @@ func TestStopHonoursItsDeadlineWhenAConsumerDeleteIsDenied(t *testing.T) {
 		require.NoError(t, manager.Stop(stopCtx))
 	})
 
+	// Own deadline: a Stop held by a denied consumer delete must return when its context ends: the deadline is the behaviour under test.
 	stopCtx, stopCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer stopCancel()
 	started := time.Now()
@@ -442,7 +441,5 @@ func TestStopHonoursItsDeadlineWhenAConsumerDeleteIsDenied(t *testing.T) {
 	// A 100 ms context with a 1 s ceiling: generous for scheduling, far below one delete's timeout.
 	require.Less(t, elapsed, time.Second, "Stop waited %s past its 100ms context", elapsed)
 
-	laterCtx, laterCancel := context.WithTimeout(ctx, 30*time.Second)
-	defer laterCancel()
-	require.NoError(t, manager.Stop(laterCtx), "a later Stop must join the outstanding watch teardown")
+	require.NoError(t, manager.Stop(ctx), "a later Stop must join the outstanding watch teardown")
 }

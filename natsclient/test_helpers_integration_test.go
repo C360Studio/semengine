@@ -129,12 +129,9 @@ func dial(t *testing.T, url string) *nats.Conn {
 // takes this one.
 const failureBound = 10 * time.Second
 
-// restartBound bounds natsfixture.Restart, which stops and starts a container; stopBound bounds a
-// test's own Fixture.Stop, the one natsfixture.New's cleanup also gives it. Both are failure bounds.
-const (
-	restartBound = 2 * time.Minute
-	stopBound    = 60 * time.Second
-)
+// stopBound bounds a Stop under a cleanup root, the budget natsfixture.New's cleanup also gives it.
+// It is a failure bound.
+const stopBound = 60 * time.Second
 
 // closeClient closes c under closeBudget, a bounded root (harness-boundaries, "Bounded cleanup
 // roots"): a deferred Close under the test's own context or under context.Background() runs
@@ -155,7 +152,8 @@ func closeClient(t *testing.T, c *Client) {
 // request after its responder's subscription, where a sleep would order nothing.
 func flushClient(t *testing.T, c *Client) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
+	// An hour, not the test's context alone: FlushWithContext refuses a context with no deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := c.GetConnection().FlushWithContext(ctx); err != nil {
 		t.Fatalf("flush: %v", err)

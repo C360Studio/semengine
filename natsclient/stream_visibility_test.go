@@ -133,6 +133,7 @@ func TestConsumerSetupCancelledWaitCarriesNoAbsenceEvidence(t *testing.T) {
 				fake := &fakeJetStream{streamErr: jetstream.ErrStreamNotFound}
 				client := newConnectedClientWithFakeJS(t, fake)
 				// The caller's deadline ends the wait long before the budget does.
+				// Own deadline: a synctest bubble's fake clock; the caller's deadline ending the wait is the behaviour under test
 				ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 				defer cancel()
 
@@ -226,6 +227,7 @@ func TestConsumerSetupDoesNotReclassifyALaterProbeFailureAsAbsence(t *testing.T)
 				client := newConnectedClientWithFakeJS(t, fake)
 				// The caller's deadline ends the wait. The budget is a constant, and
 				// which bound ends it is not what this test is about.
+				// Own deadline: a synctest bubble's fake clock; the caller's deadline ending the wait is the behaviour under test
 				ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 				defer cancel()
 

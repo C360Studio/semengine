@@ -15,6 +15,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 	semtypes "github.com/c360studio/semengine/pkg/types"
 	"github.com/c360studio/semengine/types"
@@ -508,12 +509,15 @@ func TestIdentityUnderAnEvictingBucketNeverRemints(t *testing.T) {
 	// rather than for a duration. The first boot refuses, so nothing was ever
 	// written and this is true immediately; a first boot that minted would make
 	// this wait out the TTL.
-	probe := directKVStore(t, ctx, first)
-	require.Eventually(t, func() bool {
-		_, err := probe.Get(ctx, platformIdentityKVKey)
-		return errors.Is(err, natsclient.ErrKVKeyNotFound)
-	}, 10*time.Second, 25*time.Millisecond,
-		"the identity record never left the bucket, so this cannot observe a remint")
+	store := directKVStore(t, ctx, first)
+	_, err := probe.Await(t.Context(), func(ctx context.Context) (bool, error) {
+		_, err := store.Get(ctx, platformIdentityKVKey)
+		if errors.Is(err, natsclient.ErrKVKeyNotFound) {
+			return true, nil
+		}
+		return false, err
+	}, func(gone bool) bool { return gone })
+	require.NoError(t, err, "the identity record never left the bucket, so this cannot observe a remint")
 
 	second := newIdentityManager(t, tc, "acme", "dep")
 	secondErr := second.Start(ctx)
@@ -675,7 +679,7 @@ func TestStartRejectsNilContextWithoutSideEffects(t *testing.T) {
 	require.Error(t, bucketErr, "a rejected Start must not have created the configuration bucket")
 
 	// The refusal used up nothing: the one Start the lifecycle admits is still available.
-	startCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	startCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	require.NoError(t, manager.Start(startCtx), "a Start refused for its nil context must leave the one admitted Start unused")
 	stopManager(t, manager)

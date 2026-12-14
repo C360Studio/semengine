@@ -39,8 +39,7 @@ const watchLoggerConfig = `{"monitor_subjects":["watch.logger"]}`
 // watchDropWarn is the Warn record the watch writes when its buffer is full.
 const watchDropWarn = "KV watch buffer full, dropping event"
 
-// watchBound bounds every wait on a watch response; a stream still open at the bound fails the
-// test, never hangs it.
+// watchBound is the duration the native-delivery stack helpers poll for.
 const watchBound = 10 * time.Second
 
 // sseEvent is one Server-Sent Event as written on the wire: its event name and its data line.
@@ -133,19 +132,15 @@ func watchURL(base, bucket, pattern string) string {
 	return u
 }
 
-// openWatch requests the watch route under a watchBound deadline and returns the response; its
-// body and request are released at cleanup.
+// openWatch requests the watch route under the test's context and returns the response; the
+// request ends with the test, and its body is closed at cleanup.
 func openWatch(t *testing.T, base, bucket, pattern string) *http.Response {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), watchBound)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, watchURL(base, bucket, pattern), nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, watchURL(base, bucket, pattern), nil)
 	require.NoError(t, err)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		cancel()
-		_ = resp.Body.Close()
-	})
+	t.Cleanup(func() { _ = resp.Body.Close() })
 	return resp
 }
 
@@ -315,9 +310,9 @@ func TestKVWatchAfterStopIs503(t *testing.T) {
 }
 
 // TestMessageLoggerStopEndsOpenWatchStreams: with one watch open, Stop
-// under a 10 s bound returns nil, the stream's body ends before the request's own 10 s deadline,
-// and the logger holds no open stream. Under a Stop that leaves streams open, either Stop returns
-// its context's error or the body read fails at the request's deadline.
+// under a 10 s bound returns nil, the stream's body ends, and the logger holds no open stream.
+// Under a Stop that leaves streams open, either Stop returns its context's error or the body read
+// hangs until go test -timeout, since the request runs under the test's context.
 //
 // spec: service-lifecycle / The message logger's Start bounds Start and Stop is the only stop
 func TestMessageLoggerStopEndsOpenWatchStreams(t *testing.T) {

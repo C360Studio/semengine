@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -56,7 +57,9 @@ func TestIntegration_PublishToStreamErrorsPerCall(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, client.Connect(t.Context()))
 		defer closeClient(t, client)
-		ctx, cancel := context.WithTimeout(t.Context(), failureBound)
+		// An hour, not the test's context alone: a JetStream publish on a context with no deadline
+		// gets nats.go's 5 s default. An hour cannot end before go test -timeout.
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 
 		err = client.PublishToStream(ctx, subject, []byte("x"))

@@ -22,10 +22,6 @@ import (
 // managerStopBound is the fresh finite context a test's Stop gets.
 const managerStopBound = 10 * time.Second
 
-// watchCountBound bounds how long the adapter polls the server for the watch consumer count to
-// match what the Manager reports.
-const watchCountBound = 5 * time.Second
-
 // stopManager stops manager under a fresh bounded context and requires it to release everything.
 func stopManager(t *testing.T, manager *Manager) {
 	t.Helper()
@@ -60,9 +56,7 @@ func awaitWatchConsumers(t *testing.T, ctx context.Context, client *natsclient.C
 	t.Helper()
 	js, err := client.JetStream()
 	require.NoError(t, err)
-	waitCtx, cancel := context.WithTimeout(ctx, watchCountBound)
-	defer cancel()
-	_, err = probe.Await(waitCtx,
+	_, err = probe.Await(ctx,
 		func(ctx context.Context) (int, error) { return watchConsumerCount(ctx, js, bucket) },
 		func(n int) bool { return n == want })
 	require.NoError(t, err, "watch consumers on %s", bucket)
@@ -75,7 +69,7 @@ func awaitWatchConsumers(t *testing.T, ctx context.Context, client *natsclient.C
 // stream lists one consumer per open watch, and a successful KeyWatcher.Stop deletes it before it
 // returns (nats.go v1.55.0 jetstream/kv.go:1240, nats.go:5495-5497). An ordered-consumer reset
 // deletes the old consumer in the background (js.go:2390, :2425), so the count is polled with
-// probe.Await under watchCountBound, never read once. Nothing is added to the Manager for this
+// probe.Await under the test's context, never read once. Nothing is added to the Manager for this
 // adapter.
 //
 // Calls is empty. The suite's no-op checks (a repeated Stop, a refused second Start, a Stop after
@@ -130,13 +124,11 @@ func (o *managerSuiteOwner) Observe() lifecycletest.Observation {
 		held = append(held, "goroutines")
 	}
 
-	ctx, cancel := context.WithTimeout(o.t.Context(), watchCountBound)
-	defer cancel()
-	consumers, err := probe.Await(ctx,
+	consumers, err := probe.Await(o.t.Context(),
 		func(ctx context.Context) (int, error) { return watchConsumerCount(ctx, o.js, cm.bucketName) },
 		func(n int) bool { return n == watchers })
 	if err != nil {
-		// The count never matched the Manager's own watcher slice; report what the server holds.
+		// Await fails only once the test's context has ended; report what the server held last.
 		o.t.Logf("watch consumers on %s: %v", cm.bucketName, err)
 	}
 	if consumers > 0 {
@@ -180,7 +172,7 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 	}
 	mustFail := func() lifecycletest.Owner {
 		manager, _ := nextManager()
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		seedIdentityRecord(t, ctx, manager, platformIdentityRecord{Org: "foreignorg", Stem: "foreign", ID: "foreign-0a1b2c"})
 		return newManagerSuiteOwner(t, observer, manager)
@@ -193,7 +185,7 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 	t.Run("StartedOwnerReportsEveryKind", func(t *testing.T) {
 		manager, _ := nextManager()
 		owner := newManagerSuiteOwner(t, observer, manager)
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		require.NoError(t, manager.Start(ctx))
 		_ = manager.onChange("services.*")

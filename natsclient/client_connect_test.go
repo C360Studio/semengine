@@ -86,9 +86,7 @@ func TestConnectRefusesAnEndedContext(t *testing.T) {
 	t.Run("after Close", func(t *testing.T) {
 		client, err := NewClient("nats://unused")
 		require.NoError(t, err)
-		closeCtx, cancelClose := context.WithTimeout(t.Context(), closeBudget)
-		defer cancelClose()
-		require.NoError(t, client.Close(closeCtx))
+		require.NoError(t, client.Close(t.Context()))
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
@@ -104,6 +102,7 @@ func TestConnectEndsWithItsContext(t *testing.T) {
 		url, _ := silentListener(t)
 		client, err := NewClient(url, WithTimeout(time.Hour))
 		require.NoError(t, err)
+		// Own deadline: the deadline is the behaviour under test; Connect must end when its context does
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 
@@ -133,6 +132,7 @@ func TestConnectEndsWithItsContext(t *testing.T) {
 		second, _ := silentListener(t)
 		client, err := NewClient(first+","+second, WithTimeout(time.Hour))
 		require.NoError(t, err)
+		// Own deadline: the deadline is the behaviour under test; Connect must end when its context does
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 
@@ -149,6 +149,7 @@ func TestConnectEndsWithItsContext(t *testing.T) {
 			<-d.Cancel // the dial nobody answers ends only when Connect cancels it
 			return nil, errors.New("dial cancelled")
 		}
+		// Own deadline: the deadline is the behaviour under test; Connect must end when its context does
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 
@@ -230,9 +231,7 @@ func TestReconnectAfterConnectContextEnded(t *testing.T) {
 		Reconnects uint64
 		Connected  bool
 	}
-	wait, cancelWait := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancelWait()
-	_, err = probe.Await(wait, func(context.Context) (connState, error) {
+	_, err = probe.Await(t.Context(), func(context.Context) (connState, error) {
 		return connState{conn.Stats().Reconnects, conn.IsConnected()}, nil
 	}, func(s connState) bool { return s.Reconnects > 0 && s.Connected })
 	require.NoError(t, err, "no reconnect after the server dropped the client (drop error: %v)", dropErr)

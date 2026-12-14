@@ -70,15 +70,16 @@ func capturedMessages(ml *MessageLogger) []capturedMessage {
 	return out
 }
 
-// startSubscriptionLogger builds a logger over client from config and starts it under a bounded
-// context. A Stop under fresh bounded authority is registered as the test's cleanup, before the
-// Start, so a logger a failed assertion leaves running is stopped; a Stop after one that returned
-// nil returns nil.
+// startSubscriptionLogger builds a logger over client from config and starts it under a context
+// derived from the test's that is cancelled once Start returns, as a caller's startup context
+// ends: work that outlives Start, such as the subscribe retry, must not depend on it. A Stop under
+// fresh bounded authority is registered as the test's cleanup, before the Start, so a logger a
+// failed assertion leaves running is stopped; a Stop after one that returned nil returns nil.
 func startSubscriptionLogger(t *testing.T, client *natsclient.Client, config string, logger *slog.Logger) *MessageLogger {
 	t.Helper()
 	ml := newTestMessageLogger(t, client, config, logger)
 	stopLoggerOnCleanup(t, ml)
-	startCtx, cancel := context.WithTimeout(t.Context(), stopBound)
+	startCtx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	require.NoError(t, ml.Start(startCtx))
 	return ml
@@ -107,9 +108,7 @@ func publishAndFlush(t *testing.T, client *natsclient.Client, messages ...captur
 
 func stopLogger(t *testing.T, ml *MessageLogger) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	return ml.Stop(ctx)
+	return ml.Stop(t.Context())
 }
 
 // TestMessageLoggerMonitorsOnlyConfiguredSubjects checks explicit mode on the
@@ -186,9 +185,7 @@ func TestMessageLoggerStopDrainsInFlightMessage(t *testing.T) {
 	<-handler.heldRecord()
 	publishAndFlush(t, client, second)
 
-	stopCtx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	observed := probe.Observe(stopCtx)
+	observed := probe.Observe(t.Context())
 	stopResult := make(chan error, 1)
 	go func() { stopResult <- ml.Stop(observed) }()
 	// Stop waits on its context while the held callback keeps the drain from finishing.
@@ -226,15 +223,14 @@ func TestMessageLoggerFailedStopIsRetried(t *testing.T) {
 	publishAndFlush(t, client, held)
 	<-handler.heldRecord()
 
+	// Own deadline: a Stop whose drain cannot finish must end on its context: the deadline is the behaviour under test.
 	firstCtx, cancelFirst := context.WithTimeout(t.Context(), window)
 	defer cancelFirst()
 	require.ErrorIs(t, ml.Stop(firstCtx), context.DeadlineExceeded,
 		"a Stop whose drain cannot finish returns its context's error")
 
-	secondCtx, cancelSecond := context.WithTimeout(t.Context(), stopBound)
-	defer cancelSecond()
 	secondResult := make(chan error, 1)
-	go func() { secondResult <- ml.Stop(secondCtx) }()
+	go func() { secondResult <- ml.Stop(t.Context()) }()
 	observation := time.NewTimer(window)
 	defer observation.Stop()
 	select {
@@ -335,14 +331,12 @@ func TestMessageLoggerRetriesSubscribeUntilConnected(t *testing.T) {
 	ml.performHealthCheck()
 	require.False(t, ml.IsHealthy(), "a logger holding an unsubscribed subject is unhealthy")
 
-	connectCtx, cancelConnect := context.WithTimeout(t.Context(), stopBound)
-	defer cancelConnect()
-	require.NoError(t, client.Connect(connectCtx))
-	require.NoError(t, client.WaitForConnection(connectCtx))
+	require.NoError(t, client.Connect(t.Context()))
+	require.NoError(t, client.WaitForConnection(t.Context()))
 
 	// The retry runs on its own every 100 ms and signals nothing a caller can wait on (no seam is
-	// added for a test), so the test polls the two production reads under a bounded context.
-	recovered, err := probe.Await(connectCtx, func(context.Context) (subscriptionStats, error) {
+	// added for a test), so the test polls the two production reads.
+	recovered, err := probe.Await(t.Context(), func(context.Context) (subscriptionStats, error) {
 		ml.performHealthCheck()
 		s := readSubscriptionStats(t, ml)
 		if s.Degraded || !ml.IsHealthy() {
@@ -392,9 +386,7 @@ func TestMessageLoggerDiscoversAdmittedComponentSubjects(t *testing.T) {
 	ml, ok := built.(*MessageLogger)
 	require.True(t, ok, "NewMessageLoggerService returned %T, want *MessageLogger", built)
 	stopLoggerOnCleanup(t, ml)
-	startCtx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	require.NoError(t, ml.Start(startCtx))
+	require.NoError(t, ml.Start(t.Context()))
 
 	stats := readSubscriptionStats(t, ml)
 	require.Equal(t, []string{"logger.discovered.in", "logger.discovered.out"}, stats.MonitoredSubjects)

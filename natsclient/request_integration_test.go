@@ -82,13 +82,10 @@ func TestIntegration_Request_DefaultTimeout(t *testing.T) {
 	require.NoError(t, err)
 	defer closeClient(t, client)
 
-	// Request with 0 timeout should use default (5s)
-	// We won't wait for full timeout, just verify it doesn't fail immediately
-	ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer cancel()
-
-	_, err = client.RequestClassified(ctx, "nonexistent.subject", []byte("test"), 0)
-	assert.Error(t, err) // Will error due to context cancellation
+	// A zero timeout takes the default. No responder listens on the subject, so the request fails
+	// with nats.ErrNoResponders rather than ending on a timeout.
+	_, err = client.RequestClassified(t.Context(), "nonexistent.subject", []byte("test"), 0)
+	assert.ErrorIs(t, err, nats.ErrNoResponders)
 }
 
 // TestIntegration_RequestWithHeaders tests request with custom headers

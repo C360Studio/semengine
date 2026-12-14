@@ -239,6 +239,17 @@ func TestHealthNamesLostCacheWatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Purged first: the "before the first build" case leaves the bucket deleted, and on the
+		// shared server a delete can leave the bucket's files in place while the server is still
+		// removing an earlier deletion of the same name, so a later test's bucket of that name
+		// would read the pending record back (docs/test-infrastructure.md).
+		stream, err := js.Stream(t.Context(), "KV_"+graph.BucketEmbeddingIndex)
+		if err != nil {
+			t.Fatalf("look up %s: %v", graph.BucketEmbeddingIndex, err)
+		}
+		if err := stream.Purge(t.Context()); err != nil {
+			t.Fatalf("purge %s: %v", graph.BucketEmbeddingIndex, err)
+		}
 		if err := js.DeleteKeyValue(t.Context(), graph.BucketEmbeddingIndex); err != nil {
 			t.Fatalf("delete %s: %v", graph.BucketEmbeddingIndex, err)
 		}

@@ -438,9 +438,7 @@ func TestWatchLossClosesAndRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("JetStream: %v", err)
 	}
-	if err := js.DeleteKeyValue(t.Context(), graph.BucketEntityStates); err != nil {
-		t.Fatalf("delete %s: %v", graph.BucketEntityStates, err)
-	}
+	deleteBucket(t, js, graph.BucketEntityStates)
 	<-ws.ended
 	if !websocket.IsCloseError(ws.err, websocket.CloseTryAgainLater) {
 		t.Fatalf("client read ended with %v; want close 1013", ws.err)
@@ -543,9 +541,7 @@ func TestWatchLossStopsSnapshotDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("JetStream: %v", err)
 	}
-	if err := js.DeleteKeyValue(t.Context(), graph.BucketEntityStates); err != nil {
-		t.Fatalf("delete %s: %v", graph.BucketEntityStates, err)
-	}
+	deleteBucket(t, js, graph.BucketEntityStates)
 	<-ended // orders the reads of the reader's record after its writes
 	if syncedBeforeLoss {
 		t.Fatalf("synced arrived before Health reported the loss: the snapshot outran the loss, so this run " +
@@ -617,5 +613,23 @@ func stalledAppliedState(t *testing.T) {
 	if w["listener"] != o.listener || w["dropped"] == "0" || !strings.Contains(w["msg"], "the latest write of each key still arrives") {
 		t.Fatalf("client_behind warning = %v; want listener %s, a merged count, and that the latest write still arrives",
 			w, o.listener)
+	}
+}
+
+// deleteBucket deletes a KV bucket, purging its stream first. On the shared server a delete can
+// leave the bucket's files in place while the server is still removing an earlier deletion of the
+// same name, and the next bucket of that name, in this test or a later one, reads them back; the
+// reset purges only the streams that still exist (docs/test-infrastructure.md).
+func deleteBucket(t *testing.T, js jetstream.JetStream, bucket string) {
+	t.Helper()
+	stream, err := js.Stream(t.Context(), "KV_"+bucket)
+	if err != nil {
+		t.Fatalf("look up %s: %v", bucket, err)
+	}
+	if err := stream.Purge(t.Context()); err != nil {
+		t.Fatalf("purge %s: %v", bucket, err)
+	}
+	if err := js.DeleteKeyValue(t.Context(), bucket); err != nil {
+		t.Fatalf("delete %s: %v", bucket, err)
 	}
 }

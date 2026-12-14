@@ -319,6 +319,12 @@ func TestRunReportsLostWatch(t *testing.T) {
 
 	js, err := client.JetStream()
 	require.NoError(t, err)
+	// Purged first: on the shared server a delete can leave the bucket's files in place while the
+	// server is still removing an earlier deletion of the same name, and the next bucket of that name,
+	// in a later test, reads them back (docs/test-infrastructure.md).
+	stream, err := js.Stream(t.Context(), "KV_"+viewBucket)
+	require.NoError(t, err)
+	require.NoError(t, stream.Purge(t.Context()))
 	require.NoError(t, js.DeleteKeyValue(t.Context(), viewBucket))
 
 	// Run returns on its own, its context still live, once the update channel closes.

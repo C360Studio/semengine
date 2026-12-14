@@ -84,10 +84,12 @@ next stream of that name finds them, which the account's byte count does not sho
 
 A test's own delete of a stream, bucket or object store meets the same hazard, and the reset cannot clean up after
 it: the server leaves the deleted stream's files in place, the reset lists no stream of that name to purge, and the
-next stream of that name, created later in the same test or in a later test, serves the deleted data. Before deleting
-a name that holds data, when this test or a later one on the shared server may create the name again, purge it first,
-as the reset does. A purge keeps the sequence numbers, so a test that needs the new stream's sequences or the new
-bucket's revisions to start again at 1 gets its own server instead.
+next stream of that name, created later in the same test or in a later test, serves the deleted data. Count reuse over
+the shared server's whole life, a repeated run of the same test (`go test -count`) included: before deleting a name
+that holds data and that another test, or this one, can open again, purge it first, as the reset does, unless the old
+data cannot change any result. Keep generated names unique for the server's life, numbered by a package-level counter
+rather than one local to the test. A purge keeps the sequence numbers, so a test that needs the new stream's sequences
+or the new bucket's revisions to start again at 1 gets its own server instead.
 
 ## When a test gets its own server
 

@@ -15,20 +15,31 @@ probe for #948 recorded zero streams and zero bytes after an obstructed delete a
 deleted data reaches whichever stream of that name is created next, later in the same test or in a later test of the
 package.
 
-A site is exposed when the name holds data at the delete and anything may create the name again: the same test, or a
-later test on the package's server. Every name in this survey is created by other tests in its package, except the
-generated ones (`HISTORY_<n>`, `EMB_HIST_IDX_<n>`) and natsclient's `unit_test_bucket`. A site is not exposed when the
-name is empty at the delete, unique to one test run, or created again before the test ends and unaffected in that
-test. In that last case the reset lists the recreated stream and purges it.
+Reuse counts over the package server's whole life, a repeated run of the same test (`go test -count`) included. A site
+is exposed when the name holds data at the delete and another test, or this one, can open the name again, unless the
+survey shows the recovered data cannot change any result. Every fixed name in this survey is opened again by another
+test in its package or by a repeated run. A site is not exposed when the name is empty at the delete, generated unique
+for the server's life, or created again before the test ends and unaffected in that test (the reset then lists the
+recreated stream and purges it).
+
+## Count
+
+At `9525bf3d`, `git grep` finds 43 direct calls to `DeleteStream`, `DeleteKeyValue`, `DeleteObjectStore` or
+`DeleteKeyValueBucket` in files matching `*integration_test.go`. Two are outside this survey: #953's
+`processor/graph-ingest/applied_sequence_integration_test.go:139`, which runs on its own server, and the fixture's
+`internal/harness/natsfixture/shared_integration_test.go:312`, which deletes a `LEFTOVER` stream it has just checked
+holds no message. That leaves 41 sites, listed below; graph-index's `deleteBucket` helper is one of them, with its four
+callers under it.
 
 ## How a site was checked
 
 Each site was read on `origin/main` at `9525bf3d`. Two `go test -overlay` probes (local only, removed):
 
-- **State at the delete.** Before every delete, a copy logs the stream's message count and last sequence. All 14
-  packages with a delete site ran once under `-tags integration`, and every package passed. The "Held" column quotes
-  `msgs`/`last` from that run. Where this branch already purged before the delete, `msgs` reads 0 and `last` shows what
-  had been written.
+- **State at the delete.** Before every delete, a copy logs the stream's message count and last sequence. The 14
+  packages with a delete site in a `_integration_test.go` file ran once under `-tags integration`, and every package
+  passed. The "Held" column quotes `msgs`/`last` from that run. Where this branch already purged before the delete,
+  `msgs` reads 0 and `last` shows what had been written. `pkg/graphview` (file `integration_test.go`) and natsclient
+  were not in that run: their "Held" entries come from the code, and graphview's from the cross-test probe below.
 - **Planted leftover.** A copy plants a non-empty dot-prefixed directory for the stream in the package's shared
   container just before the delete. That puts the server in the failed-rename state at once, as the fixture's own
   `TestSharedServerAndReset`, "deleted stream files still being removed", does. The container is found by the port the
@@ -42,13 +53,14 @@ Each site was read on `origin/main` at `9525bf3d`. Two `go test -overlay` probes
 
 | Delete | Test | Held (msgs/last) | Again | Disposition |
 | --- | --- | --- | --- | --- |
-| `graph/embedding/storage_integration_test.go:158` | history buckets | n/a | no | leave: one name per history |
+| `graph/embedding/storage_integration_test.go:158` | history buckets | n/a | no | leave: package-lifetime counter names each |
 | `graph/embedding/vector_cache_integration_test.go:175` | `TestVectorCacheRunReportsLostWatch` | 3/3 | no | **purge** |
 | `graph/embedding/worker_integration_test.go:120` | `TestWorkerRunReportsLostWatch` | 1/2 | no | **purge** |
 | `graph/follower/follower_integration_test.go:793` | `TestFollowerDeclaresLostFeed/deleted` | 1/1 | no | **purge** |
 | same line | `TestFollowerDeclaresLostFeed/deleted_and_recreated` | 1/1 | yes | covered by the same purge |
 | `graph/kvcatalog/storage_report_integration_test.go:196` | storage report | 0/0 | no | leave: empty |
-| `natsclient/client_integration_test.go:72` | bucket operations | data | no | leave: name used by this test only |
+| `natsclient/client_integration_test.go:72` | bucket operations | data | no | leave: a repeated run puts the same key and value before it reads |
+| `pkg/graphview/integration_test.go:322` | `TestRunReportsLostWatch` | 1 entry (`alpha`) | no | **purge** (a later test's bucket holds it) |
 | `output/websocket/state_integration_test.go:441` | `TestWatchLossClosesAndRecovers` | 0/1 (purged) | yes | **purge** (same test fails) |
 | `output/websocket/state_integration_test.go:546` | `TestWatchLossStopsSnapshotDelivery` | 80/80 | no | **purge** (later test fails) |
 | `processor/graph-clustering/component_integration_test.go:358` | `TestStopLeavesNothing` | 0/0 | yes | leave: empty |
@@ -86,7 +98,7 @@ Each site was read on `origin/main` at `9525bf3d`. Two `go test -overlay` probes
 | `processor/rule/evaluate_integration_test.go:269` | `TestEvaluatorSaveFailure`, first subtest | 0/0 | yes | leave: empty |
 | same line | `TestEvaluatorSaveFailure`, capped subtest | 1/4 | yes | leave: probe passed (the test puts the same record back); reset purges |
 | `processor/rule/evaluate_integration_test.go:319` | `TestEvaluatorSaveFailure/a_read_that_fails_runs_nothing` | 0/0 | no | leave: empty |
-| `storage/objectstore/store_integration_test.go:517` | `TestStoreHistoryMatchesModel` | n/a | no | leave: one name per run |
+| `storage/objectstore/store_integration_test.go:517` | `TestStoreHistoryMatchesModel` | data | no | **unique names**: a package-lifetime counter replaces the test-local one |
 | `storage/objectstore/write_integration_test.go:448` | `TestStoredEmitFailureNaksThenRedeliveryStores` | 0/0 | yes | leave: empty |
 
 `processor/graph-ingest/applied_sequence_integration_test.go:139` is #953's test, which runs on its own server.
@@ -169,3 +181,29 @@ Sites left as they are that create the name again while it holds data, each with
 
 Each run logged its `planted` line before the delete. A name created again before the test ends exists when the next
 reset runs, so the reset purges it; that is why these need no cross-test probe.
+
+Cross test: `TestRunReportsLostWatch` deletes `GRAPHVIEW_IT` holding `alpha` over the plant, then
+`TestRunStoppedWhileItsWatchOpens` creates it after the ordinary reset; a copy logs what the new bucket holds. The later
+test passes either way, because it reads no entry, but on `origin/main` its new bucket holds the deleted entry:
+
+```text
+== graphview main
+--- PASS: TestRunReportsLostWatch (20.24s)
+    open_stop_integration_test.go:51: PROBE955 new GRAPHVIEW_IT: msgs=1 first=1 last=1
+--- PASS: TestRunStoppedWhileItsWatchOpens (0.12s)
+== graphview fixed
+--- PASS: TestRunReportsLostWatch (20.23s)
+    open_stop_integration_test.go:51: PROBE955 new GRAPHVIEW_IT: msgs=0 first=2 last=1
+--- PASS: TestRunStoppedWhileItsWatchOpens (0.30s)
+```
+
+Repeated runs: `TestStoreHistoryMatchesModel` under `-count=2`, a copy logging each bucket name. The two runs create 100
+buckets, `HISTORY_1` to `HISTORY_100`, none twice; each still reports its own count:
+
+```text
+    store_integration_test.go:582: history runs completed: 50; assertions run: map[...]
+--- PASS: TestStoreHistoryMatchesModel (0.54s)
+    store_integration_test.go:582: history runs completed: 50; assertions run: map[...]
+--- PASS: TestStoreHistoryMatchesModel (0.38s)
+ok      github.com/c360studio/semengine/storage/objectstore    1.360s
+```

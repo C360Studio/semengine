@@ -484,6 +484,12 @@ func labels(m *dto.Metric) string {
 // command line or RAPID_CHECKS asks for another count.
 const historyChecks = 50
 
+// historyBuckets numbers TestStoreHistoryMatchesModel's buckets for the package's lifetime, so a
+// repeated run of the test (go test -count) never creates a name an earlier run deleted: a delete
+// on the shared server can leave the bucket's files in place, and the next bucket of that name
+// would read them back (docs/test-infrastructure.md).
+var historyBuckets int
+
 // TestStoreHistoryMatchesModel runs generated operation histories on two Stores over one bucket
 // and compares every result with a plain map, the model: Put sets, Delete removes, Get of an
 // absent key is not found, List is the sorted keys under the prefix. Each run uses a new bucket.
@@ -503,8 +509,9 @@ func TestStoreHistoryMatchesModel(t *testing.T) {
 
 	rapid.Check(t, func(rt *rapid.T) {
 		run++
+		historyBuckets++
 		ctx := context.Background()
-		bucket := fmt.Sprintf("HISTORY_%d", run)
+		bucket := fmt.Sprintf("HISTORY_%d", historyBuckets)
 		stores := [2]*objectstore.Store{}
 		for i := range stores {
 			s, err := objectstore.NewStoreWithConfig(ctx, client, objectstore.Config{BucketName: bucket})

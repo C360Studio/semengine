@@ -334,6 +334,8 @@ func TestSharedServerAndReset(t *testing.T) {
 		if _, err := leaked.SubscribeSync("leaked.by.test"); err != nil {
 			t.Fatal(err)
 		}
+		// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+		// five-second timeout. go test -timeout ends the test long before the hour does.
 		flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		if err := leaked.FlushWithContext(flushCtx); err != nil {
@@ -366,6 +368,8 @@ func TestSharedServerAndReset(t *testing.T) {
 		if _, err := leaked.SubscribeSync("leaked.by.test"); err != nil {
 			t.Fatal(err)
 		}
+		// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+		// five-second timeout. go test -timeout ends the test long before the hour does.
 		flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		if err := leaked.FlushWithContext(flushCtx); err != nil {

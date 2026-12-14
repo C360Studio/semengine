@@ -1138,7 +1138,8 @@ func TestSmoke_KillMidIngestKeepsAcknowledgedWrites(t *testing.T) {
 func restartBrokerKeepingURL(t *testing.T, broker *natsfixture.Fixture) {
 	t.Helper()
 	before := broker.URL()
-	// The own server's Start and Restart need a bounded context; an hour cannot fire before go test -timeout.
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := broker.Restart(ctx); err != nil {
@@ -1157,7 +1158,8 @@ func restartBrokerKeepingURL(t *testing.T, broker *natsfixture.Fixture) {
 func TestSmoke_BrokerRestartBetweenRuns(t *testing.T) {
 	// Own server: restarts the NATS server between the two boots, which the shared one must not.
 	broker := natsfixture.New(t)
-	// The own server's Start and Restart need a bounded context; an hour cannot fire before go test -timeout.
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
@@ -1218,7 +1220,8 @@ func TestSmoke_BrokerRestartBetweenRuns(t *testing.T) {
 func TestSmoke_BrokerRestartUnderRunningStack(t *testing.T) {
 	// Own server: restarts the NATS server under the running stack, which the shared one must not.
 	broker := natsfixture.New(t)
-	// The own server's Start and Restart need a bounded context; an hour cannot fire before go test -timeout.
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
@@ -1306,7 +1309,8 @@ func notDegraded(t *testing.T, s stack) []string {
 func TestSmoke_BrokerOutageUnderRunningStack(t *testing.T) {
 	// Own server: holds the NATS server down under the running stack, which the shared one must not.
 	broker := natsfixture.New(t)
-	// The own server's Start and Restart need a bounded context; an hour cannot fire before go test -timeout.
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
@@ -1351,7 +1355,8 @@ func TestSmoke_BrokerOutageUnderRunningStack(t *testing.T) {
 		}
 		return nil
 	}
-	// The own server's Start and Restart need a bounded context; an hour cannot fire before go test -timeout.
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
 	rctx, rcancel := context.WithTimeout(t.Context(), time.Hour)
 	defer rcancel()
 	if err := broker.RestartAfter(rctx, held); err != nil {

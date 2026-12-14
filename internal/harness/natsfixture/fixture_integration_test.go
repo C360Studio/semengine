@@ -330,6 +330,8 @@ func TestS1_8Isolation(t *testing.T) {
 // restart restarts the fixture under a bounded context and fails the test on error.
 func restart(t *testing.T, f *Fixture) {
 	t.Helper()
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := f.Restart(ctx); err != nil {
@@ -424,7 +426,9 @@ func TestRestartURLDials(t *testing.T) {
 		t.Fatalf("dial %s after restart: %v", f.URL(), err)
 	}
 	defer nc.Close()
-	flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour) // nats.go demands a deadline here
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := nc.FlushWithContext(flushCtx); err != nil {
 		t.Fatalf("round trip on the new binding: %v", err)
@@ -533,6 +537,8 @@ func TestRestartRefusedOnceStopHasBegun(t *testing.T) {
 	if rem := f.remaining(); !slices.Equal(rem, []string{"container " + shortID(id)}) {
 		t.Fatalf("after the failed Stop the fixture holds %v, want only the container", rem)
 	}
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := f.Restart(ctx); !errors.Is(err, errNotStarted) {

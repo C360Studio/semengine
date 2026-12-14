@@ -40,9 +40,11 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   and `CreateOrUpdateConsumer` calls, and natsfixture's `Restart` (`stop_join_integration_test.go:30`), which needs a
   bounded context.
 - [ ] 1.2 The 32 waits take the test's context: `component_integration_test.go:99`, `:121`, `component_test.go:658`,
-  `health_integration_test.go:201`, `lifecycle_integration_test.go:142`, `:202`, `:262`, `:556`, `:587`,
-  `stop_join_integration_test.go:54` (a `Stop`, under `t.Context()`); `lifecycle_owner_test.go:258`, `:303`,
-  `stop_join_integration_test.go:96` (a `Stop`, under the test's hour context);
+  `lifecycle_integration_test.go:142`, `:202`, `:262`, `:556`, `:587` (a `Stop`, under `t.Context()`);
+  `lifecycle_owner_test.go:258`, `:303`, `stop_join_integration_test.go:96` (a `Stop`, under the test's hour context);
+  the deferred cleanup Stops at `health_integration_test.go:201` and `stop_join_integration_test.go:54` use the test's
+  hour-bounded `ctx` from task 1.1. Each runs before its deferred cancel. Keep relay restoration and callback release
+  before Stop;
   `query_prefix_integration_test.go:125` (`t.Context()`: a mock bucket and a real NATS request, `:125-157`); the helpers
   `health_integration_test.go:26` (`awaitHealthAfterTick`), `lifecycle_integration_test.go:492` (`awaitStatus`, and
   `statusBound` goes), `lifecycle_owner_test.go:86` (`awaitReleaseBegun`), `memory_restart_health_integration_test.go:42`

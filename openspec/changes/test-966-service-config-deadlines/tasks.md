@@ -4,9 +4,11 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 
 ## 0. Approval
 
-- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
   Judged by codex (gpt-6.3-astra, high) at `sha256:3b75b82fb774`:
-  <https://github.com/C360Studio/semengine/pull/989#issuecomment-7687372284>
+  <https://github.com/C360Studio/semengine/pull/989#issuecomment-7687372284>; the proposal was revised after
+  review round 1 (<https://github.com/C360Studio/semengine/pull/989#issuecomment-7692794753>).
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 
@@ -21,8 +23,8 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 - Evidence for 1.1: commit `17769f9d`; `go test -race -count=1 -tags integration ./config/ ./service/`: both `ok`,
   and `task verify` on a clean tree: `verify: ok`.
   Details: <https://github.com/C360Studio/semengine/pull/989#issuecomment-7687744659>
-- [x] 1.2 The 28 waits take the test's context, and a `select` or loop check whose only purpose was the removed
-  deadline goes: `config/manager_lifecycle_adapter_integration_test.go:63` (the caller's context), `:133`
+- [x] 1.2 The 28 waits (27 after task 1.8) take the test's context, and a `select` or loop check whose only purpose
+  was the removed deadline goes: `config/manager_lifecycle_adapter_integration_test.go:63` (the caller's context), `:133`
   (`t.Context()`), `manager_lifecycle_integration_test.go:215`, `:366`, `:445` (the test's hour context; `:215` drops
   its check that the one-second context had not ended); `service/base_integration_test.go:35`, `:53`,
   `component_startup_test.go:31`, `heartbeat_test.go:265`, `message_logger_http_test.go:56`, `:514`,
@@ -32,8 +34,9 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   (its pass token kept),
   `startup_observability_amendment_test.go:392`, `startup_observability_test.go:571`,
   `storage_observability_http_test.go:351`, `storage_observability_integration_test.go:66`,
-  `storage_observability_test.go:47`, `:226`. Check: under an overlay (`go test -overlay`) that keeps the model-registry
-  watcher's goroutine running after `Manager.Stop`, `TestStopWithAModelRegistryWatcherReturnsPromptly` hangs until
+  `storage_observability_test.go:47`, `:226`. (Task 1.8 returns `:215` to its one-second Stop.) Check: under an
+  overlay (`go test -overlay`) that keeps the model-registry watcher's goroutine running after `Manager.Stop`,
+  `TestStopWithAModelRegistryWatcherReturnsPromptly` hangs until
   `go test -timeout`; under one whose heartbeat loop never returns after release, the second `Stop` in
   `heartbeat_test.go` hangs likewise; unmutated, both packages' unit and integration tests pass.
 
@@ -81,6 +84,36 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 - Evidence for 1.6: merge commit `61480278` brings in `main` at `360136cd` (#986 and #987 merged); the record keeps
   `main`'s lines for every other package and drops `config` and `service`. `go test -count=1 -run TestNoOwnDeadline
   ./internal/harness/contract/`: `ok`; `task verify` on a clean tree at `61480278`: `verify: ok`.
+
+## 1R. Review round 1
+
+Findings: <https://github.com/C360Studio/semengine/pull/989#issuecomment-7692794753>.
+
+- [x] 1.7 `startSubscriptionLogger` starts the logger under `context.WithCancel(t.Context())`, cancelled once Start
+  returns, as a caller's startup context ends. Check: `task mutate:check` with the logger's run context made from
+  Start's context (`service/message_logger.go:282`) against `TestMessageLoggerRetriesSubscribeUntilConnected` reads
+  detection.
+
+- Evidence for 1.7: commit `27bc73b0`. `GOFLAGS=-tags=integration task mutate:check -- -pkg ./service -test
+  TestMessageLoggerRetriesSubscribeUntilConnected -file service/message_logger.go -mutant <copy> -runs 1 -timeout 90s
+  -expect-text 'the retry subscribes once the client connects'`: baseline pass (1.837s), mutant hang at the 1m30s
+  timeout, after-run pass (1.794s), `verdict: detection: by hang, not by an assertion`.
+- [x] 1.8 `TestStopWithAModelRegistryWatcherReturnsPromptly` keeps the one-second Stop and its assertion that the
+  config-manager spec names, marked `// Own deadline:` as the behaviour under test. Check: the test and
+  `TestNoOwnDeadlineInTests` pass.
+
+- Evidence for 1.8: commit `27bc73b0`; `go test -tags integration -race -count=1 -run
+  '^(TestStopWithAModelRegistryWatcherReturnsPromptly|TestNoOwnDeadlineInTests)$' ./config/
+  ./internal/harness/contract/`: both `ok`.
+- [ ] 1.9 The proposal, the PR description and the boot helper's comment say the hour does not reach the JetStream
+  calls a `Manager`'s Start makes under its run context (`config/manager.go:420-430`), which keep the 5 s default.
+  Check: the revised proposal is judged.
+- [x] 1.10 The cleanup-root deadlines that bound test-body work are filed as an issue labelled `status:blocked`, and the
+  stale comments at `service/message_logger_kv_watch_integration_test.go:312-315` and
+  `service/storage_observability_test.go:198` are refreshed. Check: the issue's URL.
+
+- Evidence for 1.10: <https://github.com/C360Studio/semengine/issues/995>, labelled `status:blocked` on this pull
+  request, milestone left to the owner; the comments are refreshed in commit `27bc73b0`.
 
 ## 2. Review and archive
 

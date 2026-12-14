@@ -44,7 +44,8 @@ One PR. Gates per code task: `task verify` on a clean tree.
   `task mutate:check` detection, and every caller of the `eventually` helper is traced into a bubble:
   `notes/1.1.md`, `notes/1.3.md`. The #965 handover:
   <https://github.com/C360Studio/semengine/issues/965#issuecomment-7683633107>.
-  The record's `processor/graph-ingest` line is recounted when `main` is merged after #985.
+  Merging `main` after #985 (`8026ad94`) conflicted only on the record: `processor/graph-index` takes main's 5 and
+  `processor/graph-ingest` is 133 (main's 144 less this change's 11); `TestNoOwnDeadlineInTests` passes there.
 
 ## 2. Review and archive
 

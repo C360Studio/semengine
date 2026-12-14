@@ -1,6 +1,6 @@
 # Proposal: test-968-remaining-deadlines
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-14) sha256:0059d8711f36
 
 Track: `quick`: test files in 25 packages and the own-deadline record; no spec Requirement, capability or production
 code changes. Closes #968.

@@ -29,7 +29,16 @@ One PR. Gates per code task: `task verify` on a clean tree. Lines are on `main` 
   it; `task verify` passes.
   Evidence: `grouped_selector_timer_channel` failed before the `isDottedName` unwrap and failed again with
   `ast.Unparen(e)` back to `e`; with the unwrap it passes. Removing either 1.2 unwrap still fails the same cases as
-  before. The `time` package check is unchanged: `(time).After(d)` does not compile.
+  before. The `time` package check is unchanged: `(time).After(d)` does not compile. A `case <-((timer)).C:` case
+  (`doubly_grouped_timer_name`, from review round 1) passes with the unwrap and fails with it removed.
+- [x] 1.4 `isTimerReceive` applies `ast.Unparen` to the receive before asserting the unary `<-` (decision "Grouped
+  receives"). The failing table gains `grouped timer channel receive` (`case (<-timer.C):`) and `grouped time.After
+  receive` (`case (<-time.After(d)):`), each wanting `x/x_test.go:5` and the note; the clean fixture gains both with
+  `// Own deadline: <reason>` above. Check: with a reason, no violation; without, one; removing the unwrap fails both
+  table cases; `task verify` passes.
+  Evidence: both table cases failed before the unwrap and fail again with `ast.Unparen(recv)` back to `recv`; with it,
+  the sensitivity test passes, the clean fixture (both spellings with a reason) included. Removing each of the other
+  three unwraps still fails only its own cases.
 
 ## 2. Review and archive
 

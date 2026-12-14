@@ -21,7 +21,7 @@ expression's shape without unwrapping grouping parentheses, so these arms, all k
 `isTimerReceive` unwraps grouping parentheses (`ast.Unparen`) around the received expression and the `time.After`
 callee; unwrapping the received expression also covers the `.C` selector. Three sensitivity cases refuse the three
 forms, naming the file and line as their plain forms do, and each is shown to fail with its unwrap removed. A dotted
-timer name ignores grouping too (decision below).
+timer name and a whole grouped receive ignore grouping too (decisions below).
 
 ## Decisions you are making by approving
 
@@ -31,6 +31,11 @@ Approving accepts the recommended option of each decision unless you name anothe
   `ast.Unparen(e).(type)` so the existing recursion ignores grouping in a dotted timer name. Add a failing-arm
   sensitivity case for `case <-(s.timer).C:` with the same file, line and note as `s.timer.C`. Show that removing
   this unwrap breaks that case. Leave the imported package name check unchanged.
+- **Grouped receives.** Recommended: `case (<-timer.C):` and `case (<-time.After(d)):` compile, survive gofmt and
+  pass unrefused today (review round 1 on PR #1005, MEDIUM). `isTimerReceive` applies `ast.Unparen` to the receive
+  before asserting the unary `<-`. Both spellings are checked with a reason above (no violation) and without one (one
+  violation at the arm's line), and removing this unwrap loses them. Other option: a separate issue before #983
+  closes.
 
 ## Impact
 

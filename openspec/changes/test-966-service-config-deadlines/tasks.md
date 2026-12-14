@@ -4,10 +4,11 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
   Judged by codex (gpt-6.3-astra, high) at `sha256:3b75b82fb774`:
   <https://github.com/C360Studio/semengine/pull/989#issuecomment-7687372284>; the proposal was revised after
-  review round 1 (<https://github.com/C360Studio/semengine/pull/989#issuecomment-7692794753>).
+  review round 1 (<https://github.com/C360Studio/semengine/pull/989#issuecomment-7692794753>) and judged again at
+  `sha256:e5f2bb63afcc`: <https://github.com/C360Studio/semengine/pull/989#issuecomment-7693655481>
 
 ## 1. The change
 
@@ -104,9 +105,12 @@ Findings: <https://github.com/C360Studio/semengine/pull/989#issuecomment-7692794
 - Evidence for 1.8: commit `27bc73b0`; `go test -tags integration -race -count=1 -run
   '^(TestStopWithAModelRegistryWatcherReturnsPromptly|TestNoOwnDeadlineInTests)$' ./config/
   ./internal/harness/contract/`: both `ok`.
-- [ ] 1.9 The proposal, the PR description and the boot helper's comment say the hour does not reach the JetStream
+- [x] 1.9 The proposal, the PR description and the boot helper's comment say the hour does not reach the JetStream
   calls a `Manager`'s Start makes under its run context (`config/manager.go:420-430`), which keep the 5 s default.
   Check: the revised proposal is judged.
+
+- Evidence for 1.9: judged Yes at `sha256:e5f2bb63afcc`:
+  <https://github.com/C360Studio/semengine/pull/989#issuecomment-7693655481>; the Judged-by line is commit `2f079001`.
 - [x] 1.10 The cleanup-root deadlines that bound test-body work are filed as an issue labelled `status:blocked`, and the
   stale comments at `service/message_logger_kv_watch_integration_test.go:312-315` and
   `service/storage_observability_test.go:198` are refreshed. Check: the issue's URL.

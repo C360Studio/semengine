@@ -129,9 +129,7 @@ func TestWorkerRunReportsLostWatch(t *testing.T) {
 	if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, natsfixture.NativeDeliveryStacks); err != nil {
 		t.Fatalf("nats.go's watch delivery is still running after Run returned: %v", err)
 	}
-	wait, cancelWait := context.WithTimeout(t.Context(), cacheWaitBound)
-	defer cancelWait()
-	if _, err := probe.Await(wait, func(context.Context) (string, error) {
+	if _, err := probe.Await(t.Context(), func(context.Context) (string, error) {
 		return stacksIn(unsubscribeFrame), nil
 	}, func(stacks string) bool { return stacks == "" }); err != nil {
 		t.Fatalf("nats.go's unsubscribe goroutine is still waiting on the watch's context: %v\n%s",

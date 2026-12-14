@@ -566,6 +566,7 @@ func TestWaitForFirst(t *testing.T) {
 	t.Run("context error when nothing arrives", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			h := newHarness(t, DefaultHeartbeat)
+			// Own deadline: a synctest bubble's fake clock, which costs no real time.
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 
@@ -643,6 +644,7 @@ func TestWatcherRunReturnsContextErrorAndLeavesNothingRunning(t *testing.T) {
 			}}
 			w := newTestWatcher(src, KeyGraphIndex, DefaultHeartbeat)
 
+			// Own deadline: a synctest bubble's fake clock, which costs no real time.
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			if err := w.Run(ctx); !errors.Is(err, context.DeadlineExceeded) {
@@ -692,6 +694,7 @@ func TestWatcher_RunValidatesWiring(t *testing.T) {
 				w := NewWatcher(tt.src(src), tt.key, tt.heartbeat, tt.logger)
 				// Bounded, so a Run that wrongly accepts the wiring returns (with the
 				// deadline) and the open count below names the failure.
+				// Own deadline: a synctest bubble's fake clock, which costs no real time.
 				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
 				if tt.nilCtx {

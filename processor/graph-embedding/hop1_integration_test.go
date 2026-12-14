@@ -639,6 +639,7 @@ func TestStopWithEndedContextInitiatesTeardownAndRetries(t *testing.T) {
 	h := startEmbedding(t, client, `{"coalesce_ms": 50}`, nil)
 	feeds, repairs, worked, cached := h.c.feeds, h.c.repairs, h.c.worked, h.c.cached
 
+	// Own deadline: the behaviour under test is a call given an already-expired context.
 	expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer cancelExpired()
 	if err := h.c.Stop(expired); !errors.Is(err, context.DeadlineExceeded) {

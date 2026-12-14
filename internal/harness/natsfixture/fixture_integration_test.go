@@ -21,7 +21,8 @@ import (
 
 // These tests need Docker: `go test -tags integration ./internal/harness/natsfixture/`.
 
-// stopBound is the fresh finite authority these tests give a controlled Stop.
+// stopBound bounds the cleanup contexts these tests build on context.Background(), where the test's
+// context has already ended.
 const stopBound = 60 * time.Second
 
 // containerExists asks the Docker CLI, an oracle independent of the fixture.
@@ -52,9 +53,7 @@ func startFixture(t *testing.T) *Fixture {
 
 func stop(t *testing.T, f *Fixture) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	return f.Stop(ctx)
+	return f.Stop(t.Context())
 }
 
 // logTB records what the fixture writes to the test log, and passes it on.
@@ -331,7 +330,9 @@ func TestS1_8Isolation(t *testing.T) {
 // restart restarts the fixture under a bounded context and fails the test on error.
 func restart(t *testing.T, f *Fixture) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound)
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := f.Restart(ctx); err != nil {
 		t.Fatalf("Restart: %v", err)
@@ -425,7 +426,9 @@ func TestRestartURLDials(t *testing.T) {
 		t.Fatalf("dial %s after restart: %v", f.URL(), err)
 	}
 	defer nc.Close()
-	flushCtx, cancel := context.WithTimeout(t.Context(), stopBound) // nats.go demands a deadline here
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := nc.FlushWithContext(flushCtx); err != nil {
 		t.Fatalf("round trip on the new binding: %v", err)
@@ -534,7 +537,9 @@ func TestRestartRefusedOnceStopHasBegun(t *testing.T) {
 	if rem := f.remaining(); !slices.Equal(rem, []string{"container " + shortID(id)}) {
 		t.Fatalf("after the failed Stop the fixture holds %v, want only the container", rem)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound)
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := f.Restart(ctx); !errors.Is(err, errNotStarted) {
 		t.Fatalf("Restart after Stop began = %v, want the not-started refusal", err)
@@ -605,9 +610,7 @@ func TestMaxPayloadIsSettable(t *testing.T) {
 	if err := nc.Publish("payload.bound", make([]byte, limit)); err != nil {
 		t.Fatalf("publish of exactly %d bytes: %v", limit, err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound) // a failure bound, never reached when delivered
-	defer cancel()
-	msg, err := sub.NextMsgWithContext(ctx)
+	msg, err := sub.NextMsgWithContext(t.Context())
 	if err != nil {
 		t.Fatalf("the %d-byte message was not delivered: %v", limit, err)
 	}

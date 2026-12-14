@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/testcontainers/testcontainers-go"
 )
@@ -36,7 +37,9 @@ func TestMappedPortFailureCarriesTheInspect(t *testing.T) {
 			f := startFixture(t)
 			id := f.containerID
 			f.readPort = read
-			rctx, cancel := context.WithTimeout(ctx, stopBound)
+			// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+			// five-second timeout. go test -timeout ends the test long before the hour does.
+			rctx, cancel := context.WithTimeout(ctx, time.Hour)
 			defer cancel()
 			err := f.Restart(rctx)
 			if got := processContainers(t); !slices.Equal(got, []string{id}) {

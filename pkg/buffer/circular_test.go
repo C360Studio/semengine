@@ -252,6 +252,7 @@ func TestWriteWithContextLeavesNothing(t *testing.T) {
 				if tc.full {
 					require.NoError(t, buf.Write(2))
 				}
+				// Own deadline: a synctest bubble's fake clock, which costs no real time.
 				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
 

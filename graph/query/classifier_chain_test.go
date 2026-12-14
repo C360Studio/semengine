@@ -270,6 +270,7 @@ func TestClassifierChain_ContextCancellation(t *testing.T) {
 	})
 
 	t.Run("context deadline already passed", func(t *testing.T) {
+		// Own deadline: the behaviour under test is a call given an already-expired context.
 		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 		defer cancel()
 

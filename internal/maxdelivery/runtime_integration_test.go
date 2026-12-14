@@ -111,6 +111,7 @@ func TestRestrictiveAuthorizationRuntimeContract(t *testing.T) {
 		t.Run(test.name+" fails stream provisioning", func(t *testing.T) {
 			srv := runAuthorizedServer(t, test.publish, test.subscribe)
 			client := openAuthorized(t, srv, runtimeUser, runtimePassword, discardLogger())
+			// Own deadline: the behaviour under test is the refusal, which reaches the client only as a missing reply.
 			ctx, cancel := context.WithTimeout(t.Context(), refusalBound)
 			defer cancel()
 			err := config.NewStreamsManager(client, discardLogger()).EnsureStreams(ctx, &config.Config{})
@@ -182,6 +183,7 @@ func TestRestrictiveAuthorizationRuntimeContract(t *testing.T) {
 		require.NoError(t, err)
 
 		runtimeClient := openAuthorized(t, srv, runtimeUser, runtimePassword, discardLogger())
+		// Own deadline: the behaviour under test is the refusal, which reaches the client only as a missing reply.
 		ctx, cancel := context.WithTimeout(t.Context(), refusalBound)
 		defer cancel()
 		err = config.NewStreamsManager(runtimeClient, discardLogger()).EnsureStreams(ctx, &config.Config{})

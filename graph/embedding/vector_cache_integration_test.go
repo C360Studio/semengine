@@ -64,9 +64,7 @@ func startWarm(t *testing.T, cache *VectorCache) (<-chan error, context.CancelFu
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- cache.Run(ctx) }()
-	wait, cancelWait := context.WithTimeout(t.Context(), cacheWaitBound)
-	defer cancelWait()
-	if _, err := probe.Await(wait, func(context.Context) (error, error) {
+	if _, err := probe.Await(t.Context(), func(context.Context) (error, error) {
 		_, _, err := cache.FindSimilar("", []float32{1, 0}, nil, 1)
 		return err, nil
 	}, func(err error) bool { return err == nil }); err != nil {
@@ -184,9 +182,7 @@ func TestVectorCacheRunReportsLostWatch(t *testing.T) {
 	if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, natsfixture.NativeDeliveryStacks); err != nil {
 		t.Fatalf("nats.go's watch delivery is still running after Run returned: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), cacheWaitBound)
-	defer cancel()
-	if _, err := probe.Await(ctx, func(context.Context) (string, error) {
+	if _, err := probe.Await(t.Context(), func(context.Context) (string, error) {
 		return stacksIn(unsubscribeFrame), nil
 	}, func(stacks string) bool { return stacks == "" }); err != nil {
 		t.Fatalf("nats.go's unsubscribe goroutine is still waiting on the watch's context: %v\n%s",

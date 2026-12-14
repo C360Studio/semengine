@@ -182,10 +182,8 @@ func BenchmarkTTLCleanup(b *testing.B) {
 	}
 
 	// Wait for items to expire: observe that no key is live any more, instead of sleeping past
-	// the TTL (the bound is a failure bound only).
-	ctx, cancel := context.WithTimeout(b.Context(), 10*time.Second)
-	defer cancel()
-	if _, err := probe.Await(ctx, func(context.Context) (int, error) {
+	// the TTL.
+	if _, err := probe.Await(b.Context(), func(context.Context) (int, error) {
 		return len(cache.Keys()), nil
 	}, func(live int) bool { return live == 0 }); err != nil {
 		b.Fatalf("waiting for every entry to expire: %v", err)

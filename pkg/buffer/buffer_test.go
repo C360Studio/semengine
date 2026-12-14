@@ -574,6 +574,7 @@ func TestConcurrentContextCancellations(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 
+			// Own deadline: the behaviour under test is a blocked write ending at its context's deadline.
 			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 			defer cancel()
 
@@ -617,6 +618,7 @@ func TestBlockingPolicyNoGoroutineLeaks(t *testing.T) {
 
 		// Test multiple cancelled context operations
 		for i := 0; i < 10; i++ {
+			// Own deadline: a synctest bubble's fake clock, which costs no real time.
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 			_ = buf.WriteWithContext(ctx, i)
 			cancel()
@@ -642,15 +644,13 @@ func TestWriteWithContextNoLeaksOnSuccess(t *testing.T) {
 
 		// Test successful WriteWithContext operations (should not leak goroutines)
 		for i := 0; i < 10; i++ {
-			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-			err := buf.WriteWithContext(ctx, i)
+			err := buf.WriteWithContext(t.Context(), i)
 			if err != nil {
 				t.Errorf("WriteWithContext failed: %v", err)
 			}
 
 			// Read immediately to make space
 			buf.Read()
-			cancel()
 		}
 
 		synctest.Wait() // every goroutine that is going to exit has exited

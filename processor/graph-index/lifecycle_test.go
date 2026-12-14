@@ -136,6 +136,7 @@ func TestStopWithEndedContextInitiatesPoolShutdownAndRetries(t *testing.T) {
 		_ = c.Stop(stopCtx)
 	})
 
+	// Own deadline: the behaviour under test is a call given an already-expired context.
 	expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer cancelExpired()
 	if err := c.Stop(expired); !errors.Is(err, context.DeadlineExceeded) {

@@ -150,7 +150,8 @@ func startLogged(ctx context.Context, t *testing.T, client *natsclient.Client, r
 		t.Fatalf("Start: %v", err)
 	}
 	return c, logs, func() {
-		stopCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		// Teardown, deferred by the caller: it runs before t.Context() is cancelled, so it carries its own bound.
+		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := c.Stop(stopCtx); err != nil {
 			t.Errorf("Stop: %v", err)

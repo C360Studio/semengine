@@ -62,9 +62,7 @@ func storeRules(t *testing.T, client *natsclient.Client, rules map[string]string
 	for id, rule := range rules {
 		require.NoError(t, family.Put(t.Context(), id, []byte(rule)))
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	require.NoError(t, manager.Stop(ctx))
+	require.NoError(t, manager.Stop(t.Context()))
 }
 
 // startRuleConfig builds a rule config manager, starts a configuration

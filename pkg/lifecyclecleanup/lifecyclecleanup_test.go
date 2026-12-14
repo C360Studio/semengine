@@ -57,6 +57,7 @@ func TestRollbackFailedStartDetachesCancellationPreservesValuesAndBoundsWork(t *
 			return parent
 		}},
 		{name: "expired deadline", parent: func() context.Context {
+			// Own deadline: the behaviour under test is a call given an already-expired context.
 			parent, cancel := context.WithDeadline(context.WithValue(t.Context(), key, "research"), time.Unix(1, 0))
 			t.Cleanup(cancel)
 			return parent

@@ -143,7 +143,9 @@ func unregisteredRejections(t *testing.T, metrics *metric.MetricsRegistry) float
 // message_type_unregistered rejection counter does not move. A
 // HarnessMessageType() that RegisterPayloads does not register fails here.
 func TestHarnessBirthPassesRegisteredTypeGate(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	client := ingestClient(t)
 	metrics := metric.NewMetricsRegistry()

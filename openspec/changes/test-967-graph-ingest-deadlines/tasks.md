@@ -11,7 +11,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
 
 ## 1. The change
 
-- [ ] 1.1 The 96 waits that reach a JetStream API call take `context.WithTimeout(t.Context(), time.Hour)`:
+- [x] 1.1 The 96 waits that reach a JetStream API call take `context.WithTimeout(t.Context(), time.Hour)`:
   `authority_gate_integration_test.go:214`, `:238`, `:271`, `:323`, `:350`, `:376`, `:419`, `:480`, `:532`, `:586`;
   `batch_integration_test.go:43`, `:91`, `:152`, `:181`, `:214`, `:271`, `:290`, `:325`;
   `batch_missing_integration_test.go:29`, `:121`; `cache_coherence_integration_test.go:49`;
@@ -40,7 +40,11 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   (`kvcatalog.EnsureCatalogBucket`, `setupSubscriptions`), direct `EnsureCatalogBucket`, `js.KeyValue`, `CreateStream`
   and `CreateOrUpdateConsumer` calls, and natsfixture's `Restart` (`stop_join_integration_test.go:30`), which needs a
   bounded context.
-- [ ] 1.2 The 32 waits take the test's context: `component_integration_test.go:99`, `:121`, `component_test.go:658`,
+
+- Evidence for 1.1: commit `3d570e45`; `go test -race -count=1 -tags integration ./processor/graph-ingest/`: `ok`, and
+  `task verify` on a clean tree: `verify: ok`. Details:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
+- [x] 1.2 The 32 waits take the test's context: `component_integration_test.go:99`, `:121`, `component_test.go:658`,
   `lifecycle_integration_test.go:142`, `:202`, `:262`, `:556`, `:587` (a `Stop`, under `t.Context()`);
   `lifecycle_owner_test.go:258`, `:303`, `stop_join_integration_test.go:96` (a `Stop`, under the test's hour context);
   the deferred cleanup Stops at `health_integration_test.go:201` and `stop_join_integration_test.go:54` use the test's
@@ -66,13 +70,23 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   poll retries; channel joins; a prochost `Wait` after `Kill`. Four helpers lose a duration parameter that only fed
   the removed deadline. `long_apply_integration_test.go:88` takes the hour context, not `t.Context()`: `FetchContext`
   on a context with no deadline uses a 30 s pull expiry (`jetstream_options.go:580-599`).
-- [ ] 1.3 The four kept deadlines carry `// Own deadline: <reason>` on the line above:
+
+- Evidence for 1.2: commit `3d570e45`. With `cleanup` blocking once `WaitConsumerHandlers` returned nil,
+  `TestStopJoinsCallbackAfterConnectionLoss` hung at its last `Stop` until `panic: test timed out after 45s`; with
+  `Health` never reporting stopped, `TestGraphIngestHealthAndDataFlowAnswerDuringAndAfterStop` hung in
+  `awaitReleaseBegun` likewise. Unmutated, the package passes. Details:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
+- [x] 1.3 The four kept deadlines carry `// Own deadline: <reason>` on the line above:
   `component_integration_test.go:115`, `lifecycle_integration_test.go:177`, `:576`, `stop_join_integration_test.go:82`.
   Check: `TestNoOwnDeadlineInTests` passes with `ownDeadlineRecord["processor/graph-ingest"]` at 11.
   Why: each is the behaviour under test: a `Stop` already past its deadline (`component_integration_test.go:115`), a
   `Start` that must end on its 1 s context (`lifecycle_integration_test.go:177`, `:576`), a `Stop` that must end on
   its context while a callback is held (`stop_join_integration_test.go:82`).
-- [ ] 1.4 The owner-child proof (`test_owner_child_test.go`) runs each mode through `prochost.Start` and
+
+- Evidence for 1.3: commit `3d570e45` marks the four; after `main` was merged (#986 removed the 11 polls) the count is
+  0 and `TestNoOwnDeadlineInTests` passes with the entry removed. Details:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
+- [x] 1.4 The owner-child proof (`test_owner_child_test.go`) runs each mode through `prochost.Start` and
   `TestHelperProcess`, in `test_owner_integration_test.go`; the parent waits with `p.Wait(t.Context())`, requires exit
   1, then reads the helper's output through a new `(*prochost.Process).Output`, which after `Wait` returns the stdout
   and stderr files prochost already writes and any read error. `Output`'s doc comment names the failure and #967: a
@@ -86,7 +100,13 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   Why: `test_owner_child_test.go:63` bounds the child test process at 5 s with `exec.CommandContext`; a package
   timeout skips that kill, and the child, run without `-test.timeout`, outlives the parent. The child's own 5 s
   (`:104`) takes `t.Context()` (task 1.2).
-- [ ] 1.5 File and link a backlog issue without a closing keyword. It lists the 39 remaining `wireRequestTimeout`
+
+- Evidence for 1.4: commit `3d570e45`. Each mode passes; a mode no helper serves fails on `child exit = {Code:0 ...}`;
+  without the `t.FailNow`, `cleanup-error` fails the same way; a fixture blocked whatever its context left the parent
+  to panic at `test timed out after 30s`, and its PID, alive while the parent waited, was gone the second the parent
+  exited, its line reading `stdin reached end-of-file`. Details:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
+- [x] 1.5 File and link a backlog issue without a closing keyword. It lists the 39 remaining `wireRequestTimeout`
   uses in 14 files after this change and #986: `applied_sequence_integration_test.go:41`, `:193`;
   `authority_gate_integration_test.go:253`, `:299`, `:396`, `:444`, `:501`, `:551`;
   `batch_missing_integration_test.go:192`, `:245`; `commit_ambiguity_integration_test.go:109`, `:226`, `:364`
@@ -101,9 +121,16 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   5*time.Second)` (`registered_type_gate_integration_test.go:88`, `resident_stamp_integration_test.go:73`) and
   `graph.NewExactEntityReader(nc, 5*time.Second)` (`resident_stamp_integration_test.go:67`). Lines are recounted after
   merging `main`. Check: the issue's URL.
-- [ ] 1.6 After #986 merges, `main` is merged into this branch, `ownDeadlineRecord["processor/graph-ingest"]` is
+
+- Evidence for 1.5: <https://github.com/C360Studio/semengine/issues/998>, in `backlog`, lines recounted after merging
+  `main`. Details: <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
+- [x] 1.6 After #986 merges, `main` is merged into this branch, `ownDeadlineRecord["processor/graph-ingest"]` is
   removed, and every count is checked again. Check: `TestNoOwnDeadlineInTests` and `task verify` on a clean tree.
-  Hold: #986 merges first
+
+- Evidence for 1.6: `main` `c1951a90` merged at `62226530`; the record line read 133 (the polls gone) and the 133
+  sites matched the approved list; at `3d570e45` the entry is removed, `TestNoOwnDeadlineInTests` passes and `task
+  verify` on a clean tree: `verify: ok`. Details:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
 
 ## 2. Review and archive
 

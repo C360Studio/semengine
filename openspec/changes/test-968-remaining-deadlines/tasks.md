@@ -9,22 +9,26 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 
 ## 1. The change
 
-- [ ] 1.1 These 31 take `t.Context()` directly (`b.Context()` in the benchmark):
+- [ ] 1.1 These 28 take the test or benchmark context directly (`b.Context()` in the benchmark):
   `graph/embedding/vector_cache_integration_test.go:67`, `:187`, `worker_integration_test.go:132`;
   `internal/cache/benchmark_test.go:186`; `internal/harness/natsfixture/fixture_integration_test.go:55`, `:608`,
   `shared_integration_test.go:397`, `stop_integration_test.go:47`; `internal/harness/prochost/prochost_test.go:130`,
   `:173`, `:187`, `:233`, `:273`, `:299`, `:361`, `:454`, `:523`, `:529`, `:608`; `metric/lifecycle_test.go:104`;
   `pkg/buffer/buffer_test.go:645`; `pkg/graphview/integration_test.go:167`, `:314`;
   `processor/graph-index/lifecycle_integration_test.go:348`; `processor/rule/config_manager_integration_test.go:65`;
-  `storage/objectstore/component_integration_test.go:107`, `:208`, `:244`, `:288`, `stop_join_integration_test.go:127`,
-  `write_integration_test.go:153`. Bounded cleanup on `context.Background()` stays separate.
+  `storage/objectstore/component_integration_test.go:208`, `:244`, `:288`. The three deferred objectstore `Stop`s,
+  `component_integration_test.go:107`, `write_integration_test.go:153` and `stop_join_integration_test.go:127`
+  (the defer at `:125-132`), keep their 30 s timeout and cancel, with only the parent changed to
+  `context.Background()`: they are teardown, `t.Context()` is cancelled only after defers return, and the Start
+  context is no parent (`write_integration_test.go:297-303` cancels it).
   Why: each awaits memory, a file, a child's exit, `NextMsgWithContext` (no deadline needed, nats.go v1.56.0
   `context.go:109-175`), a container removal with no JetStream call (`Shared.Stop`, `shared.go:185-191`), an explicit
   `Fixture.Stop`, whose only JetStream reads run under the evidence budget (`stop.go:43-52`, `evidence.go:84-88`), or a
   `Stop` that drains and joins under ctx (`natsclient/client.go:976-999`, `storage/objectstore/component.go:513-540`,
   `processor/graph-index/component.go:305-332`, `internal/dispatch/keyed_pool.go:290-316`).
 - [ ] 1.2 These 14 take an hour: `internal/harness/natsfixture/fixture_integration_test.go:334`, `:537`,
-  `mapped_port_integration_test.go:39` (`Restart`, `restart.go:33-35`; the last keeps its `ctx` parent), `:428`,
+  `mapped_port_integration_test.go:39` (`Restart`, `restart.go:33-35`; the last keeps its `ctx` parent),
+  `fixture_integration_test.go:428`,
   `shared_integration_test.go:336`, `:368` (`FlushWithContext`, `context.go:184-186`);
   `internal/smoke/smoke_integration_test.go:1146`, `:1164`, `:1224`, `:1311`, `:1355`,
   `warm_restart_integration_test.go:182` (`Start`, whose `AccountInfo` has JetStream's 5 s fallback, `deps.go:62-65`;
@@ -58,7 +62,8 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   none, fails the parent).
 - [ ] 1.6 Every entry for the 25 packages leaves `ownDeadlineRecord`; after each of #987, #989 and #991 merges,
   `main` is merged and `TestNoOwnDeadlineInTests` rerun. List each retained site and its reason on the PR, using the
-  task inventory (1.4). Check: `task verify` passes; the PR comment's URL.
+  task inventory (1.4), and the three bounded objectstore cleanups of 1.1 with their reason. Check: `task verify`
+  passes; the PR comment's URL.
 - [ ] 1.7 A follow-up issue in `backlog` lists the duration-argument bounds in these packages (decision
   "duration-argument bounds"). Check: the issue's URL.
 

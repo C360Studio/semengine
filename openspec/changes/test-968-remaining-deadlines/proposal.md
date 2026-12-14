@@ -7,15 +7,15 @@ code changes. Closes #968.
 
 ## Why
 
-On `main` at `ebdb7c54` the own-deadline check counts 79 context deadlines (68 `WithTimeout`, 11 `WithDeadline`) in
-the 25 packages #965, #966 and #967 do not cover; no poll is left after #986. A test budget on work that must finish
-trips on a loaded machine first (`docs/testing.md`, "Concurrency and cleanup"). Each site was read; tasks 1.1-1.6 list
-them by outcome:
+On `main` at `ebdb7c54` the own-deadline check counts 79 context deadlines in the 25 packages #965, #966 and #967 do
+not cover. A test budget on work that must finish trips on a loaded machine first (`docs/testing.md`, "Concurrency
+and cleanup"). Each site was read; tasks 1.1-1.6 list them by outcome:
 
-- 31 waits take `t.Context()`: no shorter fallback is reachable (probe polls of memory or files, prochost `Wait`,
-  graphview `WaitCaughtUp`, `Shared.Stop`, `Fixture.Stop`, whose evidence read has its own 30 s budget
-  (`evidence.go:84-88`), `NextMsgWithContext`, which needs no deadline at nats.go v1.56.0 `context.go:109-175`, and
-  `Stop`s that drain and join under ctx, `natsclient/client.go:976-999`). Bounded cleanup stays separate.
+- 28 waits take the test or benchmark context directly: no shorter fallback is reachable (polls of memory or files,
+  prochost `Wait`, `Fixture.Stop`, whose evidence read has its own 30 s budget, `NextMsgWithContext`, which needs no
+  deadline at nats.go v1.56.0 `context.go:109-175`, and `Stop`s that drain and join under ctx).
+- 3 deferred objectstore `Stop`s are teardown: they keep their 30 s timeout and cancel, with the parent changed to
+  `context.Background()`, the guide's cleanup form; `t.Context()` is cancelled only after defers return.
 - 14 take an hour, `context.WithTimeout(<parent>, time.Hour)`: natsfixture `Start` (`AccountInfo`, 5 s JetStream
   fallback), `Restart`/`RestartAfter` (the caller must bound ctx, `restart.go:33-35`), `FlushWithContext` (refuses a
   context with no deadline, `context.go:184-186`), graph-ingest `Start`. Six already pass an hour through

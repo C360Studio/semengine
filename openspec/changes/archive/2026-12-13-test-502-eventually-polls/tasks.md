@@ -4,10 +4,12 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
   First judged No by codex (gpt-6.3-astra, high) at `sha256:86861de91e73`
   (<https://github.com/C360Studio/semengine/pull/986#issuecomment-7683533961>): a fifth real-clock caller of the
   consumer test's `eventually` helper was missed.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:1344abf39a0d`:
+  <https://github.com/C360Studio/semengine/pull/986#issuecomment-7683612940>
 
 ## 1. The fix
 
@@ -49,6 +51,8 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-502-eventually-polls` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `f8cf082c` by codex (gpt-6.3-astra, high): <https://github.com/C360Studio/semengine/pull/986#issuecomment-7688448638>.
+  Its one non-blocking NIT (a stale sentence in `tryReadEnvelope`'s doc comment) is filed as #992.
+- [x] 2.2 Archive: `openspec archive test-502-eventually-polls` in one documents-only commit. Check:
   `task spec:check`.

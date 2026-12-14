@@ -38,7 +38,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   `health_integration_test.go:201`, `lifecycle_integration_test.go:142`, `:202`, `:262`, `:556`, `:587`,
   `stop_join_integration_test.go:54` (a `Stop`, under `t.Context()`); `lifecycle_owner_test.go:258`, `:303`,
   `stop_join_integration_test.go:96` (a `Stop`, under the test's hour context);
-  `query_prefix_integration_test.go:125` (`t.Context()`: a mock bucket, an in-process handler); the helpers
+  `query_prefix_integration_test.go:125` (`t.Context()`: a mock bucket and a real NATS request, `:125-157`); the helpers
   `health_integration_test.go:26` (`awaitHealthAfterTick`), `lifecycle_integration_test.go:492` (`awaitStatus`, and
   `statusBound` goes), `lifecycle_owner_test.go:86` (`awaitReleaseBegun`), `memory_restart_health_integration_test.go:42`
   (`awaitStreamVisible`), `pause_integration_test.go:52` (`awaitEntered`, its bound parameter removed),
@@ -57,15 +57,31 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   `component_integration_test.go:115`, `lifecycle_integration_test.go:177`, `:576`, `stop_join_integration_test.go:82`.
   Check: `TestNoOwnDeadlineInTests` passes with `ownDeadlineRecord["processor/graph-ingest"]` at 11.
 - [ ] 1.4 The owner-child proof (`test_owner_child_test.go`) runs each mode through `prochost.Start` and
-  `TestHelperProcess`, in `test_owner_integration_test.go`; the parent waits with `p.Wait(t.Context())` and reads the
-  helper's output through a new `(*prochost.Process).Output`, which returns the stdout and stderr of a helper that has
-  exited.
+  `TestHelperProcess`, in `test_owner_integration_test.go`; the parent waits with `p.Wait(t.Context())`, requires exit
+  1, then reads the helper's output through a new `(*prochost.Process).Output`, which after `Wait` returns the stdout
+  and stderr files prochost already writes and any read error. `Output`'s doc comment names the failure and #967: a
+  stuck child can survive the parent's timeout, and the supervised child's exit 1 cannot tell the intended failure
+  from an unrelated one without the captured output. A fixture that returns having failed is ended with `t.FailNow`.
   `graphIngestOwnerChildRequest`, its test, `TestGraphIngestOwnerChildFixture` and the 5 s `exec.CommandContext` go.
-  Check: unmutated, each mode passes; with a mode no helper serves, the parent fails on the exit code; under an
-  overlay whose fixture blocks without reading its context, the parent hangs until `go test -timeout` and the helper's
-  PID, recorded on entry, exits after the parent is gone. `prochost`'s tests cover `Output` before and after exit.
-- [ ] 1.5 A follow-up issue in `backlog` lists the duration-argument bounds left in place: the 44 uses of
-  `wireRequestTimeout` in 16 files. Linked from this PR without a closing keyword. Check: the issue URL.
+  Check: unmutated, each mode passes; a fixture that returns having failed exits 1; with a mode no helper serves, the
+  parent fails on the exit code; under an overlay whose fixture blocks without reading its context, the parent hangs
+  until `go test -timeout` and the helper's PID, recorded on entry, exits after the parent is gone. `prochost`'s
+  tests cover `Output` after exit and its read error.
+- [ ] 1.5 File and link a backlog issue without a closing keyword. It lists the 39 remaining `wireRequestTimeout`
+  uses in 14 files after this change and #986: `applied_sequence_integration_test.go:41`, `:193`;
+  `authority_gate_integration_test.go:253`, `:299`, `:396`, `:444`, `:501`, `:551`;
+  `batch_missing_integration_test.go:192`, `:245`; `commit_ambiguity_integration_test.go:109`, `:226`, `:364`
+  (projection `Timeout` fields); `component_integration_test.go:175`; `damaged_detail_integration_test.go:34`, `:46`;
+  `dataflow_integration_test.go:77`, `:96`, `:104`; `failed_start_callbacks_integration_test.go:178`, `:197`;
+  `guard_generation_integration_test.go:142`; `query_integration_test.go:102`; `query_prefix_integration_test.go:59`,
+  `:114`, `:157`, `:185`, `:238`, `:265`, `:308`; `query_verbs_integration_test.go:258`;
+  `query_wire_contract_integration_test.go:64`, `:100`, `:118`, `:140`, `:161`;
+  `structural_gate_wire_integration_test.go:50`, `:69`, `:111`. It lists the other broker request bounds under their
+  own names or values: `coherenceRequestTimeout` (`cache_coherence_integration_test.go:29`, `:66`, `:78`),
+  `nc.Request(..., 10*time.Second)` (`query_verbs_integration_test.go:118`), `graphmutation.NewClient(nc,
+  5*time.Second)` (`registered_type_gate_integration_test.go:88`, `resident_stamp_integration_test.go:73`) and
+  `graph.NewExactEntityReader(nc, 5*time.Second)` (`resident_stamp_integration_test.go:67`). Lines are recounted after
+  merging `main`. Check: the issue's URL.
 - [ ] 1.6 After #986 merges, `main` is merged into this branch, `ownDeadlineRecord["processor/graph-ingest"]` is
   removed, and every count is checked again. Check: `TestNoOwnDeadlineInTests` and `task verify` on a clean tree.
   Hold: #986 merges first

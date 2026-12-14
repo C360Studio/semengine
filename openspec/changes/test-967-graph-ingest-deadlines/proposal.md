@@ -43,23 +43,26 @@ line and merges `main` after #986 to resolve adjacent lines (`readiness_integrat
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **Limits applied whatever the context stay.** Recommended: the client's 5 s `Connect` default, each KV operation's
-  and CAS loop's own 5 s (`natsclient/kv.go:40`, `:69-81`, reached by every entity read and write here), the
-  subscribe round trip's 5 s (`natsclient/client.go:1147`), `kvwatch.DrainBudget`, and the test owner's 5 s terminal
-  `Stop`, a bounded cleanup context on `context.WithoutCancel` (`graphIngestTestOwner.stop`). An hour suppresses only
-  the raw JetStream fallback. Other option: an hour on each.
+- **Limits applied whatever the context stay.** Recommended: `Connect` defaults to 5 s; the graph-ingest fixture sets
+  15 s through `WithTimeout` (`fixture_integration_test.go:39-55`, `natsclient/options.go:86-91`). Both stay, with the
+  subscribe round trip (`natsclient/client.go:1147`), the KV operation and CAS limits (`natsclient/kv.go:40`,
+  `:69-81`), `kvwatch.DrainBudget`, and the test owner's fresh 5 s terminal `Stop` (`graphIngestTestOwner.stop`), which
+  checks for a finite `Stop` context and keeps `Start` live through teardown. An hour prevents only the raw
+  JetStream fallback. Other option: an hour on each.
 - **The owner-child proof runs as a `prochost` helper.** Recommended: `TestHelperProcess`
   (`settlement_integration_test.go:79`) gains one helper per mode; the proof and its fixture move to the
   integration-tagged `test_owner_integration_test.go`, since `TestHelperProcess` is integration-only; the argument
-  check and its test go, since prochost's marker selects the helper. The proof reads the failed child's test output,
-  so prochost gains `(*Process).Output`, the stdout and stderr of a helper that has exited. A fixture that returns
-  having failed is ended with `t.FailNow`, so the test framework reports it before `Helper`'s exit 0 could; one that
-  passes still exits 0. Each mode still requires exit 1, its witnesses, no panic and no race. Other option: the
-  helper writes its witness lines to a file named in the environment, and the proof drops the test-failure messages
-  it checks today.
-- **Duration-argument bounds are out of scope.** Recommended: `wireRequestTimeout`, the 10 s each request to the
-  component takes as an argument (44 uses in 16 files), is a request timeout, not a context deadline; a follow-up
-  issue in `backlog` lists them. Other option: take them here.
+  check and its test go, since prochost's marker selects the helper. The proof must see the child's failure text,
+  witnesses, and any next phase, panic or race, so prochost gains `(*Process).Output`: after `Wait`, it reads the
+  stdout and stderr files prochost already writes and returns any read error; the proof checks exit 1 first. A
+  fixture that returns having failed is ended with `t.FailNow`, so the test framework reports it before `Helper`'s
+  exit 0 could; one that passes still exits 0. Other option: the helper writes its witness lines to a file named in
+  the environment, and the proof drops the test-failure messages it checks today.
+- **Duration-argument bounds are out of scope.** Recommended: a follow-up issue in `backlog` lists the broker request
+  bounds passed as arguments: the 39 uses of `wireRequestTimeout` in 14 files left after this change and #986
+  (including the three projection `Timeout` fields), `coherenceRequestTimeout` (three requests), a literal 10 s
+  `Request`, and the 5 s given to `graphmutation.NewClient` (twice) and `graph.NewExactEntityReader`. Other option:
+  take them here.
 
 ## Impact
 

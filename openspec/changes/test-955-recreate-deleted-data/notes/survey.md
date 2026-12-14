@@ -10,10 +10,10 @@ stream it lists before each test, so a test's own delete of a name an earlier te
 reset's.
 
 The reset cannot clean up after a test's own delete. It purges only the streams `StreamNames` lists
-(`internal/harness/natsfixture/shared.go:117-151`), and a deleted stream is not listed even when its files stay. The
-probe for #948 recorded zero streams and zero bytes after an obstructed delete and still recovered the old data. So the
-deleted data reaches whichever stream of that name is created next, later in the same test or in a later test of the
-package.
+(`internal/harness/natsfixture/shared.go:117-151` at `9525bf3d`), and a deleted stream is not listed even when its files
+stay. The probe for #948 recorded zero streams and zero bytes after an obstructed delete and still recovered the old
+data. So the deleted data reaches whichever stream of that name is created next, later in the same test or in a later
+test of the package.
 
 Reuse counts over the package server's whole life, a repeated run of the same test (`go test -count`) included. A site
 is exposed when the name holds data at the delete and another test, or this one, can open the name again, unless the

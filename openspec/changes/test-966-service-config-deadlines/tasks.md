@@ -8,7 +8,6 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   Judged by codex (gpt-6.3-astra, high) at `sha256:3b75b82fb774`:
   <https://github.com/C360Studio/semengine/pull/989#issuecomment-7687372284>; the proposal was revised after
   review round 1 (<https://github.com/C360Studio/semengine/pull/989#issuecomment-7692794753>).
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

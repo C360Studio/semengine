@@ -8,7 +8,6 @@ One PR. Gates per code task: `task verify` on a clean tree.
   First judged No by codex (gpt-6.3-astra, high) at `sha256:86861de91e73`
   (<https://github.com/C360Studio/semengine/pull/986#issuecomment-7683533961>): a fifth real-clock caller of the
   consumer test's `eventually` helper was missed.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The fix
 

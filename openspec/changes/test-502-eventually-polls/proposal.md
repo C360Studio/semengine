@@ -1,6 +1,7 @@
 # Proposal: test-502-eventually-polls
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:1344abf39a0d
 
 Track: `quick`: test files and the own-deadline record only; no Requirement added or changed. Closes #502.
 Milestone `test-discipline`.

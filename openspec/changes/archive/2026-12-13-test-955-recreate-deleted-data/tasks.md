@@ -37,6 +37,7 @@ purge against a planted leftover directory, in the same test or in a later one.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-955-recreate-deleted-data` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `18ecd89a` by codex (gpt-6.3-astra, high): <https://github.com/C360Studio/semengine/pull/984#issuecomment-7685678012>
+- [x] 2.2 Archive: `openspec archive test-955-recreate-deleted-data` in one documents-only commit. Check:
   `task spec:check`.

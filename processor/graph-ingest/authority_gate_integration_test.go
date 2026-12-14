@@ -31,6 +31,7 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
@@ -198,12 +199,11 @@ func (h *authorityGateHarness) absent(t *testing.T, entityID string) {
 
 func (h *authorityGateHarness) awaitEntity(t *testing.T, entityID string) *graph.EntityState {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		_, _, err := h.component.readEntity(h.ctx, entityID)
-		return err == nil
-	}, 10*time.Second, 20*time.Millisecond, "entity %q never landed in ENTITY_STATES", entityID)
-	stored, _, err := h.component.readEntity(h.ctx, entityID)
-	require.NoError(t, err)
+	stored, err := probe.Await(t.Context(), func(ctx context.Context) (graph.EntityState, error) {
+		stored, _, err := h.component.readEntity(ctx, entityID)
+		return stored, err
+	}, func(graph.EntityState) bool { return true })
+	require.NoError(t, err, "entity %q never landed in ENTITY_STATES", entityID)
 	return &stored
 }
 
@@ -221,10 +221,10 @@ func TestAuthorityGateRejectsForeignOnFactLane(t *testing.T) {
 
 	h.publishFact(t, "entity.", authorityForeignID)
 
-	require.Eventually(t, func() bool {
-		return testutil.ToFloat64(counter) == before+1
-	}, 10*time.Second, 20*time.Millisecond,
-		"mutation_rejections{reason=%q} must increment exactly once", authorityMetricReasonForeign)
+	_, err := probe.Await(t.Context(), func(context.Context) (float64, error) {
+		return testutil.ToFloat64(counter), nil
+	}, func(v float64) bool { return v >= before+1 })
+	require.NoError(t, err, "mutation_rejections{reason=%q} must increment", authorityMetricReasonForeign)
 
 	h.absent(t, authorityForeignID)
 	assert.InDelta(t, before+1, testutil.ToFloat64(counter), 0.0001,
@@ -336,10 +336,11 @@ func TestImportLaneAcceptsForeignRejectsLocalClaim(t *testing.T) {
 
 	h.publishFact(t, authorityImportSubject, authorityLocalClaimID)
 
-	require.Eventually(t, func() bool {
-		return testutil.ToFloat64(counter) == before+1
-	}, 10*time.Second, 20*time.Millisecond,
-		"a peer claiming the local authority must be refused with %q", authorityMetricReasonClaimed)
+	_, err := probe.Await(t.Context(), func(context.Context) (float64, error) {
+		return testutil.ToFloat64(counter), nil
+	}, func(v float64) bool { return v >= before+1 })
+	require.NoError(t, err, "a peer claiming the local authority must be refused with %q", authorityMetricReasonClaimed)
+	assert.InDelta(t, before+1, testutil.ToFloat64(counter), 0.0001, "the refusal is metered once")
 	h.absent(t, authorityLocalClaimID)
 }
 

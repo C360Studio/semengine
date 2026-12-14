@@ -15,6 +15,7 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/nats-io/nats.go/jetstream"
@@ -25,15 +26,20 @@ import (
 // entityStatesConsumerCount reads the current consumer count on the
 // KV_ENTITY_STATES backing stream via the JetStream API — authoritative
 // server-side state, not component bookkeeping.
-func entityStatesConsumerCount(t *testing.T, ctx context.Context, natsClient *natsclient.Client) int {
-	t.Helper()
+func entityStatesConsumerCount(ctx context.Context, natsClient *natsclient.Client) (int, error) {
 	js, err := natsClient.JetStream()
-	require.NoError(t, err)
+	if err != nil {
+		return 0, err
+	}
 	stream, err := js.Stream(ctx, "KV_ENTITY_STATES")
-	require.NoError(t, err)
+	if err != nil {
+		return 0, err
+	}
 	info, err := stream.Info(ctx)
-	require.NoError(t, err)
-	return info.State.Consumers
+	if err != nil {
+		return 0, err
+	}
+	return info.State.Consumers, nil
 }
 
 func TestIntegration_NoGuardConsumerOnEntityStatesAfterStart(t *testing.T) {
@@ -60,10 +66,10 @@ func TestIntegration_NoGuardConsumerOnEntityStatesAfterStart(t *testing.T) {
 	// The sweep watcher is stopped inside Start (snapshot-then-stop). Its
 	// ephemeral ordered consumer is deleted asynchronously by the server;
 	// poll the authoritative stream info until it settles at zero.
-	require.Eventually(t, func() bool {
-		return entityStatesConsumerCount(t, ctx, natsClient) == 0
-	}, 10*time.Second, 100*time.Millisecond,
-		"ENTITY_STATES must carry no graph-ingest guard consumer at steady state")
+	_, err = probe.Await(t.Context(), func(ctx context.Context) (int, error) {
+		return entityStatesConsumerCount(ctx, natsClient)
+	}, func(n int) bool { return n == 0 })
+	require.NoError(t, err, "ENTITY_STATES must carry no graph-ingest guard consumer at steady state")
 
 	// A post-Start write commits and is delivered to NO graph-ingest watcher: the
 	// consumer count on the backing stream stays zero across the write.
@@ -75,8 +81,9 @@ func TestIntegration_NoGuardConsumerOnEntityStatesAfterStart(t *testing.T) {
 			Timestamp: time.Now(), Confidence: 1.0,
 		}),
 	}, false))
-	assert.Equal(t, 0, entityStatesConsumerCount(t, ctx, natsClient),
-		"a steady-state entity write must not be re-delivered to its writer")
+	consumers, err := entityStatesConsumerCount(ctx, natsClient)
+	require.NoError(t, err)
+	assert.Equal(t, 0, consumers, "a steady-state entity write must not be re-delivered to its writer")
 
 	// The write is still fully readable through the query lane (enforcement
 	// rides the per-read decode, not a watcher).

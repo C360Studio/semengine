@@ -182,8 +182,11 @@ func runConsumer(t *testing.T, store *fakeWatchStore, observer Observer) *Consum
 	return consumer
 }
 
+// eventually polls a condition that only the bubble's clock can make true, such as a retry after the
+// consumer's backoff. Every caller runs inside synctest.Test, where host load cannot move the clock.
 func eventually(t *testing.T, condition func() bool, msg string) {
 	t.Helper()
+	// Own deadline: bubble clock, the bound expires only when the condition never holds
 	require.Eventually(t, condition, 10*time.Second, time.Millisecond, msg)
 }
 
@@ -287,35 +290,44 @@ func TestReportConsumer_DeleteForgetsTheRowWithItsIdentity(t *testing.T) {
 // TestReportConsumer_DeleteOfAnUnknownKeyIsNotFannedOut keeps a tombstone for a
 // row this process never saw from inventing a removal event.
 func TestReportConsumer_DeleteOfAnUnknownKeyIsNotFannedOut(t *testing.T) {
-	store := &fakeWatchStore{}
-	observer := &recordingObserver{}
-	consumer := runConsumer(t, store, observer)
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeWatchStore{}
+		observer := &recordingObserver{}
+		consumer := runConsumer(t, store, observer)
+		synctest.Wait()
+		require.Equal(t, 1, store.watchCount(), "the watch is established")
 
-	eventually(t, func() bool { return store.watchCount() == 1 }, "the watch is established")
-	store.watchers[0].del("NEVER_SEEN")
-	store.watchers[0].synced()
+		store.watchers[0].del("NEVER_SEEN")
+		store.watchers[0].synced()
+		synctest.Wait()
 
-	eventually(t, func() bool { return consumer.Snapshot().Synced }, "the sync completes")
-	_, forgot, _ := observer.snapshot()
-	assert.Empty(t, forgot)
+		require.True(t, consumer.Snapshot().Synced, "the sync completes")
+		_, forgot, _ := observer.snapshot()
+		assert.Empty(t, forgot)
+	})
 }
 
 // TestReportConsumer_UndecodableRowIsSkippedNotFatal keeps one bad value from
 // blanking a whole account's view.
 func TestReportConsumer_UndecodableRowIsSkippedNotFatal(t *testing.T) {
-	store := &fakeWatchStore{}
-	observer := &recordingObserver{}
-	consumer := runConsumer(t, store, observer)
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeWatchStore{}
+		observer := &recordingObserver{}
+		consumer := runConsumer(t, store, observer)
+		synctest.Wait()
+		require.Equal(t, 1, store.watchCount(), "the watch is established")
+		watcher := store.watchers[0]
 
-	eventually(t, func() bool { return store.watchCount() == 1 }, "the watch is established")
-	watcher := store.watchers[0]
+		watcher.raw("CORRUPT", []byte("{not json"))
+		watcher.put("GOOD", reportRow("GOOD", TierFile, PressureNormal))
+		watcher.synced()
+		synctest.Wait()
 
-	watcher.raw("CORRUPT", []byte("{not json"))
-	watcher.put("GOOD", reportRow("GOOD", TierFile, PressureNormal))
-	watcher.synced()
-
-	eventually(t, func() bool { return len(consumer.Snapshot().Resources) == 1 }, "the good row survives")
-	assert.Equal(t, "GOOD", consumer.Snapshot().Resources[0].Resource.Name)
+		snapshot := consumer.Snapshot()
+		require.True(t, snapshot.Synced, "the sync completes past the undecodable row")
+		require.Len(t, snapshot.Resources, 1, "the good row survives")
+		assert.Equal(t, "GOOD", snapshot.Resources[0].Resource.Name)
+	})
 }
 
 // TestReportConsumer_ReestablishesADroppedWatch is why the consumer owns a loop
@@ -400,82 +412,92 @@ func TestReportConsumer_RunWarnsWhenTheWatchCannotBeStopped(t *testing.T) {
 // TestReportConsumer_SnapshotIsACopy stops a caller ranging the snapshot from
 // mutating the consumer's state under the watch goroutine.
 func TestReportConsumer_SnapshotIsACopy(t *testing.T) {
-	store := &fakeWatchStore{}
-	consumer := runConsumer(t, store, nil)
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeWatchStore{}
+		consumer := runConsumer(t, store, nil)
+		synctest.Wait()
+		require.Equal(t, 1, store.watchCount(), "the watch is established")
 
-	eventually(t, func() bool { return store.watchCount() == 1 }, "the watch is established")
-	store.watchers[0].put("LOGS", reportRow("LOGS", TierFile, PressureNormal))
-	store.watchers[0].synced()
-	eventually(t, func() bool { return len(consumer.Snapshot().Resources) == 1 }, "the row arrives")
+		store.watchers[0].put("LOGS", reportRow("LOGS", TierFile, PressureNormal))
+		store.watchers[0].synced()
+		synctest.Wait()
 
-	snapshot := consumer.Snapshot()
-	snapshot.Resources[0].Resource.Name = "TAMPERED"
+		snapshot := consumer.Snapshot()
+		require.Len(t, snapshot.Resources, 1, "the row arrives")
+		snapshot.Resources[0].Resource.Name = "TAMPERED"
 
-	assert.Equal(t, "LOGS", consumer.Snapshot().Resources[0].Resource.Name)
+		assert.Equal(t, "LOGS", consumer.Snapshot().Resources[0].Resource.Name)
+	})
 }
 
 // TestReportConsumer_PressureCountsComeFromThePublishedRows gives the health
 // surface its summary without a second derivation: the counts are a tally of
 // what the bucket says, never a re-evaluation of pressure.
 func TestReportConsumer_PressureCountsComeFromThePublishedRows(t *testing.T) {
-	store := &fakeWatchStore{}
-	consumer := runConsumer(t, store, nil)
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeWatchStore{}
+		consumer := runConsumer(t, store, nil)
+		synctest.Wait()
+		require.Equal(t, 1, store.watchCount(), "the watch is established")
+		watcher := store.watchers[0]
 
-	eventually(t, func() bool { return store.watchCount() == 1 }, "the watch is established")
-	watcher := store.watchers[0]
+		watcher.put("A", reportRow("A", TierFile, PressureCritical))
+		watcher.put("B", reportRow("B", TierFile, PressureWarning))
+		watcher.put("C", reportRow("C", TierFile, PressureNormal))
 
-	watcher.put("A", reportRow("A", TierFile, PressureCritical))
-	watcher.put("B", reportRow("B", TierFile, PressureWarning))
-	watcher.put("C", reportRow("C", TierFile, PressureNormal))
+		unbounded := reportRow("D", TierFile, "")
+		unbounded.Resource.Bytes = NewCapacity(0, 1<<20, true)
+		unbounded.Pressure = Pressure{Unavailable: PressureUnavailableUnbounded}
+		watcher.put("D", unbounded)
+		watcher.synced()
+		synctest.Wait()
 
-	unbounded := reportRow("D", TierFile, "")
-	unbounded.Resource.Bytes = NewCapacity(0, 1<<20, true)
-	unbounded.Pressure = Pressure{Unavailable: PressureUnavailableUnbounded}
-	watcher.put("D", unbounded)
-	watcher.synced()
+		snapshot := consumer.Snapshot()
+		require.Len(t, snapshot.Resources, 4, "all rows arrive")
+		assert.Equal(t, 1, snapshot.PressureCounts[PressureCritical])
+		assert.Equal(t, 1, snapshot.PressureCounts[PressureWarning])
+		assert.Equal(t, 1, snapshot.PressureCounts[PressureNormal])
+		assert.Equal(t, 0, snapshot.PressureCounts[PressureHigh])
+		assert.Equal(t, 1, snapshot.NotEvaluated,
+			"an unbounded resource carries no pressure state and must stay countable")
+		assert.Equal(t, PressureCritical, snapshot.WorstPressure)
 
-	eventually(t, func() bool { return len(consumer.Snapshot().Resources) == 4 }, "all rows arrive")
-
-	snapshot := consumer.Snapshot()
-	assert.Equal(t, 1, snapshot.PressureCounts[PressureCritical])
-	assert.Equal(t, 1, snapshot.PressureCounts[PressureWarning])
-	assert.Equal(t, 1, snapshot.PressureCounts[PressureNormal])
-	assert.Equal(t, 0, snapshot.PressureCounts[PressureHigh])
-	assert.Equal(t, 1, snapshot.NotEvaluated,
-		"an unbounded resource carries no pressure state and must stay countable")
-	assert.Equal(t, PressureCritical, snapshot.WorstPressure)
-
-	// Every row lands in EXACTLY ONE bucket, and the state tally contains only
-	// real states. Checking the named states alone would miss an unevaluated row
-	// being tallied under the empty state as well as counted as unevaluated —
-	// a phantom bucket that double-counts a resource and quietly gives the
-	// no-state rows a state after all.
-	tallied := 0
-	for state, count := range snapshot.PressureCounts {
-		assert.NotEqual(t, PressureState(""), state,
-			"a row with no pressure state must not produce a count under an empty state")
-		tallied += count
-	}
-	assert.Equal(t, len(snapshot.Resources), tallied+snapshot.NotEvaluated,
-		"each row is counted once: as a state, or as not-evaluated, never both")
+		// Every row lands in EXACTLY ONE bucket, and the state tally contains only
+		// real states. Checking the named states alone would miss an unevaluated row
+		// being tallied under the empty state as well as counted as unevaluated —
+		// a phantom bucket that double-counts a resource and quietly gives the
+		// no-state rows a state after all.
+		tallied := 0
+		for state, count := range snapshot.PressureCounts {
+			assert.NotEqual(t, PressureState(""), state,
+				"a row with no pressure state must not produce a count under an empty state")
+			tallied += count
+		}
+		assert.Equal(t, len(snapshot.Resources), tallied+snapshot.NotEvaluated,
+			"each row is counted once: as a state, or as not-evaluated, never both")
+	})
 }
 
 // TestReportConsumer_WorstPressureIsEmptyWhenNothingIsEvaluated keeps the
 // summary from asserting `normal` over an account whose rows all declined to
 // evaluate — the exact phantom this capability exists to remove.
 func TestReportConsumer_WorstPressureIsEmptyWhenNothingIsEvaluated(t *testing.T) {
-	store := &fakeWatchStore{}
-	consumer := runConsumer(t, store, nil)
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeWatchStore{}
+		consumer := runConsumer(t, store, nil)
+		synctest.Wait()
+		require.Equal(t, 1, store.watchCount(), "the watch is established")
 
-	eventually(t, func() bool { return store.watchCount() == 1 }, "the watch is established")
+		unbounded := reportRow("D", TierFile, "")
+		unbounded.Resource.Bytes = NewCapacity(0, 1<<20, true)
+		unbounded.Pressure = Pressure{Unavailable: PressureUnavailableUnbounded}
+		store.watchers[0].put("D", unbounded)
+		store.watchers[0].synced()
+		synctest.Wait()
 
-	unbounded := reportRow("D", TierFile, "")
-	unbounded.Resource.Bytes = NewCapacity(0, 1<<20, true)
-	unbounded.Pressure = Pressure{Unavailable: PressureUnavailableUnbounded}
-	store.watchers[0].put("D", unbounded)
-	store.watchers[0].synced()
-
-	eventually(t, func() bool { return len(consumer.Snapshot().Resources) == 1 }, "the row arrives")
-	assert.Equal(t, PressureState(""), consumer.Snapshot().WorstPressure)
-	assert.Equal(t, 1, consumer.Snapshot().NotEvaluated)
+		snapshot := consumer.Snapshot()
+		require.Len(t, snapshot.Resources, 1, "the row arrives")
+		assert.Equal(t, PressureState(""), snapshot.WorstPressure)
+		assert.Equal(t, 1, snapshot.NotEvaluated)
+	})
 }

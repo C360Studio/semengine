@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -81,17 +83,17 @@ func assertPoisonTerminated(
 
 	_, err = natsClient.PublishToStreamWithAck(ctx, "entity.fence.next", fenceWireJSON(t, fenceModeConforming))
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		_, _, readErr := c.readEntity(ctx, fenceEntityID)
-		return readErr == nil
-	}, wireRequestTimeout, 20*time.Millisecond, "the next message on the stream is applied")
+	_, err = probe.Await(t.Context(), func(ctx context.Context) (graph.EntityState, error) {
+		stored, _, readErr := c.readEntity(ctx, fenceEntityID)
+		return stored, readErr
+	}, func(graph.EntityState) bool { return true })
+	require.NoError(t, err, "the next message on the stream is applied")
 
-	require.Eventually(t, func() bool {
-		pending, ackPending, _ := entityStreamConsumerState(ctx, t, natsClient)
-		return pending == 0 && ackPending == 0
-	}, wireRequestTimeout, 20*time.Millisecond, "both messages are settled")
-	_, _, redelivered := entityStreamConsumerState(ctx, t, natsClient)
-	assert.Zero(t, redelivered, "the poison message is not redelivered")
+	settled, err := probe.Await(t.Context(), func(ctx context.Context) (consumerState, error) {
+		return entityStreamConsumerState(ctx, natsClient)
+	}, func(s consumerState) bool { return s.pending == 0 && s.ackPending == 0 })
+	require.NoError(t, err, "both messages are settled")
+	assert.Zero(t, settled.redelivered, "the poison message is not redelivered")
 	assert.Equal(t, before+1, c.Health().ErrorCount, "the poison message is counted once")
 }
 
@@ -116,22 +118,31 @@ func startFenceWireComponent(ctx context.Context, t *testing.T) (*Component, *na
 	return c, natsClient, owner
 }
 
-// entityStreamConsumerState sums the ENTITY stream consumers' pending,
-// ack-pending and redelivered counts, read from the server.
-func entityStreamConsumerState(
-	ctx context.Context, t *testing.T, natsClient *natsclient.Client,
-) (pending uint64, ackPending int, redelivered int) {
-	t.Helper()
+// consumerState is the ENTITY stream consumers' summed pending, ack-pending and
+// redelivered counts.
+type consumerState struct {
+	pending     uint64
+	ackPending  int
+	redelivered int
+}
+
+// entityStreamConsumerState reads consumerState from the server. A failed read is
+// returned, so a poller can retry it.
+func entityStreamConsumerState(ctx context.Context, natsClient *natsclient.Client) (consumerState, error) {
+	var state consumerState
 	js, err := natsClient.JetStream()
-	require.NoError(t, err)
+	if err != nil {
+		return state, err
+	}
 	stream, err := js.Stream(ctx, entityStream.name)
-	require.NoError(t, err)
+	if err != nil {
+		return state, err
+	}
 	consumers := stream.ListConsumers(ctx)
 	for info := range consumers.Info() {
-		pending += info.NumPending
-		ackPending += info.NumAckPending
-		redelivered += info.NumRedelivered
+		state.pending += info.NumPending
+		state.ackPending += info.NumAckPending
+		state.redelivered += info.NumRedelivered
 	}
-	require.NoError(t, consumers.Err())
-	return pending, ackPending, redelivered
+	return state, consumers.Err()
 }

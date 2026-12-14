@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 )
 
@@ -51,19 +52,22 @@ func TestIntegration_DataFlowCountsInputMessages(t *testing.T) {
 	// One stream message whose birth creates its containers.
 	now := time.Now()
 	publish(now)
-	require.Eventually(t, func() bool {
-		_, _, err := comp.readEntity(ctx, entityID)
-		return err == nil
-	}, 10*time.Second, 20*time.Millisecond, "the entity never landed")
-	_, _, err := comp.readEntity(ctx, containerID)
+	_, err := probe.Await(t.Context(), func(ctx context.Context) (graph.EntityState, error) {
+		stored, _, err := comp.readEntity(ctx, entityID)
+		return stored, err
+	}, func(graph.EntityState) bool { return true })
+	require.NoError(t, err, "the entity never landed")
+	_, _, err = comp.readEntity(ctx, containerID)
 	require.NoError(t, err, "the birth created its type container")
 
 	// One stream message whose only set is older than the stored one: its merge writes nothing.
 	staleBefore := testutil.ToFloat64(comp.staleSets)
 	publish(now.Add(-time.Hour))
-	require.Eventually(t, func() bool {
-		return testutil.ToFloat64(comp.staleSets) == staleBefore+1
-	}, 10*time.Second, 20*time.Millisecond, "the older set was never declared")
+	_, err = probe.Await(t.Context(), func(context.Context) (float64, error) {
+		return testutil.ToFloat64(comp.staleSets), nil
+	}, func(v float64) bool { return v >= staleBefore+1 })
+	require.NoError(t, err, "the older set was never declared")
+	assert.InDelta(t, staleBefore+1, testutil.ToFloat64(comp.staleSets), 0.0001, "the older set is declared once")
 
 	// One append to three subjects: two applied, one absent.
 	updatedBefore := testutil.ToFloat64(comp.entitiesUpdated)

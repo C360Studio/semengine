@@ -7,7 +7,7 @@ package contract
 // the same change, and a package at zero has no entry. A package not listed may add no such call.
 var ownDeadlineRecord = map[string]int{
 	"component":                    1,
-	"config":                       25,
+	"config":                       24,
 	"graph/embedding":              3,
 	"graph/follower":               3,
 	"graph/query":                  1,
@@ -22,7 +22,7 @@ var ownDeadlineRecord = map[string]int{
 	"message":                      1,
 	"metric":                       1,
 	"natsclient":                   67,
-	"natsclient/storagereport":     6,
+	"natsclient/storagereport":     1,
 	"output/websocket":             4,
 	"pkg/buffer":                   4,
 	"pkg/graphview":                2,
@@ -31,7 +31,7 @@ var ownDeadlineRecord = map[string]int{
 	"processor/graph-clustering":   2,
 	"processor/graph-embedding":    1,
 	"processor/graph-index":        6,
-	"processor/graph-ingest":       150,
+	"processor/graph-ingest":       139,
 	"processor/graph-query":        3,
 	"processor/rule":               1,
 	"service":                      39,

@@ -1,6 +1,7 @@
 # Proposal: test-983-grouped-timer-arm
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:bf24127fecc5
 
 Track: `quick`: one check in `internal/harness/contract` and its sensitivity cases; no spec Requirement, capability,
 production code or record change. Closes #983.

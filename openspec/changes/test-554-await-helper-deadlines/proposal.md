@@ -1,7 +1,7 @@
 # Proposal: test-554-await-helper-deadlines
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:b0192457fcd4
+Judged-by: codex (gpt-6.3-astra, high) sha256:5840a0fbc3e2
 
 Track: `quick`: test files and the own-deadline record only; no spec Requirement or capability changes. Closes #554.
 

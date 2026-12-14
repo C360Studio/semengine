@@ -140,7 +140,7 @@ const cyclesRefused = 42
 
 // TestHelperProcess runs a helper in a child the test started with prochost.Start; in a normal run
 // the Helper call returns at once.
-func TestHelperProcess(t *testing.T) {
+func TestHelperProcess(_ *testing.T) {
 	prochost.Helper(cycleHelper, refuseCycles)
 }
 

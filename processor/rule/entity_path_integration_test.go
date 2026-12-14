@@ -792,6 +792,17 @@ func TestEntityFailuresCounted(t *testing.T) {
 	t.Run("a deleted entity's records cannot be deleted", func(t *testing.T) {
 		rig := newEntityRig(t)
 		rig.script.on("drop", func(ctx context.Context) error {
+			// Purged first: the deleted bucket holds the entry's record, and on the shared server a
+			// delete can leave the bucket's files in place while the server is still removing an
+			// earlier deletion of the same name, so a later test's bucket of that name would read it
+			// back (docs/test-infrastructure.md).
+			stream, err := rig.js.Stream(ctx, "KV_"+graph.BucketRuleState)
+			if err != nil {
+				return err
+			}
+			if err := stream.Purge(ctx); err != nil {
+				return err
+			}
 			return rig.js.DeleteKeyValue(ctx, graph.BucketRuleState)
 		})
 		rig.start(t, entityLevelRule("acted", testEntityPattern, map[string]string{"on_enter": "enter", "on_exit": "drop"}))

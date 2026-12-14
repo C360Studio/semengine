@@ -117,9 +117,7 @@ func TestWorkerRunReportsLostWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := js.DeleteKeyValue(t.Context(), cacheBucket); err != nil {
-		t.Fatalf("delete %s: %v", cacheBucket, err)
-	}
+	deleteBucket(t, js, cacheBucket)
 	// Run returns on its own, its context still live, once the update channel closes.
 	err = <-done
 	if err == nil || errors.Is(err, context.Canceled) || !errors.Is(err, errWatchLost) {

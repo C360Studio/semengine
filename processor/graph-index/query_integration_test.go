@@ -248,15 +248,9 @@ func TestMinRevisionBoundary(t *testing.T) {
 	t.Run("refusal-before-reads", func(t *testing.T) {
 		h := startIndex(t, fixtureClient(t), `{}`)
 		rev := put(t, h)
-		js, err := h.client.JetStream()
-		if err != nil {
-			t.Fatal(err)
-		}
 		for _, bucket := range []string{graph.BucketOutgoingIndex, graph.BucketIncomingIndex, graph.BucketAliasIndex,
 			graph.BucketPredicateIndex, graph.BucketNameIndex} {
-			if err := js.DeleteKeyValue(t.Context(), bucket); err != nil {
-				t.Fatalf("delete %s: %v", bucket, err)
-			}
+			deleteBucket(t, h.client, bucket)
 		}
 		for verb, body := range requests {
 			_, err := query(t, h.client, verb, withMinRevision(t, body, rev+1))
@@ -820,13 +814,7 @@ func TestQueriesAreRefusedWhileTheFeedIsLost(t *testing.T) {
 		answer[json.RawMessage](t, h.client, verb, body, rev)
 	}
 
-	js, err := h.client.JetStream()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := js.DeleteKeyValue(t.Context(), graph.BucketEntityStates); err != nil {
-		t.Fatalf("delete %s: %v", graph.BucketEntityStates, err)
-	}
+	deleteBucket(t, h.client, graph.BucketEntityStates)
 	// A deleted bucket closes the watch within two of nats.go's activity checks (measured 18 s at
 	// nats.go v1.54.0). This wait sees the close again at the go.mod version, with no deadline of
 	// its own.

@@ -82,6 +82,15 @@ byte, so nothing a previous test wrote is left. The purge matters: the server re
 background, and while an earlier deletion of the same name is still being removed it can leave the messages where the
 next stream of that name finds them, which the account's byte count does not show.
 
+A test's own delete of a stream, bucket or object store meets the same hazard, and the reset cannot clean up after
+it: the server leaves the deleted stream's files in place, the reset lists no stream of that name to purge, and the
+next stream of that name, created later in the same test or in a later test, serves the deleted data. Count reuse over
+the shared server's whole life, a repeated run of the same test (`go test -count`) included: before deleting a name
+that holds data and that another test, or this one, can open again, purge it first, as the reset does, unless the old
+data cannot change any result. Keep generated names unique for the server's life, numbered by a package-level counter
+rather than one local to the test. A purge keeps the sequence numbers, so a test that needs the new stream's sequences
+or the new bucket's revisions to start again at 1 gets its own server instead.
+
 ## When a test gets its own server
 
 Use `natsfixture.New(t)` instead of the reset only when the test:
@@ -89,7 +98,8 @@ Use `natsfixture.New(t)` instead of the reset only when the test:
 - restarts or stops the server (`Restart`, `Stop`), or holds it down until the code under test notices (`RestartAfter`,
   which runs a function of yours between the stop and the start);
 - needs a server setting the shared one does not have, such as `natsfixture.WithMaxPayload`;
-- reads a running total the reset cannot clear, such as the account's count of API calls since the server started.
+- reads a running total the reset cannot clear, such as the account's count of API calls since the server started;
+- deletes a stream or bucket and needs the one created again under that name to start its sequences at 1.
 
 Write the reason on the line above the call: `// Own server: restarts the server mid-test.` A check fails without it.
 

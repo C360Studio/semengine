@@ -886,9 +886,7 @@ func TestLocalSearchAfterWatchLoss(t *testing.T) {
 	const request = `{"entity_id":"` + drone1 + `","query":"drone"}`
 
 	for round, members := range [][]string{{drone1, drone2}, {drone1, drone2, drone3}} {
-		if err := js.DeleteKeyValue(t.Context(), graph.BucketCommunityIndex); err != nil {
-			t.Fatalf("round %d: delete: %v", round, err)
-		}
+		deleteBucket(t, js, graph.BucketCommunityIndex)
 		// Each answer with the old record is the old view, until its loss is seen.
 		awaitAnswer(t, client, request, func(d graph.LocalSearchData) bool { return d.RecordState == graph.RecordNotReady })
 		raw, err := search(t, client, request)
@@ -1085,11 +1083,27 @@ func TestCommunityViewLogsEachNewFailureOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := js.DeleteKeyValue(t.Context(), graph.BucketCommunityIndex); err != nil {
-		t.Fatal(err)
-	}
+	deleteBucket(t, js, graph.BucketCommunityIndex)
 	records = logs.await(t, opened+1)
 	if lost := records[opened]; lost.level != slog.LevelWarn || !strings.Contains(lost.err, "watcher lost") {
 		t.Errorf("record after the view opened = %+v, want a Warn that its watch was lost", lost)
+	}
+}
+
+// deleteBucket deletes a KV bucket, purging its stream first. On the shared server a delete can
+// leave the bucket's files in place while the server is still removing an earlier deletion of the
+// same name, and the next bucket of that name, in this test or a later one, reads them back; the
+// reset purges only the streams that still exist (docs/test-infrastructure.md).
+func deleteBucket(t *testing.T, js jetstream.JetStream, bucket string) {
+	t.Helper()
+	stream, err := js.Stream(t.Context(), "KV_"+bucket)
+	if err != nil {
+		t.Fatalf("look up %s: %v", bucket, err)
+	}
+	if err := stream.Purge(t.Context()); err != nil {
+		t.Fatalf("purge %s: %v", bucket, err)
+	}
+	if err := js.DeleteKeyValue(t.Context(), bucket); err != nil {
+		t.Fatalf("delete %s: %v", bucket, err)
 	}
 }

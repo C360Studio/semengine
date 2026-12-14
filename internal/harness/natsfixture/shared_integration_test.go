@@ -378,8 +378,14 @@ func TestSharedServerAndReset(t *testing.T) {
 		if len(rec.fatals) != 1 || !strings.Contains(rec.fatals[0], "a connection from an earlier test is still open") || !strings.Contains(rec.fatals[0], "1 other client connection") {
 			t.Fatalf("Reset fatals = %q, want one saying a connection from an earlier test is still open (1 other client connection)", rec.fatals)
 		}
-		if len(rec.cleanups) != 0 {
-			t.Fatalf("%d cleanup(s) registered after a failed Reset, want none", len(rec.cleanups))
+		// A failed Reset registers only its failure-evidence cleanup, never the connection check:
+		// run with the connection still open, a connection check would report it.
+		if len(rec.cleanups) != 1 {
+			t.Fatalf("%d cleanup(s) registered after a failed Reset, want only the evidence cleanup", len(rec.cleanups))
+		}
+		rec.runCleanups()
+		if len(rec.errors) != 0 {
+			t.Fatalf("cleanups of a failed Reset reported %q, want nothing", rec.errors)
 		}
 		leaked.Close()
 	})

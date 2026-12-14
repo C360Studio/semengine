@@ -207,6 +207,31 @@ connections.
    containers to another test process's sweep. To see leftovers now:
    `docker ps -a --filter label=org.c360studio.semengine.test`.
 
+## When an integration test fails in CI
+
+A failed `Integration` job keeps what each failing package's NATS server held, as the run artifact `nats-evidence`
+(the run's summary page, under Artifacts; kept 14 days). A passing job uploads nothing. The artifact holds one folder
+per server:
+
+- `server.log`: the container's log, up to 256 KiB.
+- `jetstream.json`: every stream and every consumer as the server reported them: configuration, message
+  counts and sequences, each consumer's delivered and acknowledged position and pending counts. Message bodies and
+  key-value values are not copied. A read that failed is listed under `errors` beside what was read.
+
+The folders come from two places:
+
+- `<package>/<test>/` and `<package>/<test>-own-<container id>/`: a test that failed wrote them itself, at its end,
+  before the next reset emptied the shared server or its cleanup removed its own server. A test failed by the
+  shared server's end-of-test connection check, or by its reset, writes them too. When a test stops its own server
+  itself, `Stop` writes the folder just before removing the server, so it is there even if the package later times
+  out; the test's cleanup deletes it if the test passed. The fixture writes them whenever
+  `SEMENGINE_NATS_EVIDENCE_DIR` names a folder; set it to keep them from a local run too.
+- `leftover/<package> pid <n>-<container id>/` (spelled with `_` for spaces and slashes): a package that reached its
+  `go test -timeout` panicked without running any cleanup, so its servers were still running when the job's next step,
+  `go run ./internal/harness/natsfixture/natsevidence <folder>`, read every labelled container. That is the server's
+  state when the step read it, seconds after the panic, not a copy taken at the panic. The program removes nothing;
+  locally, the sweep does.
+
 ## Known problem: Docker Desktop on macOS loses a host port
 
 When Docker picks the host port and a Mac program already listens on it, Docker Desktop reports the container's port

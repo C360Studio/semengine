@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	neturl "net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -90,10 +91,12 @@ type Fixture struct {
 	url           string
 	nc            *nats.Conn
 	js            jetstream.JetStream
-	maxPayload    int64 // broker max_payload in bytes, from WithMaxPayload
-	maxPayloadSet bool  // unset leaves the broker default
-	maxPending    int64 // broker max_pending in bytes, from WithMaxPending
-	maxPendingSet bool  // unset leaves the broker default
+	maxPayload    int64  // broker max_payload in bytes, from WithMaxPayload
+	maxPayloadSet bool   // unset leaves the broker default
+	maxPending    int64  // broker max_pending in bytes, from WithMaxPending
+	maxPendingSet bool   // unset leaves the broker default
+	testName      string // the test New was given; empty on a shared server
+	provisional   string // evidence folder an explicit Stop wrote, removed if the test passes
 }
 
 // Option configures a fixture's broker; New applies it before any Docker call.
@@ -126,26 +129,45 @@ func (f *Fixture) brokerConfigFile() string {
 }
 
 // TB is what New uses of its caller: a test passes its *testing.T, and a program run by Task
-// passes its own, which runs the cleanups when it exits and treats an Errorf as a failure.
+// passes its own, which runs the cleanups when it exits and treats an Errorf as a failure. Failed
+// and Name tell the cleanup whether, and under what name, to keep the server's evidence.
 type TB interface {
 	Helper()
 	Errorf(format string, args ...any)
 	Logf(format string, args ...any)
 	Cleanup(func())
+	Failed() bool
+	Name() string
 }
 
 // New binds a fixture to its caller and registers a Stop, under fresh bounded authority, as the
 // caller's cleanup. It makes no Docker call.
 func New(t TB, opts ...Option) *Fixture {
 	t.Helper()
-	f := &Fixture{errorf: t.Errorf, logf: t.Logf, readPort: readMappedPort}
+	f := &Fixture{errorf: t.Errorf, logf: t.Logf, readPort: readMappedPort, testName: t.Name()}
 	for _, opt := range opts {
 		opt(f)
 	}
 	t.Cleanup(func() {
+		f.mu.Lock()
+		id, provisional := f.containerID, f.provisional
+		f.mu.Unlock()
+		switch {
+		case t.Failed() && provisional != "":
+			// Written before Stop tried to remove the server; a failed Stop may have stopped it
+			// since, so a fresh read could only replace this with a connection error.
+			t.Logf("natsfixture: server evidence kept in %s", provisional)
+		case t.Failed() && id != "":
+			f.keepEvidence(t.Name()+"-own-"+shortID(id), t.Logf)
+		case provisional != "":
+			// The test passed: what its explicit Stop wrote is not evidence of anything.
+			if err := os.RemoveAll(provisional); err != nil {
+				t.Logf("natsfixture: remove unneeded server evidence %s: %v", provisional, err)
+			}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), cleanupBudget)
 		defer cancel()
-		if err := f.Stop(ctx); err != nil {
+		if err := f.stop(ctx, false); err != nil {
 			t.Errorf("natsfixture: cleanup Stop: %v; still held: %v", err, f.remaining())
 		}
 	})

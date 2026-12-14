@@ -91,6 +91,14 @@ func (s *Shared) Reset(t testing.TB) string {
 	}
 	url := s.f.URL()
 	s.mu.Unlock()
+	// Registered before every reset assertion, so it runs after the test's own cleanups and the
+	// connection check below: a test failed by any of them, or by a reset assertion, keeps the
+	// server's evidence before the next reset empties it or Stop removes it.
+	t.Cleanup(func() {
+		if t.Failed() {
+			s.f.keepEvidence(t.Name(), t.Logf)
+		}
+	})
 
 	ctx, cancel := context.WithTimeout(t.Context(), resetBudget)
 	defer cancel()
@@ -180,7 +188,7 @@ func (s *Shared) Stop(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := s.f.Stop(ctx)
+	err := s.f.stop(ctx, false) // each test's reset cleanup already kept a failed test's evidence
 	if err == nil && s.started && s.startErr == nil {
 		s.stopped = true
 	}

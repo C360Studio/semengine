@@ -58,6 +58,8 @@ One PR. Gates per code task: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-554-await-helper-deadlines` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `ac940243` by codex (gpt-6.3-astra, high), after REQUEST CHANGES at `c166b33e` and APPROVE at `f460e9f3`:
+  <https://github.com/C360Studio/semengine/pull/985#issuecomment-7687073002>
+- [x] 2.2 Archive: `openspec archive test-554-await-helper-deadlines` in one documents-only commit. Check:
   `task spec:check`.

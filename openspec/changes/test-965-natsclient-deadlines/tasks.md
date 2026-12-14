@@ -50,9 +50,12 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 - Evidence for 1.5: commit `48569b3f`. With each attempt's context made with `context.WithoutCancel`, the
   `RequestWithHeaders` subtest hung at its receive of the call's result until `panic: test timed out after 45s`.
   `TestIntegration_Request_DefaultTimeout` asserts `nats.ErrNoResponders` and passes. Details: <https://github.com/C360Studio/semengine/pull/987#issuecomment-7687088933>
-- [ ] 1.6 `storage_inventory_integration_test.go:237` takes `t.Context()`; after merging `main`,
+- [x] 1.6 `storage_inventory_integration_test.go:237` takes `t.Context()`; after merging `main`,
   `ownDeadlineRecord["natsclient/storagereport"]` is removed and every count rechecked.
-  Hold: #986 merges (it lowers that record line to 1)
+
+- Evidence for 1.6: #986 merged as `ebdb7c54`; merge commit `4d14146e` resolves the record conflict by removing both
+  the `natsclient` and `natsclient/storagereport` entries. `TestNoOwnDeadlineInTests` passes, so every other record
+  line matches the merged tree; `task verify` on a clean tree at `4d14146e`: `verify: ok`.
 - [x] 1.7 A follow-up issue in `backlog` lists the `FlushTimeout` and `ReadyForConnections` bounds in these tests.
   Check: the issue's URL.
 

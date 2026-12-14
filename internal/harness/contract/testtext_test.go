@@ -155,6 +155,10 @@ func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
 		{"bare fail", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Fail()\n\t}\n", "x/x_test.go:5"},
 		{"brace in a string before the failing call", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Logf(\"want }\")\n\t\tt.Fatal(\"slow\")\n\t}\n", "x/x_test.go:5"},
 		{"selector timer channel", "\tselect {\n\t" + "case <-s.timer." + "C:\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		// gofmt keeps grouping parentheses, so each grouped spelling must be refused like its plain form.
+		{"grouped callee", "\tselect {\n\t" + "case <-(time." + "After)(d):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped call", "\tselect {\n\t" + "case <-(time." + "After(d)):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped timer channel", "\tselect {\n\t" + "case <-(timer." + "C):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
 		{"assert call", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tassert.True(t, false)\n\t}\n", "x/x_test.go:5"},
 		{"suite fail", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\ts.Fail(\"slow\")\n\t}\n", "x/x_test.go:5"},
 		{"helper fatalf", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\ttb.Fatalf(\"slow\")\n\t}\n", "x/x_test.go:5"},
@@ -432,7 +436,8 @@ func isIdent(e ast.Expr, name string) bool {
 }
 
 // isTimerReceive reports whether a select arm receives from time.After(...) or from a dotted name
-// ending in .C, as a statement or on the right of an assignment.
+// ending in .C, as a statement or on the right of an assignment. Grouping parentheses around the received
+// expression or the time.After callee do not hide the timer.
 func isTimerReceive(comm ast.Stmt) bool {
 	var recv ast.Expr
 	switch s := comm.(type) {
@@ -447,9 +452,9 @@ func isTimerReceive(comm ast.Stmt) bool {
 	if !ok || u.Op != token.ARROW {
 		return false
 	}
-	switch x := u.X.(type) {
+	switch x := ast.Unparen(u.X).(type) {
 	case *ast.CallExpr:
-		sel, ok := x.Fun.(*ast.SelectorExpr)
+		sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "After" {
 			return false
 		}

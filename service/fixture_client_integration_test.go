@@ -18,14 +18,8 @@ import (
 // the tests.
 var shared natsfixture.Shared
 
-// TestMain runs the tests, or, in a child process TestIntegration_ConfigBootActivationRequiresProcessRestart
-// starts with its role variable set, that role alone; the child starts no shared server.
-func TestMain(m *testing.M) {
-	if role := os.Getenv(configBootProcessRoleEnv); role != "" {
-		os.Exit(configBootProcessChild(role))
-	}
-	os.Exit(run(m))
-}
+// TestMain runs the tests, then removes the shared server.
+func TestMain(m *testing.M) { os.Exit(run(m)) }
 
 func run(m *testing.M) int {
 	code := m.Run()

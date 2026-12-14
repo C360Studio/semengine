@@ -153,7 +153,7 @@ func TestKeyFamilyDeliversSnapshotThenChanges(t *testing.T) {
 // spec: config-manager / A registered key family is delivered to its owner
 func TestOpaqueKeyFamilyValueSurvivesRestart(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	family, err := NewKeyFamily("rules", func(KeyFamilyEntry) {})

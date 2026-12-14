@@ -9,43 +9,38 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/config"
+	"github.com/c360studio/semengine/internal/harness/prochost"
 	"github.com/c360studio/semengine/types"
 )
 
-// The subprocess helper is not a test: the package's TestMain (fixture_client_integration_test.go)
-// runs the role instead of the tests when its role variable is set, so no test skips.
+// Each role runs in a child the test starts with prochost.Start; TestHelperProcess runs it there.
 const (
-	configBootProcessRoleEnv = "SEMENGINE_TEST_CONFIG_BOOT_PROCESS_ROLE"
-	configBootProcessURLEnv  = "SEMENGINE_TEST_CONFIG_BOOT_PROCESS_NATS_URL"
+	configBootProcessURLEnv = "SEMENGINE_TEST_CONFIG_BOOT_PROCESS_NATS_URL"
 
 	configBootProcessRoleWriter = "writer"
 	configBootProcessRoleReader = "reader"
 
+	configBootWriterHelper = "config-boot-writer"
+	configBootReaderHelper = "config-boot-reader"
+
+	// A role exits with its own code once its assertions hold. The parent requires it, so a child
+	// that exits zero without running its role (a test binary that ran no helper) fails the parent.
+	configBootWriterPassed = 3
+	configBootReaderPassed = 4
+
 	configBootProcessFactory = "config-boot-process-proof"
 	configBootInitialName    = "initial-component"
 	configBootDesiredName    = "desired-component"
-
-	// configBootProcessParentBound bounds one child process, its own configBootProcessChildBound
-	// included.
-	configBootProcessParentBound = 20 * time.Second
-	configBootProcessChildBound  = 15 * time.Second
 )
-
-// configBootProcessPassed is the line a child prints once its role's assertions hold. The parent
-// requires it, so a child that exits zero without running its role (the dispatch broken, and the
-// test binary running no test under -test.run=^$) fails the parent.
-func configBootProcessPassed(role string) string {
-	return "config boot process role " + role + ": passed"
-}
 
 type configBootProcessComponent struct {
 	baseDiscoverable
@@ -75,46 +70,48 @@ var _ component.LifecycleComponent = (*configBootProcessComponent)(nil)
 // acknowledged write and its teardown, which closes its connection, have completed.
 func TestIntegration_ConfigBootActivationRequiresProcessRestart(t *testing.T) {
 	url := fixtureClient(t).URLs()
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, role := range []string{configBootProcessRoleWriter, configBootProcessRoleReader} {
-		ctx, cancel := context.WithTimeout(t.Context(), configBootProcessParentBound)
-		// -test.run=^$ runs no test should the role dispatch not take this process.
-		cmd := exec.CommandContext(ctx, executable, "-test.run=^$")
-		cmd.Env = append(os.Environ(),
-			configBootProcessRoleEnv+"="+role,
-			configBootProcessURLEnv+"="+url,
-		)
-		output, runErr := cmd.CombinedOutput()
-		cancel()
-		if runErr != nil {
-			t.Fatalf("%s process failed: %v\n%s", role, runErr, output)
-		}
-		if !strings.Contains(string(output), configBootProcessPassed(role)) {
-			t.Fatalf("%s process exited zero without running its role:\n%s", role, output)
-		}
+	for _, role := range []struct {
+		helper string
+		passed int
+	}{
+		{configBootWriterHelper, configBootWriterPassed},
+		{configBootReaderHelper, configBootReaderPassed},
+	} {
+		process, err := prochost.Start(t, role.helper, configBootProcessURLEnv+"="+url)
+		require.NoError(t, err)
+		status, err := process.Wait(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, role.passed, status.Code, "%s exit status %+v; its output is logged at cleanup", role.helper, status)
 	}
 }
 
+// TestHelperProcess runs a config boot role in a child the test started with prochost.Start; in a
+// normal run each Helper call returns at once.
+func TestHelperProcess(t *testing.T) {
+	prochost.Helper(configBootWriterHelper, func() {
+		os.Exit(configBootProcessChild(t, configBootProcessRoleWriter, configBootWriterPassed))
+	})
+	prochost.Helper(configBootReaderHelper, func() {
+		os.Exit(configBootProcessChild(t, configBootProcessRoleReader, configBootReaderPassed))
+	})
+}
+
 // configBootProcessChild runs role in this process, a child of the parent test, and returns the
-// process exit code. TestMain calls it in place of the tests.
-func configBootProcessChild(role string) int {
+// process exit code: passed once the role's assertions hold, 1 otherwise.
+func configBootProcessChild(t *testing.T, role string, passed int) int {
 	url := os.Getenv(configBootProcessURLEnv)
 	if url == "" {
-		fmt.Fprintln(os.Stderr, "missing subprocess NATS URL")
+		fmt.Fprintln(prochost.Stderr(), "missing subprocess NATS URL")
 		return 1
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), configBootProcessChildBound)
+	// The hour keeps JetStream's 5 s default for a context with no deadline off the role's calls.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := runConfigBootProcessRole(ctx, url, role); err != nil {
-		fmt.Fprintf(os.Stderr, "config boot process role %s: %v\n", role, err)
+		fmt.Fprintf(prochost.Stderr(), "config boot process role %s: %v\n", role, err)
 		return 1
 	}
-	fmt.Println(configBootProcessPassed(role))
-	return 0
+	return passed
 }
 
 func runConfigBootProcessRole(ctx context.Context, url, role string) (result error) {

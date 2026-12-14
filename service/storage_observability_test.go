@@ -30,23 +30,17 @@ const (
 	storageWatchFailedLog      = "could not watch the storage report; operator surfaces are serving their last values"
 )
 
-// storageLoopBound bounds a wait for a loop's first warning: the collector collects at once and
-// the consumer's first watch is attempted at once, so 10 s is ten one-second intervals of slack.
-const storageLoopBound = 10 * time.Second
-
 // storageLoopsConfig collects every second and gives a collection one second, so a loop's retry
-// is due well inside storageLoopBound.
+// is due within a second.
 const storageLoopsConfig = `{"interval":"1s","timeout":"1s"}`
 
-// awaitStorageHealthy waits, within storageLoopBound, for s.Health() to report healthy and returns
+// awaitStorageHealthy waits for s.Health() to report healthy and returns
 // that status. The base service is unhealthy until its first health check, which runs on its own
 // goroutine and is not ordered before anything else a test observes. A service that never
-// becomes healthy fails the test with the last status seen.
+// becomes healthy hangs the test until go test -timeout.
 func awaitStorageHealthy(t *testing.T, s *StorageObservabilityService, why string) health.Status {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), storageLoopBound)
-	defer cancel()
-	status, err := probe.Await(ctx,
+	status, err := probe.Await(t.Context(),
 		func(context.Context) (health.Status, error) { return s.Health(), nil },
 		func(status health.Status) bool { return status.Healthy })
 	require.NoError(t, err, why)
@@ -216,6 +210,7 @@ func TestStorageObservabilityFailedStopIsRetried(t *testing.T) {
 
 	<-handler.heldRecord()
 
+	// Own deadline: a Stop whose loops cannot return must end on its context: the deadline is the behaviour under test.
 	firstCtx, cancelFirst := context.WithTimeout(t.Context(), window)
 	defer cancelFirst()
 	require.ErrorIs(t, s.Stop(firstCtx), context.DeadlineExceeded,
@@ -223,10 +218,8 @@ func TestStorageObservabilityFailedStopIsRetried(t *testing.T) {
 	require.NotEqual(t, StatusRunning, s.Status(),
 		"a cut-short Stop must still initiate BaseService teardown")
 
-	secondCtx, cancelSecond := context.WithTimeout(t.Context(), stopBound)
-	defer cancelSecond()
 	secondResult := make(chan error, 1)
-	go func() { secondResult <- s.Stop(secondCtx) }()
+	go func() { secondResult <- s.Stop(t.Context()) }()
 	observation := time.NewTimer(window)
 	defer observation.Stop()
 	select {

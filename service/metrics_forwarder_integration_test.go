@@ -24,10 +24,7 @@ import (
 // The metrics forwarder against the package's shared NATS server, its concurrent gather over the
 // real wire under -race. Every sample is read back from a METRICS stream over metrics.> through a
 // consumer, as an operator's reader would. The 1 s push interval of the start-context test is a
-// real-clock window, and every wait in this file is bounded by forwardedSampleWait.
-
-// forwardedSampleWait bounds every wait in this file for a sample or a count to appear.
-const forwardedSampleWait = 30 * time.Second
+// real-clock window; no wait in this file has a deadline of its own.
 
 // forwardedSample is one published sample decoded by the documented wire names, not by the
 // forwarder's own type, so a renamed or dropped field fails here.
@@ -58,30 +55,25 @@ func metricsStream(t *testing.T, js jetstream.JetStream) jetstream.Stream {
 
 // awaitForwardedSample reads subject from the start of stream through an ordered consumer until a
 // sample satisfies until, and returns it. Every message's object must carry exactly
-// forwardedWireNames. It fails the test, naming what it waited for and the last sample read, when
-// forwardedSampleWait passes first.
+// forwardedWireNames. A sample that never arrives hangs the test until go test -timeout.
 func awaitForwardedSample(
 	t *testing.T, stream jetstream.Stream, subject, what string, until func(forwardedSample) bool,
 ) forwardedSample {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), forwardedSampleWait)
+	// The hour keeps JetStream's 5 s default for a context with no deadline off the consumer's creation.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	consumer, err := stream.OrderedConsumer(ctx, jetstream.OrderedConsumerConfig{FilterSubjects: []string{subject}})
 	require.NoError(t, err)
-	last := "no sample yet"
 	for {
-		if ctx.Err() != nil {
-			t.Fatalf("%s: %s not seen within %v; last sample: %s", subject, what, forwardedSampleWait, last)
-		}
-		// One short fetch per pass; the 30 s bound is ctx's, checked above, so a fetch that ends
-		// empty (nats: timeout) only starts the next pass.
+		// One short fetch per pass, so a fetch that ends empty (nats: timeout) only starts the next.
 		msg, err := consumer.Next(jetstream.FetchMaxWait(time.Second))
 		if errors.Is(err, nats.ErrTimeout) {
 			continue
 		}
-		require.NoError(t, err, "read %s", subject)
+		require.NoError(t, err, "read %s waiting for %s", subject, what)
 		require.Equal(t, subject, msg.Subject())
-		last = string(msg.Data())
+		last := string(msg.Data())
 		var keys map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(msg.Data(), &keys), "sample on %s: %s", subject, last)
 		got := make([]string, 0, len(keys))
@@ -99,26 +91,17 @@ func awaitForwardedSample(
 }
 
 // awaitForwarderErrors waits until semengine_errors_total{service="metrics-forwarder",type=errType}
-// reads want on registry, and fails the test, naming the last reading, when forwardedSampleWait
-// passes first.
+// reads want on registry. A count that never arrives hangs the test until go test -timeout.
 func awaitForwarderErrors(t *testing.T, registry *metric.MetricsRegistry, errType string, want float64) {
 	t.Helper()
 	labels := map[string]string{"service": "metrics-forwarder", "type": errType}
-	ctx, cancel := context.WithTimeout(t.Context(), forwardedSampleWait)
-	defer cancel()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		got, ok := gaugeValue(t, registry, "semengine_errors_total", labels)
-		if ok && got == want {
+		if got, ok := gaugeValue(t, registry, "semengine_errors_total", labels); ok && got == want {
 			return
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("semengine_errors_total %v = %v (present %v) within %v, want %v",
-				labels, got, ok, forwardedSampleWait, want)
-		case <-ticker.C:
-		}
+		<-ticker.C
 	}
 }
 

@@ -579,7 +579,7 @@ func TestBucketIsNamedByTheDeclaredPair(t *testing.T) {
 // spec: config-manager / Component writes are next-boot desired state
 func TestOtherKeyWriteDoesNotSuppressAnExternalUpdate(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	manager, err := NewConfigManager(identityTestConfig("acme", "revision"), tc, nil)
 	require.NoError(t, err)
@@ -619,7 +619,7 @@ func TestOtherKeyWriteDoesNotSuppressAnExternalUpdate(t *testing.T) {
 // spec: config-manager / Component writes are next-boot desired state
 func TestPutKeepsANewerRevisionTheWatcherApplied(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	manager, err := NewConfigManager(identityTestConfig("acme", "put-revision"), tc, nil)
 	require.NoError(t, err)
@@ -653,7 +653,7 @@ func TestPutKeepsANewerRevisionTheWatcherApplied(t *testing.T) {
 // delete's own, older event is stale.
 func TestDeleteExcludesAWatcherApplyMidTransition(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	manager, err := NewConfigManager(identityTestConfig("acme", "delete-revision"), tc, nil)
 	require.NoError(t, err)

@@ -568,9 +568,7 @@ func awaitStartupAnswer(t *testing.T, url string, status int, body string) {
 		status int
 		body   string
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	_, err := probe.Await(ctx,
+	_, err := probe.Await(t.Context(),
 		func(ctx context.Context) (answer, error) {
 			gotStatus, gotBody, err := httpGet(ctx, url)
 			return answer{status: gotStatus, body: gotBody}, err

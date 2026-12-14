@@ -75,9 +75,12 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   URL.
 
 - Evidence for 1.5: <https://github.com/C360Studio/semengine/issues/990>, in `backlog`.
-- [ ] 1.6 After #986 and #987 merge, `main` is merged, `ownDeadlineRecord["config"]` is removed and every count is
+- [x] 1.6 After #986 and #987 merge, `main` is merged, `ownDeadlineRecord["config"]` is removed and every count is
   rechecked with `TestNoOwnDeadlineInTests`.
-  Hold: #986 merges (it lowers the `config` record line to 24)
+
+- Evidence for 1.6: merge commit `61480278` brings in `main` at `360136cd` (#986 and #987 merged); the record keeps
+  `main`'s lines for every other package and drops `config` and `service`. `go test -count=1 -run TestNoOwnDeadline
+  ./internal/harness/contract/`: `ok`; `task verify` on a clean tree at `61480278`: `verify: ok`.
 
 ## 2. Review and archive
 

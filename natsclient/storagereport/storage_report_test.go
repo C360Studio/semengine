@@ -832,6 +832,7 @@ func TestStorageInventory_RunPublishesEveryCollection(t *testing.T) {
 
 		// 3s on the bubble's clock for two 20ms ticks: only a loop that never
 		// publishes reaches it.
+		// Own deadline: bubble clock, the bound expires only when the loop stops or never starts
 		require.Eventually(t, func() bool { return publisher.count() >= 2 }, 3*time.Second, 5*time.Millisecond,
 			"every collection must publish the report")
 
@@ -875,6 +876,7 @@ func TestStorageInventory_PublicationFailureDoesNotStopCollection(t *testing.T) 
 		stopped := make(chan struct{})
 		go func() { defer close(stopped); collector.Run(ctx) }()
 
+		// Own deadline: bubble clock, the bound expires only when the loop stops or never starts
 		require.Eventually(t, func() bool { return publisher.count() >= 2 }, 3*time.Second, 5*time.Millisecond,
 			"a failed publication must not stop the loop")
 		assert.NotEmpty(t, collector.Latest().Resources, "the in-process inventory stays readable")
@@ -933,6 +935,7 @@ func TestStorageInventory_FailedCollectionPublishesNothing(t *testing.T) {
 
 		// Wait for real collection ATTEMPTS, so "nothing published" cannot pass by
 		// the loop simply never having run.
+		// Own deadline: bubble clock, the bound expires only when the loop stops or never starts
 		require.Eventually(t, func() bool { return attempts.Load() >= 2 }, 3*time.Second, 5*time.Millisecond,
 			"the loop must keep attempting collections")
 		assert.Zero(t, publisher.count(), "a failed collection is not an observation")

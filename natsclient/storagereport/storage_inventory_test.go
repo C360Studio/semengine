@@ -1097,6 +1097,7 @@ func TestStorageInventory_RunCollectsOnItsInterval(t *testing.T) {
 
 		// 3s on the bubble's clock for at least two 20ms ticks: only a loop that
 		// never ticks reaches it.
+		// Own deadline: bubble clock, the bound expires only when the loop stops or never starts
 		require.Eventually(t, func() bool {
 			return c.Latest().Resources != nil && lister.calls.Load() >= 2
 		}, 3*time.Second, 5*time.Millisecond, "Run must collect on its interval")

@@ -42,11 +42,9 @@ func readEnvelope(ctx context.Context, t *testing.T, client *natsclient.Client) 
 // a read 0.56s later, then `nats: key not found` straight into require.NoError.
 //
 // Absent is not the same as negative — which is the distinction this very
-// capability exists to enforce, so the test helper had better honour it too. Every
-// OTHER bucket or decode error still fails hard: a missing key during startup is
-// expected, a broken bucket is not. A read that fails is returned, so a poller can retry it
-// (a call with no deadline of its own meets the client's default timeout); a value that
-// does not decode fails the test at once.
+// capability exists to enforce, so the test helper honours it too: an absent key is
+// ok == false with no error; a bucket or key read that fails is returned, so a poller
+// can retry it; a value that does not decode fails the test at once.
 func tryReadEnvelope(
 	ctx context.Context, t *testing.T, client *natsclient.Client,
 ) (graph.IndexStatusResponse, []byte, bool, error) {

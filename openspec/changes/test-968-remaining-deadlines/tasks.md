@@ -10,7 +10,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 
 ## 1. The change
 
-- [ ] 1.1 These 28 take the test or benchmark context directly (`b.Context()` in the benchmark):
+- [x] 1.1 These 28 take the test or benchmark context directly (`b.Context()` in the benchmark):
   `graph/embedding/vector_cache_integration_test.go:67`, `:187`, `worker_integration_test.go:132`;
   `internal/cache/benchmark_test.go:186`; `internal/harness/natsfixture/fixture_integration_test.go:55`, `:608`,
   `shared_integration_test.go:397`, `stop_integration_test.go:47`; `internal/harness/prochost/prochost_test.go:130`,
@@ -27,7 +27,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   `Fixture.Stop`, whose only JetStream reads run under the evidence budget (`stop.go:43-52`, `evidence.go:84-88`), or a
   `Stop` that drains and joins under ctx (`natsclient/client.go:976-999`, `storage/objectstore/component.go:513-540`,
   `processor/graph-index/component.go:305-332`, `internal/dispatch/keyed_pool.go:290-316`).
-- [ ] 1.2 These 14 take an hour: `internal/harness/natsfixture/fixture_integration_test.go:334`, `:537`,
+- [x] 1.2 These 14 take an hour: `internal/harness/natsfixture/fixture_integration_test.go:334`, `:537`,
   `mapped_port_integration_test.go:39` (`Restart`, `restart.go:33-35`; the last keeps its `ctx` parent),
   `fixture_integration_test.go:428`,
   `shared_integration_test.go:336`, `:368` (`FlushWithContext`, `context.go:184-186`);
@@ -36,13 +36,13 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   `Restart`, `RestartAfter`); `pkg/lifecycle/harness_gate_integration_test.go:146`,
   `transition_phase_integration_test.go:24` (graph-ingest `Start`'s catalog and consumer setup). The smoke sites already
   pass an hour through `brokerBudget`; they spell `time.Hour`, and `brokerBudget` goes.
-- [ ] 1.3 These 4 two-second waits go. `output/websocket/websocket_integration_test.go:711`, `:742`: both client
+- [x] 1.3 These 4 two-second waits go. `output/websocket/websocket_integration_test.go:711`, `:742`: both client
   selects are removed and `requireClosedByStop` (`:421-430`), which already receives on the client's end, is called
   directly; at `:742` the explicit receive on the supervisor stays before the client assertion.
   `processor/graph-index/lifecycle_integration_test.go:414` (feeds) and
   `processor/graph-query/lifecycle_integration_test.go:338` (community view supervisor) become a plain receive with a
   comment naming what it waits for.
-- [ ] 1.4 These 28 are marked `// Own deadline: <reason>` on the line above. An expired or ending context is the
+- [x] 1.4 These 28 are marked `// Own deadline: <reason>` on the line above. An expired or ending context is the
   behaviour under test: `graph/follower/follower_integration_test.go:1075`; `graph/query/classifier_chain_test.go:273`;
   `internal/harness/natsfixture/fixture_test.go:126` (`connect` honours ctx); `internal/lifecycleguard/guard_test.go:282`,
   `:352`; `internal/maxdelivery/runtime_integration_test.go:114`, `:185` (a refusal reaches the client only as a missing
@@ -54,7 +54,7 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   `storage/objectstore/component_integration_test.go:194`, `stop_join_integration_test.go:167`. A `synctest` bubble's
   fake clock: `graph/readiness/watcher_test.go:569`, `:646`, `:695`; `internal/harness/probe/probe_test.go:149`, `:243`;
   `pkg/buffer/buffer_test.go:620`, `circular_test.go:255`.
-- [ ] 1.5 `component/lifecycle_type_test.go:33`: `realDeadline` and `readBound` go and `read` calls `Health` and
+- [x] 1.5 `component/lifecycle_type_test.go:33`: `realDeadline` and `readBound` go and `read` calls `Health` and
   `DataFlow` directly (decision "component's reads"). `message/generic_json_shape_test.go:165`: the child runs
   through prochost (decision "cycle-refusal child"): it keeps the stack cap, and the helper exits 42 only after
   all four cases return invalid-data errors; `Wait(t.Context())` must succeed and report 42, so a missing helper or
@@ -65,8 +65,18 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   `main` is merged and `TestNoOwnDeadlineInTests` rerun. List each retained site and its reason on the PR, using the
   task inventory (1.4), and the three bounded objectstore cleanups of 1.1 with their reason. Check: `task verify`
   passes; the PR comment's URL.
-- [ ] 1.7 A follow-up issue in `backlog` lists the duration-argument bounds in these packages (decision
+  Hold: #991 merges (then `main` is merged, the record rechecked, and the list posted at the final head)
+- [x] 1.7 A follow-up issue in `backlog` lists the duration-argument bounds in these packages (decision
   "duration-argument bounds"). Check: the issue's URL.
+
+- Evidence for 1.1-1.5 at `f56df6f3`: `TestNoOwnDeadlineInTests` passes with only `processor/graph-ingest` (#991's)
+  left in the record. Mutation checks, run with `go test -overlay`: with the cycle check in `message/generic_json.go:174`
+  disabled, the helper overflows its 1 MiB stack and `TestGenericJSONRefusesCycles` fails with
+  `cycle helper ended {Code:2 ...}, want exit 42`; with `prochost.Start` given a helper name that matches none, it
+  fails with `{Code:0 ...}, want exit 42`; with `Lifecycle.Start` holding `mu` across `start`,
+  `TestLifecycleReadsDoNotWaitForStartOrStop` hangs until `panic: test timed out after 45s` at its `read`. Unmutated,
+  both pass.
+- Evidence for 1.7: <https://github.com/C360Studio/semengine/issues/996>, in `backlog`.
 
 ## 2. Review and archive
 

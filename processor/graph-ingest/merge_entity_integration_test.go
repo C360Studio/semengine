@@ -11,9 +11,12 @@
 // vanishes." TestIntegration_StreamIngest_DoesNotClobber pins that exact
 // case.
 //
-// Each test runs its operations under an hour from the test's context, not
-// the test's context alone: nats.go gives a JetStream call on a context with
-// no deadline 5 s of its own, and an hour cannot end before go test -timeout.
+// The tests that bound their operations take an hour from the test's
+// context, not the test's context alone: nats.go gives a JetStream call on a
+// context with no deadline 5 s of its own, and Start acquires its buckets
+// through such calls. An hour cannot end before go test -timeout. KV reads and
+// writes keep natsclient's own 5 s per operation, the component's limit, so a
+// broker slower than that fails these tests as it would fail ingest.
 
 package graphingest
 

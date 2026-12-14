@@ -33,15 +33,27 @@ One PR. Gates per code task: `task verify` on a clean tree.
   verify`: `verify: ok`. Details: <https://github.com/C360Studio/semengine/pull/985#issuecomment-7683382397>
 - [x] 1.3 The six budgets in `processor/graph-ingest/merge_entity_integration_test.go` become `time.Hour`, with the
   reason in the file's header; `ownDeadlineRecord["processor/graph-ingest"]` 150 to 144. Premises: nats.go v1.56.0
-  `jetstream/jetstream.go:461`, `:1277-1282`, `stream.go:566`, `publish.go:248`. Check: the probe of nats.go's 5 s
-  default is on the PR; a merge that replaces instead of merging still fails
+  `jetstream/jetstream.go:461`, `:1277-1282`; `natsclient/client.go:1573`, `:1581`; `natsclient/kv.go:40`, `:69-72`.
+  Check: the probe of nats.go's 5 s default is on the PR; a merge that replaces instead of merging still fails
   `TestIntegration_MergeEntity_SecondWriteMergesTriples`; the six tests pass; `task verify`.
 
-- Evidence for 1.3: commit `f441d98b`. The probe at nats.go v1.56.0: an unanswered `js.Stream` on a context with no
-  deadline failed after 5 s; under a one-hour timeout it waited until cancelled at 8 s. With `replaceEntity` merging
-  over no stored statements, `TestIntegration_MergeEntity_SecondWriteMergesTriples` failed in 0.25 s (`expected:
-  string("planning") actual: <nil>`). Unmutated, the six tests pass under `-race -tags integration`; `task verify`:
-  `verify: ok`. Details: <https://github.com/C360Studio/semengine/pull/985#issuecomment-7683382397>
+- Evidence for 1.3: commit `f441d98b`; the header's reason corrected by 1.4. The probe at nats.go v1.56.0: an
+  unanswered `js.Stream` on a context with no deadline failed after 5 s; under a one-hour timeout it waited until
+  cancelled at 8 s. The hour covers the calls `Start` makes straight to JetStream, not KV reads and writes (1.4).
+  With `replaceEntity` merging over no stored statements, `TestIntegration_MergeEntity_SecondWriteMergesTriples`
+  failed in 0.25 s (`expected: string("planning") actual: <nil>`). Unmutated, the six tests pass under `-race -tags
+  integration`; `task verify`: `verify: ok`. Details: <https://github.com/C360Studio/semengine/pull/985#issuecomment-7683382397>
+
+- [x] 1.4 Review round 1 (HIGH): the proposal, the merge-entity header, the task evidence and the PR description
+  separate the removed test budget from natsclient's own 5 s per KV operation, which the hour does not reach and which
+  stays. Premises: `natsclient/kv.go:40`, `:69-72`, `:81`, `:231`, `:254`, `:353`;
+  `processor/graph-ingest/component.go:635`, `:664`. Check: a probe of `KVStore` under an hour; the six tests pass;
+  `task verify`.
+
+- Evidence for 1.4: a stalling `jetstream.KeyValue` given to `NewKVStore` saw a 5 s deadline under both a deadline-free
+  and a one-hour parent; `KVStore.Get` and `Create` failed with `context deadline exceeded` after 5.002 s, parent
+  error `<nil>`. The six tests pass under `-race -tags integration` (`ok processor/graph-ingest 2.152s`). Details and
+  the paths checked: <https://github.com/C360Studio/semengine/pull/985#issuecomment-7684439377>
 
 ## 2. Review and archive
 

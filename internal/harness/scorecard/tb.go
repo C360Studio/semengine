@@ -27,6 +27,10 @@ func (p *programTB) Logf(format string, args ...any) {
 
 func (p *programTB) Cleanup(f func()) { p.cleanups = append(p.cleanups, f) }
 
+func (p *programTB) Failed() bool { return p.failed }
+
+func (p *programTB) Name() string { return "scorecard" }
+
 func (p *programTB) runCleanups() {
 	for i := len(p.cleanups) - 1; i >= 0; i-- {
 		p.cleanups[i]()

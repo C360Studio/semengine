@@ -632,7 +632,8 @@ func (r *heldReader) Get(ctx context.Context, key string) (jetstream.KeyValueEnt
 // TestStopWithEndedContextInitiatesTeardownAndRetries checks that Stop handed an already-expired
 // context still initiates subscription drains, cancels the run context so feeds/repairs/worker/cache
 // exit, and initiates coalescer shutdown, returning DeadlineExceeded while keeping handles so a
-// retry Stop with a live context joins cleanly.
+// retry Stop with a live context joins cleanly. The feeds goroutine runs the follower, whose stop
+// waits up to its drain budget (5 s) when Stop lands while its watch opens.
 func TestStopWithEndedContextInitiatesTeardownAndRetries(t *testing.T) {
 	client := fixtureClient(t)
 	h := startEmbedding(t, client, `{"coalesce_ms": 50}`, nil)
@@ -647,16 +648,11 @@ func TestStopWithEndedContextInitiatesTeardownAndRetries(t *testing.T) {
 		t.Fatalf("Health().Status after Stop(expired) = %q, want stopped", status)
 	}
 
-	waitBound, cancelWait := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancelWait()
-	for name, done := range map[string]<-chan struct{}{
-		"feeds": feeds, "repairs": repairs, "worked": worked, "cached": cached,
-	} {
-		select {
-		case <-done:
-		case <-waitBound.Done():
-			t.Fatalf("Stop(expired) did not cancel runCtx: %s goroutine still running", name)
-		}
+	// A Stop that did not cancel runCtx leaves these running for good, and the wait then fails at
+	// go test -timeout, whose goroutine dump shows where each is parked. feeds can take up to the
+	// follower's watch drain budget to end, which counts only once runCtx has ended.
+	for _, done := range []<-chan struct{}{feeds, repairs, worked, cached} {
+		<-done
 	}
 
 	stopComponent(t, h.c)

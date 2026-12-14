@@ -34,10 +34,10 @@ func TestConsumerSetupWaitsForStreamThatBecomesVisible(t *testing.T) {
 
 	for _, entry := range consumeEntryPoints() {
 		t.Run(entry.name, func(t *testing.T) {
-			// A deadline, not a delay: nats.Conn.FlushWithContext refuses a
-			// deadline-free context, and every wait below is bounded by its own
-			// synchronization long before this expires.
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			// An hour, not the test's context alone: nats.Conn.FlushWithContext
+			// refuses a deadline-free context, and a JetStream call on one gets
+			// nats.go's 5 s default. An hour cannot end before go test -timeout.
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 			defer cancel()
 			streamName := "LATE_VISIBLE_" + strings.ToUpper(entry.name)
 			subject := "late.visible." + entry.name + ".>"
@@ -54,13 +54,10 @@ func TestConsumerSetupWaitsForStreamThatBecomesVisible(t *testing.T) {
 
 			created := make(chan error, 1)
 			go func() {
-				// Bounded far above the probe interval, so a setup that stopped
-				// re-probing reports itself here instead of stalling the test
-				// until its deadline.
-				probeCtx, probeCancel := context.WithTimeout(ctx, failureBound)
-				defer probeCancel()
+				// A setup that stopped re-probing leaves this wait, and the
+				// test, hanging until go test -timeout.
 				for range 2 {
-					if _, waitErr := probes.NextMsgWithContext(probeCtx); waitErr != nil {
+					if _, waitErr := probes.NextMsgWithContext(ctx); waitErr != nil {
 						created <- fmt.Errorf(
 							"consumer setup stopped probing for the absent stream: %w", waitErr)
 						return
@@ -99,7 +96,10 @@ func TestConsumerSetupFailsLoudlyWhenStreamNeverBecomesVisible(t *testing.T) {
 
 	for _, entry := range consumeEntryPoints() {
 		t.Run(entry.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			// An hour, not the test's context alone: a JetStream call on a context
+			// with no deadline gets nats.go's 5 s default. The visibility budget
+			// still ends the wait.
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 			defer cancel()
 			streamName := "NEVER_VISIBLE_" + strings.ToUpper(entry.name)
 

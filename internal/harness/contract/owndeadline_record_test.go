@@ -21,8 +21,6 @@ var ownDeadlineRecord = map[string]int{
 	"internal/smoke":               6,
 	"message":                      1,
 	"metric":                       1,
-	"natsclient":                   67,
-	"natsclient/storagereport":     1,
 	"output/websocket":             4,
 	"pkg/buffer":                   4,
 	"pkg/graphview":                2,

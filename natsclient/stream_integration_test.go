@@ -375,9 +375,7 @@ func TestIntegration_ConsumeStreamWithConfig_DeliverPolicies(t *testing.T) {
 			// the minimum; that observed state, not a fixed wait, ends the wait.
 			consumer, err := js.Consumer(ctx, streamName, cfg.ConsumerName)
 			require.NoError(t, err)
-			awaitCtx, cancelAwait := context.WithTimeout(ctx, failureBound)
-			defer cancelAwait()
-			_, err = probe.Await(awaitCtx, func(ctx context.Context) (*jetstream.ConsumerInfo, error) {
+			_, err = probe.Await(t.Context(), func(ctx context.Context) (*jetstream.ConsumerInfo, error) {
 				return consumer.Info(ctx)
 			}, func(info *jetstream.ConsumerInfo) bool {
 				return info.NumPending == 0 && info.NumAckPending == 0 && received.Load() >= tc.expectedMin
@@ -597,9 +595,7 @@ func TestIntegration_NativeHandleStopsConsumer(t *testing.T) {
 
 	// Draining the native handle is the caller's stop; the client's part is to see the
 	// handle end and give the durable up, so the same durable can be consumed again.
-	awaitCtx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	claims, err := probe.Await(awaitCtx, func(context.Context) (int, error) { return claimCount(client), nil },
+	claims, err := probe.Await(t.Context(), func(context.Context) (int, error) { return claimCount(client), nil },
 		func(n int) bool { return n == 0 })
 	require.NoError(t, err, "the client still holds %d consumer claims after the native drain", claims)
 	again, err := client.ConsumeStreamWithConfig(ctx, owner, cfg, ack)
@@ -726,9 +722,7 @@ func TestIntegration_DefaultStreamConfig(t *testing.T) {
 // nothing.
 func awaitCount(t *testing.T, counter *atomic.Int32, want int32) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	got, err := probe.Await(ctx, func(context.Context) (int32, error) { return counter.Load(), nil },
+	got, err := probe.Await(t.Context(), func(context.Context) (int32, error) { return counter.Load(), nil },
 		func(n int32) bool { return n >= want })
 	require.NoError(t, err, "count reached %d, want at least %d", got, want)
 }

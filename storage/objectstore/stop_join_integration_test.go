@@ -124,7 +124,8 @@ func TestStopJoinsHandlerAfterConnectionLoss(t *testing.T) {
 			}
 			defer func() {
 				releaseHandler()
-				stopCtx, stopCancel := context.WithTimeout(t.Context(), 30*time.Second)
+				// Teardown: it runs before t.Context() is cancelled, so it carries its own bound.
+				stopCtx, stopCancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer stopCancel()
 				if err := c.Stop(stopCtx); err != nil {
 					t.Errorf("cleanup Stop: %v", err)
@@ -164,6 +165,7 @@ func TestStopJoinsHandlerAfterConnectionLoss(t *testing.T) {
 			}
 
 			// The handler is held until releaseHandler, so this Stop can only end by its context.
+			// Own deadline: the behaviour under test is Stop ending at its context's deadline.
 			stopCtx, stopCancel := context.WithTimeout(ctx, time.Second)
 			err = c.Stop(stopCtx)
 			stopCancel()

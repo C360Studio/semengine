@@ -975,8 +975,8 @@ func TestStopEndsTheCommunityView(t *testing.T) {
 		}
 		// The supervisor logs the missing bucket just before it waits communityRecheck to reopen.
 		logs.await(t, 1)
-		// Own deadline: the bound is the behaviour under test; a Stop that waited out the reopen
-		// timer would take communityRecheck and miss it.
+		// A Stop that waited out the reopen timer would take communityRecheck and miss this bound.
+		// Own deadline: the bound is the behaviour under test.
 		ctx, cancel := context.WithTimeout(t.Context(), communityRecheck/2)
 		defer cancel()
 		if err := c.Stop(ctx); err != nil {

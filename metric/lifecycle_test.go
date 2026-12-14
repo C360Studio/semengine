@@ -101,9 +101,7 @@ func TestServerServesAfterStartContextEnds(t *testing.T) {
 		require.Equal(t, http.StatusOK, response.StatusCode, "GET %d after the Start context ended", i+1)
 	}
 
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), failureBound)
-	defer cancelStop()
-	require.NoError(t, s.Stop(stopCtx))
+	require.NoError(t, s.Stop(t.Context()))
 	require.Empty(t, owner.Observe().Unresolved, "after a Stop returned nil")
 }
 

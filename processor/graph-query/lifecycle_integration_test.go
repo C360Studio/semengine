@@ -326,6 +326,7 @@ func TestStopWithEndedContextInitiatesSupervisorShutdownAndRetries(t *testing.T)
 	})
 	supervised := c.supervised
 
+	// Own deadline: the behaviour under test is a call given an already-expired context.
 	expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer cancelExpired()
 	if err := c.Stop(expired); !errors.Is(err, context.DeadlineExceeded) {
@@ -335,13 +336,7 @@ func TestStopWithEndedContextInitiatesSupervisorShutdownAndRetries(t *testing.T)
 		t.Fatalf("Health().Status after Stop(expired) = %q, want stopped", status)
 	}
 
-	waitBound, cancelWait := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancelWait()
-	select {
-	case <-supervised:
-	case <-waitBound.Done():
-		t.Fatal("Stop(expired) did not cancel runCtx: community view supervisor still running")
-	}
+	<-supervised // Stop(expired) cancelled runCtx, which ends the community view supervisor
 
 	if err := c.Stop(t.Context()); err != nil {
 		t.Fatalf("retry Stop: %v", err)

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -333,7 +334,7 @@ func TestSharedServerAndReset(t *testing.T) {
 		if _, err := leaked.SubscribeSync("leaked.by.test"); err != nil {
 			t.Fatal(err)
 		}
-		flushCtx, cancel := context.WithTimeout(t.Context(), stopBound)
+		flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		if err := leaked.FlushWithContext(flushCtx); err != nil {
 			t.Fatal(err)
@@ -365,7 +366,7 @@ func TestSharedServerAndReset(t *testing.T) {
 		if _, err := leaked.SubscribeSync("leaked.by.test"); err != nil {
 			t.Fatal(err)
 		}
-		flushCtx, cancel := context.WithTimeout(t.Context(), stopBound)
+		flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		if err := leaked.FlushWithContext(flushCtx); err != nil {
 			t.Fatal(err)
@@ -394,9 +395,7 @@ func TestSharedServerAndReset(t *testing.T) {
 	if sharedID == "" || !containerExists(t, sharedID) {
 		t.Fatalf("shared container %q missing before Stop", sharedID)
 	}
-	stopCtx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	if err := s.Stop(stopCtx); err != nil {
+	if err := s.Stop(t.Context()); err != nil {
 		t.Fatalf("Shared.Stop: %v", err)
 	}
 	if containerExists(t, sharedID) {

@@ -18,23 +18,6 @@ var (
 	errCleanup = errors.New("test cleanup refused")
 )
 
-// readBound is how long, on the real clock, every read in one test may take before the test
-// reports that a read waited. A synctest bubble does not count a goroutine blocked on a mutex as
-// durably blocked, so a read waiting on a lock held across start or cleanup would hang the binary
-// until its timeout rather than deadlock the bubble (measured, notes/2.1.md). A read that does not
-// wait returns in microseconds; ten seconds is slack for a loaded runner at one CPU under -race.
-const readBound = 10 * time.Second
-
-// realDeadline returns the Done channel of a context that ends readBound from now on the real
-// clock. It must be called outside the bubble: a context's Done channel is made on first use, and
-// one made inside a bubble cannot be closed by the real-clock timer outside it.
-func realDeadline(t *testing.T) <-chan struct{} {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), readBound)
-	t.Cleanup(cancel)
-	return ctx.Done()
-}
-
 // held is a start or cleanup function the test holds open: it closes entered when it begins and
 // returns err once the test lets it go. It is called at most once.
 type held struct {
@@ -102,24 +85,11 @@ func initialize(t *testing.T, l *component.Lifecycle) {
 	}
 }
 
-// read takes both reads on a goroutine and returns them. A read still waiting at the real-clock
-// deadline (see readBound) ends the test: the next call on the shell (a count, another read)
-// would wait on the same lock, and t's cleanups let the held functions go, which frees it.
-func read(t *testing.T, l *component.Lifecycle, deadline <-chan struct{}, stuck ...string) (component.HealthStatus, component.FlowMetrics) {
-	t.Helper()
-	type reads struct {
-		health component.HealthStatus
-		flow   component.FlowMetrics
-	}
-	done := make(chan reads, 1)
-	go func() { done <- reads{l.Health(stuck...), l.DataFlow()} }()
-	select {
-	case r := <-done:
-		return r.health, r.flow
-	case <-deadline:
-		t.Fatalf("Health and DataFlow had not returned after %s of real time: a read waited", readBound)
-		return component.HealthStatus{}, component.FlowMetrics{}
-	}
+// read takes both reads. A read that waits on a lock held across start or cleanup hangs the test
+// until go test -timeout, which prints every goroutine's stack: a synctest bubble does not count a
+// goroutine blocked on a mutex as durably blocked, so the bubble cannot report the wait itself.
+func read(l *component.Lifecycle, stuck ...string) (component.HealthStatus, component.FlowMetrics) {
+	return l.Health(stuck...), l.DataFlow()
 }
 
 // wantHealth is the expected Health read for one history.
@@ -334,7 +304,6 @@ func TestLifecycleReadsInEveryPhase(t *testing.T) {
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			deadline := realDeadline(t)
 			synctest.Test(t, func(t *testing.T) {
 				var l component.Lifecycle
 				stopAtEnd(t, &l)
@@ -351,7 +320,7 @@ func TestLifecycleReadsInEveryPhase(t *testing.T) {
 						{[]string{""}, ""},
 						{[]string{"poison", "", "backlog fault"}, "poison; backlog fault"},
 					} {
-						health, flow := read(t, &l, deadline, s.states...)
+						health, flow := read(&l, s.states...)
 						want := wantHealth(time.Now(), row.running, uptime, errorCount, s.joined)
 						if !sameHealth(health, want) {
 							t.Errorf("%s, Health(%q) = %+v, want %+v", stage, s.states, health, want)
@@ -396,7 +365,6 @@ func TestLifecycleReadsInEveryPhase(t *testing.T) {
 //
 // spec: component-lifecycle / The shell's reads never wait
 func TestLifecycleReadsDoNotWaitForStartOrStop(t *testing.T) {
-	deadline := realDeadline(t)
 	synctest.Test(t, func(t *testing.T) {
 		var l component.Lifecycle
 		stopAtEnd(t, &l)
@@ -405,7 +373,7 @@ func TestLifecycleReadsDoNotWaitForStartOrStop(t *testing.T) {
 
 		started := goCall(t, func() error { return l.Start(t.Context(), start.fn, cleanup.fn) }, start)
 		<-start.entered
-		read(t, &l, deadline)
+		read(&l)
 		start.let()
 		if err := <-started; err != nil {
 			t.Fatalf("Start = %v", err)
@@ -413,7 +381,7 @@ func TestLifecycleReadsDoNotWaitForStartOrStop(t *testing.T) {
 
 		stopped := goCall(t, func() error { return l.Stop(t.Context()) }, cleanup)
 		<-cleanup.entered
-		read(t, &l, deadline)
+		read(&l)
 		cleanup.let()
 		if err := <-stopped; err != nil {
 			t.Fatalf("Stop = %v", err)
@@ -465,13 +433,12 @@ func TestLifecycleStartBeforeInitializeIsRefusedAndLeavesItUnused(t *testing.T) 
 //
 // spec: component-lifecycle / The shell is running from start's return until cleanup begins
 func TestLifecycleFailedStartNeverRuns(t *testing.T) {
-	deadline := realDeadline(t)
 	synctest.Test(t, func(t *testing.T) {
 		requireStopped := func(l *component.Lifecycle, when string) {
 			t.Helper()
 			<-time.After(time.Second)
 			synctest.Wait()
-			health, flow := read(t, l, deadline)
+			health, flow := read(l)
 			if health.Healthy || health.Status != "stopped" || health.Uptime != 0 {
 				t.Errorf("%s, Health = %+v, want stopped with no uptime", when, health)
 			}

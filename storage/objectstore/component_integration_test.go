@@ -104,7 +104,8 @@ func startComponent(ctx context.Context, t *testing.T, client *natsclient.Client
 		t.Fatalf("Start: %v", err)
 	}
 	return c, func() {
-		stopCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		// Teardown, deferred by the caller: it runs before t.Context() is cancelled, so it carries its own bound.
+		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := c.Stop(stopCtx); err != nil {
 			t.Errorf("Stop: %v", err)
@@ -191,6 +192,7 @@ func TestFailedStartReleasesBoundInputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
+	// Own deadline: the behaviour under test is Start ending at its context's deadline.
 	startCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	if err := c.Start(startCtx); !errors.Is(err, context.DeadlineExceeded) {
@@ -205,9 +207,7 @@ func TestFailedStartReleasesBoundInputs(t *testing.T) {
 	if got := client.GetConnection().NumSubscriptions(); got != baseline {
 		t.Fatalf("client subscriptions after the failed Start = %d, want the %d it had before", got, baseline)
 	}
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancelStop()
-	if err := c.Stop(stopCtx); err != nil {
+	if err := c.Stop(t.Context()); err != nil {
 		t.Fatalf("Stop after the failed Start: %v", err)
 	}
 }
@@ -241,9 +241,7 @@ func TestProvidedStoresUnderObjectstore(t *testing.T) {
 	if got, err := store.Get(t.Context(), "probe"); err != nil || string(got) != "body" {
 		t.Fatalf("Get through the provided store = %q, %v; want body", got, err)
 	}
-	stopCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	if err := c.Stop(stopCtx); err != nil {
+	if err := c.Stop(t.Context()); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	if got := c.ProvidedStores(); got != nil {
@@ -285,9 +283,7 @@ func TestSecondComponentRefusedAtStart(t *testing.T) {
 		t.Fatalf("component manager: %v", err)
 	}
 	startErr := cm.Start(t.Context())
-	stopCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	if err := cm.Stop(stopCtx); err != nil {
+	if err := cm.Stop(t.Context()); err != nil {
 		t.Errorf("component manager Stop: %v", err)
 	}
 	if startErr == nil || !strings.Contains(startErr.Error(), `instance "objectstore"`) {

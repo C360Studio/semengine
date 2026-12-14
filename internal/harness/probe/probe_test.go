@@ -146,6 +146,7 @@ func TestAwaitReturnsWhenConditionHolds(t *testing.T) {
 // clock makes the wait instant.
 func TestAwaitReportsLastObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		// Own deadline: a synctest bubble's fake clock, which costs no real time.
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		defer cancel()
 		var (
@@ -240,6 +241,7 @@ func TestAwaitClearsEarlierObservationError(t *testing.T) {
 // observation ever failed, so the message says so and wraps only the context's error.
 func TestAwaitReportsLastObservationWithoutError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		// Own deadline: a synctest bubble's fake clock, which costs no real time.
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		defer cancel()
 		calls := 0

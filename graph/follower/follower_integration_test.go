@@ -1072,6 +1072,7 @@ func TestFollowerOpenReturnsTheContextsEnd(t *testing.T) {
 	client := fixtureClient(t)
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
+	// Own deadline: the behaviour under test is a call given an already-expired context.
 	expired, cancelExpired := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancelExpired()
 

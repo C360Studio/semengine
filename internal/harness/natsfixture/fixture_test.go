@@ -123,6 +123,7 @@ func TestConnectHonoursItsContext(t *testing.T) {
 			defer func() { _ = c.Close() }() // held open, silent, until the listener closes
 		}
 	}()
+	// Own deadline: the behaviour under test is connect ending at its context's deadline.
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	began := time.Now()

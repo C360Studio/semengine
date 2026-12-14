@@ -501,7 +501,7 @@ func TestStopWaitsForTick(t *testing.T) {
 	put(t, states, "acme.ops.test.alpha.doc.a1", storedEntity("acme.ops.test.alpha.doc.a1"))
 	<-held.entered // a failed tick is held in its log line, on the ticker's goroutine
 
-	// The deadline is the behaviour under test: Stop must outlast it while the tick is held.
+	// Own deadline: the behaviour under test; Stop must outlast it while the tick is held.
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	if err := c.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {

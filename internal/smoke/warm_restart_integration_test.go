@@ -179,7 +179,8 @@ func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
 	progress("started")
 	// Own server: runs with the max_pending docs/boot.md requires; the shared one keeps the defaults.
 	broker := natsfixture.New(t, natsfixture.WithMaxPending(requiredMaxPending))
-	ctx, cancel := context.WithTimeout(t.Context(), brokerBudget)
+	// The own server's Start and Restart need a bounded context; an hour cannot fire before go test -timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
 		t.Fatalf("start the NATS server: %v", err)

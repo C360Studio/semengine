@@ -1,11 +1,10 @@
 package message_test
 
 import (
-	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"reflect"
 	"runtime/debug"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/internal/harness/payloadfixture"
+	"github.com/c360studio/semengine/internal/harness/prochost"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -131,51 +131,59 @@ func TestGenericJSONRefusesValuesThatAreNotJSONShaped(t *testing.T) {
 	})
 }
 
+// cycleHelper names the prochost helper that marshals the cycle cases.
+const cycleHelper = "generic-json-cycles"
+
+// cyclesRefused is the exit code the cycle helper reaches only after every case was refused with an
+// invalid-data error. Any other end fails the test, including exit 0 from a binary that ran no helper.
+const cyclesRefused = 42
+
+// TestHelperProcess runs a helper in a child the test started with prochost.Start; in a normal run
+// the Helper call returns at once.
+func TestHelperProcess(t *testing.T) {
+	prochost.Helper(cycleHelper, refuseCycles)
+}
+
+// refuseCycles marshals each cycle under a 1 MiB stack cap, so a walk that recurses without end
+// kills the helper rather than the test binary.
+func refuseCycles() {
+	debug.SetMaxStack(1 << 20)
+	self := map[string]any{"ok": 1}
+	self["self"] = self
+	list := []any{"ok", nil}
+	list[1] = list
+	through := map[string]any{}
+	through["l"] = []any{map[string]any{"back": through}}
+	embedded := &embeddedCycle{}
+	embedded.embeddedCycle = embedded
+	for name, data := range map[string]map[string]any{
+		"map refers to itself":         self,
+		"list holds itself":            {"l": list},
+		"map through a list":           through,
+		"F16 self-embedding (by kind)": {"e": embedded},
+	} {
+		if _, err := message.NewGenericJSON(data).MarshalJSON(); err == nil || !errs.IsInvalid(err) {
+			fmt.Fprintf(prochost.Stderr(), "%s: MarshalJSON: %v, want an invalid-data error\n", name, err)
+			os.Exit(1)
+		}
+	}
+	os.Exit(cyclesRefused)
+}
+
 // A cycle through map[string]any or []any is refused with an invalid-data error. The cases run in
-// a child process under a stack cap and a deadline, so a walk that recurses without end fails this
-// test instead of killing the test binary; the deadline is ten seconds for a check that takes
-// microseconds, so only a hang reaches it.
+// a prochost helper under a stack cap (refuseCycles); a walk that never ends hangs this test until
+// go test -timeout, and prochost ends the helper with it.
 func TestGenericJSONRefusesCycles(t *testing.T) {
-	const child = "SEMENGINE_GENERIC_JSON_CYCLE_CHILD"
-	if os.Getenv(child) == "1" {
-		debug.SetMaxStack(1 << 20)
-		self := map[string]any{"ok": 1}
-		self["self"] = self
-		list := []any{"ok", nil}
-		list[1] = list
-		through := map[string]any{}
-		through["l"] = []any{map[string]any{"back": through}}
-		embedded := &embeddedCycle{}
-		embedded.embeddedCycle = embedded
-		for name, data := range map[string]map[string]any{
-			"map refers to itself":         self,
-			"list holds itself":            {"l": list},
-			"map through a list":           through,
-			"F16 self-embedding (by kind)": {"e": embedded},
-		} {
-			t.Run(name, func(t *testing.T) {
-				_, err := message.NewGenericJSON(data).MarshalJSON()
-				if err == nil || !errs.IsInvalid(err) {
-					t.Fatalf("MarshalJSON: %v, want an invalid-data error", err)
-				}
-			})
-		}
-		return
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGenericJSONRefusesCycles$", "-test.v")
-	cmd.Env = append(os.Environ(), child+"=1")
-	out, err := cmd.CombinedOutput()
+	p, err := prochost.Start(t, cycleHelper)
 	if err != nil {
-		lines := strings.Split(string(out), "\n")
-		if len(lines) > 30 {
-			lines = lines[:30]
-		}
-		t.Fatalf("child: %v (deadline: %v)\n%s", err, ctx.Err(), strings.Join(lines, "\n"))
+		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "--- PASS: TestGenericJSONRefusesCycles/map_refers_to_itself") {
-		t.Fatalf("child ran no cycle case:\n%s", out)
+	status, err := p.Wait(t.Context())
+	if err != nil {
+		t.Fatalf("wait for the cycle helper: %v", err)
+	}
+	if status != (prochost.ExitStatus{Code: cyclesRefused}) {
+		t.Fatalf("cycle helper ended %+v, want exit %d after refusing every case (its output is logged below)", status, cyclesRefused)
 	}
 }
 

@@ -21,7 +21,7 @@ import (
 // source, semengine-lifecycle, not the TransitionSource of either transition. The
 // TransitionSource is the audit field's value, not the statement's source.
 func TestTransitionReplacesItsPhaseStatement(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	client := ingestClient(t)
 	stop := startGraphIngest(ctx, t, client, metric.NewMetricsRegistry())

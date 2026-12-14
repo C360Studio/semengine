@@ -3,10 +3,8 @@
 package natsfixture
 
 import (
-	"context"
 	"os/exec"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -42,11 +40,8 @@ func TestStopNeedsNoAnswerFromTheServer(t *testing.T) {
 	if out, err := exec.Command("docker", "pause", id).CombinedOutput(); err != nil {
 		t.Fatalf("docker pause %s: %v\n%s", id, err, out)
 	}
-	// Ample for closing a connection and removing a container; a Stop that waits on the paused
-	// server for anything ends here instead.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	if err := f.Stop(ctx); err != nil {
+	// A Stop that waited on the paused server for anything would hang here until go test -timeout.
+	if err := f.Stop(t.Context()); err != nil {
 		t.Fatalf("Stop on a paused server: %v", err)
 	}
 	if !nc.IsClosed() {

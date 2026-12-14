@@ -279,6 +279,7 @@ func TestGuardStopBeforeStartRefusesLaterStart(t *testing.T) {
 func TestGuardRefusesNilAndEndedContexts(t *testing.T) {
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
+	// Own deadline: the behaviour under test is a call given an already-expired context.
 	expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(0, 0))
 	defer cancelExpired()
 
@@ -349,6 +350,7 @@ func TestGuardRefusesNilAndEndedContexts(t *testing.T) {
 func TestGuardStopInitiatesCleanupWithEndedContext(t *testing.T) {
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
+	// Own deadline: the behaviour under test is a call given an already-expired context.
 	expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(0, 0))
 	defer cancelExpired()
 

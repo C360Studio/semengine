@@ -19,7 +19,8 @@ import (
 	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
-// failureBound bounds waits on events that a correct run delivers at once; it never paces a run.
+// failureBound bounds the cleanup's wait for a killed grandchild to end, which a correct run sees at once;
+// the test's context is already cancelled when cleanup runs. It never paces a run.
 const failureBound = 10 * time.Second
 
 // The helpers this package's tests start. Each runs only in a child started with its marker.
@@ -127,9 +128,7 @@ func (s *session) count() int {
 
 func (s *session) awaitCount(t *testing.T, want int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	if _, err := probe.Await(ctx, func(context.Context) (int, error) { return s.count(), nil },
+	if _, err := probe.Await(t.Context(), func(context.Context) (int, error) { return s.count(), nil },
 		func(n int) bool { return n >= want }); err != nil {
 		t.Fatalf("checkpoint %d never arrived: %v", want, err)
 	}
@@ -170,12 +169,10 @@ func TestStartedHelperHasItsOwnGroupAndCapturedOutput(t *testing.T) {
 		if !strings.HasPrefix(file, want+string(filepath.Separator)) {
 			t.Fatalf("output file %s is not under %s", file, want)
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-		_, err := probe.Await(ctx, func(context.Context) (string, error) {
+		_, err := probe.Await(t.Context(), func(context.Context) (string, error) {
 			data, err := os.ReadFile(file)
 			return string(data), err
 		}, func(s string) bool { return strings.Contains(s, stream) })
-		cancel()
 		if err != nil {
 			t.Fatalf("%q never reached %s: %v", stream, file, err)
 		}
@@ -184,9 +181,7 @@ func TestStartedHelperHasItsOwnGroupAndCapturedOutput(t *testing.T) {
 	if err := p.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("SIGTERM: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	status, err := p.Wait(ctx)
+	status, err := p.Wait(t.Context())
 	if err != nil {
 		t.Fatalf("wait after SIGTERM: %v", err)
 	}
@@ -230,13 +225,11 @@ func TestFailedTestLogsTheHelperOutput(t *testing.T) {
 				alive bool
 			}
 			for stream, file := range map[string]string{"hello from the helper": p.stdout, "hello on stderr": p.stderr} {
-				ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-				got, err := probe.Await(ctx, func(context.Context) (seen, error) {
+				got, err := probe.Await(t.Context(), func(context.Context) (seen, error) {
 					alive := p.Alive() // read before the file: output written before an exit is still seen
 					data, err := os.ReadFile(file)
 					return seen{string(data), alive}, err
 				}, func(s seen) bool { return strings.Contains(s.out, stream) || !s.alive })
-				cancel()
 				if err == nil && !strings.Contains(got.out, stream) {
 					stderr, _ := os.ReadFile(p.stderr)
 					t.Fatalf("helper %d exited before %q reached %s; stderr:\n%s", p.pid, stream, file, stderr)
@@ -270,9 +263,7 @@ func TestKillBetweenCheckpoints(t *testing.T) {
 	if err := s.p.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	st, err := s.p.Wait(ctx)
+	st, err := s.p.Wait(t.Context())
 	if err != nil {
 		t.Fatalf("Wait after Kill: %v", err)
 	}
@@ -296,9 +287,7 @@ func TestNoSignalAfterReap(t *testing.T) {
 	if err := s.p.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	if _, err := s.p.Wait(ctx); err != nil {
+	if _, err := s.p.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	orig := signalGroup
@@ -358,9 +347,7 @@ func TestPauseStopsProgress(t *testing.T) {
 
 func awaitState(t *testing.T, p *Process, done func(string) bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	if _, err := probe.Await(ctx, func(context.Context) (string, error) { return psState(p.pid) }, done); err != nil {
+	if _, err := probe.Await(t.Context(), func(context.Context) (string, error) { return psState(p.pid) }, done); err != nil {
 		t.Fatalf("process state never matched: %v", err)
 	}
 }
@@ -451,9 +438,7 @@ type grandchild struct {
 
 func readGrandchild(t *testing.T, dir string) grandchild {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	lines, err := probe.Await(ctx, func(context.Context) ([]string, error) {
+	lines, err := probe.Await(t.Context(), func(context.Context) ([]string, error) {
 		data, err := os.ReadFile(filepath.Join(dir, "grandchild"))
 		return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n"), err
 	}, func([]string) bool { return true })
@@ -520,15 +505,11 @@ func TestHelperEndsWhenItsTestProcessEnds(t *testing.T) {
 			if err := row.end(parent); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-			defer cancel()
-			if status, err := parent.Wait(ctx); err != nil || status != row.want {
+			if status, err := parent.Wait(t.Context()); err != nil || status != row.want {
 				t.Fatalf("helper-parent ended %+v %v, want %+v", status, err, row.want)
 			}
 
-			ctx, cancel = context.WithTimeout(t.Context(), failureBound)
-			defer cancel()
-			if _, err := probe.Await(ctx, func(context.Context) (bool, error) { return g.running(), nil },
+			if _, err := probe.Await(t.Context(), func(context.Context) (bool, error) { return g.running(), nil },
 				func(r bool) bool { return !r }); err != nil {
 				t.Errorf("grandchild %d (started %s) still running after its test process ended: %v", g.pid, g.identity, err)
 			}
@@ -605,9 +586,7 @@ func TestHelperEndsWhenItsTestStderrIsStalled(t *testing.T) {
 			if err := parent.Process.Kill(); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-			defer cancel()
-			if _, err := probe.Await(ctx, func(context.Context) (bool, error) { return g.running(), nil },
+			if _, err := probe.Await(t.Context(), func(context.Context) (bool, error) { return g.running(), nil },
 				func(r bool) bool { return !r }); err != nil {
 				t.Fatalf("grandchild %d (started %s) still running while its test stderr is full: %v", g.pid, g.identity, err)
 			}

@@ -467,7 +467,7 @@ func TestStopWaitsForDelivery(t *testing.T) {
 	put(t, states, "acme.ops.test.beta.doc.b2", []byte("not an entity state"))
 	<-held.entered // deliver is held in its log line, on the follower's Run goroutine
 
-	// The deadline is the behaviour under test: Stop must outlast it while the delivery is held.
+	// Own deadline: the behaviour under test; Stop must outlast it while the delivery is held.
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	if err := c.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {

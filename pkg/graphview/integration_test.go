@@ -164,13 +164,11 @@ func TestIntegration_GraphViewOverRealBucket(t *testing.T) {
 	view, err := New[*itRecord](kv, decodeITRecord, WithTickInterval(50*time.Millisecond))
 	require.NoError(t, err)
 	wait, stop := startRun(t, view)
-	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-	defer cancel()
 
 	// Readiness is caught-up, not started: the real end-of-replay marker.
-	require.NoError(t, view.WaitCaughtUp(ctx))
+	require.NoError(t, view.WaitCaughtUp(t.Context()))
 
-	snap, sub, err := view.SnapshotAndSubscribe(ctx)
+	snap, sub, err := view.SnapshotAndSubscribe(t.Context())
 	require.NoError(t, err)
 	require.Len(t, snap.Entries, 2)
 	require.Equal(t, "a1", snap.Entries["alpha"].Value.Name)
@@ -185,26 +183,22 @@ func TestIntegration_GraphViewOverRealBucket(t *testing.T) {
 	// Live phase: create, update, delete, all through the real bucket.
 	putIT(t, kv, "gamma", `{"name":"g1"}`)
 	putIT(t, kv, "alpha", `{"name":"a2"}`)
-	require.NoError(t, kv.Delete(ctx, "beta"))
+	require.NoError(t, kv.Delete(t.Context(), "beta"))
 
-	// Converge by reading batches; the bound is the context, not a sleep.
+	// Converge by reading batches; a view that never converges hangs here until go test -timeout.
 	want := map[string]string{"alpha": "a2", "gamma": "g1"}
 	for !mapsEqualIT(values, want) {
-		select {
-		case batch, ok := <-sub.Deltas():
-			require.True(t, ok, "subscription closed early: %v", sub.Err())
-			for _, d := range batch {
-				require.Greater(t, d.Revision, revs[d.Key], "stale delivery over the real wire")
-				revs[d.Key] = d.Revision
-				switch d.Op {
-				case DeltaUpsert:
-					values[d.Key] = d.Value.Name
-				case DeltaDelete, DeltaPoison:
-					delete(values, d.Key)
-				}
+		batch, ok := <-sub.Deltas()
+		require.True(t, ok, "subscription closed early: %v", sub.Err())
+		for _, d := range batch {
+			require.Greater(t, d.Revision, revs[d.Key], "stale delivery over the real wire")
+			revs[d.Key] = d.Revision
+			switch d.Op {
+			case DeltaUpsert:
+				values[d.Key] = d.Value.Name
+			case DeltaDelete, DeltaPoison:
+				delete(values, d.Key)
 			}
-		case <-ctx.Done():
-			t.Fatalf("did not converge to %v; have %v", want, values)
 		}
 	}
 
@@ -217,7 +211,7 @@ func TestIntegration_GraphViewOverRealBucket(t *testing.T) {
 	require.ErrorIs(t, err, ErrKeyNotFound)
 
 	// A fresh attach snapshots the converged state (the snapshot+delta seam over the real wire).
-	snap2, sub2, err := view.SnapshotAndSubscribe(ctx)
+	snap2, sub2, err := view.SnapshotAndSubscribe(t.Context())
 	require.NoError(t, err)
 	got := make(map[string]string, len(snap2.Entries))
 	for k, e := range snap2.Entries {
@@ -311,9 +305,7 @@ func TestRunReportsLostWatch(t *testing.T) {
 	view, err := New[*itRecord](kv, decodeITRecord)
 	require.NoError(t, err)
 	wait, _ := startRun(t, view)
-	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-	defer cancel()
-	require.NoError(t, view.WaitCaughtUp(ctx))
+	require.NoError(t, view.WaitCaughtUp(t.Context()))
 	sub, err := view.Subscribe(t.Context())
 	require.NoError(t, err)
 

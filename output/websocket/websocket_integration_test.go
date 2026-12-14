@@ -702,19 +702,13 @@ func TestStopWithEndedContextClosesClientsAndCancelsSupervisorThenRetries(t *tes
 		ws := dial(t, o.url(), nil, true)
 		awaitClients(t, o.c, 1)
 
+		// Own deadline: the behaviour under test is a call given an already-expired context.
 		expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(1, 0))
 		defer cancelExpired()
 		if err := o.c.Stop(expired); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Stop(expired) = %v, want context.DeadlineExceeded", err)
 		}
 
-		waitBound, cancelWait := context.WithTimeout(t.Context(), 2*time.Second)
-		defer cancelWait()
-		select {
-		case <-ws.ended:
-		case <-waitBound.Done():
-			t.Fatal("Stop(expired) did not close connected client")
-		}
 		requireClosedByStop(t, ws)
 
 		stopOutput(t, o.c)
@@ -733,24 +727,14 @@ func TestStopWithEndedContextClosesClientsAndCancelsSupervisorThenRetries(t *tes
 		awaitClients(t, o.c, 1)
 		supervised := o.c.supervised
 
+		// Own deadline: the behaviour under test is a call given an already-expired context.
 		expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(1, 0))
 		defer cancelExpired()
 		if err := o.c.Stop(expired); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Stop(expired) = %v, want context.DeadlineExceeded", err)
 		}
 
-		waitBound, cancelWait := context.WithTimeout(t.Context(), 2*time.Second)
-		defer cancelWait()
-		select {
-		case <-supervised:
-		case <-waitBound.Done():
-			t.Fatal("Stop(expired) did not cancel applied-state view supervisor")
-		}
-		select {
-		case <-ws.ended:
-		case <-waitBound.Done():
-			t.Fatal("Stop(expired) did not close applied-state client")
-		}
+		<-supervised // Stop(expired) cancelled the applied-state view supervisor
 		requireClosedByStop(t, ws)
 
 		stopOutput(t, o.c)

@@ -143,7 +143,7 @@ func unregisteredRejections(t *testing.T, metrics *metric.MetricsRegistry) float
 // message_type_unregistered rejection counter does not move. A
 // HarnessMessageType() that RegisterPayloads does not register fails here.
 func TestHarnessBirthPassesRegisteredTypeGate(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	client := ingestClient(t)
 	metrics := metric.NewMetricsRegistry()

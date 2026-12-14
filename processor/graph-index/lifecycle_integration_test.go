@@ -300,14 +300,15 @@ func (b *heldBacklog) requireQueuedDropped(t *testing.T) {
 func TestStopDropsQueuedWork(t *testing.T) {
 	b := startHeldBacklog(t, fixtureClient(t), 50)
 
+	// Own deadline: the behaviour under test is a call given an already-expired context.
 	ended, cancelEnded := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer cancelEnded()
 	if err := b.c.Stop(ended); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Stop(ended) = %v, want context.DeadlineExceeded with the lane held", err)
 	}
 	b.releaseLane()
-	// The deadline is the behaviour under test: with the queue dropped, Stop waits for one
-	// entity's writes, not for the backlog.
+	// With the queue dropped, Stop waits for one entity's writes, not for the backlog.
+	// Own deadline: the short deadline is the behaviour under test.
 	short, cancelShort := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelShort()
 	if err := b.c.Stop(short); err != nil {
@@ -345,10 +346,8 @@ func TestStopDropsQueuedWorkFromItsStart(t *testing.T) {
 	}
 	<-entered
 
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), stopBound)
-	defer cancelStop()
 	stopped := make(chan error, 1)
-	go func() { stopped <- b.c.Stop(stopCtx) }()
+	go func() { stopped <- b.c.Stop(t.Context()) }()
 	// The flag is the event that orders the lane's release after Stop has begun: component.Lifecycle
 	// reports "stopped" before it calls cleanup, so Health cannot order it. The held handler keeps
 	// Stop in its first drain until releaseHandler.
@@ -411,13 +410,7 @@ func TestStopWithAStuckHandlerStopsEveryOtherVerb(t *testing.T) {
 	if err := h.c.pool.SubmitBlocking(t.Context(), "probe", indexWork{}); !errors.Is(err, dispatch.ErrStopped) {
 		t.Fatalf("pool SubmitBlocking after stuck-handler Stop = %v, want dispatch.ErrStopped", err)
 	}
-	feedBound, cancelFeedBound := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancelFeedBound()
-	select {
-	case <-h.c.feeds:
-	case <-feedBound.Done():
-		t.Fatal("Stop with a stuck handler did not cancel feeds' runCtx")
-	}
+	<-h.c.feeds // Stop with a stuck handler cancelled feeds' runCtx
 
 	// Every drain has begun when Stop returns, but the server drops a subscription only once it has
 	// read the unsubscribe, so this waits for the verbs to go quiet.

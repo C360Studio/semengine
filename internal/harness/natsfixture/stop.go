@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 )
 
 // Stop closes the fixture's connection and removes its container, under the caller's context.
@@ -16,7 +17,19 @@ import (
 // The fixture never substitutes its own timeout for ctx. Stop on a fixture with nothing held
 // (never started, a start that rolled back cleanly, or already stopped) returns nil without any
 // call.
+//
+// With EvidenceEnv set, Stop on a fixture from New first writes the server's log and JetStream
+// state to the test's own evidence folder, so a test that stops its own server and then fails,
+// times out, or failed before stopping it still leaves evidence. The cleanup New registered
+// removes the folder if the test passed. Once written, the folder is never written again: a retried
+// Stop, or the cleanup after a Stop that failed, keeps it.
 func (f *Fixture) Stop(ctx context.Context) error {
+	return f.stop(ctx, true)
+}
+
+// stop is Stop; evidence says whether to write the evidence files first. The cleanups, which
+// keep a failed test's evidence themselves, pass false.
+func (f *Fixture) stop(ctx context.Context, evidence bool) error {
 	if ctx == nil {
 		return errors.New("natsfixture: Stop with a nil context")
 	}
@@ -25,6 +38,17 @@ func (f *Fixture) Stop(ctx context.Context) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("natsfixture: stop not begun: %w", err)
+	}
+
+	if dir := os.Getenv(EvidenceEnv); evidence && dir != "" {
+		f.mu.Lock()
+		c, id, url, name, written := f.container, f.containerID, f.url, f.testName, f.provisional != ""
+		f.mu.Unlock()
+		// A Stop that wrote the evidence and then failed to remove the container may have
+		// stopped the server already, so a retry keeps what the first attempt wrote.
+		if c != nil && name != "" && !written {
+			f.writeProvisional(ctx, c, ownFolder(dir, name, id), url)
+		}
 	}
 
 	f.mu.Lock()

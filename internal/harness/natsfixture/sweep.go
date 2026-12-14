@@ -44,11 +44,15 @@ func prepareDocker(ctx context.Context, logf func(format string, args ...any)) {
 // labelValue names the test process that starts a container: its package and process ID. go test
 // names a test binary's main package <import path>.test (TestFixtureContainerIsLabelled).
 func labelValue() string {
-	pkg := "unknown package"
+	return fmt.Sprintf("%s pid %d", testPackage(), os.Getpid())
+}
+
+// testPackage is the import path of the package whose tests this process runs.
+func testPackage() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
-		pkg = strings.TrimSuffix(info.Path, ".test")
+		return strings.TrimSuffix(info.Path, ".test")
 	}
-	return fmt.Sprintf("%s pid %d", pkg, os.Getpid())
+	return "unknown package"
 }
 
 // sweep removes, with force, every container carrying label (a key, or key=value) that Docker

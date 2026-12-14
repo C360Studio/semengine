@@ -283,22 +283,24 @@ func TestImagePin(t *testing.T) {
 	})
 }
 
-// fourMethodTB has only the four methods TB names and is not a *testing.T, as a program run by
-// Task passes one.
-type fourMethodTB struct {
+// programTB has only the methods TB names and is not a *testing.T, as a program run by Task
+// passes one.
+type programTB struct {
 	cleanups []func()
 	errors   []string
 }
 
-func (r *fourMethodTB) Helper()                        {}
-func (r *fourMethodTB) Logf(string, ...any)            {}
-func (r *fourMethodTB) Cleanup(f func())               { r.cleanups = append(r.cleanups, f) }
-func (r *fourMethodTB) Errorf(format string, _ ...any) { r.errors = append(r.errors, format) }
+func (r *programTB) Helper()                        {}
+func (r *programTB) Logf(string, ...any)            {}
+func (r *programTB) Cleanup(f func())               { r.cleanups = append(r.cleanups, f) }
+func (r *programTB) Errorf(format string, _ ...any) { r.errors = append(r.errors, format) }
+func (r *programTB) Failed() bool                   { return len(r.errors) > 0 }
+func (r *programTB) Name() string                   { return "program" }
 
 // New takes any TB, not only a test's: it registers exactly one cleanup there and makes no Docker
 // call, and the cleanup of a fixture never started reports nothing.
 func TestNewTakesAnyTB(t *testing.T) {
-	tb := &fourMethodTB{}
+	tb := &programTB{}
 	f := New(tb)
 	if len(tb.cleanups) != 1 {
 		t.Fatalf("New registered %d cleanups, want 1", len(tb.cleanups))

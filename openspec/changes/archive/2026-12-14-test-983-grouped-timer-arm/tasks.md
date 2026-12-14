@@ -4,7 +4,9 @@ One PR. Gates per code task: `task verify` on a clean tree. Lines are on `main` 
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:bf24127fecc5` after one No ruling:
+  <https://github.com/C360Studio/semengine/pull/1005#issuecomment-7710917101>
 
 ## 1. The change
 
@@ -41,6 +43,8 @@ One PR. Gates per code task: `task verify` on a clean tree. Lines are on `main` 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-983-grouped-timer-arm` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  Done: codex (gpt-6.3-astra, high) APPROVE at ad328b76,
+  <https://github.com/C360Studio/semengine/pull/1005#issuecomment-7713198807>.
+- [x] 2.2 Archive: `openspec archive test-983-grouped-timer-arm` in one documents-only commit. Check:
   `task spec:check`.

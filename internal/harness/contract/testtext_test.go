@@ -137,6 +137,9 @@ func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
 			// The failing call belongs to the arm after the timer arm, a case or a default.
 			"\tselect {\n\t" + ownDeadlineArm + "d):\n\t\tt.Log(\"{\")\n\tcase <-c:\n\t\tt.Fatal(\"unexpected\")\n\t}\n" +
 			"\tselect {\n\t" + "case <-s.timer." + "C:\n\tdefault:\n\t\tt.Fail()\n\t}\n" +
+			// A grouped receive with a reason above it is allowed like its plain form.
+			"\tselect {\n\t" + ownDeadlineNote + " the deadline is the behaviour under test\n\t" + "case (<-timer." + "C):\n\t\tt.Fatal(\"x\")\n\t}\n" +
+			"\tselect {\n\t" + ownDeadlineNote + " the deadline is the behaviour under test\n\t" + "case (<-time." + "After(d)):\n\t\tt.Fatal(\"x\")\n\t}\n" +
 			"\t// A comment naming " + ownDeadlineArm + "x) is not an arm; t.Fatal(\"x\")\n}\n",
 		// Production code is outside the rule.
 		"x/x.go": "package x\n\nfunc f() {\n\tselect {\n\t" + ownDeadlineArm + "d):\n\t\trequire.Fail(nil, \"x\")\n\t}\n}\n",
@@ -155,6 +158,14 @@ func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
 		{"bare fail", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Fail()\n\t}\n", "x/x_test.go:5"},
 		{"brace in a string before the failing call", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Logf(\"want }\")\n\t\tt.Fatal(\"slow\")\n\t}\n", "x/x_test.go:5"},
 		{"selector timer channel", "\tselect {\n\t" + "case <-s.timer." + "C:\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		// gofmt keeps grouping parentheses, so each grouped spelling must be refused like its plain form.
+		{"grouped callee", "\tselect {\n\t" + "case <-(time." + "After)(d):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped call", "\tselect {\n\t" + "case <-(time." + "After(d)):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped timer channel", "\tselect {\n\t" + "case <-(timer." + "C):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped selector timer channel", "\tselect {\n\t" + "case <-(s.timer)." + "C:\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"doubly grouped timer name", "\tselect {\n\t" + "case <-((timer))." + "C:\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped timer channel receive", "\tselect {\n\t" + "case (<-timer." + "C):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped time.After receive", "\tselect {\n\t" + "case (<-time." + "After(d)):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
 		{"assert call", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tassert.True(t, false)\n\t}\n", "x/x_test.go:5"},
 		{"suite fail", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\ts.Fail(\"slow\")\n\t}\n", "x/x_test.go:5"},
 		{"helper fatalf", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\ttb.Fatalf(\"slow\")\n\t}\n", "x/x_test.go:5"},
@@ -432,7 +443,8 @@ func isIdent(e ast.Expr, name string) bool {
 }
 
 // isTimerReceive reports whether a select arm receives from time.After(...) or from a dotted name
-// ending in .C, as a statement or on the right of an assignment.
+// ending in .C, as a statement or on the right of an assignment. Grouping parentheses around the receive,
+// the received expression, the time.After callee or a dotted timer name do not hide the timer.
 func isTimerReceive(comm ast.Stmt) bool {
 	var recv ast.Expr
 	switch s := comm.(type) {
@@ -443,13 +455,13 @@ func isTimerReceive(comm ast.Stmt) bool {
 			recv = s.Rhs[0]
 		}
 	}
-	u, ok := recv.(*ast.UnaryExpr)
+	u, ok := ast.Unparen(recv).(*ast.UnaryExpr)
 	if !ok || u.Op != token.ARROW {
 		return false
 	}
-	switch x := u.X.(type) {
+	switch x := ast.Unparen(u.X).(type) {
 	case *ast.CallExpr:
-		sel, ok := x.Fun.(*ast.SelectorExpr)
+		sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "After" {
 			return false
 		}
@@ -462,7 +474,7 @@ func isTimerReceive(comm ast.Stmt) bool {
 }
 
 func isDottedName(e ast.Expr) bool {
-	switch x := e.(type) {
+	switch x := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		return true
 	case *ast.SelectorExpr:

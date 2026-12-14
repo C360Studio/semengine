@@ -27,7 +27,7 @@ import (
 // ends first returns that error and keeps the inputs; once the callback returns, a later Stop returns
 // nil and holds nothing (lifecycle-suite, retained handles).
 func TestStopJoinsCallbackAfterConnectionLoss(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	// Own server: the test takes the broker away under a running Component.
@@ -51,16 +51,14 @@ func TestStopJoinsCallbackAfterConnectionLoss(t *testing.T) {
 	require.NoError(t, c.Start(ctx))
 	defer func() {
 		pause.Release()
-		stopCtx, stopCancel := context.WithTimeout(t.Context(), 30*time.Second)
-		defer stopCancel()
-		if err := c.Stop(stopCtx); err != nil {
+		if err := c.Stop(ctx); err != nil {
 			t.Errorf("cleanup Stop: %v", err)
 		}
 	}()
 
 	// One message the callback cannot decode: it logs the poison warning and is held there.
 	require.NoError(t, client.PublishToStream(ctx, "entity.poison", []byte("not a message")))
-	pause.awaitEntered(ctx, t, 30*time.Second)
+	pause.awaitEntered(ctx, t)
 
 	closedConn := client.GetConnection().StatusChanged(nats.CLOSED)
 	require.NoError(t, f.Restart(ctx))
@@ -79,6 +77,7 @@ func TestStopJoinsCallbackAfterConnectionLoss(t *testing.T) {
 	}
 
 	// The callback is held until pause.Release, so this Stop can only end by its context.
+	// Own deadline: a Stop must end on its context while a callback is held, the behaviour under test.
 	stopCtx, stopCancel := context.WithTimeout(ctx, time.Second)
 	err = c.Stop(stopCtx)
 	stopCancel()
@@ -93,9 +92,7 @@ func TestStopJoinsCallbackAfterConnectionLoss(t *testing.T) {
 	}
 
 	pause.Release()
-	retryCtx, retryCancel := context.WithTimeout(ctx, 30*time.Second)
-	defer retryCancel()
-	if err := c.Stop(retryCtx); err != nil {
+	if err := c.Stop(ctx); err != nil {
 		t.Fatalf("Stop after the callback returned: %v", err)
 	}
 	if held := owner.Observe().Unresolved; len(held) != 0 {

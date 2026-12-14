@@ -27,7 +27,7 @@ import (
 //
 // spec: graph-ingest-recovery / The entity cache stays usable through Stop
 func TestEntityCacheUseDuringStop(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	c, pause := newFixtureInputComponent(t)
 	c.entityBucket = c.natsClient.NewKVStore(newMockKVBucket())

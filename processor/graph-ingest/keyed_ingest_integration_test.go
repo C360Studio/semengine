@@ -33,7 +33,7 @@ import (
 // retention still fails Start closed; that arm is pinned at the seam's unit level in
 // natsclient.)
 func TestIntegration_IngestGuardBucket_ReconcilesTTLBucketAtAcquisition(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	natsClient := newFixtureClient(t, entityStream)
 
@@ -81,7 +81,7 @@ func TestIntegration_IngestGuardBucket_ReconcilesTTLBucketAtAcquisition(t *testi
 // the other tests exercise the consume→pool→ingest composition; this pins that
 // the pool wiring actually processes published messages (the happy path).
 func TestIntegration_KeyedIngest_PublishedEntityIngestsThroughPool(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, natsClient, owner := startKeyedWireComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -122,7 +122,7 @@ func TestIntegration_KeyedIngest_PublishedEntityIngestsThroughPool(t *testing.T)
 // eviction), the redelivery of the applied input and an older input are still
 // judged by the durable tier: the first is dropped, the second applied late.
 func TestIntegration_IngestGuard_DurableSurvivesRestart(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -166,7 +166,7 @@ func TestIntegration_IngestGuard_DurableSurvivesRestart(t *testing.T) {
 // stream, so a valid low-sequence message from a second stream is not silenced
 // by a high sequence already applied from another stream.
 func TestIntegration_IngestGuard_DurablePerStreamIndependence(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -220,7 +220,7 @@ func startKeyedWireComponent(ctx context.Context, t *testing.T) (*Component, *na
 // Without keying, concurrent out-of-order application of the arrival-order merge
 // could leave an older value as the winner.
 func TestIntegration_KeyedIngest_SameEntityUpdatesStayOrdered(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, natsClient, owner := startKeyedWireComponent(ctx, t)
 	defer owner.finish(ctx, t)

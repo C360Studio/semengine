@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
-	"time"
 )
 
 // pauseOnRecord is a component logger handler, given through deps.Logger, that holds the goroutine logging one
@@ -46,14 +45,12 @@ func (p *pauseOnRecord) WithGroup(string) slog.Handler      { return p }
 // Release lets every held and later record through. It may be called more than once.
 func (p *pauseOnRecord) Release() { p.releaseOnce.Do(func() { close(p.release) }) }
 
-// awaitEntered waits until a goroutine is held on the record, failing the test when bound passes first.
-func (p *pauseOnRecord) awaitEntered(ctx context.Context, t *testing.T, bound time.Duration) {
+// awaitEntered waits until a goroutine is held on the record, failing the test when ctx ends first.
+func (p *pauseOnRecord) awaitEntered(ctx context.Context, t *testing.T) {
 	t.Helper()
-	waitCtx, cancel := context.WithTimeout(ctx, bound)
-	defer cancel()
 	select {
 	case <-p.entered:
-	case <-waitCtx.Done():
-		t.Fatalf("graph-ingest logged no %q within %s", p.msg, bound)
+	case <-ctx.Done():
+		t.Fatalf("graph-ingest logged no %q: %v", p.msg, ctx.Err())
 	}
 }

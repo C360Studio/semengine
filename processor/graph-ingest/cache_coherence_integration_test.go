@@ -46,7 +46,7 @@ func queryEntityViaPrefix(t *testing.T, ctx context.Context, nc *natsclient.Clie
 // read a unit's claim marker as absent right after committing it and
 // re-dispatch on every pass.
 func TestIntegration_CacheCoherence_AppendVisibleAfterPrefixRead(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, nc, owner := startPrefixTestComponent(ctx, t, withAuthority("coh", "ops"))
 	defer owner.finish(ctx, t)

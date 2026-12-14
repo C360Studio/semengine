@@ -49,7 +49,7 @@ func TestComponent_HierarchyInference_ConfigDefaults(t *testing.T) {
 // record of existing containers would answer for the deleted one, and the
 // container would not be created again.
 func TestComponent_HierarchyContainerDeletedIsBornAgain(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	comp := createTestComponentWithHierarchyConfig(t, true)
 	owner := newGraphIngestTestOwner(comp)

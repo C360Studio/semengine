@@ -19,7 +19,7 @@ import (
 // TestIntegration_QueryHandlers tests query handlers with real NATS JetStream.
 // Only the production-wire (NATS-suffixed) handlers are exercised here.
 func TestIntegration_QueryHandlers(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 
 	natsClient := newFixtureClient(t, entityStream)

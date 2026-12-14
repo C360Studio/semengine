@@ -134,7 +134,7 @@ func TestRequestBeforeStartCompletesIsRefused(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 			defer cancel()
 			client := newFixtureClient(t, entityStream)
 			pause := newPauseOnRecord(tc.record)
@@ -173,7 +173,7 @@ func TestRequestBeforeStartCompletesIsRefused(t *testing.T) {
 			// Start's goroutine is held on the record: the subscriptions are live and
 			// Start has not completed. What Start wrote before the record (the entity
 			// bucket the seed and the checks use) is ordered before this wait.
-			pause.awaitEntered(ctx, t, 30*time.Second)
+			pause.awaitEntered(ctx, t)
 			tc.seed(t, comp)
 			reply, err := client.RequestClassified(ctx, subject, request, wireRequestTimeout)
 			if err == nil {

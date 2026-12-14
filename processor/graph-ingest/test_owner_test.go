@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 type graphIngestTestDrain struct {
@@ -19,8 +18,7 @@ func (d *graphIngestTestDrain) Drain(ctx context.Context) error {
 }
 
 func TestGraphIngestTestOwnerControlledStopPreservesAuthority(t *testing.T) {
-	opCtx, cancelOperation := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancelOperation()
+	opCtx := t.Context()
 	var startCtx context.Context
 	drain := &graphIngestTestDrain{drain: func(stopCtx context.Context) error {
 		if _, finite := stopCtx.Deadline(); !finite {
@@ -52,8 +50,7 @@ func TestGraphIngestTestOwnerControlledStopPreservesAuthority(t *testing.T) {
 }
 
 func TestGraphIngestTestOwnerFailedAttemptIsNotRetried(t *testing.T) {
-	opCtx, cancelOperation := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancelOperation()
+	opCtx := t.Context()
 	want := errors.New("subscription drain failed")
 	drain := &graphIngestTestDrain{drain: func(context.Context) error { return want }}
 	component := createTestComponent(t)

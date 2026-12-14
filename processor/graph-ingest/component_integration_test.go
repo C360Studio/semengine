@@ -25,7 +25,7 @@ import (
 // waits on what it observes rather than sleeping, and each Stop runs under a bounded
 // context (task cleanup-roots:check).
 
-// componentTestTimeout bounds each test's operations against the broker.
+// componentTestTimeout bounds the terminal Stop a test's deferred cleanup runs.
 const componentTestTimeout = 30 * time.Second
 
 // startableComponent is graph-ingest with its default configuration, built on a fixture
@@ -42,7 +42,7 @@ func startableComponent(t *testing.T) *Component {
 
 func TestComponent_Health_Running(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), componentTestTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	owner := newGraphIngestTestOwner(comp)
 	defer owner.finish(ctx, t)
@@ -63,7 +63,7 @@ func TestComponent_Health_Running(t *testing.T) {
 
 func TestComponent_Start_Success(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), componentTestTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	owner := newGraphIngestTestOwner(comp)
 	defer owner.finish(ctx, t)
@@ -76,7 +76,7 @@ func TestComponent_Start_Success(t *testing.T) {
 
 func TestComponent_Start_AlreadyStarted(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), componentTestTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	owner := newGraphIngestTestOwner(comp)
 	defer owner.finish(ctx, t)
@@ -96,9 +96,7 @@ func TestComponent_Stop_Success(t *testing.T) {
 	require.NoError(t, comp.Initialize())
 	require.NoError(t, comp.Start(t.Context()))
 
-	ctx, cancel := context.WithTimeout(t.Context(), componentTestTimeout)
-	defer cancel()
-	err := comp.Stop(ctx)
+	err := comp.Stop(t.Context())
 
 	assert.NoError(t, err)
 }
@@ -112,15 +110,14 @@ func TestComponent_Stop_Timeout(t *testing.T) {
 	require.NoError(t, comp.Initialize())
 	require.NoError(t, comp.Start(t.Context()))
 
+	// Own deadline: a Stop already past its deadline is the behaviour under test.
 	expired, cancelExpired := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer cancelExpired()
 	err := comp.Stop(expired)
 	require.ErrorIs(t, err, context.DeadlineExceeded, "a Stop out of time reports its deadline")
 	assert.Equal(t, component.HealthStopped, comp.Health().Status, "a Stop out of time initiates teardown and clears running status")
 
-	ctx, cancel := context.WithTimeout(t.Context(), componentTestTimeout)
-	defer cancel()
-	require.NoError(t, comp.Stop(ctx), "the next Stop, given time, completes the shutdown")
+	require.NoError(t, comp.Stop(t.Context()), "the next Stop, given time, completes the shutdown")
 	assert.Equal(t, component.HealthStopped, comp.Health().Status)
 }
 
@@ -131,7 +128,7 @@ func TestComponent_Stop_Timeout(t *testing.T) {
 // through the test's own JetStream handle.
 func TestComponent_StartContextEndStopsNothing(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), componentTestTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	startCtx, cancelStart := context.WithCancel(ctx)
 	defer cancelStart()

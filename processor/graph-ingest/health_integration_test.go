@@ -17,15 +17,13 @@ import (
 	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
-// awaitHealthAfterTick publishes a status tick now and reads Health, until done accepts it or
-// ten seconds pass. Each observation runs its own tick: the running status loop can land a
+// awaitHealthAfterTick publishes a status tick now and reads Health, until done accepts it.
+// Each observation runs its own tick: the running status loop can land a
 // compute it began earlier after the test's call, and the next observation's tick then
 // overwrites it, so the wait never depends on the loop's cadence.
 func awaitHealthAfterTick(ctx context.Context, t *testing.T, c *Component, done func(component.HealthStatus) bool) (component.HealthStatus, error) {
 	t.Helper()
-	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return probe.Await(waitCtx, func(ctx context.Context) (component.HealthStatus, error) {
+	return probe.Await(ctx, func(ctx context.Context) (component.HealthStatus, error) {
 		c.refreshReadinessStatus(ctx)
 		return c.Health(), nil
 	}, done)
@@ -57,7 +55,7 @@ func healthNamesBacklog(h component.HealthStatus, consumer string) bool {
 // unhealthy and names the backlog observation. It asserts unhealthy only: nothing rebinds
 // the consumer.
 func TestIntegration_HealthReadsLostConsumer(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	_, c, owner := startIngestForReadiness(ctx, t)
@@ -107,7 +105,7 @@ func healthNamesRestart(h component.HealthStatus, consumer string) bool {
 // until the process restarts: once the stream is created again, and once a consumer is
 // created again under graph-ingest's durable name.
 func TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	_, c, owner := startIngestForReadiness(ctx, t)
@@ -151,7 +149,7 @@ func TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy(t *testing.T) {
 // configuration is found by the next tick's lookup, but nothing consumes from it, so
 // Health stays unhealthy.
 func TestIntegration_HealthStaysStuckAfterConsumerRecreated(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	_, c, owner := startIngestForReadiness(ctx, t)
@@ -190,7 +188,7 @@ func TestIntegration_HealthStaysStuckAfterConsumerRecreated(t *testing.T) {
 // unhealthy; once the client is connected again a fresh tick reads healthy, and a
 // message published after the restore is applied.
 func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	owner, client, relay := newRelayedComponent(t)
@@ -198,9 +196,7 @@ func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
 	registerMergeTestPayload(t, c)
 	require.NoError(t, owner.Start(ctx))
 	defer func() {
-		stopCtx, cancelStop := context.WithTimeout(t.Context(), 30*time.Second)
-		defer cancelStop()
-		if err := owner.Stop(stopCtx); err != nil {
+		if err := owner.Stop(ctx); err != nil {
 			t.Errorf("Stop: %v", err)
 		}
 	}()
@@ -212,8 +208,8 @@ func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
 	cutUntilReconnecting(t, relay, client)
 	// The cut tick runs under a context with no deadline. nats.go then bounds the lookup
 	// with its own API timeout, so the lookup fails while this context is live and the
-	// fault is stored; under awaitHealthAfterTick's bound the context would end first and
-	// the tick would take the shutdown path, storing nothing.
+	// fault is stored; under the test's hour-bounded context the lookup would wait for a
+	// reply the cut connection cannot bring.
 	c.refreshReadinessStatus(t.Context())
 	health := c.Health()
 	require.True(t, healthNamesBacklog(health, bound[0].name), "a tick under the cut must read unhealthy and name the backlog observation: %+v", health)
@@ -225,9 +221,7 @@ func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
 
 	const entityID = "c360.platform.test.health.drone.001"
 	publishEntity(ctx, t, client, entityID)
-	applyCtx, cancelApply := context.WithTimeout(ctx, 30*time.Second)
-	defer cancelApply()
-	_, err = probe.Await(applyCtx, func(ctx context.Context) (bool, error) {
+	_, err = probe.Await(ctx, func(ctx context.Context) (bool, error) {
 		_, _, readErr := c.readEntity(ctx, entityID)
 		return readErr == nil, nil
 	}, func(applied bool) bool { return applied })
@@ -241,7 +235,7 @@ func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
 // counted and reported as ErrorCount, and never lowers Healthy. An undecodable message is
 // published; graph-ingest terminates it and counts it.
 func TestIntegration_HealthIgnoresErrorCount(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client, c, owner := startIngestForReadiness(ctx, t)

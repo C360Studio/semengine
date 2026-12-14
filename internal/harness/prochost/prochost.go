@@ -282,6 +282,27 @@ func (p *Process) Wait(ctx context.Context) (ExitStatus, error) {
 	}
 }
 
+// Output returns what the helper wrote to stdout and stderr, read from the files Start captured
+// them in, once it has exited; before then it returns an error, as it does when a file cannot be
+// read. It exists for #967: a test that supervises a child test run must tell the intended failure
+// from an unrelated one, and the child's exit 1 alone cannot, so it reads the captured output. The
+// child runs as a helper rather than under a context deadline because a stuck child can survive
+// the parent's package timeout; a helper ends when its test process does.
+func (p *Process) Output() (stdout, stderr []byte, err error) {
+	select {
+	case <-p.done:
+	default:
+		return nil, nil, fmt.Errorf("prochost: output of helper %s (pid %d) read before it exited", p.name, p.pid)
+	}
+	if stdout, err = os.ReadFile(p.stdout); err != nil {
+		return nil, nil, fmt.Errorf("prochost: stdout of helper %s: %w", p.name, err)
+	}
+	if stderr, err = os.ReadFile(p.stderr); err != nil {
+		return nil, nil, fmt.Errorf("prochost: stderr of helper %s: %w", p.name, err)
+	}
+	return stdout, stderr, nil
+}
+
 // psState is the process state ps reports for pid, such as S, R or T (stopped).
 func psState(pid int) (string, error) {
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()

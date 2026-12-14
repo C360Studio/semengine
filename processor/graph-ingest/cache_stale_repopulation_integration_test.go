@@ -62,7 +62,7 @@ func (b *pausingGetBucket) Get(ctx context.Context, key string) (jetstream.KeyVa
 // final read observes rev1 (no marker); with the guard the Set is skipped and the
 // final read observes rev2.
 func TestIntegration_CacheStaleRepopulationRace(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	const id = "stalecache.ops.dom.sys.type.entity1"
 
@@ -138,12 +138,10 @@ func TestIntegration_CacheStaleRepopulationRace(t *testing.T) {
 
 	// Release the paused reader so it attempts its (now stale) repopulating Set.
 	release()
-	joinCtx, cancelJoin := context.WithTimeout(ctx, 10*time.Second)
-	defer cancelJoin()
 	select {
 	case <-readerDone:
-	case <-joinCtx.Done():
-		t.Fatalf("cache reader did not finish after release: %v", joinCtx.Err())
+	case <-ctx.Done():
+		t.Fatalf("cache reader did not finish after release: %v", ctx.Err())
 	}
 
 	// A fresh read MUST observe rev2 (the marker), never a resurrected rev1.

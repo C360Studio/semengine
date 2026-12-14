@@ -1,6 +1,7 @@
 # Proposal: test-554-await-helper-deadlines
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:b0192457fcd4
 
 Track: `quick`. Four test files and the own-deadline record change; no spec Requirement is added and no capability
 under `openspec/specs/` changes. Closes #554. Milestone `test-discipline`.

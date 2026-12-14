@@ -123,7 +123,8 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   merging `main`. Check: the issue's URL.
 
 - Evidence for 1.5: <https://github.com/C360Studio/semengine/issues/998>, in `backlog`, lines recounted after merging
-  `main`. Details: <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
+  `main`; since closed as a duplicate of #988, which carries the full list. Details:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7698185111>
 - [x] 1.6 After #986 merges, `main` is merged into this branch, `ownDeadlineRecord["processor/graph-ingest"]` is
   removed, and every count is checked again. Check: `TestNoOwnDeadlineInTests` and `task verify` on a clean tree.
 
@@ -134,6 +135,9 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-967-graph-ingest-deadlines` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+
+- Evidence for 2.1: codex (gpt-6.3-astra, high) approves `5e21ac88`:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7700650733>
+- [x] 2.2 Archive: `openspec archive test-967-graph-ingest-deadlines` in one documents-only commit. Check:
   `task spec:check`.

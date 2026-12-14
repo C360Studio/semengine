@@ -77,6 +77,12 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   fails with `{Code:0 ...}, want exit 42`; with `Lifecycle.Start` holding `mu` across `start`,
   `TestLifecycleReadsDoNotWaitForStartOrStop` hangs until `panic: test timed out after 45s` at its `read`. Unmutated,
   both pass.
+- Review fix for 1.1 (round 1, <https://github.com/C360Studio/semengine/pull/993#issuecomment-7703150106>): in
+  `pkg/graphview/integration_test.go`'s `TestIntegration_GraphViewOverRealBucket`, the raw `jetstream.KeyValue`
+  delete of `beta` takes its own hour context, since a JetStream call on the test's context falls back to nats.go's
+  5 s default (v1.56.0 `jetstream/jetstream.go:461`). The view waits and subscriptions keep the test's context. A
+  standalone probe holding the client's next read for 6 s: test context fails at 5 s, the old 60 s bound and the hour
+  both succeed. `ownDeadlineRecord` stays empty.
 - Evidence for 1.7: <https://github.com/C360Studio/semengine/issues/996>, in `backlog`.
 
 ## 2. Review and archive

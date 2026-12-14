@@ -183,7 +183,11 @@ func TestIntegration_GraphViewOverRealBucket(t *testing.T) {
 	// Live phase: create, update, delete, all through the real bucket.
 	putIT(t, kv, "gamma", `{"name":"g1"}`)
 	putIT(t, kv, "alpha", `{"name":"a2"}`)
-	require.NoError(t, kv.Delete(t.Context(), "beta"))
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	deleteCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	require.NoError(t, kv.Delete(deleteCtx, "beta"))
 
 	// Converge by reading batches; a view that never converges hangs here until go test -timeout.
 	want := map[string]string{"alpha": "a2", "gamma": "g1"}

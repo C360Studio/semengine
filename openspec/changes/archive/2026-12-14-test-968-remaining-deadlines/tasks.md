@@ -87,6 +87,8 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-968-remaining-deadlines` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  Done: codex (gpt-6.3-astra, high) APPROVE at 30534895,
+  <https://github.com/C360Studio/semengine/pull/993#issuecomment-7705305396>.
+- [x] 2.2 Archive: `openspec archive test-968-remaining-deadlines` in one documents-only commit. Check:
   `task spec:check`.

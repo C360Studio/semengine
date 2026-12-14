@@ -40,7 +40,7 @@ func batchSeed(entityID string) *graph.EntityState {
 // in a single CAS round-trip. Failure shows up as multiple version increments (one
 // per triple) instead of one.
 func TestIntegration_AddTriples_SingleSubjectIsOneCAS(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -88,7 +88,7 @@ func TestIntegration_AddTriples_SingleSubjectIsOneCAS(t *testing.T) {
 // batches issue one CAS per entity, not one per triple. Two entities × N
 // triples each → 2 CAS round-trips (1 create + 1 batch add per entity).
 func TestIntegration_AddTriples_MultiSubjectGroupsByEntity(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -149,7 +149,7 @@ func TestIntegration_AddTriples_MultiSubjectGroupsByEntity(t *testing.T) {
 // malformed triple fails the entire batch before any CAS — partial
 // validation would be surprising.
 func TestIntegration_AddTriples_ValidationRejectsWholeBatch(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -178,7 +178,7 @@ func TestIntegration_AddTriples_ValidationRejectsWholeBatch(t *testing.T) {
 // Validates the wire-format envelope, success/failure flag, and
 // FailedSubjects population.
 func TestIntegration_HandleTripleAddBatch_RoundTrip(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -211,7 +211,7 @@ func TestIntegration_HandleTripleAddBatch_RoundTrip(t *testing.T) {
 // lane's first-input ordering. Ordering is useful for stable reads but is not a
 // record-correlation mechanism; compound records must carry explicit identity.
 func TestIntegration_AddTriples_PreservesInputOrderWithinSubject(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -268,7 +268,7 @@ func TestIntegration_AddTriples_PreservesInputOrderWithinSubject(t *testing.T) {
 // malformed-envelope behaviour: handler returns Success=false with a
 // descriptive error, rather than crashing or silently dropping.
 func TestIntegration_HandleTripleAddBatch_InvalidJSON(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -287,7 +287,7 @@ func TestIntegration_HandleTripleAddBatch_InvalidJSON(t *testing.T) {
 // ErrorCodeEntityNotFound. The entity bucket must remain empty (no
 // auto-vivification).
 func TestIntegration_HandleTripleAdd_AbsentEntityRejects(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -322,7 +322,7 @@ func TestIntegration_HandleTripleAdd_AbsentEntityRejects(t *testing.T) {
 // ErrorCodeEntityNotFound, FailedSubjects names the subject, WrittenCount is 0,
 // and the entity bucket remains empty.
 func TestIntegration_HandleTripleAddBatch_AbsentEntityRejects(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)

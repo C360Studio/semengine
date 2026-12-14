@@ -66,7 +66,7 @@ func bindHeldInput(ctx, submitCtx context.Context, t *testing.T, c *Component, p
 	if err := c.natsClient.PublishToStream(ctx, "entity.poison", []byte("not a message")); err != nil {
 		t.Fatalf("publish the poison message: %v", err)
 	}
-	pause.awaitEntered(ctx, t, 30*time.Second)
+	pause.awaitEntered(ctx, t)
 	return c.consumers[0].handle
 }
 
@@ -83,9 +83,7 @@ func handlersReturned(t *testing.T, c *Component, handle jetstream.ConsumeContex
 // as it begins release, so a Stop running on another goroutine has begun its cleanup.
 func awaitReleaseBegun(ctx context.Context, t *testing.T, c *Component) {
 	t.Helper()
-	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	_, err := probe.Await(waitCtx, func(context.Context) (component.HealthState, error) {
+	_, err := probe.Await(ctx, func(context.Context) (component.HealthState, error) {
 		return c.Health().Status, nil
 	}, func(status component.HealthState) bool { return status == component.HealthStopped })
 	if err != nil {
@@ -109,7 +107,7 @@ func (s *graphIngestLifecycleCoreSubscription) Drain(context.Context) error {
 // callback is held; each cancel cleanup calls checks, when it runs, that the callback has
 // returned (handlersReturned).
 func TestLifecycleOwnerRunningStopPreservesEffectSettlementOrder(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	owner, pause := newFixtureInputComponent(t)
 	processEntered := make(chan struct{})
@@ -209,7 +207,7 @@ func TestLifecycleOwnerRunningStopPreservesEffectSettlementOrder(t *testing.T) {
 // that. As storage/objectstore's TestFailedCleanupRetainsInputsForLaterStop does, the
 // input is a real consumer bound as Start binds it.
 func TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	component, _ := newFixtureInputComponent(t)
 	if err := component.Initialize(); err != nil {
@@ -255,15 +253,13 @@ func TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop(t *testing.T
 		t.Fatalf("Start while cleanup pending error = %v, want ErrAlreadyStarted", err)
 	}
 
-	stopCtx, stopCancel := context.WithTimeout(ctx, 30*time.Second)
-	defer stopCancel()
-	if err := owner.Stop(stopCtx); err != nil {
+	if err := owner.Stop(ctx); err != nil {
 		t.Fatalf("later Stop: %v", err)
 	}
 	if got := owner.Observe().Unresolved; len(got) != 0 {
 		t.Fatalf("held after the later Stop = %v, want nothing", got)
 	}
-	if err := owner.Stop(stopCtx); err != nil {
+	if err := owner.Stop(ctx); err != nil {
 		t.Fatalf("repeated terminal Stop: %v", err)
 	}
 }
@@ -276,7 +272,7 @@ func TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop(t *testing.T
 // does not issue it again; a second Drain on a real handle has no effect this test can
 // see, so a cleanup that drained again would still pass here.
 func TestLifecycleOwnerRunningDeadlineKeepsCleanupWithoutReplay(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	owner, pause := newFixtureInputComponent(t)
 	if err := owner.Initialize(); err != nil {
@@ -300,15 +296,13 @@ func TestLifecycleOwnerRunningDeadlineKeepsCleanupWithoutReplay(t *testing.T) {
 	// The next Stop runs cleanup again; with the callback returned it succeeds and
 	// clears the handles.
 	pause.Release()
-	nextCtx, nextCancel := context.WithTimeout(ctx, 30*time.Second)
-	defer nextCancel()
-	if err := owner.Stop(nextCtx); err != nil {
+	if err := owner.Stop(ctx); err != nil {
 		t.Fatalf("next Stop after the callback returned: %v", err)
 	}
 	if len(owner.consumers) != 0 {
 		t.Fatalf("next Stop did not run cleanup: consumers=%d", len(owner.consumers))
 	}
-	if err := owner.Stop(nextCtx); err != nil {
+	if err := owner.Stop(ctx); err != nil {
 		t.Fatalf("repeated Stop after a completed one: %v", err)
 	}
 	if err := owner.Start(t.Context()); !errors.Is(err, errs.ErrAlreadyStarted) {

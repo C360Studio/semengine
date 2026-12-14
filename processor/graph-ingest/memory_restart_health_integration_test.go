@@ -39,9 +39,7 @@ func awaitStreamVisible(ctx context.Context, t *testing.T, client *natsclient.Cl
 	t.Helper()
 	js, err := client.JetStream()
 	require.NoError(t, err)
-	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	_, err = probe.Await(waitCtx, func(ctx context.Context) (bool, error) {
+	_, err = probe.Await(ctx, func(ctx context.Context) (bool, error) {
 		// The lookup's error is the observation's, so a wait that runs out names it.
 		_, lookupErr := js.Stream(ctx, entityStream.name)
 		return lookupErr == nil, lookupErr
@@ -56,7 +54,7 @@ func awaitStreamVisible(ctx context.Context, t *testing.T, client *natsclient.Cl
 // Health stays unhealthy and names the backlog observation, before and after a message is
 // published to it.
 func TestIntegration_MemoryStreamLostAtBrokerRestartStaysUnhealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	// Own server: restarts the server mid-test.

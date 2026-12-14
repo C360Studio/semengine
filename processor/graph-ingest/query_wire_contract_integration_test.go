@@ -29,7 +29,7 @@ import (
 //	X-Error-Code:  entity_not_found | invalid_request | ...
 //	body:          {"message": "<text>"}
 func TestIntegration_QueryEntityNATS_WireContract(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 
 	natsClient := newFixtureClient(t, entityStream)

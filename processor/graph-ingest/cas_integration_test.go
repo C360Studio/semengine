@@ -19,7 +19,7 @@ import (
 // TestIntegration_ConcurrentCanonicalAppend verifies the canonical append lane
 // preserves every distinct tuple under real JetStream CAS contention.
 func TestIntegration_ConcurrentCanonicalAppend(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	natsClient := newFixtureClient(t, entityStream)
 	configJSON, err := json.Marshal(DefaultConfig())

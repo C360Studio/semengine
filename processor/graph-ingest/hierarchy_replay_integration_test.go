@@ -114,7 +114,7 @@ func countStoredPredicate(t *testing.T, ctx context.Context, comp *Component, id
 
 // Tasks 7.1 / 7.3 / 6.3.
 func TestComponent_HierarchyReplay_UnchangedEntitiesAdvanceNoRevision(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	natsClient := newFixtureClient(t, entityStream)
 

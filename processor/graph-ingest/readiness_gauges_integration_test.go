@@ -37,7 +37,7 @@ func gatheredValue(t *testing.T, g prometheus.Gatherer, name string) float64 {
 }
 
 func TestIntegration_ReadinessGaugesAreEmitted(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)

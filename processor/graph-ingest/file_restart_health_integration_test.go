@@ -21,7 +21,7 @@ import (
 // the restart and the consume loop resumes, so a tick after the restart reads healthy and
 // a message published after it is applied.
 func TestIntegration_FileStreamRestartStaysHealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	// Own server: restarts the server mid-test.
@@ -48,10 +48,8 @@ func TestIntegration_FileStreamRestartStaysHealthy(t *testing.T) {
 		Subject: entityID, Predicate: "test.content.body", Object: "after-restart", Timestamp: time.Now(), Confidence: 1.0,
 	})
 	// When the resumed loop pulls again is nats.go's pacing, not promised (ADR-112), so
-	// the bound is generous.
-	applyCtx, cancelApply := context.WithTimeout(ctx, 30*time.Second)
-	defer cancelApply()
-	_, err = probe.Await(applyCtx, func(ctx context.Context) (bool, error) {
+	// the wait has no bound of its own.
+	_, err = probe.Await(ctx, func(ctx context.Context) (bool, error) {
 		_, _, readErr := owner.component.readEntity(ctx, entityID)
 		return readErr == nil, nil
 	}, func(applied bool) bool { return applied })

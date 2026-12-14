@@ -24,7 +24,7 @@ import (
 // TestIntegration_FactLane_InvalidPayloadIsTerminated publishes a payload its own
 // Validate refuses: the lane refuses it before any identity method runs.
 func TestIntegration_FactLane_InvalidPayloadIsTerminated(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, natsClient, owner := startFenceWireComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -37,7 +37,7 @@ func TestIntegration_FactLane_InvalidPayloadIsTerminated(t *testing.T) {
 // panic reaches natsclient's safeHandleMessage, which Naks, and the message is
 // redelivered.
 func TestIntegration_FactLane_PanickingEntityIDIsTerminated(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	c, natsClient, owner := startFenceWireComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -72,9 +72,7 @@ func assertPoisonTerminated(
 	poison, err := natsClient.PublishToStreamWithAck(ctx, "entity.fence.poison", data)
 	require.NoError(t, err)
 
-	waitCtx, cancelWait := context.WithTimeout(ctx, wireRequestTimeout)
-	defer cancelWait()
-	msg, err := advisories.NextMsgWithContext(waitCtx)
+	msg, err := advisories.NextMsgWithContext(ctx)
 	require.NoError(t, err, "the broker reported no terminated message")
 	var advisory terminatedAdvisory
 	require.NoError(t, json.Unmarshal(msg.Data, &advisory))

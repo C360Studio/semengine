@@ -172,9 +172,7 @@ func TestVectorCacheRunReportsLostWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := js.DeleteKeyValue(t.Context(), cacheBucket); err != nil {
-		t.Fatalf("delete %s: %v", cacheBucket, err)
-	}
+	deleteBucket(t, js, cacheBucket)
 	// Run returns on its own, its context still live, once the update channel closes.
 	err = <-done
 	if errors.Is(err, context.Canceled) || !errors.Is(err, graphview.ErrWatcherLost) {
@@ -193,5 +191,23 @@ func TestVectorCacheRunReportsLostWatch(t *testing.T) {
 	}, func(stacks string) bool { return stacks == "" }); err != nil {
 		t.Fatalf("nats.go's unsubscribe goroutine is still waiting on the watch's context: %v\n%s",
 			err, stacksIn(unsubscribeFrame))
+	}
+}
+
+// deleteBucket deletes a KV bucket, purging its stream first. On the shared server a delete can
+// leave the bucket's files in place while the server is still removing an earlier deletion of the
+// same name, and the next bucket of that name, in this test or a later one, reads them back; the
+// reset purges only the streams that still exist (docs/test-infrastructure.md).
+func deleteBucket(t *testing.T, js jetstream.JetStream, bucket string) {
+	t.Helper()
+	stream, err := js.Stream(t.Context(), "KV_"+bucket)
+	if err != nil {
+		t.Fatalf("look up %s: %v", bucket, err)
+	}
+	if err := stream.Purge(t.Context()); err != nil {
+		t.Fatalf("purge %s: %v", bucket, err)
+	}
+	if err := js.DeleteKeyValue(t.Context(), bucket); err != nil {
+		t.Fatalf("delete %s: %v", bucket, err)
 	}
 }

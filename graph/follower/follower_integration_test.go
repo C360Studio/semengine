@@ -49,9 +49,8 @@ func run(m *testing.M) int {
 	return code
 }
 
-// waitBound is the real-clock failure bound of every wait on the server. The longest wait is the
-// lost feed after a delete: the watch closes within two of nats.go's activity checks, 20 s
-// (measured 18.00 s at nats.go v1.54.0; not promised), so the bound leaves room under load.
+// waitBound is the real-clock failure bound given to natsfixture's stack waits, the requests and the
+// cleanups that take one.
 const waitBound = 60 * time.Second
 
 func fixtureClient(t *testing.T) *natsclient.Client {
@@ -310,9 +309,7 @@ func TestFollowerRunReturnsAndLeavesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-	defer cancel()
-	if _, err := probe.Await(ctx, func(ctx context.Context) (int, error) {
+	if _, err := probe.Await(t.Context(), func(ctx context.Context) (int, error) {
 		info, err := stream.Info(ctx)
 		if err != nil {
 			return -1, err
@@ -790,6 +787,16 @@ func lostFeedCase(t *testing.T, recreate bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Purged first: on the shared server a delete can leave the bucket's files in place while the
+	// server is still removing an earlier deletion of the same name, and the next bucket of that name,
+	// in this test or a later one, reads them back (docs/test-infrastructure.md).
+	stream, err := js.Stream(t.Context(), "KV_"+graph.BucketEntityStates)
+	if err != nil {
+		t.Fatalf("look up %s: %v", graph.BucketEntityStates, err)
+	}
+	if err := stream.Purge(t.Context()); err != nil {
+		t.Fatalf("purge %s: %v", graph.BucketEntityStates, err)
+	}
 	if err := js.DeleteKeyValue(t.Context(), graph.BucketEntityStates); err != nil {
 		t.Fatalf("delete %s: %v", graph.BucketEntityStates, err)
 	}
@@ -797,9 +804,9 @@ func lostFeedCase(t *testing.T, recreate bool) {
 		entityStates(t, client)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-	defer cancel()
-	if _, err := probe.Await(ctx, func(context.Context) ([]string, error) { return f.Stuck(), nil },
+	// A deleted bucket closes the watch within two of nats.go's activity checks, 20 s (measured
+	// 18.00 s at nats.go v1.54.0; not promised). The wait has no deadline of its own.
+	if _, err := probe.Await(t.Context(), func(context.Context) ([]string, error) { return f.Stuck(), nil },
 		func(s []string) bool { return names(s, feedLost) }); err != nil {
 		t.Fatalf("Stuck never named the lost feed: %v", err)
 	}

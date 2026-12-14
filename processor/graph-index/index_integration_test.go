@@ -46,7 +46,7 @@ func run(m *testing.M) int {
 	return code
 }
 
-// waitBound is the real-clock failure bound of every wait on the server.
+// waitBound bounds a cleanup's work on the server, which runs after the test's context has ended.
 const waitBound = 60 * time.Second
 
 func fixtureClient(t *testing.T) *natsclient.Client {
@@ -201,12 +201,12 @@ func (h *harness) put(t *testing.T, id string, value []byte) uint64 {
 	return rev
 }
 
-// await waits, bounded by waitBound, until done accepts what observe returns.
+// await waits until done accepts what observe returns. It sets no deadline of its own: probe.Await
+// polls again after a failed observation, so a condition that is never met waits until go test
+// -timeout, whose goroutine dump shows where.
 func await[T any](t *testing.T, what string, observe func(context.Context) (T, error), done func(T) bool) T {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-	defer cancel()
-	v, err := probe.Await(ctx, observe, done)
+	v, err := probe.Await(t.Context(), observe, done)
 	if err != nil {
 		t.Fatalf("%s: %v", what, err)
 	}

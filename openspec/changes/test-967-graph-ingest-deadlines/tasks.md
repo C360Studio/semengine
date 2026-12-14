@@ -5,8 +5,9 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Approved by the owner at `sha256:910b43e5d85a`, head `74e1951f`:
+  <https://github.com/C360Studio/semengine/pull/991#issuecomment-7697646392>
 
 ## 1. The change
 

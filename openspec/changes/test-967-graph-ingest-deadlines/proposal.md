@@ -1,6 +1,6 @@
 # Proposal: test-967-graph-ingest-deadlines
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-14) sha256:910b43e5d85a
 
 Track: `quick`: test files, one test-only read in `internal/harness/prochost` and the own-deadline record; no spec
 Requirement or capability changes. Closes #967.

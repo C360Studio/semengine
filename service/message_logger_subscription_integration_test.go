@@ -70,15 +70,18 @@ func capturedMessages(ml *MessageLogger) []capturedMessage {
 	return out
 }
 
-// startSubscriptionLogger builds a logger over client from config and starts it under a bounded
-// context. A Stop under fresh bounded authority is registered as the test's cleanup, before the
-// Start, so a logger a failed assertion leaves running is stopped; a Stop after one that returned
-// nil returns nil.
+// startSubscriptionLogger builds a logger over client from config and starts it under a context
+// derived from the test's that is cancelled once Start returns, as a caller's startup context
+// ends: work that outlives Start, such as the subscribe retry, must not depend on it. A Stop under
+// fresh bounded authority is registered as the test's cleanup, before the Start, so a logger a
+// failed assertion leaves running is stopped; a Stop after one that returned nil returns nil.
 func startSubscriptionLogger(t *testing.T, client *natsclient.Client, config string, logger *slog.Logger) *MessageLogger {
 	t.Helper()
 	ml := newTestMessageLogger(t, client, config, logger)
 	stopLoggerOnCleanup(t, ml)
-	require.NoError(t, ml.Start(t.Context()))
+	startCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	require.NoError(t, ml.Start(startCtx))
 	return ml
 }
 

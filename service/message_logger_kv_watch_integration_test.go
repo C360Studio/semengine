@@ -310,9 +310,9 @@ func TestKVWatchAfterStopIs503(t *testing.T) {
 }
 
 // TestMessageLoggerStopEndsOpenWatchStreams: with one watch open, Stop
-// under a 10 s bound returns nil, the stream's body ends before the request's own 10 s deadline,
-// and the logger holds no open stream. Under a Stop that leaves streams open, either Stop returns
-// its context's error or the body read fails at the request's deadline.
+// under a 10 s bound returns nil, the stream's body ends, and the logger holds no open stream.
+// Under a Stop that leaves streams open, either Stop returns its context's error or the body read
+// hangs until go test -timeout, since the request runs under the test's context.
 //
 // spec: service-lifecycle / The message logger's Start bounds Start and Stop is the only stop
 func TestMessageLoggerStopEndsOpenWatchStreams(t *testing.T) {

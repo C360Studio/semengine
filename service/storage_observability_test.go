@@ -195,7 +195,7 @@ func TestStorageObservabilityConstructionRefusals(t *testing.T) {
 // composition's logger holds the collector's first failure record, so the collector's goroutine
 // is inside its log call and cannot return until released.
 //
-// The two 200 ms windows are this file's only real-clock windows besides the loop bound.
+// The two 200 ms windows are this file's only real-clock windows.
 // The first Stop's deadline cannot fail a correct service: the held loop keeps the join from
 // finishing, so it can only end at the deadline. The second window is an observation: a service
 // that forgets its loops after a failed Stop returns nil from the second Stop at once; a correct

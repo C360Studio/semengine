@@ -104,7 +104,9 @@ func configBootProcessChild(t *testing.T, role string, passed int) int {
 		fmt.Fprintln(prochost.Stderr(), "missing subprocess NATS URL")
 		return 1
 	}
-	// The hour keeps JetStream's 5 s default for a context with no deadline off the role's calls.
+	// The hour keeps JetStream's 5 s default for a context with no deadline off the calls that take
+	// ctx's deadline. The Config Manager's Start opens its watches under a run context without one
+	// (config/manager.go, Start), so those calls keep the 5 s default, as they do in production.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	if err := runConfigBootProcessRole(ctx, url, role); err != nil {

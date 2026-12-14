@@ -176,8 +176,8 @@ func TestStartContextEndingKeepsDelivering(t *testing.T) {
 }
 
 // TestStopWithAModelRegistryWatcherReturnsPromptly: a running model.Watch does not hold Stop. A
-// forwarder that waited for Stop while Stop waited for the forwarder would hang Stop until
-// go test -timeout. The apply callback receiving the initial registry is the point at which the forwarder
+// forwarder that waited for Stop while Stop waited for the forwarder would run Stop out to its
+// timeout. The apply callback receiving the initial registry is the point at which the forwarder
 // has taken its first update.
 //
 // spec: config-manager / Start bounds Start and Stop is the only stop
@@ -212,8 +212,11 @@ func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 	<-applied
 	direct := manager.WatchModelRegistry()
 
-	// Stop has no timer of its own, so a watcher that held it would hang here until go test -timeout.
-	require.NoError(t, manager.Stop(ctx), "a live model-registry watcher must not hold Stop")
+	// Own deadline: the config-manager spec names a one-second Stop for this scenario; Stop returning within it is the behaviour under test.
+	stopCtx, stopCancel := context.WithTimeout(ctx, time.Second)
+	defer stopCancel()
+	require.NoError(t, manager.Stop(stopCtx), "a live model-registry watcher must not hold Stop")
+	require.NoError(t, stopCtx.Err(), "Stop returned nil only after its one-second context had ended")
 
 	<-watchDone
 	requireClosed(direct)

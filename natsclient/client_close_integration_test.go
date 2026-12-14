@@ -13,8 +13,9 @@ import (
 
 func TestIntegration_ClientCloseWaitsForNativeDrain(t *testing.T) {
 	// The client's own, for its hour drain timeout: at the 30 s default a drain that never finished
-	// would end on that timer, and Close would fail late instead of hanging.
-	client := newHourDrainClient(t, shared.Reset(t), WithMaxReconnects(0))
+	// would end on that timer, and Close would fail late instead of hanging. Its other options are
+	// openFixtureClient's, so connection setup keeps the fixture's timeout.
+	client := newHourDrainClient(t, shared.Reset(t), WithTimeout(fixtureClientTimeout), WithMaxReconnects(0))
 	require.NoError(t, client.Connect(t.Context()))
 	closeInCleanup(t, client)
 	conn := client.conn

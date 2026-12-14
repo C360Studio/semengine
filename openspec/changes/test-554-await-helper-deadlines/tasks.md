@@ -5,8 +5,9 @@ One PR. Gates per code task: `task verify` on a clean tree.
 ## 0. Approval
 
 - [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
-  Judged by codex (gpt-6.3-astra, high) at `sha256:b0192457fcd4`:
-  <https://github.com/C360Studio/semengine/pull/985#issuecomment-7683441376>
+  Judged by codex (gpt-6.3-astra, high) at `sha256:b0192457fcd4`
+  (<https://github.com/C360Studio/semengine/pull/985#issuecomment-7683441376>), then, after review round 1, at
+  `sha256:5840a0fbc3e2`: <https://github.com/C360Studio/semengine/pull/985#issuecomment-7684924360>
 
 ## 1. The fix
 

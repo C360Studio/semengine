@@ -1,0 +1,61 @@
+# Tasks: test-968-remaining-deadlines
+
+One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `main` at `ebdb7c54`.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The change
+
+- [ ] 1.1 These 28 take `t.Context()` (`b.Context()` in the benchmark): `graph/embedding/vector_cache_integration_test.go:67`,
+  `:187`, `worker_integration_test.go:132`; `internal/cache/benchmark_test.go:186`;
+  `internal/harness/natsfixture/fixture_integration_test.go:608`, `shared_integration_test.go:397`;
+  `internal/harness/prochost/prochost_test.go:130`, `:173`, `:187`, `:233`, `:273`, `:299`, `:361`, `:454`, `:523`,
+  `:529`, `:608`; `metric/lifecycle_test.go:104`; `pkg/buffer/buffer_test.go:645`; `pkg/graphview/integration_test.go:167`,
+  `:314`; `processor/rule/config_manager_integration_test.go:65`; `storage/objectstore/component_integration_test.go:107`,
+  `:208`, `:244`, `:288`, `stop_join_integration_test.go:127`, `write_integration_test.go:153`.
+  Why: each awaits memory, a file, a child's exit, `NextMsgWithContext` (no deadline needed, nats.go v1.56.0
+  `context.go:109-175`), a container removal with no JetStream call (`Shared.Stop`, `shared.go:185-191`), or a
+  `Stop` whose drain waits only on ctx (`natsclient/client.go:976-999`, `storage/objectstore/component.go:513-540`).
+- [ ] 1.2 These 17 take an hour: `internal/harness/natsfixture/fixture_integration_test.go:55` (`Fixture.Stop`, whose
+  evidence reads JetStream, `evidence.go:125-140`), `:334`, `:537`, `mapped_port_integration_test.go:39` (`Restart`,
+  `restart.go:33-35`; the last keeps its `ctx` parent), `:428`, `shared_integration_test.go:336`, `:368`
+  (`FlushWithContext`, `context.go:184-186`), `stop_integration_test.go:47` (`Fixture.Stop`);
+  `internal/smoke/smoke_integration_test.go:1146`, `:1164`, `:1224`, `:1311`, `:1355`,
+  `warm_restart_integration_test.go:182` (`Start`, whose `AccountInfo` has JetStream's 5 s fallback, `deps.go:62-65`;
+  `Restart`, `RestartAfter`); `pkg/lifecycle/harness_gate_integration_test.go:146`,
+  `transition_phase_integration_test.go:24` (graph-ingest `Start`'s catalog and consumer setup);
+  `processor/graph-index/lifecycle_integration_test.go:348`. The smoke and graph-index sites already pass an hour
+  through `brokerBudget` and `stopBound`; they spell `time.Hour`, and `brokerBudget` goes.
+- [ ] 1.3 These 4 `select`s on a 2 s context become a plain receive with a comment naming what it waits for:
+  `output/websocket/websocket_integration_test.go:711`, `:742`; `processor/graph-index/lifecycle_integration_test.go:414`;
+  `processor/graph-query/lifecycle_integration_test.go:338`.
+- [ ] 1.4 These 28 are marked `// Own deadline: <reason>` on the line above. An expired or ending context is the
+  behaviour under test: `graph/follower/follower_integration_test.go:1075`; `graph/query/classifier_chain_test.go:273`;
+  `internal/harness/natsfixture/fixture_test.go:126` (`connect` honours ctx); `internal/lifecycleguard/guard_test.go:282`,
+  `:352`; `internal/maxdelivery/runtime_integration_test.go:114`, `:185` (a refusal reaches the client only as a missing
+  reply); `output/websocket/websocket_integration_test.go:705`, `:736`; `pkg/buffer/buffer_test.go:577`;
+  `pkg/lifecyclecleanup/lifecyclecleanup_test.go:60`; `processor/graph-clustering/component_integration_test.go:471`,
+  `publication_integration_test.go:505`; `processor/graph-embedding/hop1_integration_test.go:642`;
+  `processor/graph-index/lifecycle_integration_test.go:303`, `:311`, `lifecycle_test.go:139`;
+  `processor/graph-query/lifecycle_integration_test.go:329`, `localsearch_integration_test.go:980`;
+  `storage/objectstore/component_integration_test.go:194`, `stop_join_integration_test.go:167`. A `synctest` bubble's
+  fake clock: `graph/readiness/watcher_test.go:569`, `:646`, `:695`; `internal/harness/probe/probe_test.go:149`, `:243`;
+  `pkg/buffer/buffer_test.go:620`, `circular_test.go:255`.
+- [ ] 1.5 `component/lifecycle_type_test.go:33`: `realDeadline` and `readBound` go and `read` calls `Health` and
+  `DataFlow` directly (decision "component's reads"). `message/generic_json_shape_test.go:165`: the child runs
+  through prochost (decision "cycle-refusal child"). Check: each test passes, and fails when its case is made
+  wrong (a read that takes a held lock hangs until `go test -timeout`; a case that marshals a cycle without error
+  makes the helper exit 1).
+- [ ] 1.6 Every entry for the 25 packages leaves `ownDeadlineRecord`; after each of #987, #989 and #991 merges,
+  `main` is merged and `TestNoOwnDeadlineInTests` rerun. Check: `task verify` passes.
+- [ ] 1.7 A follow-up issue in `backlog` lists the duration-argument bounds in these packages (decision
+  "duration-argument bounds"). Check: the issue's URL.
+
+## 2. Review and archive
+
+- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 2.2 Archive: `openspec archive test-968-remaining-deadlines` in one documents-only commit. Check:
+  `task spec:check`.

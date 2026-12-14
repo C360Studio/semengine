@@ -23,7 +23,8 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   `component_startup_test.go:31`, `heartbeat_test.go:265`, `message_logger_http_test.go:56`, `:514`,
   `message_logger_kv_integration_test.go:223`, `message_logger_kv_watch_integration_test.go:140`,
   `message_logger_subscription_integration_test.go:81`, `:110`, `:189`, `:234`, `:338`, `:395`,
-  `metrics_forwarder_integration_test.go:107`, `metrics_forwarder_test.go:230`, `service_manager_prop_test.go:202`,
+  `metrics_forwarder_integration_test.go:107`, `metrics_forwarder_test.go:230`, `service_manager_prop_test.go:202`
+  (its pass token kept),
   `startup_observability_amendment_test.go:392`, `startup_observability_test.go:571`,
   `storage_observability_http_test.go:351`, `storage_observability_integration_test.go:66`,
   `storage_observability_test.go:47`, `:226`. Check: under an overlay (`go test -overlay`) that keeps the model-registry
@@ -36,11 +37,21 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   `message_logger_subscription_integration_test.go:229`, `metrics_forwarder_test.go:223`, `service_manager_test.go:782`,
   `storage_observability_test.go:219`. Check: `TestNoOwnDeadlineInTests` passes with `ownDeadlineRecord["service"]`
   removed and `ownDeadlineRecord["config"]` at 1 (the poll #986 owns).
-- [ ] 1.4 `config_boot_process_restart_integration_test.go:84` runs each child under `t.Context()`, and the child bounds
-  itself by the parent's `t.Deadline()`, read from its environment, instead of its own 15 s. Check: with a child role
-  that blocks until its context ends (`go test -overlay`), a run under `-timeout 60s` fails at the package timeout and
-  leaves no child process running (`pgrep` on the test binary); unmutated, the test passes.
-- [ ] 1.5 A follow-up issue in `backlog` lists the duration-argument bounds named in the proposal. Check: the issue's
+- [ ] 1.4 `config_boot_process_restart_integration_test.go` runs the writer, then the reader once the writer has
+  exited, through `prochost.Start` and a `TestHelperProcess` calling `prochost.Helper` per role; the parent waits with
+  `p.Wait(t.Context())` and requires each role's own success exit code. Each helper's JetStream work takes
+  `context.WithTimeout(t.Context(), time.Hour)` in the helper; its stops keep their bounded contexts.
+  `fixture_client_integration_test.go`'s `TestMain` role dispatch, `configBootProcessParentBound` and
+  `configBootProcessChildBound` go. Check: unmutated, both roles pass; with a role name no helper serves, the parent
+  fails on the exit code; under an overlay (`go test -overlay`) whose role writes its PID to a file on entry and then
+  blocks on a channel nothing closes, ignoring its context, the parent reaches `go test -timeout`, and that PID is
+  shown to have exited after the parent ended.
+- [ ] 1.5 A follow-up issue in `backlog` lists the duration-argument bounds in these tests:
+  `natsfixture.AwaitNativeDeliveryBlocked` (`config/manager_lifecycle_integration_test.go:362`,
+  `service/message_logger_kv_watch_integration_test.go:479`), `natsfixture.AwaitNoStacks`
+  (`config/manager_lifecycle_integration_test.go:376`, `service/message_logger_kv_watch_integration_test.go:491`),
+  `server.ReadyForConnections(5*time.Second)` (`config/manager_lifecycle_integration_test.go:414`) and
+  `control.NextMsg(stopBound)` (`service/message_logger_subscription_integration_test.go:268`). Check: the issue's
   URL.
 - [ ] 1.6 After #986 and #987 merge, `main` is merged, `ownDeadlineRecord["config"]` is removed and every count is
   rechecked with `TestNoOwnDeadlineInTests`.

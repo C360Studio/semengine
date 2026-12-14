@@ -66,6 +66,7 @@ func (h *heldHandler) awaitEntered(t *testing.T) {
 // by that context: a handler is held, so the wait must not return nil.
 func expectHeld(t *testing.T, client *Client, handle jetstream.ConsumeContext) {
 	t.Helper()
+	// Own deadline: the deadline is the behaviour under test; a held handler leaves the wait to end on its context
 	ctx, cancel := context.WithTimeout(t.Context(), heldWait)
 	defer cancel()
 	err := client.WaitConsumerHandlers(ctx, handle)
@@ -73,12 +74,10 @@ func expectHeld(t *testing.T, client *Client, handle jetstream.ConsumeContext) {
 	require.ErrorIs(t, err, context.DeadlineExceeded, "the wait ended other than by its context")
 }
 
-// expectReturned calls WaitConsumerHandlers under failureBound and requires nil.
+// expectReturned calls WaitConsumerHandlers under the test's context and requires nil.
 func expectReturned(t *testing.T, client *Client, handle jetstream.ConsumeContext) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	require.NoError(t, client.WaitConsumerHandlers(ctx, handle))
+	require.NoError(t, client.WaitConsumerHandlers(t.Context(), handle))
 }
 
 func TestWaitConsumerHandlersWaitsForRunningHandler(t *testing.T) {
@@ -112,7 +111,9 @@ func TestWaitConsumerHandlersWaitsForRunningHandler(t *testing.T) {
 }
 
 func TestWaitConsumerHandlersAfterConnectionLoss(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), restartBound)
+	// An hour, not the test's context alone: Restart needs a bounded context, and a JetStream call
+	// on one with no deadline gets nats.go's 5 s default. An hour cannot end before go test -timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	// Own server: the test takes the broker away under a running handler.
 	f := natsfixture.New(t)
@@ -177,6 +178,7 @@ func TestWaitConsumerHandlersContextEndsFirst(t *testing.T) {
 	require.NoError(t, tc.Client.PublishToStream(t.Context(), "w3.ctx.first", []byte("first")))
 	held.awaitEntered(t)
 
+	// Own deadline: the deadline is the behaviour under test; the wait must end with its context's error
 	waitCtx, waitCancel := context.WithTimeout(t.Context(), heldWait)
 	err = tc.Client.WaitConsumerHandlers(waitCtx, handle)
 	waitCancel()
@@ -223,12 +225,10 @@ func TestWaitConsumerHandlersRefusesUnknownHandle(t *testing.T) {
 		"not comparable": foreignHandle{tags: []string{"x"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// The foreign handle is live, so a call that waited on it would end only by this
-			// context; the refusal must come first, as invalid input.
-			ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-			defer cancel()
+			// The foreign handle is live, so a call that waited on it would hang until go test
+			// -timeout; the refusal must come first, as invalid input.
 			var err error
-			require.NotPanics(t, func() { err = tc.Client.WaitConsumerHandlers(ctx, handle) })
+			require.NotPanics(t, func() { err = tc.Client.WaitConsumerHandlers(t.Context(), handle) })
 			require.Error(t, err, "an unknown handle was not refused")
 			require.True(t, errs.IsInvalid(err), "want invalid input, got %v", err)
 			require.False(t, errors.Is(err, context.DeadlineExceeded), "the call waited instead of refusing")

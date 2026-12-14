@@ -20,13 +20,9 @@ import (
 // (drop-in PublishToStream behavior). The window's expiry is a separate proof,
 // TestIntegration_PublishToStreamWithMsgID_StoresAgainAfterWindow.
 func TestIntegration_PublishToStreamWithMsgID_Dedup(t *testing.T) {
-	// Why the window's expiry cannot fail this proof: every publish and read below runs under
-	// proofCtx, which ends failureBound after it starts. The server stores the first evt-1 after
-	// proofCtx starts and handles the second before that publish returns, so the two are at most
-	// failureBound apart, and the window is six times that. A host too slow to finish inside
-	// failureBound fails on the context with a deadline error; it can never reach the count
-	// assertion with the window expired.
-	const duplicateWindow = 6 * failureBound
+	// Why the window's expiry cannot fail this proof: the window is an hour, the longest the
+	// stream's MaxAge allows, and go test -timeout ends the test long before an hour passes.
+	const duplicateWindow = time.Hour
 
 	natsURL := startFixture(t).URL()
 
@@ -45,7 +41,9 @@ func TestIntegration_PublishToStreamWithMsgID_Dedup(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	proofCtx, cancelProof := context.WithTimeout(t.Context(), failureBound)
+	// An hour, not the test's context alone: a JetStream call on a context with no deadline gets
+	// nats.go's 5 s default. An hour cannot end before go test -timeout.
+	proofCtx, cancelProof := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelProof()
 	msgCount := func() uint64 {
 		info, ierr := stream.Info(proofCtx)
@@ -76,7 +74,7 @@ func TestIntegration_PublishToStreamWithMsgID_Dedup(t *testing.T) {
 // under test, so the window is a short 250 ms and nothing here asserts a
 // duplicate inside it: a slow host can only make the first retry land after the
 // window, which this check accepts. The retries are observed with probe.Await
-// over the server's stream state, bounded by the window plus failureBound.
+// over the server's stream state; go test -timeout bounds the wait.
 func TestIntegration_PublishToStreamWithMsgID_StoresAgainAfterWindow(t *testing.T) {
 	const duplicateWindow = 250 * time.Millisecond
 
@@ -97,7 +95,9 @@ func TestIntegration_PublishToStreamWithMsgID_StoresAgainAfterWindow(t *testing.
 	})
 	require.NoError(t, err)
 
-	expiryCtx, cancelExpiry := context.WithTimeout(t.Context(), duplicateWindow+failureBound)
+	// An hour, not the test's context alone: a JetStream call on a context with no deadline gets
+	// nats.go's 5 s default. An hour cannot end before go test -timeout.
+	expiryCtx, cancelExpiry := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelExpiry()
 	require.NoError(t, client.PublishToStreamWithMsgID(expiryCtx, "msgidexpiry.test", []byte("first"), "evt-1"))
 	stored, err := probe.Await(expiryCtx, func(ctx context.Context) (uint64, error) {

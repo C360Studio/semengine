@@ -52,10 +52,6 @@ func startFixture(t *testing.T) sharedFixture {
 // below 10 s is not a failure bound.
 const failureBound = 10 * time.Second
 
-// stopBound bounds a test's own Fixture.Stop, the one natsfixture.New's cleanup also gives it. It is
-// a failure bound.
-const stopBound = 60 * time.Second
-
 // closeBudget bounds a test's Close (harness-boundaries, "Bounded cleanup roots").
 const closeBudget = 10 * time.Second
 

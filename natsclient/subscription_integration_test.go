@@ -49,9 +49,7 @@ func TestIntegration_PublicSubscriptionFactoriesReturnDrainableAuthority(t *test
 		t.Run(test.name, func(t *testing.T) {
 			sub, err := test.subscribe(fmt.Sprintf("subscription.factory.%d", i))
 			require.NoError(t, err)
-			drainCtx, cancel := context.WithTimeout(t.Context(), failureBound)
-			defer cancel()
-			require.NoError(t, sub.Drain(drainCtx))
+			require.NoError(t, sub.Drain(t.Context()))
 		})
 	}
 }
@@ -80,10 +78,8 @@ func TestIntegration_SubscriptionDrainAfterConnectionCloseJoinsCallback(t *testi
 	// drain first.
 	client.GetConnection().Close()
 
-	drainCtx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	result := make(chan error, 1)
-	go func() { result <- sub.Drain(drainCtx) }()
+	go func() { result <- sub.Drain(t.Context()) }()
 
 	// A Drain that does not wait for the callback returns within
 	// microseconds; 200ms is ample to see it, and a slow host can only make

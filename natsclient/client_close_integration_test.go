@@ -3,7 +3,6 @@
 package natsclient
 
 import (
-	"context"
 	"sync"
 	"testing"
 	"time"
@@ -13,8 +12,11 @@ import (
 )
 
 func TestIntegration_ClientCloseWaitsForNativeDrain(t *testing.T) {
-	testClient := newFixtureClient(t)
-	client := testClient.Client
+	// The client's own, for its hour drain timeout: at the 30 s default a drain that never finished
+	// would end on that timer, and Close would fail late instead of hanging.
+	client := newHourDrainClient(t, shared.Reset(t), WithMaxReconnects(0))
+	require.NoError(t, client.Connect(t.Context()))
+	closeInCleanup(t, client)
 	conn := client.conn
 
 	handlerStarted := make(chan struct{})
@@ -39,14 +41,7 @@ func TestIntegration_ClientCloseWaitsForNativeDrain(t *testing.T) {
 	require.NoError(t, conn.Flush())
 	require.NoError(t, conn.Publish("client.close.drain", []byte("work")))
 
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-
-	select {
-	case <-handlerStarted:
-	case <-ctx.Done():
-		t.Fatalf("wait for subscription handler to start: %v", ctx.Err())
-	}
+	<-handlerStarted
 
 	draining := conn.StatusChanged(nats.DRAINING_SUBS)
 	nativeClosed := conn.StatusChanged(nats.CLOSED)
@@ -55,21 +50,12 @@ func TestIntegration_ClientCloseWaitsForNativeDrain(t *testing.T) {
 
 	closeDone := make(chan error, 1)
 	go func() {
-		closeDone <- client.Close(ctx)
+		closeDone <- client.Close(t.Context())
 	}()
 
-	select {
-	case <-draining:
-	case <-ctx.Done():
-		t.Fatalf("wait for native drain to start: %v", ctx.Err())
-	}
+	<-draining
 	close(runClientOperation)
-	select {
-	case operationErr := <-clientOperationDone:
-		require.NoError(t, operationErr)
-	case <-ctx.Done():
-		t.Fatalf("wait for draining handler client operation: %v", ctx.Err())
-	}
+	require.NoError(t, <-clientOperationDone)
 
 	// DRAINING_SUBS proves Close initiated the native drain. Hold the handler
 	// briefly so an immediate Close has a bounded chance to expose the defect;
@@ -87,21 +73,7 @@ func TestIntegration_ClientCloseWaitsForNativeDrain(t *testing.T) {
 
 	releaseOnce.Do(func() { close(releaseHandler) })
 
-	select {
-	case <-handlerDone:
-	case <-ctx.Done():
-		t.Fatalf("wait for subscription handler to finish: %v", ctx.Err())
-	}
-	select {
-	case status := <-nativeClosed:
-		require.Equal(t, nats.CLOSED, status)
-	case <-ctx.Done():
-		t.Fatalf("wait for native connection to close: %v", ctx.Err())
-	}
-	select {
-	case err := <-closeDone:
-		require.NoError(t, err)
-	case <-ctx.Done():
-		t.Fatalf("wait for Client.Close to complete: %v", ctx.Err())
-	}
+	<-handlerDone
+	require.Equal(t, nats.CLOSED, <-nativeClosed)
+	require.NoError(t, <-closeDone)
 }

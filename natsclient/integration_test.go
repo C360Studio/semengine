@@ -71,16 +71,15 @@ func TestIntegration_ReconnectionIsRedial(t *testing.T) {
 	defer closeClient(t, manager)
 	require.Equal(t, StatusConnected, manager.Status())
 
-	restartCtx, cancel := context.WithTimeout(ctx, restartBound)
-	defer cancel()
+	// Restart needs a bounded context; an hour cannot end before go test -timeout.
+	restartCtx, cancel := context.WithTimeout(ctx, time.Hour)
 	require.NoError(t, f.Restart(restartCtx))
+	cancel()
 
 	// The callback runs once the connection has been down for the configured grace; with no
 	// reconnects it never comes back, so a correct client always gets here.
 	<-lost
-	waitCtx, waitCancel := context.WithTimeout(ctx, failureBound)
-	defer waitCancel()
-	status, err := probe.Await(waitCtx, func(context.Context) (ConnectionStatus, error) { return manager.Status(), nil },
+	status, err := probe.Await(ctx, func(context.Context) (ConnectionStatus, error) { return manager.Status(), nil },
 		func(s ConnectionStatus) bool { return s == StatusDisconnected })
 	require.NoError(t, err, "status after the loss: %v", status)
 	assert.False(t, manager.IsHealthy())
@@ -88,7 +87,7 @@ func TestIntegration_ReconnectionIsRedial(t *testing.T) {
 	// With no reconnects left, nats.go closes the connection; the client keeps it installed, so
 	// Status stays Disconnected and Connect refuses, naming the case. This is also the probe, at
 	// the pinned nats.go (v1.55.0), that nats.go closes the connection once its reconnects run out.
-	closed, err := probe.Await(waitCtx, func(context.Context) (bool, error) { return manager.GetConnection().IsClosed(), nil },
+	closed, err := probe.Await(ctx, func(context.Context) (bool, error) { return manager.GetConnection().IsClosed(), nil },
 		func(closed bool) bool { return closed })
 	require.NoError(t, err, "nats.go closed the connection: %v", closed)
 	require.Equal(t, StatusDisconnected, manager.Status(), "status once nats.go closed the connection")
@@ -100,7 +99,7 @@ func TestIntegration_ReconnectionIsRedial(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, redialled.Connect(ctx))
 	defer closeClient(t, redialled)
-	status, err = probe.Await(waitCtx, func(context.Context) (ConnectionStatus, error) { return redialled.Status(), nil },
+	status, err = probe.Await(ctx, func(context.Context) (ConnectionStatus, error) { return redialled.Status(), nil },
 		func(s ConnectionStatus) bool { return s == StatusConnected })
 	require.NoError(t, err, "re-dialled client's status: %v", status)
 	assert.True(t, redialled.IsHealthy())
@@ -145,9 +144,10 @@ func TestIntegration_AcknowledgedIsNotDurableOnMemoryStream(t *testing.T) {
 	}
 	closeClient(t, publisher) // the fixture contract: stop what is built on the old URL first
 
-	restartCtx, cancel := context.WithTimeout(ctx, restartBound)
-	defer cancel()
+	// Restart needs a bounded context; an hour cannot end before go test -timeout.
+	restartCtx, cancel := context.WithTimeout(ctx, time.Hour)
 	require.NoError(t, f.Restart(restartCtx))
+	cancel()
 
 	reader, err := NewClient(f.URL(), WithMaxReconnects(0))
 	require.NoError(t, err)

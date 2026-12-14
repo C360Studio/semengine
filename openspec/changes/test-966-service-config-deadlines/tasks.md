@@ -9,7 +9,42 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
 
 ## 1. The change
 
-- [ ] 1.1 To be written once each site is read.
+- [ ] 1.1 The 25 waits that reach a JetStream API call take `context.WithTimeout(t.Context(), time.Hour)`:
+  `config/key_family_integration_test.go:156`, `manager_arbitration_integration_test.go:32` (`testContext`),
+  `manager_identity_integration_test.go:678`, `manager_integration_test.go:582`, `:622`, `:656`,
+  `manager_lifecycle_adapter_integration_test.go:183`, `:196`, `manager_lifecycle_integration_test.go:48`, `:116`,
+  `:158`, `:186`, `:230`, `:251`, `:273`, `:322`, `:416`; `service/message_logger_kv_integration_test.go:78`, `:128`,
+  `:158`, `:187`, `:240`, `:272`, `:304`, `metrics_forwarder_integration_test.go:67`. Check: the two packages'
+  integration tests pass under `-race`.
+- [ ] 1.2 The 28 waits take the test's context, and a `select` or loop check whose only purpose was the removed
+  deadline goes: `config/manager_lifecycle_adapter_integration_test.go:63` (the caller's context), `:133`
+  (`t.Context()`), `manager_lifecycle_integration_test.go:215`, `:366`, `:445` (the test's hour context; `:215` drops
+  its check that the one-second context had not ended); `service/base_integration_test.go:35`, `:53`,
+  `component_startup_test.go:31`, `heartbeat_test.go:265`, `message_logger_http_test.go:56`, `:514`,
+  `message_logger_kv_integration_test.go:223`, `message_logger_kv_watch_integration_test.go:140`,
+  `message_logger_subscription_integration_test.go:81`, `:110`, `:189`, `:234`, `:338`, `:395`,
+  `metrics_forwarder_integration_test.go:107`, `metrics_forwarder_test.go:230`, `service_manager_prop_test.go:202`,
+  `startup_observability_amendment_test.go:392`, `startup_observability_test.go:571`,
+  `storage_observability_http_test.go:351`, `storage_observability_integration_test.go:66`,
+  `storage_observability_test.go:47`, `:226`. Check: under an overlay (`go test -overlay`) that keeps the model-registry
+  watcher's goroutine running after `Manager.Stop`, `TestStopWithAModelRegistryWatcherReturnsPromptly` hangs until
+  `go test -timeout`; under one whose heartbeat loop never returns after release, the second `Stop` in
+  `heartbeat_test.go` hangs likewise; unmutated, both packages' unit and integration tests pass.
+- [ ] 1.3 The nine kept deadlines carry `// Own deadline: <reason>` on the line above:
+  `config/manager_lifecycle_integration_test.go:299`, `:436`; `service/base_lifecycle_test.go:153`,
+  `component_manager_lifecycle_test.go:627`, `heartbeat_test.go:258`,
+  `message_logger_subscription_integration_test.go:229`, `metrics_forwarder_test.go:223`, `service_manager_test.go:782`,
+  `storage_observability_test.go:219`. Check: `TestNoOwnDeadlineInTests` passes with `ownDeadlineRecord["service"]`
+  removed and `ownDeadlineRecord["config"]` at 1 (the poll #986 owns).
+- [ ] 1.4 `config_boot_process_restart_integration_test.go:84` runs each child under `t.Context()`, and the child bounds
+  itself by the parent's `t.Deadline()`, read from its environment, instead of its own 15 s. Check: with a child role
+  that blocks until its context ends (`go test -overlay`), a run under `-timeout 60s` fails at the package timeout and
+  leaves no child process running (`pgrep` on the test binary); unmutated, the test passes.
+- [ ] 1.5 A follow-up issue in `backlog` lists the duration-argument bounds named in the proposal. Check: the issue's
+  URL.
+- [ ] 1.6 After #986 and #987 merge, `main` is merged, `ownDeadlineRecord["config"]` is removed and every count is
+  rechecked with `TestNoOwnDeadlineInTests`.
+  Hold: #986 merges (it lowers the `config` record line to 24)
 
 ## 2. Review and archive
 

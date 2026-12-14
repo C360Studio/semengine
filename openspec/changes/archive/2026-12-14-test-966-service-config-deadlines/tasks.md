@@ -120,6 +120,8 @@ Findings: <https://github.com/C360Studio/semengine/pull/989#issuecomment-7692794
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-966-service-config-deadlines` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  APPROVE by codex (gpt-6.3-astra, high) at `8083b1f3`:
+  <https://github.com/C360Studio/semengine/pull/989#issuecomment-7694688755>
+- [x] 2.2 Archive: `openspec archive test-966-service-config-deadlines` in one documents-only commit. Check:
   `task spec:check`.

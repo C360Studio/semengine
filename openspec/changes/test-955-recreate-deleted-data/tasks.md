@@ -13,13 +13,16 @@ purge against a planted leftover directory, in the same test or in a later one.
 - [x] 1.1 Classify each of the 41 integration-test sites that delete a stream, bucket or object store by name (43
   direct calls at `9525bf3d`, less #953's own-server test and the fixture's empty `LEFTOVER` cleanup): what the stream
   holds at the delete, whether another test or a repeated run can open the name again, and, for the populated ones,
-  whether recovery can change a result. Check: the count, table and probe output in `notes/survey.md`.
-- [x] 1.2 Every site the survey marks "purge" purges the stream before deleting it: graph-index's `deleteBucket`
-  helper, a local `deleteBucket` helper in `graph/embedding`, `output/websocket` and `processor/graph-query`, and inline
-  in `graph/follower`, `pkg/graphview`, `processor/graph-clustering` and `processor/rule`. Check: with a planted
+  whether recovery can change a result; a delete shared by several tests or subtests is classified once for each
+  invocation. Check: the count, table and probe output in `notes/survey.md`.
+- [x] 1.2 Every site the survey marks "purge" (14 sites in 9 packages) purges the stream before deleting it:
+  graph-index's `deleteBucket` helper, graph-embedding's `loseIndex`, a local `deleteBucket` helper in `graph/embedding`,
+  `output/websocket` and `processor/graph-query`, and inline in `graph/follower`, `pkg/graphview`,
+  `processor/graph-clustering` and `processor/rule`. Check: with a planted
   leftover directory, `TestWatchLossClosesAndRecovers`, `TestDeletingRecordsRebuildsEveryEntity`,
   `TestRestartWithoutRecordsListsOnce`, and `TestNotReadyRefusesUpgrade` after `TestWatchLossStopsSnapshotDelivery`
-  fail on `origin/main` and pass with the change, and `TestRunStoppedWhileItsWatchOpens` after
+  fail on `origin/main` and pass with the change, as does `TestConfiguredTextSuffixesSelectText` after
+  `TestHealthNamesLostCacheWatch/before_the_first_build`; `TestRunStoppedWhileItsWatchOpens` after
   `TestRunReportsLostWatch` finds the deleted entry on `origin/main` and none with the change (`notes/survey.md`,
   "Probe output"); `task verify`.
 - [x] 1.3 `TestStoreHistoryMatchesModel` names its buckets from a package-level counter and keeps its completed-history

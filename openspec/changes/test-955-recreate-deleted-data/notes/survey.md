@@ -49,7 +49,9 @@ Each site was read on `origin/main` at `9525bf3d`. Two `go test -overlay` probes
 
 ## Sites
 
-`Delete` is the line on `origin/main`. "Again" says whether anything creates the name again before the test ends.
+`Delete` is the line on `origin/main`. "Again" says whether anything creates the name again before the test ends. A
+delete shared by several tests or subtests (a helper, a closure, a loop) is classified once for each invocation: its
+row is purged when any invocation leaves a populated name deleted.
 
 | Delete | Test | Held (msgs/last) | Again | Disposition |
 | --- | --- | --- | --- | --- |
@@ -69,7 +71,8 @@ Each site was read on `origin/main` at `9525bf3d`. Two `go test -overlay` probes
 | `processor/graph-clustering/publication_integration_test.go:488` | `TestStopWaitsForTick` | 0/0 | no | leave: empty |
 | `processor/graph-embedding/embedder_integration_test.go:29` | `TestEmbedderClosedOnStop` | no stream | no | leave: nothing to delete |
 | `processor/graph-embedding/hop1_integration_test.go:520` | lifecycle suite | 0/0 | yes | leave: empty |
-| `processor/graph-embedding/withhold_integration_test.go:242` | `TestHealthNamesLostCacheWatch` | 1/2, 1/1 | yes | leave: probe passed; reset purges |
+| `processor/graph-embedding/withhold_integration_test.go:242` | `TestHealthNamesLostCacheWatch/before_the_first_build` | 1/1 | no | **purge** in `loseIndex` (later test fails) |
+| same line | `TestHealthNamesLostCacheWatch/after_the_first_build` | 1/2 | yes | covered by the same purge |
 | `processor/graph-embedding/worker_integration_test.go:205` | `TestHealthNamesLostWorkerWatch` | 1/2 | yes | leave: probe passed; reset purges |
 | `processor/graph-index-spatial/lifecycle_integration_test.go:81` | lifecycle suite | 0/0 | yes | leave: empty |
 | `processor/graph-index-temporal/lifecycle_integration_test.go:82` | lifecycle suite | 0/0 | yes | leave: empty |
@@ -171,7 +174,8 @@ FAIL    github.com/c360studio/semengine/processor/graph-index    3.328s
 ok      github.com/c360studio/semengine/processor/graph-index    3.412s
 ```
 
-Sites left as they are that create the name again while it holds data, each with the plant and no change, same test:
+Sites left as they are that create the name again while it holds data, each with the plant and no change, same test
+(`TestHealthNamesLostCacheWatch` was left at this point; it is purged now, see the cross-test run below):
 
 ```text
 --- PASS: TestHealthNamesLostCacheWatch (40.56s)
@@ -195,6 +199,31 @@ test passes either way, because it reads no entry, but on `origin/main` its new 
 --- PASS: TestRunReportsLostWatch (20.23s)
     open_stop_integration_test.go:51: PROBE955 new GRAPHVIEW_IT: msgs=0 first=2 last=1
 --- PASS: TestRunStoppedWhileItsWatchOpens (0.30s)
+```
+
+Cross test: `TestHealthNamesLostCacheWatch/before_the_first_build` deletes `EMBEDDING_INDEX` holding the pending
+record of `held` over the plant and never creates it again; `TestConfiguredTextSuffixesSelectText` then starts a
+one-worker component after the ordinary reset and expects the worker to open `hold` first. A copy logs the bucket at its
+start (`-count=2 -run 'TestConfiguredTextSuffixesSelectText$|TestHealthNamesLostCacheWatch$/^before'`):
+
+```text
+== main
+    hop1_integration_test.go:297: PROBE955 EMBEDDING_INDEX at start: msgs=0 first=0 last=0
+--- PASS: TestConfiguredTextSuffixesSelectText (0.21s)
+    withhold_integration_test.go:288: planted /tmp/nats/jetstream/$G/streams/.KV_EMBEDDING_INDEX in 345ce3c941d2
+    --- PASS: TestHealthNamesLostCacheWatch/before_the_first_build (20.11s)
+    hop1_integration_test.go:297: PROBE955 EMBEDDING_INDEX at start: msgs=1 first=1 last=1
+    hop1_integration_test.go:301: the Worker opened "held"; want hold
+--- FAIL: TestConfiguredTextSuffixesSelectText (0.15s)
+FAIL    github.com/c360studio/semengine/processor/graph-embedding    41.084s
+== fixed
+    hop1_integration_test.go:297: PROBE955 EMBEDDING_INDEX at start: msgs=0 first=0 last=0
+--- PASS: TestConfiguredTextSuffixesSelectText (0.21s)
+    withhold_integration_test.go:299: planted /tmp/nats/jetstream/$G/streams/.KV_EMBEDDING_INDEX in 2501603849cf
+    --- PASS: TestHealthNamesLostCacheWatch/before_the_first_build (20.14s)
+    hop1_integration_test.go:297: PROBE955 EMBEDDING_INDEX at start: msgs=0 first=2 last=1
+--- PASS: TestConfiguredTextSuffixesSelectText (0.07s)
+ok      github.com/c360studio/semengine/processor/graph-embedding    41.028s
 ```
 
 Repeated runs: `TestStoreHistoryMatchesModel` under `-count=2`, a copy logging each bucket name. The two runs create 100

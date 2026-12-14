@@ -61,11 +61,12 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   any wrong result fails. Check: each test passes, and fails when its case is made wrong (a read that takes a held
   lock hangs until `go test -timeout`; a case that marshals a cycle without error, or a helper name that matches
   none, fails the parent).
-- [ ] 1.6 Every entry for the 25 packages leaves `ownDeadlineRecord`; after each of #987, #989 and #991 merges,
+- [x] 1.6 Every entry for the 25 packages leaves `ownDeadlineRecord`; after each of #987, #989 and #991 merges,
   `main` is merged and `TestNoOwnDeadlineInTests` rerun. List each retained site and its reason on the PR, using the
   task inventory (1.4), and the three bounded objectstore cleanups of 1.1 with their reason. Check: `task verify`
   passes; the PR comment's URL.
-  Hold: #991 merges (then `main` is merged, the record rechecked, and the list posted at the final head)
+  Done after #987, #989 and #991 merged: main `4f748c5a` merged at `2c12337d`, `ownDeadlineRecord` is empty and
+  `TestNoOwnDeadlineInTests` passes; the list: <https://github.com/C360Studio/semengine/pull/993#issuecomment-7701487736>
 - [x] 1.7 A follow-up issue in `backlog` lists the duration-argument bounds in these packages (decision
   "duration-argument bounds"). Check: the issue's URL.
 

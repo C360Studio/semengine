@@ -1,6 +1,6 @@
 # Proposal: test-955-recreate-deleted-data
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-13) sha256:e5ef7ce124f3
 
 Track: `quick`. Integration test files and one developer doc change; no spec Requirement is added and no capability
 under `openspec/specs/` changes. Closes #955. Milestone `test-discipline`.

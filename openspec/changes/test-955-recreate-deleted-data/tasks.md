@@ -5,8 +5,9 @@ purge against a planted leftover directory, in the same test or in a later one.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Approved by the owner at `sha256:e5ef7ce124f3`:
+  <https://github.com/C360Studio/semengine/pull/984#issuecomment-7684871582>
 
 ## 1. Survey and fixes
 

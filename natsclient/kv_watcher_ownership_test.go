@@ -398,6 +398,7 @@ func TestKVStoreFilteredNoWatcherPrecedence(t *testing.T) {
 				defer cancel()
 				if tt.name == "expired_direct_no_keys" {
 					cancel()
+					// Own deadline: the deadline is the behaviour under test; this case's context has already expired
 					ctx, cancel = context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 					defer cancel()
 				}
@@ -468,6 +469,7 @@ func TestKVStoreFilteredTerminalWindowUsesVirtualClock(t *testing.T) {
 		assert.EqualValues(t, 1, watcher.calls.Load())
 	})
 	synctest.Test(t, func(t *testing.T) {
+		// Own deadline: a synctest bubble's fake clock; the listing must end on this deadline
 		ctx, cancel := context.WithTimeout(t.Context(), time.Nanosecond)
 		defer cancel()
 		watcher := &scriptedWatcher{updates: make(chan jetstream.KeyValueEntry), stopFn: func() error { return nil }}

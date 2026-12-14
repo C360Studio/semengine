@@ -26,6 +26,7 @@ func TestCloseEndsAHeldWrite(t *testing.T) {
 	conn := client.GetConnection()
 	published := holdPublish(t, client, proxy)
 
+	// Own deadline: the deadline is the behaviour under test; Close must cut the held socket when its context ends
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	// A Close that waited for the write would not pass late: the hour write
@@ -46,9 +47,7 @@ func TestCloseEndsAHeldWrite(t *testing.T) {
 // sees CLOSED is not promised, so the wait stays.
 func requireClosed(t *testing.T, conn *nats.Conn) {
 	t.Helper()
-	wait, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancel()
-	status, err := probe.Await(wait, func(context.Context) (nats.Status, error) {
+	status, err := probe.Await(t.Context(), func(context.Context) (nats.Status, error) {
 		return conn.Status(), nil
 	}, func(s nats.Status) bool { return s == nats.CLOSED })
 	require.NoError(t, err, "the connection was not closed: status %v", status)
@@ -69,6 +68,7 @@ func TestCloseIsNotHeldByAHeldSubscribe(t *testing.T) {
 	}()
 	awaitSubscribeAdmitted(t, client)
 
+	// Own deadline: the deadline is the behaviour under test; Close must cut the held socket when its context ends
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	err := within(t, startClose(ctx, client), lifecycleBound, "Close")
@@ -88,6 +88,7 @@ func TestCloseIsNotHeldByAHeldSubscribe(t *testing.T) {
 func TestCloseEndsAReconnectDial(t *testing.T) {
 	client := newReconnectDialClient(t)
 
+	// Own deadline: the deadline is the behaviour under test; Close must cut the held socket when its context ends
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	// The fake reconnect dial ignores the dial timeout and ends only on the
@@ -113,6 +114,7 @@ func TestSubscribeEndedByCloseIsConnectionClosed(t *testing.T) {
 	}()
 	awaitSubscribeAdmitted(t, client)
 
+	// Own deadline: the deadline is the behaviour under test; Close must cut the held socket when its context ends
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	require.ErrorIs(t, within(t, startClose(ctx, client), lifecycleBound, "Close"), context.DeadlineExceeded)
@@ -124,20 +126,16 @@ func TestSubscribeEndedByCloseIsConnectionClosed(t *testing.T) {
 	// The refused Subscribe is no longer owned work, so a later Close under a
 	// live context sees the join end and returns nil (transport-client, "Close
 	// under an ended context").
-	live, cancelLive := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancelLive()
-	require.NoError(t, within(t, startClose(live, client), lifecycleBound, "the second Close"))
+	require.NoError(t, within(t, startClose(t.Context(), client), lifecycleBound, "the second Close"))
 }
 
 // awaitSubscribeAdmitted waits until a Subscribe is counted as client-owned
 // work. The count is read under TryRLock, so a Subscribe that keeps
-// natsclient's lock while it waits for nats.go's fails this wait instead of
-// holding it.
+// natsclient's lock while it waits for nats.go's keeps this wait polling, until
+// go test -timeout, instead of blocking it on the lock.
 func awaitSubscribeAdmitted(t *testing.T, client *Client) {
 	t.Helper()
-	wait, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancel()
-	_, err := probe.Await(wait, func(context.Context) (int, error) {
+	_, err := probe.Await(t.Context(), func(context.Context) (int, error) {
 		if !client.mu.TryRLock() {
 			return 0, errors.New("natsclient's lock is held")
 		}
@@ -183,9 +181,7 @@ func newReconnectDialClient(t *testing.T) *Client {
 			return nil, errors.New("test ended")
 		}
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancel()
-	require.NoError(t, client.Connect(ctx))
+	require.NoError(t, client.Connect(t.Context()))
 	closeInCleanup(t, client)
 	t.Cleanup(func() { close(testEnded) }) // registered after the client's Close, so it runs first
 
@@ -228,9 +224,7 @@ func newHeldClient(t *testing.T, opts ...ClientOption) (*Client, *heldProxy) {
 	closeInCleanup(t, client)
 	t.Cleanup(proxy.close) // registered after the client's Close, so it runs first
 
-	ctx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancel()
-	require.NoError(t, client.Connect(ctx))
+	require.NoError(t, client.Connect(t.Context()))
 	return client, proxy
 }
 

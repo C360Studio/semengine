@@ -1,18 +1,15 @@
 package natsclient
 
 import (
-	"context"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
 // Run with -race. Public status polling should be safe during public Close.
 func TestReviewerGetStatusConcurrentClose(t *testing.T) {
-	c, err := NewClient(embeddedServerURL(t))
-	require.NoError(t, err)
+	c := newHourDrainClient(t, embeddedServerURL(t))
 	require.NoError(t, c.Connect(t.Context()))
 	closeInCleanup(t, c)
 	started, done := make(chan struct{}), make(chan struct{})
@@ -25,9 +22,7 @@ func TestReviewerGetStatusConcurrentClose(t *testing.T) {
 		}
 	}()
 	<-started
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	err = c.Close(ctx)
+	err := c.Close(t.Context())
 	stop.Store(true)
 	<-done
 	require.NoError(t, err)

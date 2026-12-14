@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
@@ -24,7 +25,8 @@ import (
 // what keeps a field off the wire, so decoding into the struct cannot prove it).
 func readEnvelope(ctx context.Context, t *testing.T, client *natsclient.Client) (graph.IndexStatusResponse, []byte) {
 	t.Helper()
-	status, raw, ok := tryReadEnvelope(ctx, t, client)
+	status, raw, ok, err := tryReadEnvelope(ctx, t, client)
+	require.NoError(t, err)
 	require.True(t, ok, "graph-ingest readiness key not published yet; "+
 		"use tryReadEnvelope from a polling loop")
 	return status, raw
@@ -42,23 +44,29 @@ func readEnvelope(ctx context.Context, t *testing.T, client *natsclient.Client) 
 // Absent is not the same as negative — which is the distinction this very
 // capability exists to enforce, so the test helper had better honour it too. Every
 // OTHER bucket or decode error still fails hard: a missing key during startup is
-// expected, a broken bucket is not.
+// expected, a broken bucket is not. A read that fails is returned, so a poller can retry it
+// (a call with no deadline of its own meets the client's default timeout); a value that
+// does not decode fails the test at once.
 func tryReadEnvelope(
 	ctx context.Context, t *testing.T, client *natsclient.Client,
-) (graph.IndexStatusResponse, []byte, bool) {
+) (graph.IndexStatusResponse, []byte, bool, error) {
 	t.Helper()
 	bucket, err := client.GetKeyValueBucket(ctx, graph.BucketGraphStatus)
-	require.NoError(t, err, "GRAPH_STATUS bucket")
+	if err != nil {
+		return graph.IndexStatusResponse{}, nil, false, fmt.Errorf("GRAPH_STATUS bucket: %w", err)
+	}
 
 	entry, err := bucket.Get(ctx, readiness.KeyGraphIngest)
 	if errors.Is(err, jetstream.ErrKeyNotFound) || errors.Is(err, jetstream.ErrKeyDeleted) {
-		return graph.IndexStatusResponse{}, nil, false
+		return graph.IndexStatusResponse{}, nil, false, nil
 	}
-	require.NoError(t, err, "graph-ingest readiness key")
+	if err != nil {
+		return graph.IndexStatusResponse{}, nil, false, fmt.Errorf("graph-ingest readiness key: %w", err)
+	}
 
 	var status graph.IndexStatusResponse
 	require.NoError(t, json.Unmarshal(entry.Value(), &status))
-	return status, entry.Value(), true
+	return status, entry.Value(), true, nil
 }
 
 // envelopeRead is one read of the readiness key; ok is false while the key is absent.
@@ -81,8 +89,8 @@ func awaitEnvelopeAfterTick(
 	defer cancel()
 	return probe.Await(waitCtx, func(ctx context.Context) (envelopeRead, error) {
 		c.refreshReadinessStatus(ctx)
-		status, _, ok := tryReadEnvelope(ctx, t, client)
-		return envelopeRead{status: status, ok: ok}, nil
+		status, _, ok, err := tryReadEnvelope(ctx, t, client)
+		return envelopeRead{status: status, ok: ok}, err
 	}, func(r envelopeRead) bool { return r.ok && done(r.status) })
 }
 
@@ -378,10 +386,11 @@ func TestIntegration_ReadinessEnvelope_AbsentKeyIsNotAFailure(t *testing.T) {
 	client, comp, owner := startIngestForReadiness(ctx, t)
 	defer owner.finish(ctx, t)
 
-	require.Eventually(t, func() bool {
-		_, _, ok := tryReadEnvelope(ctx, t, client)
-		return ok
-	}, 30*time.Second, 100*time.Millisecond, "the producer should publish its key")
+	_, err := probe.Await(t.Context(), func(ctx context.Context) (bool, error) {
+		_, _, ok, err := tryReadEnvelope(ctx, t, client)
+		return ok, err
+	}, func(ok bool) bool { return ok })
+	require.NoError(t, err, "the producer should publish its key")
 	// Fence the producer before the fixture-admin purge. Otherwise the
 	// heartbeat can legitimately republish between Purge and Get, making this a
 	// scheduler race rather than a test of the absent-key decoder branch.
@@ -400,7 +409,8 @@ func TestIntegration_ReadinessEnvelope_AbsentKeyIsNotAFailure(t *testing.T) {
 	require.NoError(t, bucket.Purge(ctx, readiness.KeyGraphIngest))
 
 	// The key is now absent. A poller must be told "not observed", not failed.
-	_, _, ok := tryReadEnvelope(ctx, t, client)
+	_, _, ok, err := tryReadEnvelope(ctx, t, client)
+	require.NoError(t, err)
 	require.False(t, ok,
 		"an absent readiness key must report not-observed to a polling caller; "+
 			"failing here is what broke TestIntegration_ReadinessEnvelope_BacklogIsNotReady in CI")
@@ -448,8 +458,8 @@ func TestIntegration_ReadinessEnvelope_BootstrapCompleteWithBacklog(t *testing.T
 	defer cancelWait()
 	got, waitErr := probe.Await(waitCtx,
 		func(ctx context.Context) (envelopeRead, error) {
-			status, _, ok := tryReadEnvelope(ctx, t, client)
-			return envelopeRead{status: status, ok: ok}, nil
+			status, _, ok, err := tryReadEnvelope(ctx, t, client)
+			return envelopeRead{status: status, ok: ok}, err
 		},
 		func(r envelopeRead) bool { return r.ok && r.status.Lag > 0 })
 	require.NoError(t, waitErr, "no envelope reported the held backlog")

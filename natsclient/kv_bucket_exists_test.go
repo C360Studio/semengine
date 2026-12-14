@@ -3,6 +3,7 @@ package natsclient
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -21,7 +22,9 @@ func TestCreateKeyValueOfAnExistingBucketIsErrBucketExists(t *testing.T) {
 	t.Cleanup(nc.Close)
 	js, err := jetstream.New(nc)
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
+	// An hour, not the test's context alone: a JetStream call on a context with no deadline gets
+	// nats.go's 5 s default. An hour cannot end before go test -timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	_, err = js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: "t6", History: 1, Storage: jetstream.MemoryStorage})
@@ -45,7 +48,9 @@ func TestCreateKeyValueBucketGetsAgainWhenItsStreamExists(t *testing.T) {
 	t.Cleanup(nc.Close)
 	js, err := jetstream.New(nc)
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
+	// An hour, not the test's context alone: a JetStream call on a context with no deadline gets
+	// nats.go's 5 s default. An hour cannot end before go test -timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	_, err = js.CreateStream(ctx, jetstream.StreamConfig{
 		Name: "KV_plain", Subjects: []string{"plain.>"}, Storage: jetstream.MemoryStorage,

@@ -15,14 +15,15 @@ import (
 // the responder has been entered, so the cancellation always lands while the attempt waits for its
 // reply.
 //
-// Every path reports rather than hangs: each subtest has its own subject and responder, so no
-// invocation outlives its subtest's channels; the responder's release is a close, safe after the
-// responder has exited or if it never ran; a test-owned bound limits both the wait for entry and
-// the wait for the call to return after the cancellation; and the cancelling goroutine is joined on
-// every outcome.
+// The per-attempt timeout and the responder's handler timeout are an hour, so nothing but the
+// cancellation can end the call: a call that ignored it hangs until go test -timeout instead of
+// returning on a timer or on the responder's late reply. Each subtest has its own subject and
+// responder, and the responder's release is a close, safe after the responder has exited or if it
+// never ran.
 func TestRequestCancelledInFlightRecordsNoFailure(t *testing.T) {
 	c, err := NewClient(embeddedServerURL(t))
 	require.NoError(t, err)
+	c.requestHandlerTimeout = time.Hour
 	require.NoError(t, c.Connect(t.Context()))
 	closeInCleanup(t, c)
 
@@ -32,15 +33,15 @@ func TestRequestCancelledInFlightRecordsNoFailure(t *testing.T) {
 		call func(ctx context.Context, subject string) error
 	}{
 		{"RequestWithHeaders", func(ctx context.Context, subject string) error {
-			_, err := c.RequestWithHeaders(ctx, subject, nil, nil, time.Minute)
+			_, err := c.RequestWithHeaders(ctx, subject, nil, nil, time.Hour)
 			return err
 		}},
 		{"RequestClassified", func(ctx context.Context, subject string) error {
-			_, err := c.RequestClassified(ctx, subject, nil, time.Minute)
+			_, err := c.RequestClassified(ctx, subject, nil, time.Hour)
 			return err
 		}},
 		{"RequestWithRetryClassified", func(ctx context.Context, subject string) error {
-			_, err := c.RequestWithRetryClassified(ctx, subject, nil, time.Minute, cfg)
+			_, err := c.RequestWithRetryClassified(ctx, subject, nil, time.Hour, cfg)
 			return err
 		}},
 	} {
@@ -67,43 +68,18 @@ func TestRequestCancelledInFlightRecordsNoFailure(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			// bound is the test's own limit on the whole call, entry and return, far beyond any
-			// healthy dispatch and well under the per-attempt time.Minute: a call that ignores the
-			// cancellation fails a named assertion here instead of reaching the suite timeout.
-			const limit = 10 * time.Second
-			bound, stopBound := context.WithTimeout(t.Context(), limit)
-			defer stopBound()
-			returned := make(chan struct{})
-			waiterDone := make(chan struct{})
-			var cancelledAfterEntry, entryTimedOut bool
-			go func() {
-				defer close(waiterDone)
-				select {
-				case <-entered: // the request reached the responder and is waiting for its reply
-					cancelledAfterEntry = true
-					cancel()
-				case <-bound.Done():
-					entryTimedOut = true
-					cancel() // so a call that honours cancellation returns and the test reports
-				case <-returned: // the call ended before the responder was entered
-				}
-			}()
-
 			result := make(chan error, 1) // buffered: the call never blocks on a test that has stopped waiting
 			go func() { result <- tc.call(ctx, subject) }()
-			callReturned := false
 			select {
-			case err = <-result:
-				callReturned = true
-				close(returned)
-			case <-bound.Done():
+			case <-entered: // the request reached the responder and is waiting for its reply
+			case err := <-result:
+				close(release)
+				t.Fatalf("the call returned before the responder was entered: %v", err)
 			}
-			close(release) // also lets a call that ignored the cancellation finish with the late reply
-			<-waiterDone
+			cancel()
+			err = <-result
+			close(release) // lets the responder return
 
-			require.False(t, entryTimedOut, "the responder was not entered within %v; call returned %t, err %v", limit, callReturned, err)
-			require.True(t, callReturned, "the call did not return within %v although it was cancelled after the responder was entered", limit)
-			require.True(t, cancelledAfterEntry, "the call returned before the responder was entered: %v", err)
 			require.ErrorIs(t, err, context.Canceled)
 		})
 	}

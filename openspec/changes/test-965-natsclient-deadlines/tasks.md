@@ -60,6 +60,15 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are on `m
   Check: the issue's URL.
 
 - Evidence for 1.7: <https://github.com/C360Studio/semengine/issues/988>, in `backlog`.
+- [x] 1.8 Review round 1 (HIGH): the native drain test's client keeps `openFixtureClient`'s connect timeout
+  (`WithTimeout(fixtureClientTimeout)`) with its hour drain; the other seven `newHourDrainClient` callers are checked
+  for any other lost option; the older `context.Background()`-rooted deadlines go to a follow-up issue. Check: a 6 s
+  delayed handshake connects; `TestIntegration_ClientCloseWaitsForNativeDrain` passes; `task verify`.
+
+- Evidence for 1.8: commit `48a109ba`. Behind a proxy that waits 6 s, the fixed client connected after 6.006 s and the
+  reviewed head's failed after 5.003 s (`i/o timeout`); the native drain test passes under `-race`; the seven other
+  callers pass the options their `NewClient` calls passed; follow-up #994. `task verify` on a clean tree at
+  `48a109ba`: `verify: ok`. Details: <https://github.com/C360Studio/semengine/pull/987#issuecomment-7690396822>
 
 ## 2. Review and archive
 

@@ -34,6 +34,11 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   `unconfirmed_write_integration_test.go:63`, `:112`. `componentTestTimeout` then bounds only the terminal `Stop` in
   `TestComponent_StartContextEndStopsNothing`'s cleanup and says so. Check: the package's unit and integration tests
   pass under `-race`.
+  Why: each reaches a JetStream API call, which shortens a context with no deadline to 5 s (nats.go v1.56.0
+  `jetstream/jetstream.go:461`, `:1277-1282`, probed on #985): `Start`'s bucket and consumer setup
+  (`kvcatalog.EnsureCatalogBucket`, `setupSubscriptions`), direct `EnsureCatalogBucket`, `js.KeyValue`, `CreateStream`
+  and `CreateOrUpdateConsumer` calls, and natsfixture's `Restart` (`stop_join_integration_test.go:30`), which needs a
+  bounded context.
 - [ ] 1.2 The 32 waits take the test's context: `component_integration_test.go:99`, `:121`, `component_test.go:658`,
   `health_integration_test.go:201`, `lifecycle_integration_test.go:142`, `:202`, `:262`, `:556`, `:587`,
   `stop_join_integration_test.go:54` (a `Stop`, under `t.Context()`); `lifecycle_owner_test.go:258`, `:303`,
@@ -53,9 +58,17 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   `TestStopJoinsCallbackAfterConnectionLoss` hangs at its last `Stop` until `go test -timeout`, and under one whose
   `Health` never reports stopped, `TestGraphIngestHealthAndDataFlowAnswerDuringAndAfterStop` hangs in
   `awaitReleaseBegun` likewise; unmutated, the package's tests pass.
+  Why: a component `Stop` has no timer of its own (`component.go:553-593`: `WaitConsumerHandlers`, pool `Shutdown`,
+  `Subscription.Drain`, the status loop's join); `probe.Await` polls on in-process state or on reads whose failure the
+  poll retries; channel joins; a prochost `Wait` after `Kill`. Four helpers lose a duration parameter that only fed
+  the removed deadline. `long_apply_integration_test.go:88` takes the hour context, not `t.Context()`: `FetchContext`
+  on a context with no deadline uses a 30 s pull expiry (`jetstream_options.go:580-599`).
 - [ ] 1.3 The four kept deadlines carry `// Own deadline: <reason>` on the line above:
   `component_integration_test.go:115`, `lifecycle_integration_test.go:177`, `:576`, `stop_join_integration_test.go:82`.
   Check: `TestNoOwnDeadlineInTests` passes with `ownDeadlineRecord["processor/graph-ingest"]` at 11.
+  Why: each is the behaviour under test: a `Stop` already past its deadline (`component_integration_test.go:115`), a
+  `Start` that must end on its 1 s context (`lifecycle_integration_test.go:177`, `:576`), a `Stop` that must end on
+  its context while a callback is held (`stop_join_integration_test.go:82`).
 - [ ] 1.4 The owner-child proof (`test_owner_child_test.go`) runs each mode through `prochost.Start` and
   `TestHelperProcess`, in `test_owner_integration_test.go`; the parent waits with `p.Wait(t.Context())`, requires exit
   1, then reads the helper's output through a new `(*prochost.Process).Output`, which after `Wait` returns the stdout
@@ -67,6 +80,9 @@ One PR. Gates per code task: `task verify` on a clean tree. Site lines are in `p
   parent fails on the exit code; under an overlay whose fixture blocks without reading its context, the parent hangs
   until `go test -timeout` and the helper's PID, recorded on entry, exits after the parent is gone. `prochost`'s
   tests cover `Output` after exit and its read error.
+  Why: `test_owner_child_test.go:63` bounds the child test process at 5 s with `exec.CommandContext`; a package
+  timeout skips that kill, and the child, run without `-test.timeout`, outlives the parent. The child's own 5 s
+  (`:104`) takes `t.Context()` (task 1.2).
 - [ ] 1.5 File and link a backlog issue without a closing keyword. It lists the 39 remaining `wireRequestTimeout`
   uses in 14 files after this change and #986: `applied_sequence_integration_test.go:41`, `:193`;
   `authority_gate_integration_test.go:253`, `:299`, `:396`, `:444`, `:501`, `:551`;

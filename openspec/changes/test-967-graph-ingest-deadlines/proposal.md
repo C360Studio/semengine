@@ -11,25 +11,10 @@ On `main` at `8026ad94` the own-deadline check counts 144 calls in `processor/gr
 deadlines and 11 `require.Eventually` polls, which #986 owns. A test budget on work that must finish trips on a loaded
 machine first (`docs/testing.md`). Each of the 133 was read; the sorting is #965's and #966's:
 
-- **96 take `time.Hour`** from `t.Context()`, which the check does not count: each reaches a JetStream API call,
-  which shortens a context with no deadline to 5 s (nats.go v1.56.0 `jetstream/jetstream.go:461`, `:1277-1282`,
-  probed on #985): `Start`'s bucket and consumer setup (`kvcatalog.EnsureCatalogBucket`, `setupSubscriptions`),
-  direct `EnsureCatalogBucket`, `js.KeyValue`, `CreateStream` and `CreateOrUpdateConsumer` calls, and natsfixture's
-  `Restart` (`stop_join_integration_test.go:30`), which needs a bounded context. Tasks list every site.
-- **32 take the test's context** (`t.Context()`, or the test's hour context where it already has one): a component
-  `Stop`, which has no timer of its own (`component.go:553-593`: `WaitConsumerHandlers`, pool `Shutdown`,
-  `Subscription.Drain`, the status loop's join); `probe.Await` polls on in-process state or on reads whose failure
-  the poll retries; channel joins; a prochost `Wait` after `Kill`. Four helpers lose a duration parameter that only
-  fed the removed deadline (`awaitSettlement`, with `startSettlementHelper`; `pauseOnRecord.awaitEntered`;
-  `awaitEnvelopeAfterTick`), and `statusBound` goes. `long_apply_integration_test.go:88` takes the hour context, not
-  `t.Context()`: `FetchContext` on a context with no deadline uses a 30 s pull expiry (`jetstream_options.go:580-599`).
-- **4 stay, marked `// Own deadline:`**: each is the behaviour under test: a `Stop` already past its deadline
-  (`component_integration_test.go:115`), a `Start` that must end on its 1 s context (`lifecycle_integration_test.go:177`,
-  `:576`), a `Stop` that must end on its context while a callback is held (`stop_join_integration_test.go:82`).
-- **`test_owner_child_test.go:63`** bounds a child test process at 5 s with `exec.CommandContext`; a package timeout
-  skips that kill, and the child, run without `-test.timeout`, outlives the parent. It runs through `prochost.Start`
-  and `TestHelperProcess` instead (decision 2), the parent waiting with `p.Wait(t.Context())`; the child's own 5 s
-  (`:104`) takes `t.Context()`.
+96 waits use an hour to avoid JetStream's shorter default. 32 reuse the test's context, including the hour where needed.
+Four deadlines stay because the tests assert what happens when they expire.
+The child proof uses prochost because a stuck child can survive the parent's package timeout.
+Tasks 1.1-1.4 list the sites and the reasons for each choice.
 
 ## What changes
 

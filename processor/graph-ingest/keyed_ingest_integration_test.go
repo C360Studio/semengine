@@ -11,10 +11,12 @@ package graphingest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/nats-io/nats.go/jetstream"
@@ -101,13 +103,11 @@ func TestIntegration_KeyedIngest_PublishedEntityIngestsThroughPool(t *testing.T)
 	require.NoError(t, natsClient.PublishToStream(ctx, "entity."+entityID, data))
 
 	// The entity must land in ENTITY_STATES via the consume→pool→ingest wire.
-	require.Eventually(t, func() bool {
-		_, _, ferr := c.readEntity(ctx, entityID)
-		return ferr == nil
-	}, 10*time.Second, 20*time.Millisecond, "published entity must ingest through the keyed pool")
-
-	stored, _, err := c.readEntity(ctx, entityID)
-	require.NoError(t, err)
+	stored, err := probe.Await(t.Context(), func(ctx context.Context) (graph.EntityState, error) {
+		stored, _, err := c.readEntity(ctx, entityID)
+		return stored, err
+	}, func(graph.EntityState) bool { return true })
+	require.NoError(t, err, "published entity must ingest through the keyed pool")
 	found := false
 	for _, tr := range stored.Triples {
 		if tr.Predicate == "wire.state.status" && tr.Object == "ok" {
@@ -242,27 +242,25 @@ func TestIntegration_KeyedIngest_SameEntityUpdatesStayOrdered(t *testing.T) {
 	}
 
 	// The single-valued order.sequence.value predicate must converge to the LAST update.
-	orderSeq := func() (float64, bool) {
+	orderSeq := func(ctx context.Context) (float64, error) {
 		stored, _, err := c.readEntity(ctx, entityID)
 		if err != nil {
-			return 0, false
+			return 0, err
 		}
 		for _, tr := range stored.Triples {
 			if tr.Predicate == "order.sequence.value" {
 				if f, ok := tr.Object.(float64); ok { // JSON round-trips numbers as float64
-					return f, true
+					return f, nil
 				}
 			}
 		}
-		return 0, false
+		return 0, errors.New("no order.sequence.value triple yet")
 	}
-	require.Eventually(t, func() bool {
-		v, ok := orderSeq()
-		return ok && v == float64(updates)
-	}, 10*time.Second, 20*time.Millisecond, "same-entity updates must apply in order; final must be the last write")
+	_, err := probe.Await(t.Context(), orderSeq, func(v float64) bool { return v == float64(updates) })
+	require.NoError(t, err, "same-entity updates must apply in order; final must be the last write")
 
 	// Belt-and-suspenders: it settled on exactly the last value, not an earlier one.
-	v, ok := orderSeq()
-	require.True(t, ok)
+	v, err := orderSeq(ctx)
+	require.NoError(t, err)
 	assert.Equal(t, float64(updates), v, "final order.sequence.value must be the last-submitted update (no reorder)")
 }

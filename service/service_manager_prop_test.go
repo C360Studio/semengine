@@ -198,9 +198,7 @@ func TestPropStopAllShutdownContract(t *testing.T) {
 				}
 				passes++
 				token := fmt.Sprintf("pass%02d", passes)
-				parent := context.WithValue(context.WithoutCancel(t.Context()), propStopCtxKey{}, token)
-				ctx, cancel := context.WithTimeout(parent, stopBound)
-				defer cancel()
+				ctx := context.WithValue(t.Context(), propStopCtxKey{}, token)
 
 				err := manager.StopAll(ctx)
 				stopCalled = true

@@ -220,6 +220,7 @@ func TestMetricsForwarderFailedStopIsRetried(t *testing.T) {
 
 	<-handler.heldRecord()
 
+	// Own deadline: a Stop whose loop cannot return must end on its context: the deadline is the behaviour under test.
 	firstCtx, cancelFirst := context.WithTimeout(t.Context(), window)
 	defer cancelFirst()
 	require.ErrorIs(t, mf.Stop(firstCtx), context.DeadlineExceeded,
@@ -227,10 +228,8 @@ func TestMetricsForwarderFailedStopIsRetried(t *testing.T) {
 	require.NotEqual(t, StatusRunning, mf.Status(),
 		"a cut-short Stop must still initiate BaseService teardown")
 
-	secondCtx, cancelSecond := context.WithTimeout(t.Context(), stopBound)
-	defer cancelSecond()
 	secondResult := make(chan error, 1)
-	go func() { secondResult <- mf.Stop(secondCtx) }()
+	go func() { secondResult <- mf.Stop(t.Context()) }()
 	observation := time.NewTimer(window)
 	defer observation.Stop()
 	select {

@@ -28,9 +28,7 @@ func (gatewayComponent) RegisterHTTPHandlers(prefix string, mux *http.ServeMux) 
 // returned.
 func awaitStartupStatus(t *testing.T, baseURL, status string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	_, err := probe.Await(ctx,
+	_, err := probe.Await(t.Context(),
 		func(ctx context.Context) (string, error) {
 			code, body, err := httpGet(ctx, baseURL+"/services")
 			if err != nil {

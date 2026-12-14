@@ -348,9 +348,7 @@ func TestStorageObservabilityRoutesAfterStop(t *testing.T) {
 	require.NoError(t, s.Start(t.Context()))
 	answers("while running")
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	require.NoError(t, s.Stop(ctx))
+	require.NoError(t, s.Stop(t.Context()))
 	answers("after Stop")
 
 	// Health keeps the base service's verdict and appends the storage picture.

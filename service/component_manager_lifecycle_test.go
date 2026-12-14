@@ -624,6 +624,7 @@ func TestComponentManagerStopTimeoutStillStopsRemainingComponents(t *testing.T) 
 	_, registered := providerA.storeRegistry.Streamable(providerA.name)
 	require.True(t, registered, "provider store must be registered after Start")
 
+	// Own deadline: Stop whose context ends while a component is held must return DeadlineExceeded: the behaviour under test.
 	shortCtx, cancelShort := context.WithTimeout(t.Context(), 30*time.Millisecond)
 	defer cancelShort()
 	err = cm.Stop(shortCtx)

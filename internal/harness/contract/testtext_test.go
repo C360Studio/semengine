@@ -159,6 +159,7 @@ func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
 		{"grouped callee", "\tselect {\n\t" + "case <-(time." + "After)(d):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
 		{"grouped call", "\tselect {\n\t" + "case <-(time." + "After(d)):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
 		{"grouped timer channel", "\tselect {\n\t" + "case <-(timer." + "C):\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped selector timer channel", "\tselect {\n\t" + "case <-(s.timer)." + "C:\n\t\tt.Fatal(\"timed out\")\n\t}\n", "x/x_test.go:5"},
 		{"assert call", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tassert.True(t, false)\n\t}\n", "x/x_test.go:5"},
 		{"suite fail", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\ts.Fail(\"slow\")\n\t}\n", "x/x_test.go:5"},
 		{"helper fatalf", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\ttb.Fatalf(\"slow\")\n\t}\n", "x/x_test.go:5"},
@@ -437,7 +438,7 @@ func isIdent(e ast.Expr, name string) bool {
 
 // isTimerReceive reports whether a select arm receives from time.After(...) or from a dotted name
 // ending in .C, as a statement or on the right of an assignment. Grouping parentheses around the received
-// expression or the time.After callee do not hide the timer.
+// expression, the time.After callee or a dotted timer name do not hide the timer.
 func isTimerReceive(comm ast.Stmt) bool {
 	var recv ast.Expr
 	switch s := comm.(type) {
@@ -467,7 +468,7 @@ func isTimerReceive(comm ast.Stmt) bool {
 }
 
 func isDottedName(e ast.Expr) bool {
-	switch x := e.(type) {
+	switch x := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		return true
 	case *ast.SelectorExpr:

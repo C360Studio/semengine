@@ -20,15 +20,17 @@ expression's shape without unwrapping grouping parentheses, so these arms, all k
 
 `isTimerReceive` unwraps grouping parentheses (`ast.Unparen`) around the received expression and the `time.After`
 callee; unwrapping the received expression also covers the `.C` selector. Three sensitivity cases refuse the three
-forms, naming the file and line as their plain forms do, and each is shown to fail with its unwrap removed.
+forms, naming the file and line as their plain forms do, and each is shown to fail with its unwrap removed. A dotted
+timer name ignores grouping too (decision below).
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **Only the three named forms.** Recommended: the change unwraps only where #983 names a gap. Other grouped
-  spellings the issue does not name, such as `(time).After` or `(s.timer).C`, are listed in a comment on #983 for a
-  follow-up, not fixed here. Other option: unwrap every level in this PR.
+- **Grouped dotted timer names.** Recommended: keep the three cases in #983. In `isDottedName`, switch on
+  `ast.Unparen(e).(type)` so the existing recursion ignores grouping in a dotted timer name. Add a failing-arm
+  sensitivity case for `case <-(s.timer).C:` with the same file, line and note as `s.timer.C`. Show that removing
+  this unwrap breaks that case. Leave the imported package name check unchanged.
 
 ## Impact
 

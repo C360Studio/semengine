@@ -22,9 +22,14 @@ One PR. Gates per code task: `task verify` on a clean tree. Lines are on `main` 
   Evidence at `7d94ef61`: the sensitivity test passes; with `ast.Unparen(u.X)` back to `u.X` it fails `grouped_call`
   and `grouped_timer_channel`; with `ast.Unparen(x.Fun)` back to `x.Fun` it fails `grouped_callee`;
   `TestNoOwnDeadlineInTests` passes with `owndeadline_record_test.go` unchanged.
-- [x] 1.3 The grouped spellings #983 does not name (`(time).After`, `(s.timer).C`) are listed in a comment on #983.
-  Check: the comment's URL.
-  <https://github.com/C360Studio/semengine/issues/983#issuecomment-7706587296>
+- [x] 1.3 Keep the three cases in #983. In `isDottedName`, switch on `ast.Unparen(e).(type)` so the existing
+  recursion ignores grouping in a dotted timer name. Add a failing-arm sensitivity case for `case <-(s.timer).C:`
+  with the same file, line and note as `s.timer.C`. Show that removing this unwrap breaks that case. Leave the
+  imported package name check unchanged. Check: the case fails before the unwrap and with it removed, and passes with
+  it; `task verify` passes.
+  Evidence: `grouped_selector_timer_channel` failed before the `isDottedName` unwrap and failed again with
+  `ast.Unparen(e)` back to `e`; with the unwrap it passes. Removing either 1.2 unwrap still fails the same cases as
+  before. The `time` package check is unchanged: `(time).After(d)` does not compile.
 
 ## 2. Review and archive
 

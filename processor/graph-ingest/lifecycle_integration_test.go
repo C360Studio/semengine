@@ -139,9 +139,7 @@ func TestGraphIngestLifecycleSuite(t *testing.T) {
 		if binds == 0 || started.Calls["consumer drain"] != 0 {
 			t.Errorf("calls while started = %v, want consumer binds and no drain", started.Calls)
 		}
-		stopCtx, cancelStop := context.WithTimeout(t.Context(), 30*time.Second)
-		defer cancelStop()
-		if err := owner.Stop(stopCtx); err != nil {
+		if err := owner.Stop(t.Context()); err != nil {
 			t.Fatalf("Stop: %v", err)
 		}
 		stopped := owner.Observe()
@@ -174,6 +172,7 @@ func TestGraphIngest_StartBoundedByItsContext(t *testing.T) {
 	}
 	owner := newSuiteOwner(comp)
 
+	// Own deadline: Start must end on its 1 s context, the behaviour under test.
 	startCtx, cancelStart := context.WithTimeout(t.Context(), time.Second)
 	defer cancelStart()
 	startResult := make(chan error, 1)
@@ -199,9 +198,7 @@ func TestGraphIngest_StartBoundedByItsContext(t *testing.T) {
 	if held := owner.Observe().Unresolved; len(held) != 0 {
 		t.Errorf("held after a Start whose context ended = %v, want nothing", held)
 	}
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancelStop()
-	if err := owner.Stop(stopCtx); err != nil {
+	if err := owner.Stop(t.Context()); err != nil {
 		t.Fatalf("Stop after a failed Start: %v", err)
 	}
 }
@@ -259,9 +256,7 @@ func TestGraphIngest_StartFailsWhenItsContextEndsAfterHandlerSetup(t *testing.T)
 	if held := owner.Observe().Unresolved; len(held) != 0 {
 		t.Errorf("held after a Start whose context ended = %v, want nothing", held)
 	}
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancelStop()
-	if err := owner.Stop(stopCtx); err != nil {
+	if err := owner.Stop(t.Context()); err != nil {
 		t.Fatalf("Stop after a failed Start: %v", err)
 	}
 }
@@ -434,10 +429,6 @@ func (r *brokerRelay) forward(client net.Conn) {
 // client is back soon after Restore.
 const reconnectWait = 50 * time.Millisecond
 
-// statusBound is the real-clock failure bound of a wait for the relayed client's status.
-// nats.go's reconnect pacing is not promised (ADR-112 section 5).
-const statusBound = 10 * time.Second
-
 // openReconnectingClient opens a natsclient.Client with natsclient's reconnect default
 // (unlimited reconnects), a short reconnect wait and no health monitor, so only nats.go's
 // own disconnect and reconnect move its status. natsfixture.Open bounds it and closes it
@@ -487,10 +478,9 @@ func newRelayedComponent(t *testing.T) (*suiteOwner, *natsclient.Client, *broker
 	return newSuiteOwner(comp), client, relay
 }
 
-// awaitStatus waits, under statusBound, until client reports want.
+// awaitStatus waits until client reports want. nats.go's reconnect pacing is not promised
+// (ADR-112 section 5), so the wait has no bound of its own.
 func awaitStatus(ctx context.Context, client *natsclient.Client, want natsclient.ConnectionStatus) error {
-	ctx, cancel := context.WithTimeout(ctx, statusBound)
-	defer cancel()
 	_, err := probe.Await(ctx,
 		func(context.Context) (natsclient.ConnectionStatus, error) { return client.Status(), nil },
 		func(s natsclient.ConnectionStatus) bool { return s == want })
@@ -553,9 +543,7 @@ func TestGraphIngest_StartWaitsForAReconnectingClient(t *testing.T) {
 		t.Fatalf("Start after the client reconnected: %v", startErr)
 	}
 
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancelStop()
-	if err := owner.Stop(stopCtx); err != nil {
+	if err := owner.Stop(t.Context()); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 	if held := owner.Observe().Unresolved; len(held) != 0 {
@@ -573,6 +561,7 @@ func TestGraphIngest_StartContextEndsWhileWaitingForReconnect(t *testing.T) {
 	defer restoreUntilConnected(t, relay, client) // registered first: a failed cut still restores
 	cutUntilReconnecting(t, relay, client)
 
+	// Own deadline: Start must end on its 1 s context, the behaviour under test.
 	startCtx, cancelStart := context.WithTimeout(t.Context(), time.Second)
 	defer cancelStart()
 	startResult := make(chan error, 1)
@@ -584,9 +573,7 @@ func TestGraphIngest_StartContextEndsWhileWaitingForReconnect(t *testing.T) {
 	if held := owner.Observe().Unresolved; len(held) != 0 {
 		t.Errorf("held after a Start whose context ended = %v, want nothing", held)
 	}
-	stopCtx, cancelStop := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancelStop()
-	if err := owner.Stop(stopCtx); err != nil {
+	if err := owner.Stop(t.Context()); err != nil {
 		t.Fatalf("Stop after a failed Start: %v", err)
 	}
 }

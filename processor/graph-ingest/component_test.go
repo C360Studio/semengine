@@ -654,10 +654,8 @@ func TestComponent_Start_BeforeInitialize(t *testing.T) {
 func TestComponent_Stop_BeforeStart(t *testing.T) {
 	comp := createTestComponent(t)
 
-	// Stop without Start, under a bounded context (task cleanup-roots:check).
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	err := comp.Stop(ctx)
+	// Stop without Start.
+	err := comp.Stop(t.Context())
 
 	assert.NoError(t, err, "Stop should be safe even if not started")
 }

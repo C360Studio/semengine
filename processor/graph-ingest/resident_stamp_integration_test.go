@@ -26,7 +26,7 @@ import (
 // registers is swept without a poison entry, reads back with the stamp
 // unchanged, and stays mutable through must-exist operations.
 func TestResidentUnregisteredStampIsNotPoison(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	nc := newFixtureClient(t, entityStream)
 

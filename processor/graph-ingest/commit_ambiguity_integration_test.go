@@ -73,7 +73,7 @@ func (b *foreignWriteBucket) Update(ctx context.Context, key string, value []byt
 // IndivisibleEntityTooLarge does, so the subscription goroutines start after the write to
 // entityBucket: a Start would subscribe them over its own bucket first.
 func TestIntegration_TypedClientPreservesCommitAmbiguity(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	t.Cleanup(vocabulary.SnapshotRegistry())
 	vocabulary.Register("test.identity.name")
@@ -197,7 +197,7 @@ func TestIntegration_TypedClientPreservesCommitAmbiguity(t *testing.T) {
 func TestIntegration_OversizedResponseAfterCommitIsCommitUnknown(t *testing.T) {
 	// The bound covers the fixture's setup (a broker start) as well as the requests, so it is
 	// well above one request's bound.
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	t.Cleanup(vocabulary.SnapshotRegistry())
 	vocabulary.Register("test.identity.name")
@@ -334,7 +334,7 @@ func TestIntegration_AppendAfterUnconfirmedWriteIsCommitUnknown(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancelOperation := context.WithTimeout(t.Context(), 120*time.Second)
+			ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 			defer cancelOperation()
 			t.Cleanup(vocabulary.SnapshotRegistry())
 			vocabulary.Register("test.identity.name")

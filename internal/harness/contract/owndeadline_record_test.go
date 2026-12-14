@@ -28,7 +28,6 @@ var ownDeadlineRecord = map[string]int{
 	"processor/graph-clustering":   2,
 	"processor/graph-embedding":    1,
 	"processor/graph-index":        5,
-	"processor/graph-ingest":       133,
 	"processor/graph-query":        3,
 	"processor/rule":               1,
 	"storage/objectstore":          8,

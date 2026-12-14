@@ -76,18 +76,16 @@ type envelopeRead struct {
 }
 
 // awaitEnvelopeAfterTick publishes a status tick now and reads the readiness key, until
-// done accepts a published envelope or within passes. Each observation runs its own tick,
+// done accepts a published envelope. Each observation runs its own tick,
 // as awaitHealthAfterTick does, so no wait depends on the heartbeat's cadence: the running
 // loop can land a compute it began earlier between the tick and the read, and the next
 // observation's tick replaces it.
 func awaitEnvelopeAfterTick(
 	ctx context.Context, t *testing.T, c *Component, client *natsclient.Client,
-	within time.Duration, done func(graph.IndexStatusResponse) bool,
+	done func(graph.IndexStatusResponse) bool,
 ) (envelopeRead, error) {
 	t.Helper()
-	waitCtx, cancel := context.WithTimeout(ctx, within)
-	defer cancel()
-	return probe.Await(waitCtx, func(ctx context.Context) (envelopeRead, error) {
+	return probe.Await(ctx, func(ctx context.Context) (envelopeRead, error) {
 		c.refreshReadinessStatus(ctx)
 		status, _, ok, err := tryReadEnvelope(ctx, t, client)
 		return envelopeRead{status: status, ok: ok}, err
@@ -150,13 +148,13 @@ func publishEntity(ctx context.Context, t *testing.T, client *natsclient.Client,
 // component, real consumers, a real GRAPH_STATUS bucket. It asserts the envelope reaches Ready
 // with bootstrap complete on an idle stack.
 func TestIntegration_ReadinessEnvelope_PublishedAndCatchesUp(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client, c, owner := startIngestForReadiness(ctx, t)
 	defer owner.finish(ctx, t)
 
-	_, err := awaitEnvelopeAfterTick(ctx, t, c, client, 30*time.Second, func(status graph.IndexStatusResponse) bool {
+	_, err := awaitEnvelopeAfterTick(ctx, t, c, client, func(status graph.IndexStatusResponse) bool {
 		return status.Ready && status.BootstrapComplete && status.State == graph.IndexStateReady
 	})
 	require.NoError(t, err, "an idle stack must publish a caught-up envelope")
@@ -179,7 +177,7 @@ func TestIntegration_ReadinessEnvelope_PublishedAndCatchesUp(t *testing.T) {
 // the envelope must NOT read caught-up. total_entities > 0 plus green health is exactly what
 // reads as settled while ingest is mid-flight, so the envelope must tell them apart.
 func TestIntegration_ReadinessEnvelope_BacklogIsNotReady(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)
@@ -218,13 +216,13 @@ func TestIntegration_ReadinessEnvelope_BacklogIsNotReady(t *testing.T) {
 	// plus a non-zero scope alone would not show that a nonempty, healthy stack still
 	// applying its backlog does not read as settled. An envelope reporting caught-up
 	// while a message is held is the defect this must catch.
-	pause.awaitEntered(ctx, t, 30*time.Second)
+	pause.awaitEntered(ctx, t)
 
 	// probe.Await stops at the first published envelope that is either not ready with work
 	// outstanding, or ready; while the message is held, ready is the defect. A key not
 	// published yet means the producer's first tick has not landed: unpublished is not
 	// not-ready, it is not-yet-observed, so the wait goes on.
-	last, waitErr := awaitEnvelopeAfterTick(ctx, t, c, client, 10*time.Second, func(status graph.IndexStatusResponse) bool {
+	last, waitErr := awaitEnvelopeAfterTick(ctx, t, c, client, func(status graph.IndexStatusResponse) bool {
 		return status.Ready || status.Lag > 0
 	})
 	sawNotReady := last.ok && last.status.Lag > 0 && !last.status.Ready
@@ -234,7 +232,7 @@ func TestIntegration_ReadinessEnvelope_BacklogIsNotReady(t *testing.T) {
 	pause.Release()
 
 	// ...and it must eventually catch up.
-	_, err = awaitEnvelopeAfterTick(ctx, t, c, client, 60*time.Second, func(status graph.IndexStatusResponse) bool {
+	_, err = awaitEnvelopeAfterTick(ctx, t, c, client, func(status graph.IndexStatusResponse) bool {
 		return status.Ready && status.BootstrapComplete
 	})
 	require.NoError(t, err, "the producer must reach caught-up after draining the backlog")
@@ -258,7 +256,7 @@ func TestIntegration_ReadinessEnvelope_BacklogIsNotReady(t *testing.T) {
 // is a mutation-only flow's. (An ABSENT input list cannot be used: Config.Validate
 // requires at least one input port.)
 func TestIntegration_ReadinessEnvelope_NoStreamingPortIsHonestlyCaughtUp(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client := newFixtureClient(t)
@@ -277,7 +275,7 @@ func TestIntegration_ReadinessEnvelope_NoStreamingPortIsHonestlyCaughtUp(t *test
 	registerMergeTestPayload(t, c)
 	require.NoError(t, c.Start(owner.startContext(ctx)))
 
-	_, err = awaitEnvelopeAfterTick(ctx, t, c, client, 20*time.Second, func(status graph.IndexStatusResponse) bool {
+	_, err = awaitEnvelopeAfterTick(ctx, t, c, client, func(status graph.IndexStatusResponse) bool {
 		return status.Ready && status.BootstrapComplete
 	})
 	require.NoError(t, err, "a deployment with no streaming input must be honestly caught up")
@@ -319,7 +317,7 @@ func itoa(n int) string {
 // IT DELIBERATELY DOES NOT ASSERT ON THE ACK FLOOR: nothing here reads it, and it would
 // pass for the wrong reason under MaxDeliver exhaustion.
 func TestIntegration_ReadyImpliesTheWritesAreDurable(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)
@@ -350,7 +348,7 @@ func TestIntegration_ReadyImpliesTheWritesAreDurable(t *testing.T) {
 	bucket, err := client.GetKeyValueBucket(ctx, graph.BucketEntityStates)
 	require.NoError(t, err)
 
-	_, err = awaitEnvelopeAfterTick(ctx, t, c, client, 60*time.Second, func(status graph.IndexStatusResponse) bool {
+	_, err = awaitEnvelopeAfterTick(ctx, t, c, client, func(status graph.IndexStatusResponse) bool {
 		return status.Ready && status.BootstrapComplete
 	})
 	require.NoError(t, err, "producer must reach caught-up")
@@ -380,7 +378,7 @@ func TestIntegration_ReadyImpliesTheWritesAreDurable(t *testing.T) {
 // tryReadEnvelope must report not-observed, and readEnvelope must still fail hard,
 // because absent is a legitimate answer only to a poller.
 func TestIntegration_ReadinessEnvelope_AbsentKeyIsNotAFailure(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client, comp, owner := startIngestForReadiness(ctx, t)
@@ -422,7 +420,7 @@ func TestIntegration_ReadinessEnvelope_AbsentKeyIsNotAFailure(t *testing.T) {
 // ingested", so every envelope while it is held has work outstanding; that envelope must
 // still say bootstrap_complete, with ready false and lag above zero.
 func TestIntegration_ReadinessEnvelope_BootstrapCompleteWithBacklog(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)
@@ -449,14 +447,12 @@ func TestIntegration_ReadinessEnvelope_BootstrapCompleteWithBacklog(t *testing.T
 	require.NoError(t, c.Initialize())
 	registerMergeTestPayload(t, c)
 	require.NoError(t, c.Start(owner.startContext(ctx)))
-	pause.awaitEntered(ctx, t, 30*time.Second)
+	pause.awaitEntered(ctx, t)
 
 	// Publish now, then read the key until an envelope with work outstanding is there; while
 	// the message is held, every envelope published has some.
 	c.refreshReadinessStatus(ctx)
-	waitCtx, cancelWait := context.WithTimeout(ctx, 10*time.Second)
-	defer cancelWait()
-	got, waitErr := probe.Await(waitCtx,
+	got, waitErr := probe.Await(ctx,
 		func(ctx context.Context) (envelopeRead, error) {
 			status, _, ok, err := tryReadEnvelope(ctx, t, client)
 			return envelopeRead{status: status, ok: ok}, err

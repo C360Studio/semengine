@@ -52,7 +52,7 @@ func startLongApplyIngest(ctx context.Context, t *testing.T, client *natsclient.
 // graph-ingest's consumer must then show one delivery, none redelivered, and one acknowledgement pending. Once
 // released, the input is acknowledged after one delivery and the graph is as one application left it.
 func TestIntegration_Settlement_LongApplyIsNotRedelivered(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), 120*time.Second)
+	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelOperation()
 	const (
 		entityID = "c360.test.wire.settlement.entity.003"
@@ -77,7 +77,7 @@ func TestIntegration_Settlement_LongApplyIsNotRedelivered(t *testing.T) {
 	seq := publishTriples(ctx, t, client, entityID, message.Triple{
 		Subject: entityID, Predicate: settlementPredicate, Object: settlementObject, Timestamp: fixtureTime, Confidence: 1.0,
 	})
-	pause.awaitEntered(ctx, t, settlementApplyBound)
+	pause.awaitEntered(ctx, t)
 
 	// (2) and (3) The oracle, created only now, delivers the input three times, never acknowledged.
 	oracleConsumer, err := js.CreateOrUpdateConsumer(ctx, entityStream.name, jetstream.ConsumerConfig{
@@ -85,11 +85,9 @@ func TestIntegration_Settlement_LongApplyIsNotRedelivered(t *testing.T) {
 		AckPolicy: jetstream.AckExplicitPolicy, AckWait: longApplyAckWait, MaxDeliver: 3,
 	})
 	require.NoError(t, err)
-	fetchCtx, cancelFetch := context.WithTimeout(ctx, 4*settlementApplyBound)
-	defer cancelFetch()
 	var oracleDeliveries []uint64
 	for len(oracleDeliveries) == 0 || oracleDeliveries[len(oracleDeliveries)-1] < 3 {
-		msg, err := oracleConsumer.Next(jetstream.FetchContext(fetchCtx))
+		msg, err := oracleConsumer.Next(jetstream.FetchContext(ctx))
 		require.NoError(t, err, "the oracle's deliveries so far: %v", oracleDeliveries)
 		meta, err := msg.Metadata()
 		require.NoError(t, err)
@@ -112,7 +110,7 @@ func TestIntegration_Settlement_LongApplyIsNotRedelivered(t *testing.T) {
 
 	// (5) Released, the input is acknowledged after its one delivery.
 	pause.Release()
-	delivery = awaitSettlement(ctx, t, nil, "the input's acknowledgement", settlementApplyBound,
+	delivery = awaitSettlement(ctx, t, nil, "the input's acknowledgement",
 		func(ctx context.Context) (ingestDelivery, error) { return ingestConsumer(ctx, js) },
 		func(d ingestDelivery) bool { return d.AckFloor >= seq && d.AckPending == 0 })
 	require.Equal(t, uint64(1), delivery.Deliveries, "the input must have been delivered once in total")

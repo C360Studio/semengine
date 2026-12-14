@@ -17,7 +17,7 @@ import (
 // is shown able to fail by a mutation in which the shell holds its lock across start and
 // cleanup, under which Health does not return while Stop is held.
 func TestGraphIngestHealthAndDataFlowAnswerDuringAndAfterStop(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	owner, pause := newFixtureInputComponent(t)
 	runCtx, runCancel := context.WithCancel(t.Context())

@@ -180,6 +180,9 @@ func TestStartedHelperHasItsOwnGroupAndCapturedOutput(t *testing.T) {
 			t.Fatalf("%q never reached %s: %v", stream, file, err)
 		}
 	}
+	if _, _, err := p.Output(); err == nil {
+		t.Fatal("Output of a running helper returned no error")
+	}
 	// The helper stayed parked until now: it ends on SIGTERM, cleanly, and says so.
 	if err := p.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("SIGTERM: %v", err)
@@ -190,11 +193,20 @@ func TestStartedHelperHasItsOwnGroupAndCapturedOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("wait after SIGTERM: %v", err)
 	}
-	data, _ := os.ReadFile(p.stdout)
-	if status != (ExitStatus{}) || !strings.Contains(string(data), helloTerminated) {
-		stderr, _ := os.ReadFile(p.stderr)
+	data, stderr, err := p.Output()
+	if err != nil {
+		t.Fatalf("Output after exit: %v", err)
+	}
+	if status != (ExitStatus{}) || !strings.Contains(string(data), helloTerminated) || !strings.Contains(string(stderr), "hello on stderr") {
 		t.Fatalf("helper status %+v, stdout %q, stderr %q: want exit 0 after printing %q",
 			status, data, stderr, helloTerminated)
+	}
+	// A file that cannot be read is reported, not returned empty.
+	if err := os.Remove(p.stderr); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Output(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Output with its stderr file gone = %v, want os.ErrNotExist", err)
 	}
 
 }

@@ -102,16 +102,14 @@ const (
 )
 
 // requireJoinPending requires that Close's join, which every nil Close waits for, is still open.
-// It waits (bounded by lifecycleBound, a failure bound) until the joiner is observed blocked at the
+// It waits (go test -timeout bounds the wait) until the joiner is observed blocked at the
 // named wait point, the one the test's held work keeps it at, or has finished; then it requires
 // that the joiner has not finished. No real-clock interval decides the outcome: a
 // joiner observed blocked at that point has not closed the join, and cannot while the work is
 // held.
 func requireJoinPending(t *testing.T, c *Client, waitPoint, what string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancel()
-	st, err := probe.Await(ctx, func(context.Context) (joinState, error) {
+	st, err := probe.Await(t.Context(), func(context.Context) (joinState, error) {
 		c.mu.RLock()
 		defer c.mu.RUnlock()
 		if c.joined == nil {
@@ -147,12 +145,24 @@ func requireJoinOpen(t *testing.T, c *Client, what string) {
 	}
 }
 
-// requireLiveCloseNil calls Close with a live context and requires nil.
+// requireLiveCloseNil calls Close with the test's context and requires nil. Every caller's client
+// has no connection to drain or was built by newHourDrainClient, so a Close that waits wrongly
+// hangs until go test -timeout instead of returning at a drain timeout.
 func requireLiveCloseNil(t *testing.T, c *Client, what string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancel()
-	require.NoError(t, c.Close(ctx), what)
+	require.NoError(t, c.Close(t.Context()), what)
+}
+
+// newHourDrainClient returns a client, not yet connected, whose drain timeout is an hour. No option
+// sets the drain timeout, and Connect copies it into the connection's options, so it is set first.
+// At the 30 s default a Close that waited on held work would return when the drain timed out, with
+// its context's error, and the test would pass; with an hour it hangs until go test -timeout.
+func newHourDrainClient(t *testing.T, url string, opts ...ClientOption) *Client {
+	t.Helper()
+	c, err := NewClient(url, opts...)
+	require.NoError(t, err)
+	c.drainTimeout = time.Hour
+	return c
 }
 
 // closeInCleanup registers a bounded Close of c.
@@ -198,12 +208,12 @@ func claimCount(c *Client) int {
 func TestClientCloseJoinsSubscribeHandlerAfterForcedClose(t *testing.T) {
 	for _, api := range []string{"Subscribe", "SubscribeForRequests"} {
 		t.Run(api, func(t *testing.T) {
-			c, err := NewClient(embeddedServerURL(t))
-			require.NoError(t, err)
+			c := newHourDrainClient(t, embeddedServerURL(t))
 			require.NoError(t, c.Connect(t.Context()))
 			closeInCleanup(t, c)
 			held := newHeldCall(t)
 			subject := "close.final." + api
+			var err error
 			switch api {
 			case "Subscribe":
 				_, err = c.Subscribe(t.Context(), subject, func(context.Context, *nats.Msg) { held.hold() })
@@ -501,8 +511,7 @@ func fakeConsumerClient(t *testing.T, native jetstream.Consumer, opts ...ClientO
 // returns. Real JetStream on an embedded server, and a twin whose fake Closed() closes early.
 func TestClientCloseJoinsConsumerHandlerWhenClosedReportsEarly(t *testing.T) {
 	t.Run("jetstream", func(t *testing.T) {
-		c, err := NewClient(embeddedJetStreamURL(t))
-		require.NoError(t, err)
+		c := newHourDrainClient(t, embeddedJetStreamURL(t))
 		require.NoError(t, c.Connect(t.Context()))
 		closeInCleanup(t, c)
 		held := newHeldCall(t)
@@ -584,8 +593,7 @@ func TestClientConnectAfterCloseRefusesBeforeDial(t *testing.T) {
 func TestClientCloseJoinsConnectionEventHandlers(t *testing.T) {
 	h := newRecordingHandler("NATS error")
 	t.Cleanup(h.releaseHold)
-	c, err := NewClient(embeddedServerURL(t), WithLogger(slog.New(h)))
-	require.NoError(t, err)
+	c := newHourDrainClient(t, embeddedServerURL(t), WithLogger(slog.New(h)))
 	require.NoError(t, c.Connect(t.Context()))
 	closeInCleanup(t, c)
 	nc := c.GetConnection()
@@ -704,8 +712,7 @@ func TestClientLifecycleOperationTable(t *testing.T) {
 
 func buildTableClient(t *testing.T, url, state string) *tableClient {
 	t.Helper()
-	c, err := NewClient(url)
-	require.NoError(t, err)
+	c := newHourDrainClient(t, url)
 	tc := &tableClient{c: c}
 	closeInCleanup(t, c)
 	if state == "new" {
@@ -723,9 +730,7 @@ func buildTableClient(t *testing.T, url, state string) *tableClient {
 		await(t, held.entered, "the held handler entering")
 		draining := dialled.StatusChanged(nats.DRAINING_SUBS)
 		t.Cleanup(func() { dialled.RemoveStatusListener(draining) })
-		ctx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-		t.Cleanup(cancel)
-		tc.firstClose = closeAsync(ctx, c)
+		tc.firstClose = closeAsync(t.Context(), c)
 		await(t, onceClosed(draining), "the first Close draining")
 		tc.release = held.Release
 	case "closed":
@@ -755,12 +760,10 @@ func runTableOp(t *testing.T, tc *tableClient, op string, id int) error {
 	case "Connect":
 		return c.Connect(ctx)
 	case "CloseLive":
-		live, cancel := context.WithTimeout(ctx, lifecycleBound)
-		defer cancel()
 		if tc.release == nil {
-			return c.Close(live)
+			return c.Close(ctx)
 		}
-		out := closeAsync(live, c)
+		out := closeAsync(ctx, c)
 		// A precondition, not the outcome: the held drain keeps the join open, so this live
 		// Close cannot have returned nil yet. What a Close returns while handlers are held is
 		// TestClientRefusedConsumerKeepsOwnershipUntilHandlersReturn's and
@@ -790,13 +793,12 @@ func runTableOp(t *testing.T, tc *tableClient, op string, id int) error {
 // The lifecycle adapter lists a running message handler after Close has cleared the
 // connection, and lists nothing once a nil Close has returned.
 func TestClientLifecycleAdapterListsHeldHandler(t *testing.T) {
-	c, err := NewClient(embeddedServerURL(t))
-	require.NoError(t, err)
+	c := newHourDrainClient(t, embeddedServerURL(t))
 	owner := newClientOwner(c)
 	require.NoError(t, c.Connect(t.Context()))
 	closeInCleanup(t, c)
 	held := newHeldCall(t)
-	_, err = c.Subscribe(t.Context(), "adapter.held", func(context.Context, *nats.Msg) { held.hold() })
+	_, err := c.Subscribe(t.Context(), "adapter.held", func(context.Context, *nats.Msg) { held.hold() })
 	require.NoError(t, err)
 	nc := c.GetConnection()
 	require.NoError(t, nc.FlushTimeout(lifecycleBound))
@@ -954,6 +956,7 @@ func TestClientCloseJoinsRunningAsyncPublishErrorHandler(t *testing.T) {
 		await(t, h.entered, "the async publish error handler entering")
 
 		require.ErrorIs(t, c.Close(endedContext(t)), context.Canceled)
+		// Own deadline: a synctest bubble's fake clock; a live Close must end on its deadline while the handler runs
 		short, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		require.ErrorIs(t, c.Close(short), context.DeadlineExceeded,

@@ -779,6 +779,7 @@ func TestReadinessStaysClearedWhenStopAllExpiresDuringStart(t *testing.T) {
 
 	// The deadline ends while the guard waits for the start; the start is still blocked, so no
 	// service has been stopped when StopAll returns.
+	// Own deadline: StopAll waiting on a blocked start must end on its context: the deadline is the behaviour under test.
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
 	defer cancel()
 	require.ErrorIs(t, manager.StopAll(ctx), context.DeadlineExceeded)

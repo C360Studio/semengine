@@ -35,16 +35,11 @@ func TestWriteTimeoutAndPingIntervalOptions(t *testing.T) {
 		require.ErrorIs(t, err, os.ErrDeadlineExceeded)
 
 		proxy.resume()
-		wait, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-		defer cancel()
-		reply, err := probe.Await(wait, func(ctx context.Context) (string, error) {
-			attempt, cancelAttempt := context.WithTimeout(ctx, optionStep)
-			defer cancelAttempt()
-			msg, err := conn.RequestWithContext(attempt, echo, []byte("t9"))
-			if err != nil {
-				return "", err
-			}
-			return string(msg.Data), nil
+		// A request lost across the reconnect ends at the request's default timeout, and the poll
+		// tries again; go test -timeout bounds the whole wait.
+		reply, err := probe.Await(t.Context(), func(ctx context.Context) (string, error) {
+			data, err := client.RequestClassified(ctx, echo, []byte("t9"), 0)
+			return string(data), err
 		}, func(reply string) bool { return reply == "t9" })
 		require.NoError(t, err, "the connection carried no echo after the proxy read again: %q", reply)
 		require.Positive(t, conn.Stats().Reconnects, "the echo succeeded without a reconnect")

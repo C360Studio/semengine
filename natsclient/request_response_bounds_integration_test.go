@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
@@ -162,7 +163,9 @@ func TestIntegration_SubscribeForRequestsLogsResponseLimitRefusalPublishFailure(
 		return []byte(strings.Repeat("x", int(tinyMaxPayload+1))), nil
 	})
 	require.NoError(t, err)
-	flushCtx, cancelFlush := context.WithTimeout(ctx, failureBound)
+	// An hour, not a context with no deadline: FlushWithContext refuses one. An hour cannot end
+	// before go test -timeout.
+	flushCtx, cancelFlush := context.WithTimeout(t.Context(), time.Hour)
 	defer cancelFlush()
 	require.NoError(t, client.GetConnection().FlushWithContext(flushCtx))
 
@@ -181,9 +184,7 @@ func TestIntegration_SubscribeForRequestsLogsResponseLimitRefusalPublishFailure(
 		_, requestErr := client.GetConnection().RequestWithContext(reqCtx, subject, []byte("x"))
 		requestResult <- requestErr
 	}()
-	logCtx, cancelLog := context.WithTimeout(ctx, failureBound)
-	defer cancelLog()
-	_, err = probe.Await(logCtx, func(context.Context) (bool, error) {
+	_, err = probe.Await(t.Context(), func(context.Context) (bool, error) {
 		return recorder.containsError("failed to publish response-too-large reply", "maximum payload exceeded"), nil
 	}, func(logged bool) bool { return logged })
 	require.NoError(t, err, "the refusal publish failure was not logged")

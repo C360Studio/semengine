@@ -23,9 +23,10 @@ type asyncErrorCallbackObservation struct {
 }
 
 func TestIntegration_ClientHandleErrorLogsObservedSlowConsumerDropCount(t *testing.T) {
-	// The fixture starts first: a Docker start can outlast this test's operation budget.
 	natsURL := startFixture(t).URL()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	// An hour, not the test's context alone: FlushWithContext refuses a context with no deadline. It
+	// cannot end before go test -timeout.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 
 	handler := newAsyncErrorLogHandler()

@@ -80,6 +80,7 @@ func TestConsumeSetupDeadlineDoesNotEndLaterHandlers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c, native := newCapturingClient(t)
+				// Own deadline: a synctest bubble's fake clock; the setup deadline passing is the behaviour under test
 				setupCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 				handlerErr := make(chan error, 1)

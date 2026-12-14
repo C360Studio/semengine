@@ -118,9 +118,7 @@ func TestIntegrationConsumeDeliveryWithHeartbeatHealthyRenewalPreventsOverlap(t 
 	require.Equal(t, int32(1), invocations.Load())
 
 	// After the ACK the server agrees the single delivery is settled.
-	settleCtx, cancelSettle := context.WithTimeout(ctx, failureBound)
-	defer cancelSettle()
-	settled, err := probe.Await(settleCtx, func(ctx context.Context) (*jetstream.ConsumerInfo, error) {
+	settled, err := probe.Await(ctx, func(ctx context.Context) (*jetstream.ConsumerInfo, error) {
 		return consumer.Info(ctx)
 	}, func(settled *jetstream.ConsumerInfo) bool {
 		return settled.NumAckPending == 0 && settled.AckFloor.Consumer == 1 &&

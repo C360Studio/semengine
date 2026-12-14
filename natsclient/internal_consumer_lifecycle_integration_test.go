@@ -164,9 +164,7 @@ func TestPortConsumerSetupFailureReleasesReservationWithoutDelivery(t *testing.T
 
 func waitForInternalClaimRelease(t *testing.T, client *Client, identity internalConsumerIdentity) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	_, err := probe.Await(ctx, func(context.Context) (bool, error) {
+	_, err := probe.Await(t.Context(), func(context.Context) (bool, error) {
 		client.internalClaimsMu.Lock()
 		defer client.internalClaimsMu.Unlock()
 		_, active := client.internalClaims[identity]
@@ -177,9 +175,7 @@ func waitForInternalClaimRelease(t *testing.T, client *Client, identity internal
 
 func waitForConsumerObservationRemoval(t *testing.T, metrics *jetstreamMetrics, key string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), failureBound)
-	defer cancel()
-	_, err := probe.Await(ctx, func(context.Context) (bool, error) {
+	_, err := probe.Await(t.Context(), func(context.Context) (bool, error) {
 		metrics.mu.Lock()
 		defer metrics.mu.Unlock()
 		_, active := metrics.consumers[key]

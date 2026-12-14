@@ -150,6 +150,7 @@ func TestRepeatedStopWaitsForABlockedHealthCheck(t *testing.T) {
 		{
 			name: "deadline",
 			stopCtx: func(t *testing.T) (context.Context, context.CancelFunc) {
+				// Own deadline: fake clock in a synctest bubble; Stop returning its context's deadline error is the behaviour under test.
 				return context.WithTimeout(t.Context(), time.Second)
 			},
 			wantErr: context.DeadlineExceeded,

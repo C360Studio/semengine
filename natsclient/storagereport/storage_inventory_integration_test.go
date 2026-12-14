@@ -234,9 +234,7 @@ func TestIntegration_StorageInventory_DegradesToLastGoodWhenNATSGoesAway(t *test
 	require.NotEmpty(t, good.Resources)
 	collectedAt := good.CollectedAt
 
-	stopCtx, cancelStop := context.WithTimeout(ctx, stopBound)
-	defer cancelStop()
-	require.NoError(t, fixture.Stop(stopCtx))
+	require.NoError(t, fixture.Stop(t.Context()))
 
 	_, err = collector.Collect(ctx)
 	require.Error(t, err, "a collection against a dead server must fail rather than report an empty account")

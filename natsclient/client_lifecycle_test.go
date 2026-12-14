@@ -418,8 +418,7 @@ func TestClientCloseDropsLateDisconnect(t *testing.T) {
 func TestClientCloseUnderEndedContextAlwaysReportsIt(t *testing.T) {
 	c, err := NewClient("nats://unused")
 	require.NoError(t, err)
-	live, cancelLive := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancelLive()
+	live := t.Context()
 	require.NoError(t, c.Close(live), "the first Close, with nothing running")
 
 	ended, cancel := context.WithCancel(t.Context())
@@ -467,6 +466,7 @@ func TestClientCloseUnderShortDeadlineClosesConnection(t *testing.T) {
 
 			var first <-chan error
 			if tc.want == context.DeadlineExceeded {
+				// Own deadline: the deadline is the behaviour under test; Close must return on it while the handler runs
 				short, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 				defer cancel()
 				first = closeAsync(short, c)
@@ -483,18 +483,14 @@ func TestClientCloseUnderShortDeadlineClosesConnection(t *testing.T) {
 			// goroutine, finding no subscriptions left once the connection closed, could still move its
 			// status to DRAINING_PUBS and then close it again (nats.go:6378-6390 there), so IsClosed
 			// could read false for that moment; v1.55.0's returns once the connection is closed
-			// (nats.go:6442-6444, :6471-6480, read). The wait below accepts either, bounded by
-			// lifecycleBound; without Close's force close the native drain holds the connection open for
-			// the client's 30 s drain timeout, past that bound.
-			closedCtx, cancelClosed := context.WithTimeout(t.Context(), lifecycleBound)
-			defer cancelClosed()
-			_, err = probe.Await(closedCtx, func(context.Context) (bool, error) { return nc.IsClosed(), nil },
+			// (nats.go:6442-6444, :6471-6480, read). The wait below accepts either; without Close's force
+			// close the native drain holds the connection open for the client's hour drain timeout, so the
+			// wait hangs until go test -timeout.
+			_, err = probe.Await(t.Context(), func(context.Context) (bool, error) { return nc.IsClosed(), nil },
 				func(closed bool) bool { return closed })
 			require.NoError(t, err, "the connection is still open after Close returned on its context")
 
-			live, cancelLive := context.WithTimeout(t.Context(), 2*lifecycleBound)
-			defer cancelLive()
-			watched := newDoneWatchContext(live)
+			watched := newDoneWatchContext(t.Context())
 			second := closeAsync(watched, c)
 			select {
 			case err := <-second:
@@ -584,9 +580,7 @@ func TestClientCloseJoinsInternalClaimRelease(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, c.Close(ended), context.Canceled, "Close while the claim release waits on Closed")
 	release()
-	live, cancelLive := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancelLive()
-	require.NoError(t, c.Close(live), "Close once the consumer closed")
+	require.NoError(t, c.Close(t.Context()), "Close once the consumer closed")
 	require.Empty(t, owner.Observe().Unresolved, "after Close returned nil")
 }
 
@@ -653,6 +647,7 @@ func TestClientCloseFromInsideCallbackReportsContext(t *testing.T) {
 		c, err := NewClient("nats://unused",
 			WithConnectionLossTimeout(50*time.Millisecond),
 			WithConnectionLostCallback(func(error) {
+				// Own deadline: a synctest bubble's fake clock; Close from inside the callback must end on its deadline
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
 				inner <- c.Close(ctx)
@@ -692,17 +687,14 @@ func TestClientCloseDuringConnectStartsNothing(t *testing.T) {
 			url := embeddedServerURL(t)
 			h := newRecordingHandler("Successfully connected to NATS")
 			t.Cleanup(h.releaseHold)
-			c, err := NewClient(url, append([]ClientOption{WithLogger(slog.New(h))}, tc.opts...)...)
-			require.NoError(t, err)
+			c := newHourDrainClient(t, url, append([]ClientOption{WithLogger(slog.New(h))}, tc.opts...)...)
 			owner := newClientOwner(c)
 
 			connected := make(chan error, 1)
 			go func() { connected <- c.Connect(t.Context()) }()
 			<-h.entered
 
-			closeCtx, cancel := context.WithTimeout(t.Context(), lifecycleBound)
-			defer cancel()
-			require.NoError(t, c.Close(closeCtx), "Close while Connect is held")
+			require.NoError(t, c.Close(t.Context()), "Close while Connect is held")
 
 			h.releaseHold()
 			connectErr := <-connected
@@ -756,9 +748,7 @@ func TestClientCloseJoinsClaimRelease(t *testing.T) {
 	require.ErrorIs(t, c.Close(ended), context.Canceled, "Close while the claim release waits on Closed")
 
 	releaseFirst()
-	live, cancelLive := context.WithTimeout(t.Context(), lifecycleBound)
-	defer cancelLive()
-	require.NoError(t, c.Close(live), "Close once the consumer closed")
+	require.NoError(t, c.Close(t.Context()), "Close once the consumer closed")
 	require.Empty(t, owner.Observe().Unresolved, "after Close returned nil")
 
 	late, _, err := startConsumer("late")

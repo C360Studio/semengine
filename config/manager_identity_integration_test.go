@@ -679,7 +679,7 @@ func TestStartRejectsNilContextWithoutSideEffects(t *testing.T) {
 	require.Error(t, bucketErr, "a rejected Start must not have created the configuration bucket")
 
 	// The refusal used up nothing: the one Start the lifecycle admits is still available.
-	startCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	startCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	require.NoError(t, manager.Start(startCtx), "a Start refused for its nil context must leave the one admitted Start unused")
 	stopManager(t, manager)

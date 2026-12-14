@@ -5,7 +5,6 @@ package service
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,9 +13,6 @@ import (
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 )
-
-// healthBound bounds the wait for the first health check's result.
-const healthBound = 10 * time.Second
 
 // Test health monitoring: with no custom check, a connected NATS client makes the service healthy,
 // and a client that is not connected makes it unhealthy.
@@ -32,9 +28,7 @@ func TestService_HealthMonitoring(t *testing.T) {
 		require.NoError(t, service.Start(t.Context()))
 		t.Cleanup(func() { require.NoError(t, service.Stop(stopContext(t))) })
 
-		ctx, cancel := context.WithTimeout(t.Context(), healthBound)
-		defer cancel()
-		_, err := probe.Await(ctx,
+		_, err := probe.Await(t.Context(),
 			func(context.Context) (bool, error) { return service.IsHealthy(), nil },
 			func(healthy bool) bool { return healthy })
 		require.NoError(t, err, "service should become healthy")
@@ -50,9 +44,7 @@ func TestService_HealthMonitoring(t *testing.T) {
 		require.NoError(t, service.Start(t.Context()))
 		t.Cleanup(func() { require.NoError(t, service.Stop(stopContext(t))) })
 
-		ctx, cancel := context.WithTimeout(t.Context(), healthBound)
-		defer cancel()
-		_, err = probe.Await(ctx,
+		_, err = probe.Await(t.Context(),
 			func(context.Context) (int64, error) { return service.GetStatus().FailedHealthChecks, nil },
 			func(failed int64) bool { return failed > 0 })
 		require.NoError(t, err, "the first health check never failed")

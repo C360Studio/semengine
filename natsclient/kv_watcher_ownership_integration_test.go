@@ -121,7 +121,9 @@ func TestIntegration_KVStoreFilteredNativeDeliveryClosure(t *testing.T) {
 // spec: transport-client / The key listings complete the same way
 func TestIntegration_FilteredKeyListingsNoMatch(t *testing.T) {
 	testClient := newFixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	// An hour, not the test's context alone: a JetStream call on a context with no deadline gets
+	// nats.go's 5 s default. The listings still take KVStore's own 5 s per operation.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	bucket, err := testClient.Client.CreateKeyValueBucket(ctx, jetstream.KeyValueConfig{Bucket: "KV_FILTER_NO_MATCH"})
 	require.NoError(t, err)

@@ -49,14 +49,12 @@ func (rl routeLogger) store(ctx context.Context, subject string, data []byte) {
 	rl.ml.handleMessage(ctx, subject, data)
 }
 
-// serve sends one request through the mux and returns the recorded response. The request carries a
-// 10 s deadline, so a handler that wrongly opens a stream ends the test instead of hanging it.
+// serve sends one request through the mux and returns the recorded response. A handler that wrongly
+// opens a stream hangs the test until go test -timeout.
 func (rl routeLogger) serve(t *testing.T, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	rec := httptest.NewRecorder()
-	rl.mux.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, method, target, nil))
+	rl.mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, target, nil))
 	return rec
 }
 
@@ -511,9 +509,7 @@ func TestMessageLoggerRoutesAfterStop(t *testing.T) {
 		defer cancel()
 		return rl.ml.Stop(ctx)
 	}
-	startCtx, cancelStart := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancelStart()
-	require.NoError(t, rl.ml.Start(startCtx))
+	require.NoError(t, rl.ml.Start(t.Context()))
 	t.Cleanup(func() { assert.NoError(t, stop()) })
 	require.NoError(t, stop())
 

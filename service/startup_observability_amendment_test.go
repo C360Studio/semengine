@@ -389,9 +389,7 @@ func requireMetricFamily(t *testing.T, registry *metric.MetricsRegistry, name st
 // the value the gauge reads.
 func awaitComponentStartupGauges(t *testing.T, registry *metric.MetricsRegistry, want map[string]float64) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), stopBound)
-	defer cancel()
-	_, err := probe.Await(ctx,
+	_, err := probe.Await(t.Context(),
 		func(context.Context) (map[string]float64, error) {
 			got := make(map[string]float64, len(want))
 			for stage := range want {

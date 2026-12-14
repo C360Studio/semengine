@@ -5,7 +5,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,11 +24,8 @@ import (
 
 // The storage observability service against the package's shared NATS server. Every
 // wait reads what an operator reads,
-// GET /storage-observability/report and the metrics registry, and is bounded by
-// storageReportWait: the 1 s collection interval is a real-clock window.
-
-// storageReportWait bounds every wait in this file for a collection to reach the route.
-const storageReportWait = 30 * time.Second
+// GET /storage-observability/report and the metrics registry, with no deadline of its own: the 1 s
+// collection interval is a real-clock window.
 
 // routedStorageReport is GET <prefix>/report decoded by the documented wire names, not by
 // the service's own response type, so a renamed or dropped field fails here.
@@ -57,39 +53,23 @@ func (r routedStorageReport) row(name string) (storagereport.ResourceReport, boo
 }
 
 // awaitStorageReport requests url until the report it answers satisfies until, and returns that
-// report. It fails the test when storageReportWait passes first, naming what it waited for and
-// the last answer.
+// report. A report that never satisfies until hangs the test until go test -timeout.
 func awaitStorageReport(
 	t *testing.T, url, what string, until func(routedStorageReport) bool,
 ) routedStorageReport {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), storageReportWait)
-	defer cancel()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
-	last := "no answer yet"
 	for {
-		status, body, err := httpGet(ctx, url)
-		switch {
-		case err != nil:
-			if ctx.Err() == nil { // keep the last answer, not the request the deadline cut short
-				last = err.Error()
-			}
-		case status != http.StatusOK:
-			last = fmt.Sprintf("status %d: %s", status, body)
-		default:
+		// An error or a status other than 200 is the next pass's to retry.
+		if status, body, err := httpGet(t.Context(), url); err == nil && status == http.StatusOK {
 			var report routedStorageReport
-			require.NoError(t, json.Unmarshal([]byte(body), &report), "GET %s answered %s", url, body)
+			require.NoError(t, json.Unmarshal([]byte(body), &report), "GET %s answered %s waiting for %s", url, body, what)
 			if until(report) {
 				return report
 			}
-			last = body
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("GET %s: %s not seen within %v; last answer: %s", url, what, storageReportWait, last)
-		case <-ticker.C:
-		}
+		<-ticker.C
 	}
 }
 

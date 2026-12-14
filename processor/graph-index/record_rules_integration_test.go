@@ -156,10 +156,11 @@ func recordSequence(t *testing.T, client *natsclient.Client) uint64 {
 	return seq
 }
 
-// deleteBucket deletes a KV bucket, as an operator would, purging it first. Every caller has
-// graph-index create the bucket again, and on the shared server the reset may have deleted the
-// same name moments before: while that deletion's files are still being removed, the server keeps
-// this bucket's files and the next bucket of the name reads their records.
+// deleteBucket deletes a KV bucket, as an operator would, purging its stream first. On the shared
+// server a delete can leave the bucket's files in place while the server is still removing an
+// earlier deletion of the same name, and the next bucket of that name, in this test or a later one,
+// reads them back; the reset purges only the streams that still exist
+// (docs/test-infrastructure.md).
 func deleteBucket(t *testing.T, client *natsclient.Client, bucket string) {
 	t.Helper()
 	js, err := client.JetStream()

@@ -1,7 +1,7 @@
 # Tasks: test-955-recreate-deleted-data
 
-One PR. Gates per code task: `task verify` on a clean tree. Each fix is seen to fail without it against a planted
-leftover directory.
+One PR. Gates per code task: `task verify` on a clean tree. Each demonstrated failure is seen to fail without the
+purge against a planted leftover directory, in the same test or in a later one.
 
 ## 0. Approval
 
@@ -10,17 +10,19 @@ leftover directory.
 
 ## 1. Survey and fixes
 
-- [x] 1.1 Classify each integration-test call site that deletes a stream, bucket or object store by name: whether
-  anything creates the name again after the delete, whether the name held data the test wrote, and whether the test
-  fails when the server keeps the deleted files. Check: the table and probe output in `notes/survey.md`.
-- [x] 1.2 graph-index's `deleteBucket` helper and `TestWatchLossClosesAndRecovers` purge the bucket's stream before
-  deleting it. Premises: `processor/graph-index/record_rules_integration_test.go:159-169`,
-  `output/websocket/state_integration_test.go:437-443` on `origin/main`. Check: with a planted leftover directory,
-  `TestWatchLossClosesAndRecovers`, `TestDeletingRecordsRebuildsEveryEntity` and
-  `TestRestartWithoutRecordsListsOnce` fail on `origin/main` and pass with the change (`notes/survey.md`, "Probe
-  output"); `task verify`.
-- [x] 1.3 `docs/test-infrastructure.md` says a test that deletes and recreates a name purges it first, and gets its
-  own server when the new stream's sequences must start again at 1. Check: `task docs:check`.
+- [x] 1.1 Classify each integration-test call site that deletes a stream, bucket or object store by name: what the
+  stream holds at the delete, whether this test or a later one may create the name again, and, for the populated ones
+  created again, whether a test fails when the server keeps the deleted files. Check: the table and probe output in
+  `notes/survey.md`.
+- [x] 1.2 Every site the survey marks "purge" purges the stream before deleting it: graph-index's `deleteBucket`
+  helper, a local `deleteBucket` helper in `graph/embedding`, `output/websocket` and `processor/graph-query`, and inline
+  in `graph/follower`, `processor/graph-clustering` and `processor/rule`. Check: with a planted leftover directory,
+  `TestWatchLossClosesAndRecovers`, `TestDeletingRecordsRebuildsEveryEntity`, `TestRestartWithoutRecordsListsOnce`, and
+  `TestNotReadyRefusesUpgrade` after `TestWatchLossStopsSnapshotDelivery` fail on `origin/main` and pass with the
+  change (`notes/survey.md`, "Probe output"); `task verify`.
+- [x] 1.3 `docs/test-infrastructure.md` says the reset cannot clean up after a test's own delete, that a test purges
+  a name holding data before deleting it when this test or a later one may reuse it, and that a test gets its own
+  server when the new stream's sequences must start again at 1. Check: `task docs:check`.
 
 ## 2. Review and archive
 

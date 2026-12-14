@@ -82,11 +82,12 @@ byte, so nothing a previous test wrote is left. The purge matters: the server re
 background, and while an earlier deletion of the same name is still being removed it can leave the messages where the
 next stream of that name finds them, which the account's byte count does not show.
 
-A test that deletes a stream, bucket or object store and then has one of the same name created again, by itself or
-through the code it starts, meets the same hazard: the reset may have deleted that name moments before, and the test's
-own delete then leaves its data for the new one. Purge it before deleting it, as the reset does. A purge keeps the
-sequence numbers, so a test that needs the new stream's sequences or the new bucket's revisions to start again at 1
-gets its own server instead.
+A test's own delete of a stream, bucket or object store meets the same hazard, and the reset cannot clean up after
+it: the server leaves the deleted stream's files in place, the reset lists no stream of that name to purge, and the
+next stream of that name, created later in the same test or in a later test, serves the deleted data. Before deleting
+a name that holds data, when this test or a later one on the shared server may create the name again, purge it first,
+as the reset does. A purge keeps the sequence numbers, so a test that needs the new stream's sequences or the new
+bucket's revisions to start again at 1 gets its own server instead.
 
 ## When a test gets its own server
 

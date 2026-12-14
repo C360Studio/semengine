@@ -790,6 +790,16 @@ func lostFeedCase(t *testing.T, recreate bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Purged first: on the shared server a delete can leave the bucket's files in place while the
+	// server is still removing an earlier deletion of the same name, and the next bucket of that name,
+	// in this test or a later one, reads them back (docs/test-infrastructure.md).
+	stream, err := js.Stream(t.Context(), "KV_"+graph.BucketEntityStates)
+	if err != nil {
+		t.Fatalf("look up %s: %v", graph.BucketEntityStates, err)
+	}
+	if err := stream.Purge(t.Context()); err != nil {
+		t.Fatalf("purge %s: %v", graph.BucketEntityStates, err)
+	}
 	if err := js.DeleteKeyValue(t.Context(), graph.BucketEntityStates); err != nil {
 		t.Fatalf("delete %s: %v", graph.BucketEntityStates, err)
 	}

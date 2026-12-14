@@ -6,86 +6,100 @@ The server deletes a stream by renaming its directory to a dot-prefixed name and
 While an earlier deletion of the same name is still being removed, the rename fails, the server ignores the failure,
 and the files stay where the next stream of that name finds them (`nats-server` `filestore.go` `fileStore.Delete`,
 `stream.go` "Ignore errors."; read for #953 at 2.15.0 and 2.15.3). The shared server's reset purges and deletes every
-stream before each test, so a test's own delete of a name an earlier test also used can collide with the reset's.
+stream it lists before each test, so a test's own delete of a name an earlier test also used can collide with the
+reset's.
 
-A site is exposed only when all three hold:
+The reset cannot clean up after a test's own delete. It purges only the streams `StreamNames` lists
+(`internal/harness/natsfixture/shared.go:117-151`), and a deleted stream is not listed even when its files stay. The
+probe for #948 recorded zero streams and zero bytes after an obstructed delete and still recovered the old data. So the
+deleted data reaches whichever stream of that name is created next, later in the same test or in a later test of the
+package.
 
-1. the test deletes a name the reset may just have deleted (any name another test in the package creates);
-2. the name holds data the test wrote before the delete (the reset already purged what earlier tests wrote);
-3. something creates the name again later in the same test, and the test reads what the new one holds.
-
-Without (3) the leftover files are purged by the next test's reset, which the reset's own purge handles. Without (2)
-the recovered stream holds nothing, only its old sequence numbers.
+A site is exposed when the name holds data at the delete and anything may create the name again: the same test, or a
+later test on the package's server. Every name in this survey is created by other tests in its package, except the
+generated ones (`HISTORY_<n>`, `EMB_HIST_IDX_<n>`) and natsclient's `unit_test_bucket`. A site is not exposed when the
+name is empty at the delete, unique to one test run, or created again before the test ends and unaffected in that
+test. In that last case the reset lists the recreated stream and purges it.
 
 ## How a site was checked
 
-Each site was read on `origin/main` at `9525bf3d`. For each one that deletes and then recreates a name holding data,
-a `go test -overlay` copy (local only, removed) plants a non-empty dot-prefixed directory for that stream in the
-package's shared container just before the delete, which puts the server in the failed-rename state at once (the
-fixture's own test, `TestSharedServerAndReset`, "deleted stream files still being removed", does the same). The
-container is found by the port the test's connection uses. A site whose test fails with the plant is exposed.
+Each site was read on `origin/main` at `9525bf3d`. Two `go test -overlay` probes (local only, removed):
+
+- **State at the delete.** Before every delete, a copy logs the stream's message count and last sequence. All 14
+  packages with a delete site ran once under `-tags integration`, and every package passed. The "Held" column quotes
+  `msgs`/`last` from that run. Where this branch already purged before the delete, `msgs` reads 0 and `last` shows what
+  had been written.
+- **Planted leftover.** A copy plants a non-empty dot-prefixed directory for the stream in the package's shared
+  container just before the delete. That puts the server in the failed-rename state at once, as the fixture's own
+  `TestSharedServerAndReset`, "deleted stream files still being removed", does. The container is found by the port the
+  test's connection uses. For the same-test case, the deleting test runs alone. For the cross-test case, the deleting
+  test runs and then, through the ordinary reset, a later test that creates the name (`-count=2` puts the pair in that
+  order).
 
 ## Sites
 
-`Delete` is the line on `origin/main`. "Recreated" says whether anything creates the name again in the test.
-"Planted" is the probe's result with the plant and no fix.
+`Delete` is the line on `origin/main`. "Again" says whether anything creates the name again before the test ends.
 
-| Delete | Test | Recreated | Data at delete | Planted | Disposition |
-| --- | --- | --- | --- | --- | --- |
-| `graph/embedding/storage_integration_test.go:158` | history buckets | no | n/a | not run | leave: one name per history, never reused |
-| `graph/embedding/vector_cache_integration_test.go:175` | `TestVectorCacheRunReportsLostWatch` | no | n/a | not run | leave |
-| `graph/embedding/worker_integration_test.go:120` | lost watch | no | n/a | not run | leave |
-| `graph/follower/follower_integration_test.go:793` | `TestFollowerDeclaresLostFeed` | yes, in one case | one entity | pass | leave: reads only Stuck, the envelope and QueryReady |
-| `graph/kvcatalog/storage_report_integration_test.go:196` | storage report | no | n/a | not run | leave |
-| `natsclient/client_integration_test.go:72` | bucket operations | no | n/a | not run | leave |
-| `output/websocket/state_integration_test.go:441` | `TestWatchLossClosesAndRecovers` | yes | one entity | **fail** | **purge before the delete** |
-| `output/websocket/state_integration_test.go:546` | loss during delivery | no | n/a | not run | leave |
-| `processor/graph-clustering/component_integration_test.go:358` | `TestStopLeavesNothing` | yes | none | not run | leave: the bucket was created empty and nothing wrote it |
-| `processor/graph-clustering/publication_integration_test.go:234` | `TestLostFeedStopsPublication` | no | n/a | not run | leave |
-| `processor/graph-clustering/publication_integration_test.go:412` | `TestPersistentPublicationFailureIsStuck` | yes | none written by the test | pass | leave |
-| `processor/graph-clustering/publication_integration_test.go:488` | `TestStopWaitsForTick` | no | n/a | not run | leave |
-| `processor/graph-embedding/embedder_integration_test.go:29` | `dropEntityStates` callers | no | n/a | not run | leave |
-| `processor/graph-embedding/hop1_integration_test.go:520` | lifecycle suite | yes | none | not run | leave: created empty, nothing wrote it |
-| `processor/graph-embedding/withhold_integration_test.go:242` | `TestHealthNamesLostCacheWatch` | yes | embedding records | pass | leave: reads only Health and refusals |
-| `processor/graph-embedding/worker_integration_test.go:205` | `TestHealthNamesLostWorkerWatch` | yes | embedding records | pass | leave: reads only Health and its own new record |
-| `processor/graph-index-spatial/lifecycle_integration_test.go:81` | lifecycle suite | yes | none | not run | leave: created empty, nothing wrote it |
-| `processor/graph-index-temporal/lifecycle_integration_test.go:82` | lifecycle suite | yes | none | not run | leave: created empty, nothing wrote it |
-| `processor/graph-index/index_integration_test.go:464` | failed write, repair | yes | none | not run | leave: graph-index had indexed nothing yet |
-| `processor/graph-index/index_integration_test.go:524` | failed write after the latch | yes | none | not run | leave: graph-index had indexed nothing yet |
-| `processor/graph-index/index_integration_test.go:578` | `TestErrorCountCountsOutcomesNotOperations` | no | n/a | not run | leave |
-| `processor/graph-index/lifecycle_integration_test.go:105` | lifecycle suite | yes | none | not run | leave: created empty, nothing wrote it |
-| `processor/graph-index/lifecycle_integration_test.go:500` | failed write and repair | yes | none | not run | leave: graph-index had indexed nothing yet |
-| `processor/graph-index/query_integration_test.go:257` | refusal before reads | no | n/a | not run | leave |
-| `processor/graph-index/query_integration_test.go:282` | not ready first | no | n/a | not run | leave |
-| `processor/graph-index/query_integration_test.go:827` | `TestQueriesAreRefusedWhileTheFeedIsLost` | no | n/a | not run | leave |
-| `processor/graph-index/record_rules_integration_test.go:166` | `deleteBucket`, four callers below | yes | yes | see below | **purge in the helper** |
-| ↳ `record_rebuild_integration_test.go:94` | `TestRestartRebuildsRecreatedIndexBucket` | yes | index rows | pass | covered by the helper |
-| ↳ `record_rebuild_integration_test.go:172` | `TestDeletingRecordsRebuildsEveryEntity` | yes | records | **fail** | covered by the helper |
-| ↳ `record_rules_integration_test.go:284` | `TestRestartWithoutRecordsListsOnce` | yes | records | **fail** | covered by the helper |
-| ↳ `record_rules_integration_test.go:446` | `TestRecordBucketDeletedWhileRunningWithholds` | yes | records | pass | covered by the helper |
-| `processor/graph-ingest/health_integration_test.go:118` | `TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy` | yes | stream messages | pass | leave: reads only Health and the envelope |
-| `processor/graph-lexical/bodies_integration_test.go:89` | `TestUnreadBodyCountedThenRepairedOnObjectStore` | yes | none | pass | leave |
-| `processor/graph-lexical/lifecycle_integration_test.go:83` | lifecycle suite | yes | none | not run | leave: created empty, nothing wrote it |
-| `processor/graph-query/localsearch_integration_test.go:889` | `TestLocalSearchAfterWatchLoss` | yes, twice | one record | pass | leave: see below |
-| `processor/graph-query/localsearch_integration_test.go:1088` | lost watch logged | no | n/a | not run | leave |
-| `processor/rule/deadline_integration_test.go:153` | `TestDeadlineArmFailure` | no | n/a | not run | leave |
-| `processor/rule/delivery_integration_test.go:633` | save failure | no | n/a | not run | leave |
-| `processor/rule/entity_path_integration_test.go:782` | save failure | no | n/a | not run | leave |
-| `processor/rule/entity_path_integration_test.go:795` | records cannot be deleted | no | n/a | not run | leave |
-| `processor/rule/evaluate_integration_test.go:269` | `TestEvaluatorSaveFailure`, two subtests | yes | none, then one record | pass | leave: the capped case puts the same record back itself |
-| `processor/rule/evaluate_integration_test.go:319` | read that fails | no | n/a | not run | leave |
-| `storage/objectstore/store_integration_test.go:517` | `TestStoreHistoryMatchesModel` | no | n/a | not run | leave: one name per run, never reused |
-| `storage/objectstore/write_integration_test.go:448` | `TestStoredEmitFailureNaksThenRedeliveryStores` | yes | none | pass | leave |
+| Delete | Test | Held (msgs/last) | Again | Disposition |
+| --- | --- | --- | --- | --- |
+| `graph/embedding/storage_integration_test.go:158` | history buckets | n/a | no | leave: one name per history |
+| `graph/embedding/vector_cache_integration_test.go:175` | `TestVectorCacheRunReportsLostWatch` | 3/3 | no | **purge** |
+| `graph/embedding/worker_integration_test.go:120` | `TestWorkerRunReportsLostWatch` | 1/2 | no | **purge** |
+| `graph/follower/follower_integration_test.go:793` | `TestFollowerDeclaresLostFeed/deleted` | 1/1 | no | **purge** |
+| same line | `TestFollowerDeclaresLostFeed/deleted_and_recreated` | 1/1 | yes | covered by the same purge |
+| `graph/kvcatalog/storage_report_integration_test.go:196` | storage report | 0/0 | no | leave: empty |
+| `natsclient/client_integration_test.go:72` | bucket operations | data | no | leave: name used by this test only |
+| `output/websocket/state_integration_test.go:441` | `TestWatchLossClosesAndRecovers` | 0/1 (purged) | yes | **purge** (same test fails) |
+| `output/websocket/state_integration_test.go:546` | `TestWatchLossStopsSnapshotDelivery` | 80/80 | no | **purge** (later test fails) |
+| `processor/graph-clustering/component_integration_test.go:358` | `TestStopLeavesNothing` | 0/0 | yes | leave: empty |
+| `processor/graph-clustering/publication_integration_test.go:234` | `TestLostFeedStopsPublication` | 2/2 | no | **purge** |
+| `processor/graph-clustering/publication_integration_test.go:412` | `TestPersistentPublicationFailureIsStuck` | 0/0 | yes | leave: empty |
+| `processor/graph-clustering/publication_integration_test.go:488` | `TestStopWaitsForTick` | 0/0 | no | leave: empty |
+| `processor/graph-embedding/embedder_integration_test.go:29` | `TestEmbedderClosedOnStop` | no stream | no | leave: nothing to delete |
+| `processor/graph-embedding/hop1_integration_test.go:520` | lifecycle suite | 0/0 | yes | leave: empty |
+| `processor/graph-embedding/withhold_integration_test.go:242` | `TestHealthNamesLostCacheWatch` | 1/2, 1/1 | yes | leave: probe passed; reset purges |
+| `processor/graph-embedding/worker_integration_test.go:205` | `TestHealthNamesLostWorkerWatch` | 1/2 | yes | leave: probe passed; reset purges |
+| `processor/graph-index-spatial/lifecycle_integration_test.go:81` | lifecycle suite | 0/0 | yes | leave: empty |
+| `processor/graph-index-temporal/lifecycle_integration_test.go:82` | lifecycle suite | 0/0 | yes | leave: empty |
+| `processor/graph-index/index_integration_test.go:464` | failed write, repair | 0/0 | yes | leave: empty |
+| `processor/graph-index/index_integration_test.go:524` | failed write after the latch | 0/0 | yes | leave: empty |
+| `processor/graph-index/index_integration_test.go:578` | `TestErrorCountCountsOutcomesNotOperations` | 0/0 | no | leave: empty |
+| `processor/graph-index/lifecycle_integration_test.go:105` | lifecycle suite | 0/0 | yes | leave: empty |
+| `processor/graph-index/lifecycle_integration_test.go:500` | failed write and its repair | 0/0 | yes | leave: empty |
+| `processor/graph-index/query_integration_test.go:257` | `TestMinRevisionBoundary/refusal-before-reads` | 2/2, 1/1, 1/1, 5/5, 1/1 | no | **purge** (five index buckets) |
+| `processor/graph-index/query_integration_test.go:282` | `TestMinRevisionBoundary/not-ready-first` | 0/0 | no | leave: empty |
+| `processor/graph-index/query_integration_test.go:827` | `TestQueriesAreRefusedWhileTheFeedIsLost` | 1/1 | no | **purge** |
+| `processor/graph-index/record_rules_integration_test.go:166` | `deleteBucket`, four callers below | | | **purge in the helper** |
+| ↳ `record_rebuild_integration_test.go:94` | `TestRestartRebuildsRecreatedIndexBucket` | 0/12 (purged) | yes | covered by the helper |
+| ↳ `record_rebuild_integration_test.go:172` | `TestDeletingRecordsRebuildsEveryEntity` | 0/4 (purged) | yes | covered (same test fails) |
+| ↳ `record_rules_integration_test.go:284` | `TestRestartWithoutRecordsListsOnce` | 0/6 (purged) | yes | covered (same test fails) |
+| ↳ `record_rules_integration_test.go:446` | `TestRecordBucketDeletedWhileRunningWithholds` | 0/2 (purged) | yes | covered by the helper |
+| `processor/graph-ingest/health_integration_test.go:118` | `TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy` | 0/0 | yes | leave: empty |
+| `processor/graph-lexical/bodies_integration_test.go:89` | `TestUnreadBodyCountedThenRepairedOnObjectStore` | 0/0 | yes | leave: empty |
+| `processor/graph-lexical/lifecycle_integration_test.go:83` | lifecycle suite | 0/0 | yes | leave: empty |
+| `processor/graph-query/localsearch_integration_test.go:889` | `TestLocalSearchAfterWatchLoss` | 3/3 | yes, twice | **purge** |
+| `processor/graph-query/localsearch_integration_test.go:1088` | `TestCommunityViewLogsEachNewFailureOnce` | 3/3 | no | **purge** |
+| `processor/rule/deadline_integration_test.go:153` | `TestDeadlineArmFailure` | 0/0 | no | leave: empty |
+| `processor/rule/delivery_integration_test.go:633` | `TestSettlementByOutcome/save` | 0/0 | no | leave: empty |
+| `processor/rule/entity_path_integration_test.go:782` | `TestEntityFailuresCounted/save` | 0/0 | no | leave: empty |
+| `processor/rule/entity_path_integration_test.go:795` | `TestEntityFailuresCounted/a_deleted_entity's_records_cannot_be_deleted` | 1/1 | no | **purge** |
+| `processor/rule/evaluate_integration_test.go:269` | `TestEvaluatorSaveFailure`, first subtest | 0/0 | yes | leave: empty |
+| same line | `TestEvaluatorSaveFailure`, capped subtest | 1/4 | yes | leave: probe passed (the test puts the same record back); reset purges |
+| `processor/rule/evaluate_integration_test.go:319` | `TestEvaluatorSaveFailure/a_read_that_fails_runs_nothing` | 0/0 | no | leave: empty |
+| `storage/objectstore/store_integration_test.go:517` | `TestStoreHistoryMatchesModel` | n/a | no | leave: one name per run |
+| `storage/objectstore/write_integration_test.go:448` | `TestStoredEmitFailureNaksThenRedeliveryStores` | 0/0 | yes | leave: empty |
 
-`processor/graph-ingest/applied_sequence_integration_test.go:139` is #953's test, which already runs on its own server.
+`processor/graph-ingest/applied_sequence_integration_test.go:139` is #953's test, which runs on its own server.
 
-`TestLocalSearchAfterWatchLoss` deletes `COMMUNITY_INDEX` twice, so it can collide with itself, but the view reopens
-only `communityRecheck` (5 s) after its loss, and the test writes the one key again within milliseconds of creating
-the bucket, so the view reads the new record. The planted probe passed both rounds.
+`TestLocalSearchAfterWatchLoss` passed with the plant, but only because the view reopens `communityRecheck` (5 s)
+after its loss and the test usually writes the key again first. Nothing orders that write before the view's reopen, so
+it is purged too. The purged sites without a demonstrated failure carry data a later test that creates the same name
+would read. Each is purged rather than shown to fail against every later test in its package.
 
 ## Probe output
 
-The websocket test, without and with the purge (`git show origin/main` copy and the changed file, each with the plant):
+Same test: `TestWatchLossClosesAndRecovers`, without and with the purge (`git show origin/main` copy and the changed
+file, each with the plant):
 
 ```text
 == main websocket
@@ -100,7 +114,29 @@ FAIL    github.com/c360studio/semengine/output/websocket    25.656s
 ok      github.com/c360studio/semengine/output/websocket    25.652s
 ```
 
-graph-index, the four `deleteBucket` callers:
+Cross test: `TestWatchLossStopsSnapshotDelivery` deletes 80 entities over the plant, then
+`TestNotReadyRefusesUpgrade` creates `ENTITY_STATES` after the ordinary reset and expects one entity
+(`-count=2 -run 'TestNotReadyRefusesUpgrade$|TestWatchLossStopsSnapshotDelivery$'`):
+
+```text
+== main
+--- PASS: TestNotReadyRefusesUpgrade (5.19s)
+    state_integration_test.go:546: planted /tmp/nats/jetstream/$G/streams/.KV_ENTITY_STATES in c73a31221fa9
+--- PASS: TestWatchLossStopsSnapshotDelivery (20.20s)
+    state_integration_test.go:387: snapshot [{Type:put Bucket:ENTITY_STATES
+      Key:acme.ops.test.system.widget.000 Revision:1 ...
+--- FAIL: TestNotReadyRefusesUpgrade (5.32s)
+--- PASS: TestWatchLossStopsSnapshotDelivery (20.19s)
+FAIL    github.com/c360studio/semengine/output/websocket    51.352s
+== fixed
+--- PASS: TestNotReadyRefusesUpgrade (5.20s)
+--- PASS: TestWatchLossStopsSnapshotDelivery (20.22s)
+--- PASS: TestNotReadyRefusesUpgrade (5.06s)
+--- PASS: TestWatchLossStopsSnapshotDelivery (20.21s)
+ok      github.com/c360studio/semengine/output/websocket    51.109s
+```
+
+graph-index, the four `deleteBucket` callers, same test:
 
 ```text
 == main graph-index
@@ -123,19 +159,13 @@ FAIL    github.com/c360studio/semengine/processor/graph-index    3.328s
 ok      github.com/c360studio/semengine/processor/graph-index    3.412s
 ```
 
-The sites left as they are, each with the plant and no change:
+Sites left as they are that create the name again while it holds data, each with the plant and no change, same test:
 
 ```text
---- PASS: TestFollowerDeclaresLostFeed (30.42s)
 --- PASS: TestHealthNamesLostCacheWatch (40.56s)
 --- PASS: TestHealthNamesLostWorkerWatch (20.13s)
---- PASS: TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy (0.37s)
 --- PASS: TestEvaluatorSaveFailure (1.99s)
---- PASS: TestPersistentPublicationFailureIsStuck (10.26s)
---- PASS: TestUnreadBodyCountedThenRepairedOnObjectStore (35.32s)
---- PASS: TestStoredEmitFailureNaksThenRedeliveryStores (30.82s)
---- PASS: TestLocalSearchAfterWatchLoss (50.28s)
 ```
 
-Each run logged its `planted` line before the delete. "not run" sites rest on the reading above: nothing creates
-the name again, or the test created the name empty and nothing wrote to it before the delete.
+Each run logged its `planted` line before the delete. A name created again before the test ends exists when the next
+reset runs, so the reset purges it; that is why these need no cross-test probe.

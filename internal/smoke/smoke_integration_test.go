@@ -612,7 +612,7 @@ func checkCommunities(t *testing.T, o observer, s stack, f fixture, w want, revi
 		}
 		return answer, nil
 	}, func(a communityAnswer) bool {
-		if wordIndexCatchingUp(a.err) {
+		if indexCatchingUp(a.err) {
 			return false
 		}
 		record := a.reply.Data.Record
@@ -634,11 +634,11 @@ func checkCommunities(t *testing.T, o observer, s stack, f fixture, w want, revi
 	}
 }
 
-// wordIndexCatchingUp reports whether err is graph-lexical's refusal, passed on by graph-query,
-// that its word index has not reached the request's min_revision: index_not_ready before its first
-// build, or revision_not_reached below it. A lost feed, which holds until the process restarts, is
-// not catching up.
-func wordIndexCatchingUp(err error) bool {
+// indexCatchingUp reports whether err is an index's refusal (graph-lexical's, graph-index-spatial's
+// or graph-index-temporal's), passed on by graph-query, that it has not reached the request's
+// min_revision: index_not_ready before its first build, or revision_not_reached below it. A lost
+// feed, which holds until the process restarts, is not catching up.
+func indexCatchingUp(err error) bool {
 	var refusal *errs.ClassifiedError
 	if !errors.As(err, &refusal) {
 		return false
@@ -653,10 +653,11 @@ type searchAnswer struct {
 	err error
 }
 
-// askSearch asks graph-query's verb until the reply is not the word index catching up, and
-// decodes it into out. The request carries min_revision, which graph-query passes to graph-lexical,
-// so an answer is read from a word index whose indexed_revision has reached it: that revision is
-// the event that orders the read after the writes.
+// askSearch asks graph-query's verb until the reply is not its index catching up, and decodes it
+// into out. The request carries min_revision, which graph-query passes to the index that answers
+// (graph-lexical, graph-index-spatial or graph-index-temporal), so an answer is read from an index
+// whose indexed_revision has reached it: that revision is the event that orders the read after the
+// writes.
 func askSearch(t *testing.T, o observer, s stack, verb string, request, out any) {
 	t.Helper()
 	what := fmt.Sprintf("%s %+v", verb, request)
@@ -664,13 +665,29 @@ func askSearch(t *testing.T, o observer, s stack, verb string, request, out any)
 		var a searchAnswer
 		a.raw, a.err = o.ask(t, verb, request)
 		return a, nil
-	}, func(a searchAnswer) bool { return !wordIndexCatchingUp(a.err) })
+	}, func(a searchAnswer) bool { return !indexCatchingUp(a.err) })
 	if got.err != nil {
 		t.Fatalf("%s: %s: %v", what, got.raw, got.err)
 	}
 	if err := json.Unmarshal(got.raw, out); err != nil {
 		t.Fatalf("%s: decode %s: %v", what, got.raw, err)
 	}
+}
+
+// askIndexed is askSearch for a verb whose answer may rightly be empty: it returns the reply's data,
+// and fails on a reply that holds none, which would otherwise read as an empty answer, or that was
+// read below revision, the request's min_revision.
+func askIndexed[T any](t *testing.T, o observer, s stack, verb string, request any, revision uint64) T {
+	t.Helper()
+	var reply graph.QueryResponse[*T]
+	askSearch(t, o, s, verb, request, &reply)
+	if reply.Data == nil {
+		t.Fatalf("%s %+v: the reply holds no data: %+v", verb, request, reply)
+	}
+	if reply.IndexedRevision < revision {
+		t.Fatalf("%s %+v: indexed_revision %d, want %d or above", verb, request, reply.IndexedRevision, revision)
+	}
+	return *reply.Data
 }
 
 // checkWordSearches checks that localSearch on the lead and global search on word answer
@@ -804,7 +821,7 @@ func checkSpatial(t *testing.T, o observer, s stack, f fixture) {
 		t.Fatalf("publish %s: %v", id, err)
 	}
 	o.awaitAcknowledged(t, s, ack.Sequence)
-	revision := o.awaitIndexed(t, s)
+	revision := o.entityRevision(t) // the index's own revision orders the questions (askIndexed)
 
 	for _, tc := range []struct {
 		box  graph.SpatialBoundsRequest
@@ -814,8 +831,7 @@ func checkSpatial(t *testing.T, o observer, s stack, f fixture) {
 		{graph.SpatialBoundsRequest{North: 1, South: -1, East: 1, West: -1}, []graph.SpatialHit{}},
 	} {
 		tc.box.MinRevision = revision
-		var got graph.SpatialData
-		o.askData(t, "spatial", tc.box, &got)
+		got := askIndexed[graph.SpatialData](t, o, s, "spatial", tc.box, revision)
 		if !slices.Equal(got.Results, tc.want) || got.Truncated || got.UnusableLocations != 0 {
 			t.Errorf("spatial %+v = %+v, want %+v", tc.box, got, tc.want)
 		}
@@ -856,7 +872,7 @@ func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
 		ack = published.Sequence
 	}
 	o.awaitAcknowledged(t, s, ack)
-	revision := o.awaitIndexed(t, s)
+	revision := o.entityRevision(t) // the index's own revision orders the questions (askIndexed)
 
 	read, err := o.ask(t, "entity", graph.EntityRequest{ID: writtenID})
 	if err != nil {
@@ -881,8 +897,7 @@ func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
 			[]graph.TemporalHit{}},
 	} {
 		tc.window.MinRevision = revision
-		var got graph.TemporalData
-		o.askData(t, "temporal", tc.window, &got)
+		got := askIndexed[graph.TemporalData](t, o, s, "temporal", tc.window, revision)
 		if !slices.EqualFunc(got.Results, tc.want, sameHit) || got.Truncated || got.UnusableTimes != 0 {
 			t.Errorf("temporal %+v = %+v, want %+v", tc.window, got, tc.want)
 		}
@@ -891,8 +906,7 @@ func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
 	// the answer must hold this one at that time, not only this one.
 	window := graph.TemporalRangeRequest{StartTime: written, EndTime: written}
 	window.MinRevision = revision
-	var got graph.TemporalData
-	o.askData(t, "temporal", window, &got)
+	got := askIndexed[graph.TemporalData](t, o, s, "temporal", window, revision)
 	if !slices.ContainsFunc(got.Results, func(h graph.TemporalHit) bool {
 		return sameHit(h, graph.TemporalHit{EntityID: writtenID, Time: written})
 	}) || got.Truncated || got.UnusableTimes != 0 {

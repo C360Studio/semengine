@@ -647,7 +647,37 @@ func TestRelationshipsRefusesBrokenIndexReply(t *testing.T) {
 // count none. Two downstream requests are still one request received. Each step states the running
 // error total as a literal.
 func TestComposedVerbsCountAsForwardsDo(t *testing.T) {
-	client := fixtureClient(t)
+	url := shared.Reset(t)
+
+	// A component of its own: one started before COMMUNITY_INDEX exists waits out the reopen interval
+	// before it reads a record, which the steps below need. Its connection closes with it, and takes
+	// the stubs along, so the steps below still find no responder.
+	t.Run("localSearch: answered with no community view", func(t *testing.T) {
+		client := natsfixture.Open(t, url, openClient)
+		stubWordIndex(t, client, lexicalReply(t, 1, graph.LexicalSearchData{Results: []graph.LexicalHit{{EntityID: drone1, Score: 1}}, Matched: 1}))
+		stubBatch(t, client, `{"entities":[{"id":"`+drone1+`","triples":[]}]}`)
+		c := startComponent(t, client, `{}`)
+		request := `{"entity_id":"` + drone1 + `","query":"drone"}`
+		raw, err := search(t, client, request)
+		if _, data := searchSuccess(t, raw, err); data.RecordState != graph.RecordNotReady {
+			t.Errorf("record_state %q, want not_ready", data.RecordState)
+		}
+		// The handler counts before it replies.
+		if flow := c.DataFlow(); flow.Messages != 1 || flow.Bytes != int64(len(request)) {
+			t.Errorf("DataFlow messages, bytes = %d, %d, want 1, %d", flow.Messages, flow.Bytes, len(request))
+		}
+		if got := c.Health().ErrorCount; got != 0 {
+			t.Errorf("ErrorCount = %d, want 0", got)
+		}
+	})
+
+	client := natsfixture.Open(t, url, openClient)
+	kv, m := communityRecords(t, client)
+	publishDrones(t, m, 1, drone1)
+	const poisonKey = "0.c360.test.query.poison"
+	if _, err := kv.Put(t.Context(), poisonKey, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
 	c := startComponent(t, client, `{}`)
 
 	var wantMessages, wantBytes int64
@@ -817,15 +847,8 @@ func TestComposedVerbsCountAsForwardsDo(t *testing.T) {
 	batch.Store(replying(`{"entities":[]}`))
 	step("localSearch: a batch reply that leaves a hit out unnamed", localSearchSubject, searchRequest, 28)
 	batch.Store(replying(`{"entities":[{"id":"` + drone1 + `","triples":[]}]}`))
-	step("localSearch: answered with no community view", localSearchSubject, searchRequest, 28)
 
-	kv, m := communityRecords(t, client)
-	publishDrones(t, m, 1, drone1)
-	const poisonKey = "0.c360.test.query.poison"
-	if _, err := kv.Put(t.Context(), poisonKey, []byte(`{}`)); err != nil {
-		t.Fatal(err)
-	}
-	// The view opens within one reopen interval and replays both keys in order before it serves.
+	// The view replays both keys in order before it serves.
 	awaitCommunityView(t, c, systemGroupKey, 1)
 	if _, err := probe.Await(t.Context(), func(context.Context) (bool, error) {
 		var poison *graphview.PoisonError

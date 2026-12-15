@@ -160,7 +160,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `spec:check+review` | With `hold_my_beer` on, a judge rules only the coordinator contract's gates, writing `Judged-by:`, never `Approved-by:`; gate files and releases stay the owner's | `protocol`; coordinator, judge contracts |
 | `review` | After the squash merge the claimer removes its worktree and remote branch (`ateam state prune`); never another agent's, dirty or unpushed | `protocol` |
 | `review` | Conclusions/handoffs end with the skipped/residual-risk footer; a deliberate limit is marked `// shortcut: <limit>, <when to upgrade>` | `protocol`; ponytail skill |
-| `verify+review` | A step ends at a local clean-tree `task verify` pass; pushes batch at review/end; CI checked once before merge; reviewer `PASS` cites commit + local verify, never CI (#171) | `dev`, `rev`; `protocol` |
+| `verify+review` | A step ends at a local clean-tree `task verify` (docs-only: `preflight`); push at review/end; CI checked once before merge; `PASS` cites commit + local run, never CI (#171) | `dev`, `rev`; `protocol` |
 | `CI required` | A merge needs `Required` and `Merge check` green | `protocol` |
 | `merge:check` | No merge while a known flake (`class:flake` issue) is open, unless the PR closes all of them | `protocol`; `merge-gate` spec |
 | `review` | A defect in repo code the change does not fix is filed as an issue (`status:blocked`, linked without a closing keyword on a PR branch), never a residual or comment (#212, #193) | `protocol`; `rev` |

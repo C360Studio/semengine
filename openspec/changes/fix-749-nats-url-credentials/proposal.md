@@ -1,6 +1,7 @@
 # Proposal: fix-749-nats-url-credentials
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:b7d30ab41e1e
 
 Track: `design` (adds three Requirements to `transport-client`). Closes #749. Milestone `v0.1.0-alpha.18`, first in its
 order. No gate file changes.

@@ -1,6 +1,7 @@
 # Proposal: test-file-selection-1003
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:42fa5f48b886
 
 Track: `quick`: changes one existing requirement of one capability (`integration-test-runner`) and adds none.
 Closes #1003.

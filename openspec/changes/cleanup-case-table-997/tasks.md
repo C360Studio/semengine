@@ -27,7 +27,7 @@ One PR. Agent instruction files change, so the gate is `task verify` on a clean 
   workflow step 2 and § Test fidelity.
 - [x] 2.4 `AGENTS.md` and `.agents/rules-index.md` § 5 each gain one row, and "starts with an OpenSpec change" names the
   exception. Check: `wc -c AGENTS.md` under 24,000; `task ateam:doctor`.
-  Evidence: 23,965 bytes; `task ateam:doctor` passes.
+  Evidence: 23,984 bytes; `task ateam:doctor` passes.
 - [x] 2.5 #988 has a comment with the line `Depends on: #994`. Check: the comment's link.
   Evidence: <https://github.com/C360Studio/semengine/issues/988#issuecomment-7742960913>.
 - [x] 2.6 `task verify` passes on a clean tree.
@@ -36,6 +36,9 @@ One PR. Agent instruction files change, so the gate is `task verify` on a clean 
   question stops the developer; author, reviewer, `AGENTS.md` and index text give one rule for who needs a proposal and
   what is reviewed; the sampled check is named as one; library and child-process statements promise nothing unprobed.
   Check: the walk-through in [notes/2.7.md](notes/2.7.md); `task ateam:doctor`; `task verify`.
+- [x] 2.8 Review round 2 (<https://github.com/C360Studio/semengine/pull/1012#issuecomment-7745597917>): the reviewer again
+  checks both that the first pull request merged and that its rulings and findings were read. Check: the two cases and
+  the decision-by-decision comparison in [notes/2.7.md](notes/2.7.md); `task verify`.
 
 ## 3. Land
 

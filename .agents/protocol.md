@@ -171,19 +171,22 @@ on optional maintenance.
     of "Land" below that need a change (its tasks, notes and archive) do not apply: after the approving record the
     developer hands off as it would after the archive.
   - **What still needs a ruling.** A lane that also changes a check, a spec or product behaviour carries an OpenSpec
-    change with a proposal for that part alone; its places are still listed in the description and reviewed against the
-    table. A place that fits no case, or a case whose form looks wrong, is one question on the pull request, proposing
-    the new or changed row and nothing else. The developer may first finish the places that do not depend on the answer;
-    after posting, it stops and waits, as for any question: a coordinated run hands off as `question`, and one with no
-    coordinator asks the owner. The owner's answer, or a judge's in hold-my-beer mode, is written into the table in that
-    pull request. No other row is reopened.
+    change with a proposal for that part alone. Its description still links the table, gives the number of places in
+    each case and names each place left as it was, and its places are reviewed against the table. A place that fits no
+    case, or a case whose form looks wrong, is one question on the pull request, proposing the new or changed row and
+    nothing else. The developer may first finish the places that do not depend on the answer; after posting, it stops
+    and waits, as for any question: a coordinated run hands off as `question`, and one with no coordinator asks the
+    owner. The owner's answer, or a judge's in hold-my-beer mode, is written into the table in that pull request. No
+    other row is reopened.
   - **Order.** The first lane merges before the next starts; after that the rest may run together. Whoever files or
     splits the class puts `Depends on: #<first lane's issue>` on a line of its own in each later issue, in the body or a
     comment; `ateam state next` then skips the issue until the first one closes. Before claiming a later lane, the
-    developer confirms that the first lane's pull request merged and reads its rulings and review records, and the new
-    pull request's description links it.
+    developer confirms that the first lane's pull request merged and reads its rulings and review findings. The new pull
+    request's description links that pull request and says how each ruling or finding that applies here was carried over.
   - **Review.** On every lane the reviewer checks each place and the number in each case against the table. On a later
-    lane it also checks that the first lane had merged before this one was claimed.
+    lane, with or without an OpenSpec change, it checks both parts of the order: that the first lane had merged before
+    this one was claimed, and that its rulings and review findings were read. For the second it follows the link, reads
+    them itself, and reports one that applies here and was not carried over, even when every place matches the table.
 - **Bootstrap exception:** while the repository has no base protocol, SETUP 01 (epic #5, claim PR #12, branch
   `setup-01-foundation`, unprefixed) is claimed under the plan's bounded exception. The exception ends when that PR
   merges; every later claim follows the rules above.

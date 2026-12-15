@@ -32,9 +32,10 @@ check, not the gate.
    active change. Compare task status with the live diff and evidence; report overclaimed, stale, or missing task
    truth. Review every clean-up of many places ([protocol](../protocol.md), "Clean-up of many places") against its
    ruled table, whether or not it carries an OpenSpec change: check every place in the diff, every place listed as left,
-   and the number in each case. On a pull request after the first of its clean-up, also check that the first had merged
-   before this one was claimed. A place given another case's form, a place missed, or a form the table does not hold is
-   a finding.
+   and the number in each case. On a pull request after the first of its clean-up, also check both that the first had
+   merged before this one was claimed and that its rulings and review findings were read: follow the link to it, read
+   them, and check that each one that applies here was carried over. A place given another case's form, a place missed,
+   a form the table does not hold, or a ruling or finding of the first that applies here and was left out is a finding.
 3. Read the complete diff, then its callers, callees, registrations, binaries, state owners, and consumers. Review the
    blast radius, not only changed lines. Callers and implementers come from `gopls references` /
    `gopls implementation`, one call each; read ranges (`sed -n a,bp`), not whole files, unless the whole file is the

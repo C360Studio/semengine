@@ -5,32 +5,37 @@ shown able to fail (`task mutate:check`, or an overlay for an integration test) 
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:cd469a3e0bf3`:
+  <https://github.com/C360Studio/semengine/pull/1010#issuecomment-7740965304>
 
 ## 1. The changes
 
-- [ ] 1.1 graph-query, waits that prove nothing. `TestLocalSearchRecordStates` (5.1 s) and
+- [x] 1.1 graph-query, waits that prove nothing. `TestLocalSearchRecordStates` (5.1 s) and
   `TestComposedVerbsCountAsForwardsDo` (5.1 s) start with no `COMMUNITY_INDEX`, ask one question without it, create it,
   and wait out the 5 s reopen. The question without the bucket moves to a component of its own in a subtest, with its
   assertions (answer, error count, input count); the main component starts after the bucket exists.
-- [ ] 1.2 graph-query, a wait paid again. `TestLocalSearchAfterWatchLoss` (50.1 s) loses the watch twice, about 20 s
+- [x] 1.2 graph-query, a wait paid again. `TestLocalSearchAfterWatchLoss` (50.1 s) loses the watch twice, about 20 s
   each in nats.go plus the 5 s reopen; both rounds stay, since the second proves a recovered view's loss is seen too.
   `TestCommunityViewLogsEachNewFailureOnce` (30.1 s) waits for a third loss only to read its log line. That assertion
   (a Warn when a failure follows a view that opened) moves into the first test's two rounds; the second test keeps
   the first failure at Warn and the same failure again at Debug, one 5 s reopen.
-- [ ] 1.3 rule, waits that prove nothing. `TestDebounceFoldsUpdates` (10 to 15 s) waits for the published readiness
+- [x] 1.3 rule, waits that prove nothing. `TestDebounceFoldsUpdates` (10 to 15 s) waits for the published readiness
   record, written at start and then every 5 s, in three subtests. A rig helper waits on the follower's `QueryReady`
   instead. The same helper replaces that wait in `TestEntityMatchHistorySurvivesRestart`,
   `TestReplayedTombstoneListsNothing` and `TestPutDeleteRecreateOrder`.
-- [ ] 1.4 rule, waits paid again. `TestDeadlineCatchUp` (13.1 s): both entities enter before `Start`, so neither entry
+- [x] 1.4 rule, waits paid again. `TestDeadlineCatchUp` (13.1 s): both entities enter before `Start`, so neither entry
   is folded, then wait out one debounce window (4 s) and one redelivery (5 s) together. `TestDeadlineReenabled`
   (16.6 s): the entity that still matches and the one that left share one pack, one dropped timer (3 to 4 s), one
   re-arm (1 to 2 s); the second then waits out its redelivery (5 s).
-- [ ] 1.5 smoke. `TestSmoke_OneConfigAnswers` (21.9 s) waits for the next 5 s readiness write four times. The first two
+- [x] 1.5 smoke. `TestSmoke_OneConfigAnswers` (21.9 s) waits for the next 5 s readiness write four times. The first two
   are the spec's; the last two, before the spatial and temporal questions, become a retry of the question at
   `min_revision` until the index no longer refuses it as behind.
-- [ ] 1.6 A comment on #1004 gives each of the 19 tests its one-line finding, the before and after times of the three
-  packages with the host load, and the three long tests the issue did not list. Check: the comment's URL.
+- [x] 1.6 A comment on #1004 gives each of the 19 tests its one-line finding, the before and after times of the three
+  packages with the host load, and the three long tests the issue did not list. Check: the comment's URL:
+  <https://github.com/C360Studio/semengine/issues/1004#issuecomment-7742395793>
+
+Evidence for 1.1 to 1.5: commit `3c1ac46a`; each changed test failing on a wrong change, `notes/failure-evidence.md`.
 
 Left as they are, the time being what the test proves:
 

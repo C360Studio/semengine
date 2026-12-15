@@ -157,7 +157,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `spec:check+review` | OpenSpec changes and specs are well formed and truthful against code | "Where state lives" below |
 | `spec:check+review` | Every OpenSpec task can be ticked by the archive commit; a hold is `Hold:` inside the unticked task it stops | `protocol`; `spec-queue` spec; `rev` |
 | `review` | Clarify declares the track (`quick` or `design`); `proposal.md` stays one page, lists the owner's decisions under `## Decisions you are making by approving`, with `Approved-by:` the owner fills; its first task holds `OPEN-Q` until then | `protocol`; `arch` |
-| `review` | A clean-up of many places follows one ruled case table; later lanes wait for the first to merge and carry no proposal | `protocol`; `dev`, `rev` |
+| `review` | A clean-up of many places follows one ruled case table; only applying it needs no OpenSpec change; the first lane merges first | `protocol`; `dev`, `rev` |
 | `spec:check+review` | With `hold_my_beer` on, a judge rules only the coordinator contract's gates, writing `Judged-by:`, never `Approved-by:`; gate files and releases stay the owner's | `protocol`; coordinator, judge contracts |
 | `review` | After the squash merge the claimer removes its worktree and remote branch (`ateam state prune`); never another agent's, dirty or unpushed | `protocol` |
 | `review` | Conclusions/handoffs end with the skipped/residual-risk footer; a deliberate limit is marked `// shortcut: <limit>, <when to upgrade>` | `protocol`; ponytail skill |
@@ -189,8 +189,8 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 - **`openspec/specs/<capability>/`:** current truth, checked against code before it is written.
 - **ADRs:** why; irreversible choices and cross-repo contracts.
 
-There is no `/tickets` state and no handoff document. Non-trivial work starts with an OpenSpec change (§ 5: a
-clean-up lane does not).
+There is no `/tickets` state and no handoff document. Non-trivial work starts with an OpenSpec change (§ 5: except
+applying a ruled case table).
 
 ## Working here (Claude, Codex, and Gemini)
 

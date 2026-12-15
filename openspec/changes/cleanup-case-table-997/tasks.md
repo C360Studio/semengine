@@ -12,14 +12,15 @@ One PR. Agent instruction files change, so the gate is `task verify` on a clean 
 
 - [x] 2.1 `docs/testing.md` § "Concurrency and cleanup" (line 551) holds the table, each case with one example taken
   from the tree or a merged pull request; text there that repeats a row is cut. Check: each example exists at the
-  cited place; every `// Own deadline:` reason in the tree fits a row; the sites #988 and #994 list each fit a row.
-  Evidence: [notes/2.1.md](notes/2.1.md). It opened one or two places of each kind, not every listed place.
+  cited place; every `// Own deadline:` reason in the tree fits a row or the third reason the
+  section already gives; one or two places of each kind #988 and #994 list fit a row. Whether every listed place does is
+  checked place by place in those two issues' own pull requests.
+  Evidence: [notes/2.1.md](notes/2.1.md).
 - [x] 2.2 `.agents/protocol.md` § "Work lifecycle" gains a clean-up rule: the table and its ruling, what a first and a
   later lane carry, the unlisted case, the order. The site list is in `tasks.md`, notes or the pull request
   description, checked in code review, not at the proposal gate. Check: `ateam state next` skips an issue whose
   `Depends on:` names an open one (`waits on #n`); `task spec:check` and `task merge:check` pass with no change present.
-  Evidence: `next.go` at ateam v0.6.5 and its test (`next_test.go:55`, `waits on #1`); both commands passed on this
-  branch before it held a change.
+  Evidence: [notes/2.2.md](notes/2.2.md).
 - [x] 2.3 `semengine-developer.md` and `semengine-reviewer.md` point at that rule. Their own-deadline bullets point at
   the table, and no longer say the check cannot see a context deadline, which it has seen since #963.
   Evidence: developer contract § Required workflow step 1 and § Test and operation; reviewer contract § Required review
@@ -31,6 +32,10 @@ One PR. Agent instruction files change, so the gate is `task verify` on a clean 
   Evidence: <https://github.com/C360Studio/semengine/issues/988#issuecomment-7742960913>.
 - [x] 2.6 `task verify` passes on a clean tree.
   Evidence: `verify: ok` at `744f4c37`, 2026-12-15, run on the developer's machine.
+- [x] 2.7 Review round 1 (<https://github.com/C360Studio/semengine/pull/1012#issuecomment-7744997241>): a posted
+  question stops the developer; author, reviewer, `AGENTS.md` and index text give one rule for who needs a proposal and
+  what is reviewed; the sampled check is named as one; library and child-process statements promise nothing unprobed.
+  Check: the walk-through in [notes/2.7.md](notes/2.7.md); `task ateam:doctor`; `task verify`.
 
 ## 3. Land
 

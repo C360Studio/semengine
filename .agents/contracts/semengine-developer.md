@@ -34,9 +34,9 @@ or runtime mechanics; they do not replace this project-specific role.
 
 1. Read `docs/setup-plan.md`, the applicable current capability specs, and every file in the active change before
    coding. Read the full proposal, design, spec deltas, and tasks rather than relying on excerpts or task summaries.
-   A clean-up that applies one rule to many places works from a ruled table of cases instead of a proposal for each
-   pull request ([protocol](../protocol.md), "Clean-up of many places"): never list the places in a proposal, and never
-   choose a form the table does not give.
+   A clean-up that applies one rule to many places works from a ruled table of cases; the
+   [protocol](../protocol.md), "Clean-up of many places", says which pull requests carry a proposal. Never list the
+   places in a proposal, and never choose a form the table does not give.
 2. Confirm one coherent, architect-reviewed task slice. Identify the relevant callers, callees, persistence seams,
    query surfaces, and gates. For an extraction slice, find its admission-ledger row (source path and full SHA,
    contract, proving tests, disposition) and stay inside it; changed behavior needs a failing-first test, unchanged

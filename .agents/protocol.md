@@ -164,18 +164,26 @@ on optional maintenance.
     by the owner, or by a judge in hold-my-beer mode. That lane's pull request writes the table into the guide. The
     list of places goes in `tasks.md`, the change's notes or the pull request description, and the code review checks
     it, not the proposal approval.
-  - **A lane whose table is on `main`** carries no OpenSpec change. Its pull request description links the table, gives
-    the number of places in each case, and names each place left as it was with its case. It takes the same code review
-    as any pull request, and its handoff gives the track as `quick`.
-  - **What still needs a ruling.** A place that fits no case stops that place, not the lane: the developer posts it as
-    one question on the pull request with a proposed row, and the answer is added to the table in that pull request. A
-    row changes only the same way. A lane that also changes a check, a spec or product behaviour carries a proposal for
-    that part alone, and the approved table is not reopened.
+  - **A lane that only applies a table on `main`** carries no OpenSpec change, whether or not it is the first. Its pull
+    request description links the table, gives the number of places in each case, and names each place left as it was
+    with its case; its handoff gives the track as `quick`. It takes the same code review as any pull request, and a
+    `REQUEST CHANGES` round is answered in a pull request comment, with the description's numbers corrected. The steps
+    of "Land" below that need a change (its tasks, notes and archive) do not apply: after the approving record the
+    developer hands off as it would after the archive.
+  - **What still needs a ruling.** A lane that also changes a check, a spec or product behaviour carries an OpenSpec
+    change with a proposal for that part alone; its places are still listed in the description and reviewed against the
+    table. A place that fits no case, or a case whose form looks wrong, is one question on the pull request, proposing
+    the new or changed row and nothing else. The developer may first finish the places that do not depend on the answer;
+    after posting, it stops and waits, as for any question: a coordinated run hands off as `question`, and one with no
+    coordinator asks the owner. The owner's answer, or a judge's in hold-my-beer mode, is written into the table in that
+    pull request. No other row is reopened.
   - **Order.** The first lane merges before the next starts; after that the rest may run together. Whoever files or
     splits the class puts `Depends on: #<first lane's issue>` on a line of its own in each later issue, in the body or a
     comment; `ateam state next` then skips the issue until the first one closes. Before claiming a later lane, the
-    developer confirms that the first lane's pull request merged and reads its rulings and review records; the new pull
-    request's description links that pull request. The reviewer checks both.
+    developer confirms that the first lane's pull request merged and reads its rulings and review records, and the new
+    pull request's description links it.
+  - **Review.** On every lane the reviewer checks each place and the number in each case against the table. On a later
+    lane it also checks that the first lane had merged before this one was claimed.
 - **Bootstrap exception:** while the repository has no base protocol, SETUP 01 (epic #5, claim PR #12, branch
   `setup-01-foundation`, unprefixed) is claimed under the plan's bounded exception. The exception ends when that PR
   merges; every later claim follows the rules above.

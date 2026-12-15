@@ -633,20 +633,25 @@ test checks; the other cases are for everything else.
 | The wait | The form it takes | Example |
 | --- | --- | --- |
 | Work that must finish | `t.Context()`, with no limit | `probe.Await(t.Context(), ...)`; a plain channel receive |
-| A call that adds its own short limit to a context without one, or refuses such a context | `context.WithTimeout(t.Context(), time.Hour)` | a call made directly on a `jetstream` handle; `nc.FlushWithContext` |
-| A call that takes a duration | its context form where it has one, otherwise `time.Hour` | `sub.NextMsgWithContext(t.Context())`; `server.ReadyForConnections(time.Hour)` |
+| A call that adds its own short limit to a context without one, or refuses such a context; here, a direct JetStream call or a flush with a context | `context.WithTimeout(t.Context(), time.Hour)` | a call made directly on a `jetstream` handle; `nc.FlushWithContext` |
+| A call that takes a duration | its context form where it has one, otherwise `time.Hour` | `sub.NextMsgWithContext(t.Context())`; the request timeout in `internal/smoke`, an hour |
 | Cleanup, in `t.Cleanup` or a `defer` | a short limit: `context.WithTimeout(context.Background(), budget)` | stopping a component when the test ends |
 | The limit is what the test checks, or a `synctest` fake clock drives it | the limit stays, with `// Own deadline: <reason>` on the line above | `Close` must return when its context ends |
 | A short wait that shows nothing arrives | the wait stays; it needs the comment only where `TestNoOwnDeadlineInTests` counts it | no second update within 200 ms |
 | A limit the product applies whatever the context | it stays, unless it would let wrong code pass: then the test sets it to an hour | `natsclient.KVStore`'s 5 s per operation stays; a test that `Close` does not wait on a held handler raises the 30 s drain timeout |
-| A child process | `prochost.Start`, then `Wait(t.Context())`, and an exit code that only a finished helper returns | `TestGenericJSONRefusesCycles` |
+| A child process that runs a helper in the test binary | `prochost.Start`, then `Wait(t.Context())`, and an exit code that only a finished helper returns | `TestGenericJSONRefusesCycles` |
 
 - Removing a limit is safe only when wrong code then hangs. If wrong code would still end, at a limit of the call's or
   the product's own, and the test would pass, the old limit was the assertion: raise the other limit first.
 - A helper that makes a limit from a duration its caller passes is changed once, in the helper, not at each caller.
 - A helper called both from a test body and from cleanup takes the caller's context, so each caller uses its own form.
-- `prochost` ends the child when the test process dies, which `exec.CommandContext` does not. The reserved exit code
-  matters because a test binary that finds no helper of that name exits 0.
+- The hour is this project's choice for the calls named in its row, not a statement of what `nats.go` does: its
+  defaults can change with its version. Before using it for another library call, probe that call at the pinned version.
+- Check a helper's reserved exit code, not only that it exited without an error: `prochost.Helper` does nothing for a
+  name it was not given, so a child whose helper is missing can exit 0. A helper ends when its test process does
+  (`TestHelperEndsWhenItsTestProcessEnds`).
+- A child that is another program, such as `tail -f /dev/null`, cannot use that form. Where a timer arm is the only
+  code that would kill it, the arm stays with its `// Own deadline: <reason>`, the third reason listed above.
 
 A clean-up that applies this table to many tests follows "Clean-up of many places" in `.agents/protocol.md`. A wait
 that fits no case is a question on the pull request, and the answer becomes a row here.

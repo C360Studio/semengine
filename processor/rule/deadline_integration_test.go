@@ -269,43 +269,47 @@ func TestDeadlineRestart(t *testing.T) {
 
 // Requirement: rule-processor/"A firing waits for the entity path",
 // scenarios "Catch-up with a still-matching write" and "Catch-up with an
-// exit". A debounce window holds the newer write outside the lanes, so the
-// firing finds the entity ahead of the record and waits; once the window
-// ends and the entity path evaluates the write, the redelivery settles.
+// exit". A debounce window holds each newer write outside the lanes, so its
+// entity's firing finds the entity ahead of the record and waits; once the
+// window ends and the entity path evaluates the write, the redelivery
+// settles. The two entities wait out one window and one redelivery delay
+// together. Both enter before Start: a replayed write is not folded.
 func TestDeadlineCatchUp(t *testing.T) {
 	rig := newEntityRig(t)
 	p := rig.build(t, nil, map[string]any{"debounce_delay_ms": 4000}, deadlineEntityRule("linger", "1h"))
-	require.NoError(t, p.Start(t.Context()))
-
-	for _, tc := range []struct {
-		name, instance string
-		level          int
-		status         string
-		want           []string
-	}{
-		{"a still-matching write lets the redelivery fire once", "d1", 4, deadlineFired, []string{"enter", "late"}},
-		{"an observed exit makes it stale", "d2", 1, deadlineStale, []string{"enter", "exit"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			id := drone(tc.instance)
-			entry := rig.put(t, id, 3)
-			rig.awaitIndexed(t, entry)
-			pending := rig.pending(t, "linger", id)
-
-			waiting, settled := deadlines(p, deadlineWaiting), deadlines(p, tc.status)
-			newer := rig.put(t, id, tc.level)
-			rig.deliverFiring(t, "linger", id, pending)
-			awaitDeadlines(t, p, deadlineWaiting, waiting+1)
-			rec, err := rig.states(t).Get(t.Context(), "linger", id)
-			require.NoError(t, err)
-			require.Equal(t, entry, rec.SourceRevision, "the firing waited before the entity path caught up")
-			assert.Equal(t, []string{"enter"}, rig.labels(id), "a waiting firing runs nothing")
-
-			rig.awaitIndexed(t, newer)
-			awaitDeadlines(t, p, tc.status, settled+1)
-			assert.Equal(t, tc.want, rig.labels(id))
-		})
+	stays, leaves := drone("d1"), drone("d2")
+	ids := []string{stays, leaves}
+	entries := map[string]uint64{}
+	for _, id := range ids {
+		entries[id] = rig.put(t, id, 3)
 	}
+	require.NoError(t, p.Start(t.Context()))
+	rig.awaitReplayed(t)
+	pending := map[string]PendingDeadline{}
+	for _, id := range ids {
+		pending[id] = rig.pending(t, "linger", id)
+	}
+
+	rig.put(t, stays, 4) // still matches
+	newest := rig.put(t, leaves, 1)
+	for _, id := range ids {
+		rig.deliverFiring(t, "linger", id, pending[id])
+	}
+	awaitDeadlines(t, p, deadlineWaiting, 2)
+	for _, id := range ids {
+		rec, err := rig.states(t).Get(t.Context(), "linger", id)
+		require.NoError(t, err)
+		require.Equal(t, entries[id], rec.SourceRevision, "the firing of %s waited before the entity path caught up", id)
+		assert.Equal(t, []string{"enter"}, rig.labels(id), "a waiting firing runs nothing")
+	}
+
+	rig.awaitIndexed(t, newest)
+	awaitDeadlines(t, p, deadlineFired, 1)
+	awaitDeadlines(t, p, deadlineStale, 1)
+	assert.Equal(t, []string{"enter", "late"}, rig.labels(stays), "a still-matching write lets the redelivery fire once")
+	assert.Equal(t, []string{"enter", "exit"}, rig.labels(leaves), "an observed exit makes the redelivery stale")
+	assert.InDelta(t, 1, deadlines(p, deadlineFired), 0)
+	assert.InDelta(t, 1, deadlines(p, deadlineStale), 0)
 }
 
 // Requirement: rule-processor/"A pack with an entity input starts its

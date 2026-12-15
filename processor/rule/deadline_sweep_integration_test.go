@@ -26,60 +26,57 @@ func lingerDefinition(t *testing.T, deadline string, enabled bool) Definition {
 // to disable it before its timer comes due.
 const lingerDeadline = "3s"
 
-// dropWhileDisabled enters id into linger on p and disables linger before
-// the entry's timer comes due; the firing then settles stale because the
-// rule is not live. It returns the pending deadline the record still holds.
-func (r *entityRig) dropWhileDisabled(t *testing.T, p *Processor, id string) PendingDeadline {
+// dropWhileDisabled enters each of ids into linger on p and disables linger
+// before the first entry's timer comes due; the firings then settle stale
+// because the rule is not live, and each record still holds its pending
+// deadline.
+func (r *entityRig) dropWhileDisabled(t *testing.T, p *Processor, ids ...string) {
 	t.Helper()
 	stale := deadlines(p, deadlineStale)
-	r.awaitIndexed(t, r.put(t, id, 3))
-	pending := r.pending(t, "linger", id)
+	pending := map[string]PendingDeadline{}
+	for _, id := range ids {
+		r.awaitIndexed(t, r.put(t, id, 3))
+		pending[id] = r.pending(t, "linger", id)
+	}
 	require.NoError(t, p.ApplyRules([]Definition{lingerDefinition(t, lingerDeadline, false)}))
-	require.True(t, time.Now().Before(pending.Due), "the rule was disabled before its timer came due")
-	awaitDeadlines(t, p, deadlineStale, stale+1)
-	assert.Equal(t, pending, r.pending(t, "linger", id), "a stale firing leaves the record's pending deadline")
-	return pending
+	require.True(t, time.Now().Before(pending[ids[0]].Due), "the rule was disabled before its first timer came due")
+	awaitDeadlines(t, p, deadlineStale, stale+float64(len(ids)))
+	for _, id := range ids {
+		assert.Equal(t, pending[id], r.pending(t, "linger", id), "a stale firing leaves the record's pending deadline")
+	}
 }
 
 // Requirement: rule-processor/"A deadline rule that becomes live re-arms its
 // pending deadlines", scenarios "Re-enabled after a dropped firing" and
-// "Re-enabled after the entity left". The sweep's re-armed timer for the
-// overdue deadline fires one second after the rule is enabled again.
+// "Re-enabled after the entity left". One entity still matches when the rule
+// is enabled again and one has left; both wait out the same timers. The
+// sweep's re-armed timer for an overdue deadline fires one second after the
+// rule is enabled again.
 func TestDeadlineReenabled(t *testing.T) {
-	t.Run("the entity still matches", func(t *testing.T) {
-		rig := newEntityRig(t)
-		p := rig.start(t, deadlineEntityRule("linger", lingerDeadline))
-		id := drone("d1")
-		rig.dropWhileDisabled(t, p, id)
+	rig := newEntityRig(t)
+	p := rig.start(t, deadlineEntityRule("linger", lingerDeadline))
+	stays, left := drone("d1"), drone("d2")
+	rig.dropWhileDisabled(t, p, stays, left)
+	// Written while the rule is disabled, so the rule's record does not see
+	// it: the re-armed firing waits until the entity path catches up.
+	rig.awaitIndexed(t, rig.put(t, left, 1))
 
-		fired, armed := deadlines(p, deadlineFired), deadlines(p, deadlineArmed)
-		require.NoError(t, p.ApplyRules([]Definition{lingerDefinition(t, lingerDeadline, true)}))
-		awaitDeadlines(t, p, deadlineFired, fired+1)
-		assert.InDelta(t, armed+1, deadlines(p, deadlineArmed), 0, "the sweep re-armed the one pending deadline")
-		assert.Equal(t, []string{"enter", "late"}, rig.labels(id))
-		rec, err := rig.states(t).Get(t.Context(), "linger", id)
-		require.NoError(t, err)
-		assert.Nil(t, rec.PendingDeadline, "the normal firing path cleared the pending deadline")
-	})
+	fired, armed := deadlines(p, deadlineFired), deadlines(p, deadlineArmed)
+	waiting, stale := deadlines(p, deadlineWaiting), deadlines(p, deadlineStale)
+	require.NoError(t, p.ApplyRules([]Definition{lingerDefinition(t, lingerDeadline, true)}))
+	awaitDeadlines(t, p, deadlineFired, fired+1)
+	awaitDeadlines(t, p, deadlineWaiting, waiting+1)
+	assert.InDelta(t, armed+2, deadlines(p, deadlineArmed), 0, "the sweep re-armed each pending deadline once")
+	assert.Equal(t, []string{"enter", "late"}, rig.labels(stays))
+	rec, err := rig.states(t).Get(t.Context(), "linger", stays)
+	require.NoError(t, err)
+	assert.Nil(t, rec.PendingDeadline, "the normal firing path cleared the pending deadline")
+	assert.Equal(t, []string{"enter"}, rig.labels(left), "a waiting firing runs nothing")
 
-	t.Run("the entity left the condition meanwhile", func(t *testing.T) {
-		rig := newEntityRig(t)
-		p := rig.start(t, deadlineEntityRule("linger", lingerDeadline))
-		id := drone("d1")
-		rig.dropWhileDisabled(t, p, id)
-		// Written while the rule is disabled, so the rule's record does not
-		// see it: the re-armed firing waits until the entity path catches up.
-		rig.awaitIndexed(t, rig.put(t, id, 1))
-
-		waiting, stale := deadlines(p, deadlineWaiting), deadlines(p, deadlineStale)
-		require.NoError(t, p.ApplyRules([]Definition{lingerDefinition(t, lingerDeadline, true)}))
-		awaitDeadlines(t, p, deadlineWaiting, waiting+1)
-		assert.Equal(t, []string{"enter"}, rig.labels(id), "a waiting firing runs nothing")
-
-		rig.awaitIndexed(t, rig.put(t, id, 1))
-		awaitDeadlines(t, p, deadlineStale, stale+1)
-		assert.Equal(t, []string{"enter", "exit"}, rig.labels(id), "on_deadline never ran")
-	})
+	rig.awaitIndexed(t, rig.put(t, left, 1))
+	awaitDeadlines(t, p, deadlineStale, stale+1)
+	assert.Equal(t, []string{"enter", "exit"}, rig.labels(left), "on_deadline never ran")
+	assert.InDelta(t, fired+1, deadlines(p, deadlineFired), 0, "only the entity that still matches fired")
 }
 
 // Requirement: rule-processor/"A deadline rule that becomes live re-arms its

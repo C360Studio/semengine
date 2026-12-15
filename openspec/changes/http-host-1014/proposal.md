@@ -1,6 +1,7 @@
 # Proposal: http-host-1014
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:8ab33d345d42
 
 Track: `quick`: changes two existing requirements of one capability (`operator-surface`) and adds none.
 Closes #1014. Milestone `v0.1.0-alpha.17.1`.

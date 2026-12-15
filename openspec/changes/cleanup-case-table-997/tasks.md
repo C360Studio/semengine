@@ -29,7 +29,8 @@ One PR. Agent instruction files change, so the gate is `task verify` on a clean 
   Evidence: 23,965 bytes; `task ateam:doctor` passes.
 - [x] 2.5 #988 has a comment with the line `Depends on: #994`. Check: the comment's link.
   Evidence: <https://github.com/C360Studio/semengine/issues/988#issuecomment-7742960913>.
-- [ ] 2.6 `task verify` passes on a clean tree.
+- [x] 2.6 `task verify` passes on a clean tree.
+  Evidence: `verify: ok` at `744f4c37`, 2026-12-15, run on the developer's machine.
 
 ## 3. Land
 

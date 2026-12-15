@@ -4,7 +4,7 @@ One pull request. Lines are on `main` at `1ac93950`. Gate file this change edits
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`). Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.1 The owner approves the proposal (`Approved-by:`).
 
 ## 1. Trial
 

@@ -1,6 +1,6 @@
 # Proposal: ci-798-integration-parallel
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-15) sha256:74369a31e39b
 
 Track: `quick`: changes one requirement of one capability (`integration-test-runner`) and adds none. Closes #798.
 Milestone `harness-a`; code starts after #1009 (#1003) and #1010 (#1004) merge. Gate file changed: `Taskfile.yml`.

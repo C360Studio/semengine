@@ -42,5 +42,7 @@ One PR. Agent instruction files change, so the gate is `task verify` on a clean 
 
 ## 3. Land
 
-- [ ] 3.1 After the approving review record, archive the change in one documents-only commit. Check: the checks
+- [x] 3.1 After the approving review record, archive the change in one documents-only commit. Check: the checks
   preflight selects for it.
+  Approved by codex (gpt-6.3-astra, high) at `24e425fc`:
+  <https://github.com/C360Studio/semengine/pull/1012#issuecomment-7746385009>.

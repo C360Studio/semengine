@@ -238,7 +238,9 @@ on optional maintenance.
   those reviews find defects early and are not the gate. The pull request carries both halves of the review:
   - The implementer asks with a PR comment headed `Review request`. It names the kind of review (the lane), the commit
     SHA to read, the diff range, the implementer's `task verify` result on that commit (run on a clean tree), and the
-    issue or ruling the change answers. It does not say what the reviewer should conclude.
+    issue or ruling the change answers. When that commit changes only documents, the request names its preflight
+    results instead and, if the branch also changes code, the `task verify` pass on its last code-changing commit
+    (developer contract § Handoff). It does not say what the reviewer should conclude.
   - The implementer then starts the reviewer: `.agents/review-policy.json` sets `review_launch: agent` (owner,
     2026-11-06). `ateam review request <n>` prints the reviewer runs the merge gate accepts, the prompt `/review-pr <n>`
     and the head SHA. Pass `--return-to <conversation id>` in Enjoy, which puts no conversation id in the environment.
@@ -262,6 +264,10 @@ on optional maintenance.
     is recorded as reported by the implementer, never as passed. The implementer does not wait on or watch a CI run
     before asking, and the record does not rest on one: the CI run before merge is the check (owner ruling of
     2026-10-10, issue #171). A check the reviewer could not run and CI does not run is recorded as not run.
+    For a documents-only re-review, one whose entire range since the last reviewed commit changes only documents,
+    apply [preflight](skills/preflight/SKILL.md) to the changes since the reviewed commit, in place of the full rerun
+    in `review-pr` § 4; a documents-only pull request needs only its preflight checks. Keep `task verify` for the
+    initial review of a code pull request and for code changes (issue #1002).
   - A record covers the commit it names. A later commit that changes code (any file the classifier above does not
     call a document) needs a new record from the reviewing agent. A later commit that changes documents only (the
     archive among them), and a merge of `origin/main` that touches no file the pull request changes, carry the record

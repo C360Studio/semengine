@@ -478,3 +478,10 @@ before the run, since `task verify` also builds and tests files git does not tra
 the result. Do not wait on or watch a CI run. Push when review is requested and at the end, not after each step, and
 batch documents-only fixes into those pushes: every push starts a CI run, and the next push cancels it. CI is checked
 once, before merge, where the `required` job stops a red head (owner ruling of 2026-10-10, issue #171).
+
+A commit that changes only documents (the archive and spec sync commit, or a documents-only fix) is done when the
+checks the [preflight skill](../skills/preflight/SKILL.md) § 2 selects for it pass, not a full `task verify`.
+"Documents" is the protocol's definition ("Cross-agent review"), so a change to an agent instruction file still takes
+the full run, and so does a merge of `main`. The handoff names the documents-only commit and its preflight results. If
+the branch also changes code, it cites the clean-tree `task verify` pass on its last code-changing commit, with only
+documents-only commits since; a branch with no code change needs no `task verify` run (issue #1002).

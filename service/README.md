@@ -143,12 +143,12 @@ only in letter case (`"Port"` for `"port"`), with both spellings named in the er
 
 ### Starting and stopping
 
-`StartAll(ctx)` creates `component-manager` if no service has that name, then seals the composition:
-`CreateService`, `RegisterInstance` and `ConfigureFromServices` are refused from then on. It binds the main listener
-on `http_host` and `http_port`, starts the metrics server it claims, starts every service in registration order, builds the full
-route set, and starts a publisher that sends each service's health on `health.service.<name>` every 5 seconds. It
-runs once: a second `StartAll`, and a `StartAll` after `StopAll`, are refused with `errs.ErrAlreadyStarted`. If a step
-fails, `StartAll` stops what it started and returns both errors; if that stop fails too, `StopAll` runs it again.
+`StartAll(ctx)` creates `component-manager` if no service has that name, then seals the composition: `CreateService`,
+`RegisterInstance` and `ConfigureFromServices` are refused from then on. It binds the main listener on `http_host` and
+`http_port`, starts the metrics server it claims, starts every service in registration order, builds the full route
+set, and starts a publisher that sends each service's health on `health.service.<name>` every 5 seconds. It runs once:
+a second `StartAll`, and a `StartAll` after `StopAll`, are refused with `errs.ErrAlreadyStarted`. If a step fails,
+`StartAll` stops what it started and returns both errors; if that stop fails too, `StopAll` runs it again.
 
 The context given to `StartAll` bounds `StartAll` and nothing else. Ending it after `StartAll` returned stops no
 service, and no request's context derives from it (ADR-113). `StopAll(ctx)` is the only stop. It stops the services
@@ -164,8 +164,9 @@ failure is returned naming the service, and the next `StopAll` runs the whole st
 joined everything returns `nil` for any non-nil context; one while another runs is refused as transient.
 
 `StartHealthListener(ctx, port)` binds a second listener that serves only `/health` and `/healthz`, for container
-probes that want a port apart from `http_port`. Call it before `StartAll` and probes work while a slow boot runs.
-It binds every interface: `http_host` does not apply to it, nor to the metrics server. Port 0 does nothing, a second call is refused, and `StopAll` stops the listener whether or not `StartAll` ran.
+probes that want a port apart from `http_port`. Call it before `StartAll` and probes work while a slow boot runs. It
+binds every interface: `http_host` does not apply to it, nor to the metrics server. Port 0 does nothing, a second call
+is refused, and `StopAll` stops the listener whether or not `StartAll` ran.
 
 ### Middleware
 

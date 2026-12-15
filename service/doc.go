@@ -122,10 +122,10 @@
 // refused from then on), binds the main listener on http_host and http_port,
 // starts the metrics server it claims, starts every service in registration
 // order, builds the full route set and starts a publisher that sends each
-// service's health on health.service.<name> every 5 seconds. It runs once: a second StartAll, and a
-// StartAll after StopAll, are refused with errs.ErrAlreadyStarted. If a step
-// fails, StartAll stops what it started and returns both errors; if that stop
-// fails too, StopAll runs it again.
+// service's health on health.service.<name> every 5 seconds. It runs once: a
+// second StartAll, and a StartAll after StopAll, are refused with
+// errs.ErrAlreadyStarted. If a step fails, StartAll stops what it started and
+// returns both errors; if that stop fails too, StopAll runs it again.
 //
 // The context given to StartAll bounds StartAll and nothing else. Ending it after
 // StartAll returned stops no service, and no request's context derives from it

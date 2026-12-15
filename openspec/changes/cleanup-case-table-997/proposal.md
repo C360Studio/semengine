@@ -1,6 +1,6 @@
 # Proposal: cleanup-case-table-997
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-15) sha256:f136800738b6
 
 Track: `quick`: agent guidance and testing guide text; no spec Requirement, capability, command or CI change.
 Closes #997. The owner decided the direction on 2026-12-14: one ruled table per class, lanes skip the proposal loop,

@@ -4,8 +4,9 @@ One PR. Agent instruction files change, so the gate is `task verify` on a clean 
 
 ## 1. Approve
 
-- [ ] 1.1 The owner fills `Approved-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 1.1 The owner fills `Approved-by:`.
+  Recorded by claude on the owner's words of 2026-12-15 in Enjoy conversation `905a4cca5a38cce0820c4fc93bec57fc`:
+  "I approve the #997 proposal at sha256:f136800738b6".
 
 ## 2. Change
 

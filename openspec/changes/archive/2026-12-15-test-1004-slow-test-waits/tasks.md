@@ -64,6 +64,8 @@ per package; the two smoke tests that restart the broker need their own (`docs/t
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-1004-slow-test-waits` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `2836584e` by codex (gpt-6.3-astra, high), second round:
+  <https://github.com/C360Studio/semengine/pull/1010#issuecomment-7745558674>
+- [x] 2.2 Archive: `openspec archive test-1004-slow-test-waits` in one documents-only commit. Check:
   `task spec:check`.

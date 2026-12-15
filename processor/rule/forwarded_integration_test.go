@@ -16,7 +16,6 @@ import (
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
-	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/metric"
@@ -172,7 +171,7 @@ func TestEntityMatchHistorySurvivesRestart(t *testing.T) {
 
 	rig.metrics = metric.NewMetricsRegistry()
 	rig.start(t, rule)
-	awaitBootstrap(t, rig.client, readiness.RuleKey(testPackID))
+	rig.awaitReplayed(t)
 	assert.Equal(t, []actionRun{{"enter", id}}, rig.script.recorded(), "the replayed revision ran again")
 	rig.awaitIndexed(t, rig.put(t, id, 0))
 	assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}}, rig.script.recorded())

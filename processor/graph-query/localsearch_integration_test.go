@@ -491,12 +491,15 @@ func TestLocalSearchRecordStates(t *testing.T) {
 	stubWordIndex(t, client, lexicalReply(t, 9, graph.LexicalSearchData{Results: []graph.LexicalHit{{EntityID: drone1, Score: 1.5}}, Matched: 1}))
 	stubBatch(t, client, `{"entities":[`+titled(drone1, "pump")+`]}`)
 	logs := &warnCapture{message: "local search answered past an unreadable community record"}
-	built, err := CreateGraphQuery(json.RawMessage(`{}`), component.Dependencies{NATSClient: client, Logger: slog.New(logs)})
-	if err != nil {
-		t.Fatal(err)
+	start := func(t *testing.T) *Component {
+		t.Helper()
+		built, err := CreateGraphQuery(json.RawMessage(`{}`), component.Dependencies{NATSClient: client, Logger: slog.New(logs)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		startLifecycle(t, "graph-query", built)
+		return built.(*Component)
 	}
-	startLifecycle(t, "graph-query", built)
-	c := built.(*Component)
 	const (
 		inGroup     = `{"entity_id":"` + drone1 + `","query":"pump"}`
 		unpublished = `{"entity_id":"c360.test.query.unpublished.drone.001","query":"pump"}`
@@ -512,14 +515,21 @@ func TestLocalSearchRecordStates(t *testing.T) {
 		}
 	}
 
+	// A component of its own: one started before the bucket exists waits communityRecheck to open it,
+	// which TestLocalSearchAfterCommunityIndexAppears proves.
 	t.Run("no view", func(t *testing.T) {
+		c := start(t)
 		raw, err := search(t, client, inGroup)
 		_, data := searchSuccess(t, raw, err)
 		answered(t, data, graph.RecordNotReady)
+		if got := c.Health().ErrorCount; got != 0 {
+			t.Errorf("ErrorCount = %d, want 0: a missing view is not an error", got)
+		}
 	})
 
 	kv, m := communityRecords(t, client)
 	publishDrones(t, m, 1, drone1)
+	c := start(t)
 	awaitCommunityView(t, c, systemGroupKey, 1)
 
 	t.Run("a record", func(t *testing.T) {
@@ -871,13 +881,14 @@ func TestLocalSearchAfterCommunityIndexAppears(t *testing.T) {
 // TestLocalSearchAfterWatchLoss: COMMUNITY_INDEX deleted under a live view answers with record_state
 // not_ready, never with the old projection's record, and attaches the new bucket's record once it is
 // recreated and published, twice over (spec, "A lost watch"; ADR-081). Each new bucket's group holds
-// a different number of members, so a record from an old projection would show.
+// a different number of members, so a record from an old projection would show. Each loss is logged
+// at Warn, the second too, though its error can read as the first's: a view opened between them.
 func TestLocalSearchAfterWatchLoss(t *testing.T) {
 	client := fixtureClient(t)
 	stubWordIndex(t, client, lexicalReply(t, 1, graph.LexicalSearchData{}))
 	_, m := communityRecords(t, client)
 	publishDrones(t, m, 1, drone1)
-	c := startComponent(t, client, `{}`)
+	c, logs := startLogged(t, client)
 	awaitCommunityView(t, c, systemGroupKey, 1)
 	js, err := client.JetStream()
 	if err != nil {
@@ -886,12 +897,16 @@ func TestLocalSearchAfterWatchLoss(t *testing.T) {
 	const request = `{"entity_id":"` + drone1 + `","query":"drone"}`
 
 	for round, members := range [][]string{{drone1, drone2}, {drone1, drone2, drone3}} {
+		opened := len(logs.await(t, 0)) // a view is serving, so its loss is the next record
 		deleteBucket(t, js, graph.BucketCommunityIndex)
 		// Each answer with the old record is the old view, until its loss is seen.
 		awaitAnswer(t, client, request, func(d graph.LocalSearchData) bool { return d.RecordState == graph.RecordNotReady })
 		raw, err := search(t, client, request)
 		if _, data := searchSuccess(t, raw, err); data.RecordState != graph.RecordNotReady {
 			t.Errorf("round %d: after the loss, record_state %q, want not_ready", round, data.RecordState)
+		}
+		if lost := logs.await(t, opened+1)[opened]; lost.level != slog.LevelWarn || !strings.Contains(lost.err, "watcher lost") {
+			t.Errorf("round %d: record after the view opened = %+v, want a Warn that its watch was lost", round, lost)
 		}
 
 		_, m := communityRecords(t, client)
@@ -1050,11 +1065,9 @@ func newLogged(t *testing.T, client *natsclient.Client) (*Component, *logCapture
 	return c, logs
 }
 
-// TestCommunityViewLogsEachNewFailureOnce: the supervisor warns on its first failure, logs the same
-// failure again at Debug, and warns again when the failure changes or follows a view that opened,
-// so a deployment with no COMMUNITY_INDEX writer is not one Warn every 5 s.
-func TestCommunityViewLogsEachNewFailureOnce(t *testing.T) {
-	client := fixtureClient(t)
+// startLogged is newLogged, started, and stopped when the test ends.
+func startLogged(t *testing.T, client *natsclient.Client) (*Component, *logCapture) {
+	t.Helper()
 	c, logs := newLogged(t, client)
 	if err := c.Start(t.Context()); err != nil {
 		t.Fatal(err)
@@ -1066,6 +1079,15 @@ func TestCommunityViewLogsEachNewFailureOnce(t *testing.T) {
 			t.Errorf("Stop: %v", err)
 		}
 	})
+	return c, logs
+}
+
+// TestCommunityViewLogsEachNewFailureOnce: the supervisor warns on its first failure and logs the same
+// failure again at Debug, so a deployment with no COMMUNITY_INDEX writer is not one Warn every 5 s.
+// TestLocalSearchAfterWatchLoss reads the Warn of a failure that follows a view that opened.
+func TestCommunityViewLogsEachNewFailureOnce(t *testing.T) {
+	client := fixtureClient(t)
+	_, logs := startLogged(t, client)
 	const missing = "is not ready"
 	records := logs.await(t, 2) // the second comes one reopen interval after the first
 	if records[0].level != slog.LevelWarn || !strings.Contains(records[0].err, missing) {
@@ -1073,20 +1095,6 @@ func TestCommunityViewLogsEachNewFailureOnce(t *testing.T) {
 	}
 	if records[1].level != slog.LevelDebug || records[1].err != records[0].err {
 		t.Fatalf("second record = %+v, want the same failure at Debug", records[1])
-	}
-
-	_, m := communityRecords(t, client)
-	publishDrones(t, m, 1, drone1)
-	awaitCommunityView(t, c, systemGroupKey, 1)
-	opened := len(logs.await(t, 0))
-	js, err := client.JetStream()
-	if err != nil {
-		t.Fatal(err)
-	}
-	deleteBucket(t, js, graph.BucketCommunityIndex)
-	records = logs.await(t, opened+1)
-	if lost := records[opened]; lost.level != slog.LevelWarn || !strings.Contains(lost.err, "watcher lost") {
-		t.Errorf("record after the view opened = %+v, want a Warn that its watch was lost", lost)
 	}
 }
 

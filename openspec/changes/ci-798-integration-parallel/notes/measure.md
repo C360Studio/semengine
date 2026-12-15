@@ -70,3 +70,44 @@ If #1004 brought the three slowest packages to 150 each, a full run would be abo
 Each extra runner repeats about 32 of setup and part of the compiling. One more job, or one more step in
 `Required`'s path, downloads the groups' coverage profiles and runs `cover:check`. That is about 2 minutes for two
 runners and 3 for three, estimated from the figures above.
+
+## The trial
+
+**Result: both marks are met.** All five runs at `-p 4` are green, and their median test step is 479 seconds against
+828 on `main`: 42% shorter, where the proposal asks for 25%. The median whole run, first job start to last job end,
+falls from 900 seconds to 555. No run failed or was replaced on either side.
+
+The test step is `test:integration:changed` in the `Integration` job's step timings; every run below ran all 29
+packages. `main` at `-p 2` is the five full runs that exist with #1004 in them: the push of #1010, three reruns of it,
+and the push of #1012, which changes only guidance text.
+
+| Commit | Run | Result | Test step | Whole run | End load, 1 / 5 / 15 minutes |
+| --- | --- | --- | --- | --- | --- |
+| `396ac0e4` | [49627236238, attempt 1](https://github.com/C360Studio/semengine/actions/runs/49627236238/job/152838281259) | green | 812 | 877 | 2.8 / 1.7 / 1.2 |
+| `396ac0e4` | [49627236238, attempt 2](https://github.com/C360Studio/semengine/actions/runs/49627236238/job/152859485809) | green | 894 | 969 | 3.3 / 2.0 / 1.4 |
+| `396ac0e4` | [49627236238, attempt 3](https://github.com/C360Studio/semengine/actions/runs/49627236238/job/152871745601) | green | 828 | 900 | 3.3 / 1.9 / 1.3 |
+| `396ac0e4` | [49627236238, attempt 4](https://github.com/C360Studio/semengine/actions/runs/49627236238/job/152882746998) | green | 900 | 971 | 3.6 / 2.2 / 1.5 |
+| `de33178c` | [49629863027, attempt 1](https://github.com/C360Studio/semengine/actions/runs/49629863027/job/152848997811) | green | 771 | 838 | 2.3 / 1.3 / 0.9 |
+
+The pull request at `-p 4`, five attempts of one run at one head:
+
+| Commit | Run | Result | Test step | Whole run | End load, 1 / 5 / 15 minutes |
+| --- | --- | --- | --- | --- | --- |
+| `b9ade6bf` | [49630707235, attempt 1](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152850703186) | green | 476 | 539 | 2.7 / 2.2 / 1.3 |
+| `b9ade6bf` | [49630707235, attempt 2](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152857690838) | green | 486 | 555 | 2.7 / 2.3 / 1.4 |
+| `b9ade6bf` | [49630707235, attempt 3](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152864586613) | green | 483 | 562 | 2.5 / 2.1 / 1.2 |
+| `b9ade6bf` | [49630707235, attempt 4](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152871932456) | green | 479 | 553 | 2.7 / 2.4 / 1.4 |
+| `b9ade6bf` | [49630707235, attempt 5](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152878794864) | green | 479 | 557 | 3.0 / 2.1 / 1.2 |
+
+The packages themselves did not slow down beside three others. Slowest packages, median seconds:
+
+| Package | `main`, two at a time | Trial, four at a time |
+| --- | --- | --- |
+| `processor/graph-query` | 237 | 220 |
+| `internal/smoke` | 237 | 227 |
+| `processor/rule` | 228 | 225 |
+| `processor/graph-index` | 106 | 105 |
+| `processor/graph-embedding` | 88 | 89 |
+
+Not measured: more than four at a time, and several local verify runs at once on one machine. One local `task verify`
+on 12 cores passed at `b9ade6bf`, with 457 seconds in this step.

@@ -30,7 +30,12 @@ check, not the gate.
    the first two modes into one verdict.
 2. Read `docs/setup-plan.md`, applicable current specs, and every proposal, design, spec delta, and task file in the
    active change. Compare task status with the live diff and evidence; report overclaimed, stale, or missing task
-   truth.
+   truth. Review every clean-up of many places ([protocol](../protocol.md), "Clean-up of many places") against its
+   ruled table, whether or not it carries an OpenSpec change: check every place in the diff, every place listed as left,
+   and the number in each case. On a pull request after the first of its clean-up, also check both that the first had
+   merged before this one was claimed and that its rulings and review findings were read: follow the link to it, read
+   them, and check that each one that applies here was carried over. A place given another case's form, a place missed,
+   a form the table does not hold, or a ruling or finding of the first that applies here and was left out is a finding.
 3. Read the complete diff, then its callers, callees, registrations, binaries, state owners, and consumers. Review the
    blast radius, not only changed lines. Callers and implementers come from `gopls references` /
    `gopls implementation`, one call each; read ranges (`sed -n a,bp`), not whole files, unless the whole file is the
@@ -403,9 +408,10 @@ predicate values a model writes is not carried: this module carries no agent act
   `probe.Await` on that value; where that wait is not the line just before the assertion and no comment names the
   event, that is a finding too. No test sets its own deadline for work that must finish; `go test -timeout` is the one
   deadline. A `case <-time.After(...)` arm that fails the test, with no `// Own deadline: <reason>` above it or a
-  reason that does not hold, is a finding, as is the same shape spelled so the text check cannot see it (a
-  `time.After` in a variable, a `context.WithTimeout` on the test's own wait, `require.Eventually`); a context narrowed
-  because the deadline is the behaviour under test is not (`docs/testing.md`, "Concurrency and cleanup"; #392, #500).
+  reason that does not hold, is a finding, as is the same shape spelled so the check cannot see it (a
+  `time.After` in a variable, a duration passed to the call that waits, a deadline on a cleanup root in a test body); a
+  context narrowed because the deadline is the behaviour under test is not (`docs/testing.md`, "Concurrency and cleanup"
+  and its table "Which form a wait takes"; #392, #500).
 - A new **exported** parse/decode/validate surface without a fuzz target and seed corpus is a finding; check the
   harness asserts an invariant, not a table of expected outputs replayed through `f.Add`. Seed replay reported as
   fuzz exploration is a finding.

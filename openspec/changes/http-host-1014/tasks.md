@@ -22,9 +22,10 @@ One PR. Gate: `task verify` on a clean tree.
 - [x] 1.2 `ManagerConfig.HTTPHost`, its check in `Validate`, the bind through `net.JoinHostPort`, and the API document's
   server URL. Check: the tests of 1.1 pass.
   Evidence: `go test ./service -run HTTPHost` passes.
-- [ ] 1.3 `service/README.md`, `service/doc.go`, `docs/boot.md` and the `service` row of `docs/admission-ledger.yaml`
+- [x] 1.3 `service/README.md`, `service/doc.go`, `docs/boot.md` and the `service` row of `docs/admission-ledger.yaml`
   give the setting and its default, and say that the health listener binds every interface. Check: `task docs:check`;
   `task verify`.
+  Evidence: `task verify` passed on a clean tree at `628977ad`; the integration tests it selected include `service`.
 
 ## 2. Review and archive
 

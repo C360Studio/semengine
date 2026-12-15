@@ -27,6 +27,15 @@ tree.
   re-review" sentence. Documents-only pull request with no earlier pass: the developer contract's last § Handoff
   sentence and the same protocol sentence. `AGENTS.md` is 23,998 bytes, as before. `task verify` ran at the commit the
   pull request's `Review request` names, and its result is there.
+- [x] 2.3 Review round 1 (<https://github.com/C360Studio/semengine/pull/1008#issuecomment-7741328702>): the reviewer
+  exception covers only a documents-only pull request, or a re-review whose entire range since the last reviewed commit
+  changes only documents; the rules-index `PASS` clause says "local run", as `AGENTS.md` does. The developer's
+  per-commit rule stays. Check: both #987 ranges still need `task verify`; a README-only pull request with no baseline
+  and a prose-only follow-up to a code review need only preflight; `task verify`.
+  Evidence: `git diff --name-only ebdb7c54...ad1f0bd8` and `git diff --name-only ad1f0bd8..9b464523` (pull request #987)
+  both list `natsclient/*.go` files, so neither case applies and both need the full run, though each range's last commit
+  changes only `tasks.md`. The README-only pull request is the first case, the prose-only follow-up the second.
+  `task verify` ran at the commit the pull request's round 1 comment names.
 
 ## 3. Land
 

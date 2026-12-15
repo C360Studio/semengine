@@ -264,9 +264,10 @@ on optional maintenance.
     is recorded as reported by the implementer, never as passed. The implementer does not wait on or watch a CI run
     before asking, and the record does not rest on one: the CI run before merge is the check (owner ruling of
     2026-10-10, issue #171). A check the reviewer could not run and CI does not run is recorded as not run.
-    For a documents-only re-review, apply [preflight](skills/preflight/SKILL.md) to the changes since the reviewed
-    commit, in place of the full rerun in `review-pr` § 4; a documents-only pull request needs only its preflight
-    checks. Keep `task verify` for the initial review of a code pull request and for code changes (issue #1002).
+    For a documents-only re-review, one whose entire range since the last reviewed commit changes only documents,
+    apply [preflight](skills/preflight/SKILL.md) to the changes since the reviewed commit, in place of the full rerun
+    in `review-pr` § 4; a documents-only pull request needs only its preflight checks. Keep `task verify` for the
+    initial review of a code pull request and for code changes (issue #1002).
   - A record covers the commit it names. A later commit that changes code (any file the classifier above does not
     call a document) needs a new record from the reviewing agent. A later commit that changes documents only (the
     archive among them), and a merge of `origin/main` that touches no file the pull request changes, carry the record

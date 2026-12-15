@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -300,9 +301,21 @@ func TestCleanupOnlyRetry(t *testing.T) {
 	requireWaiting(t, rig)
 	assert.Less(t, rig.follower(t).Indexed(), deleted)
 
+	// The second save failure, awaited above, is counted once the cleanup has failed. Read what it
+	// left before back: until then no delete can land, and after it the processor's retry may
+	// delete the records at any moment. A listing fails while the bucket is moved; a read by key
+	// does not.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	bucket, err := rig.js.KeyValue(ctx, graph.BucketRuleState)
+	require.NoError(t, err)
+	for _, record := range records {
+		_, err := bucket.Get(ctx, record)
+		require.NoError(t, err, "the failed cleanup lost %s", record)
+	}
+
 	recreated := rig.put(t, id, 3)
 	require.NoError(t, back(t.Context()))
-	require.Equal(t, records, rig.records(t), "the failed cleanup lost a record")
 	rig.awaitIndexed(t, recreated)
 	assert.Equal(t, []actionRun{
 		{"enter-a", id}, {"enter-b", id}, {"exit-a", id}, {"exit-b", id}, {"enter-a", id}, {"enter-b", id},

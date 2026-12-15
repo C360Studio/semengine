@@ -28,11 +28,15 @@ One PR. Gate: `task verify` on a clean tree.
 - [x] 1.3 On the real tree, record what the script selects for a `natsclient/*_test.go` edit, a non-test `natsclient`
   edit and an `internal/harness/` helper edit, and the replay behind the proposal's table, in `notes/1.3.md`.
   Evidence: [notes/1.3.md](notes/1.3.md).
-- [ ] 1.4 `docs/testing.md`, "Integration tests", says what a changed test file reaches. Check: `task docs:check`;
+- [x] 1.4 `docs/testing.md`, "Integration tests", says what a changed test file reaches. Check: `task docs:check`;
   `task verify`.
+  Evidence: `task verify` passed on a clean tree at `c5803f82`, and at `10444ee3` after merging `main`, each running all
+  29 integration packages.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-file-selection-1003` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  Done: codex (gpt-6.3-astra, high) APPROVE at `c5803f82`,
+  <https://github.com/C360Studio/semengine/pull/1009#issuecomment-7742602690>.
+- [x] 2.2 Archive: `openspec archive test-file-selection-1003` in one documents-only commit. Check:
   `task spec:check`.

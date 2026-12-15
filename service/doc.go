@@ -105,7 +105,8 @@
 // is composed unless every constructor succeeds. component-manager and
 // service-manager may not be disabled, and a composition whose component-manager
 // has no registered constructor is refused. The service-manager entry configures
-// the Manager itself (ManagerConfig): http_port (default 8080), swagger_ui
+// the Manager itself (ManagerConfig): http_host (the IP address the main
+// listener binds; default every interface), http_port (default 8080), swagger_ui
 // (default false), server_info (title, description and version of the API
 // document, default "SemEngine API", "SemEngine framework API" and "0.0.0"),
 // http_read_timeout (default 30s) and http_write_timeout (default 120s). The
@@ -118,10 +119,10 @@
 //
 // StartAll creates component-manager if no service has that name, seals the
 // composition (CreateService, RegisterInstance and ConfigureFromServices are
-// refused from then on), binds the main listener on http_port, starts the
-// metrics server it claims, starts every service in registration order, builds
-// the full route set and starts a publisher that sends each service's health on
-// health.service.<name> every 5 seconds. It runs once: a second StartAll, and a
+// refused from then on), binds the main listener on http_host and http_port,
+// starts the metrics server it claims, starts every service in registration
+// order, builds the full route set and starts a publisher that sends each
+// service's health on health.service.<name> every 5 seconds. It runs once: a second StartAll, and a
 // StartAll after StopAll, are refused with errs.ErrAlreadyStarted. If a step
 // fails, StartAll stops what it started and returns both errors; if that stop
 // fails too, StopAll runs it again.
@@ -148,9 +149,10 @@
 //
 // StartHealthListener(ctx, port) binds a second listener that serves only
 // /health and /healthz, for container probes that want a port apart from
-// http_port. It may be called before StartAll, so probes work while a slow boot
-// runs; port 0 does nothing, and a second call is refused. StopAll stops it
-// whether or not StartAll ran.
+// http_port. It binds every interface: http_host does not apply to it, nor to
+// the metrics server. It may be called before StartAll, so probes work while a
+// slow boot runs; port 0 does nothing, and a second call is refused. StopAll
+// stops it whether or not StartAll ran.
 //
 // Boot seals the composition: a change to the services section of the
 // configuration after StartAll is desired state for the next boot and starts,
@@ -189,7 +191,8 @@
 //
 // /openapi.json answers the API document in OpenAPI 3.0 form: the paths of every
 // HTTPHandler service under its prefix, and the schemas of the types registered
-// with RegisterOpenAPISpec. /docs serves a Swagger UI page that loads its script
+// with RegisterOpenAPISpec. Its server URL is http://localhost:<http_port>, or "/"
+// when http_host is set. /docs serves a Swagger UI page that loads its script
 // and style sheet from unpkg.com, so a browser needs network access to it.
 //
 // # The component manager

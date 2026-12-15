@@ -55,8 +55,8 @@ func (m *Manager) UseHTTPMiddleware(mws ...HTTPMiddleware) {
 	m.httpMiddleware = append(m.httpMiddleware, mws...)
 }
 
-// startMainListener binds http_port and serves the startup routes; anything
-// else answers 503 NOT READY until StartAll commits the full route set.
+// startMainListener binds http_port on http_host and serves the startup routes;
+// anything else answers 503 NOT READY until StartAll commits the full route set.
 func (m *Manager) startMainListener() error {
 	m.mu.Lock()
 	m.httpStarted = true
@@ -72,7 +72,7 @@ func (m *Manager) startMainListener() error {
 	}
 	startup.HandleFunc("/", answerNotReady)
 
-	listener, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.HTTPPort))
+	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.HTTPHost, strconv.Itoa(cfg.HTTPPort)))
 	if err != nil {
 		return fmt.Errorf("bind HTTP listener: %w", err)
 	}
@@ -120,10 +120,11 @@ func (m *Manager) stopMainListener(ctx context.Context) error {
 
 // StartHealthListener binds a dedicated listener on port serving only /health
 // and /healthz, for container probes that want a port apart from http_port.
-// Port 0 does nothing. A bind failure is returned. ctx bounds the bind only:
-// ending it after StartHealthListener returned stops nothing. A second call,
-// and one after StopAll was called, are refused. StopAll stops the listener,
-// whether or not StartAll ran.
+// It binds every interface; http_host does not apply to it. Port 0 does
+// nothing. A bind failure is returned. ctx bounds the bind only: ending it
+// after StartHealthListener returned stops nothing. A second call, and one after
+// StopAll was called, are refused. StopAll stops the listener, whether or not
+// StartAll ran.
 func (m *Manager) StartHealthListener(ctx context.Context, port int) error {
 	return m.startHealthListener(ctx, port, net.Listen)
 }
@@ -326,11 +327,17 @@ func handleSwaggerUI(w http.ResponseWriter, _ *http.Request) {
 // generateOpenAPIDocument merges every HTTPHandler service's paths under its
 // prefix, and the schemas of every registered spec.
 func (m *Manager) generateOpenAPIDocument() *OpenAPIDocument {
+	serverURL := fmt.Sprintf("http://localhost:%d", m.config.HTTPPort)
+	if m.config.HTTPHost != "" {
+		// localhost may not reach the configured address. A relative URL sends
+		// Swagger UI's calls to the address it loaded the document from.
+		serverURL = "/"
+	}
 	doc := &OpenAPIDocument{
 		OpenAPI: "3.0.0",
 		Info:    m.config.ServerInfo,
 		Servers: []ServerSpec{{
-			URL:         fmt.Sprintf("http://localhost:%d", m.config.HTTPPort),
+			URL:         serverURL,
 			Description: "Development server",
 		}},
 		Paths: make(map[string]PathSpec),

@@ -3224,7 +3224,8 @@
     payloadregistry, pkg/errs, pkg/lifecyclecleanup,
     pkg/projection, pkg/rulepack, pkg/security, pkg/types, storage/storeregistry, types, vocabulary, composition,
     model (all in tree); BaseService runs one health goroutine, joined in Stop; MaybeStartPProf binds :port on every interface and serves http.DefaultServeMux on a goroutine
-    joined in Shutdown; the Manager binds :http_port (default 8080) and an optional health port on every interface,
+    joined in Shutdown; the Manager binds http_port (default 8080) on the IP address in http_host, or on every
+    interface when http_host is empty, and an optional health port on every interface,
     serves until StopAll, publishes each service's health on health.service.<name> every 5 s, and starts the metrics
     server it claims (default :9090); WireGraphRuntime may rewrite the retention of inactive catalog buckets; the
     OpenAPI registry is process-global; the component manager builds, starts and stops every enabled component

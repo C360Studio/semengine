@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"net/netip"
 	"time"
 )
 
@@ -11,6 +12,10 @@ type ManagerConfig struct {
 	HTTPPort   int      `json:"http_port"`
 	SwaggerUI  bool     `json:"swagger_ui"`
 	ServerInfo InfoSpec `json:"server_info"`
+
+	// HTTPHost is the IP address, IPv4 or IPv6, the main listener binds. Empty
+	// binds every interface.
+	HTTPHost string `json:"http_host,omitempty"`
 
 	// HTTPReadTimeout caps how long the server waits for the request body.
 	// Go duration string (e.g. "30s"). Empty falls back to
@@ -39,6 +44,11 @@ const (
 func (c ManagerConfig) Validate() error {
 	if c.HTTPPort < 0 || c.HTTPPort > 65535 {
 		return fmt.Errorf("invalid HTTP port: %d", c.HTTPPort)
+	}
+	if c.HTTPHost != "" {
+		if _, err := netip.ParseAddr(c.HTTPHost); err != nil {
+			return fmt.Errorf("invalid http_host %q: want an IP address without a port, such as 127.0.0.1 or ::1: %w", c.HTTPHost, err)
+		}
 	}
 	if c.HTTPReadTimeout != "" {
 		if _, err := time.ParseDuration(c.HTTPReadTimeout); err != nil {

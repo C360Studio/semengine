@@ -129,7 +129,8 @@ The `service-manager` entry configures the `Manager` itself (`ManagerConfig`):
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `http_port` | `8080` | the main listener's port, on every interface |
+| `http_host` | every interface | the IP address the main listener binds, IPv4 or IPv6, such as `127.0.0.1` or `::1`; a name such as `localhost` and a value with a port are refused |
+| `http_port` | `8080` | the main listener's port |
 | `swagger_ui` | `false` | serves `/docs` when true |
 | `server_info` | `SemEngine API`, `SemEngine framework API`, `0.0.0` | `title`, `description` and `version` of the API document |
 | `http_read_timeout` | `30s` | how long a request body may take (a Go duration string) |
@@ -144,7 +145,7 @@ only in letter case (`"Port"` for `"port"`), with both spellings named in the er
 
 `StartAll(ctx)` creates `component-manager` if no service has that name, then seals the composition:
 `CreateService`, `RegisterInstance` and `ConfigureFromServices` are refused from then on. It binds the main listener
-on `http_port`, starts the metrics server it claims, starts every service in registration order, builds the full
+on `http_host` and `http_port`, starts the metrics server it claims, starts every service in registration order, builds the full
 route set, and starts a publisher that sends each service's health on `health.service.<name>` every 5 seconds. It
 runs once: a second `StartAll`, and a `StartAll` after `StopAll`, are refused with `errs.ErrAlreadyStarted`. If a step
 fails, `StartAll` stops what it started and returns both errors; if that stop fails too, `StopAll` runs it again.
@@ -164,7 +165,7 @@ joined everything returns `nil` for any non-nil context; one while another runs 
 
 `StartHealthListener(ctx, port)` binds a second listener that serves only `/health` and `/healthz`, for container
 probes that want a port apart from `http_port`. Call it before `StartAll` and probes work while a slow boot runs.
-Port 0 does nothing, a second call is refused, and `StopAll` stops the listener whether or not `StartAll` ran.
+It binds every interface: `http_host` does not apply to it, nor to the metrics server. Port 0 does nothing, a second call is refused, and `StopAll` stops the listener whether or not `StartAll` ran.
 
 ### Middleware
 
@@ -197,7 +198,7 @@ the commit.
 | `/services/health` | each service's health and their aggregate; 503 when unhealthy |
 | `/graph/triples` | triples read from the graph's `ENTITY_STATES` bucket (below) |
 | each `HTTPHandler` service's routes | under a prefix taken from the service's name: the name with its hyphens removed, except `component-manager` at `/components` and `message-logger` and `storage-observability` as named |
-| `/openapi.json` | the API document, in OpenAPI 3.0 form: the paths of every `HTTPHandler` service under its prefix, and the schemas of the types registered with `RegisterOpenAPISpec` |
+| `/openapi.json` | the API document, in OpenAPI 3.0 form: the paths of every `HTTPHandler` service under its prefix, and the schemas of the types registered with `RegisterOpenAPISpec`; its server URL is `http://localhost:<http_port>`, or `/` when `http_host` is set |
 | `/docs` | a Swagger UI page for `/openapi.json`, only when `swagger_ui` is true; it loads its script and style sheet from `unpkg.com`, so the browser needs network access to it |
 
 The counts `/services` reports are also exported as the gauge `semengine_startup_units`, with an `owner` label

@@ -158,8 +158,8 @@ func (m *Manager) ConfigureFromServices(services types.ServiceConfigs, deps *Dep
 		}
 	}
 
-	var cfg ManagerConfig
-	if err := decodeStrictServiceJSON(resolved["service-manager"].Config, &cfg); err != nil {
+	cfg, err := decodeManagerConfig(resolved["service-manager"].Config)
+	if err != nil {
 		return fmt.Errorf("parse service-manager config: %w", err)
 	}
 	if cfg.HTTPPort == 0 {

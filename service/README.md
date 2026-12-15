@@ -129,7 +129,7 @@ The `service-manager` entry configures the `Manager` itself (`ManagerConfig`):
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `http_host` | every interface | the IP address the main listener binds, IPv4 or IPv6, such as `127.0.0.1` or `::1`; a name such as `localhost` and a value with a port are refused |
+| `http_host` | every interface | the IP address the main listener binds, IPv4 or IPv6, such as `127.0.0.1` or `::1`; a name such as `localhost`, a value with a port or an IPv6 zone (`fe80::1%en0`), and `null` are refused |
 | `http_port` | `8080` | the main listener's port |
 | `swagger_ui` | `false` | serves `/docs` when true |
 | `server_info` | `SemEngine API`, `SemEngine framework API`, `0.0.0` | `title`, `description` and `version` of the API document |

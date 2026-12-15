@@ -21,11 +21,19 @@ One PR. Gate: `task verify` on a clean tree.
   from the bind, every bind on `127.0.0.1` (caught by the empty case), the check disabled, and the old server URL.
 - [x] 1.2 `ManagerConfig.HTTPHost`, its check in `Validate`, the bind through `net.JoinHostPort`, and the API document's
   server URL. Check: the tests of 1.1 pass.
-  Evidence: `go test ./service -run HTTPHost` passes.
+  Evidence: `go test ./service -run HTTPHost` passes. Which values are accepted: [notes/1.2.md](notes/1.2.md).
 - [x] 1.3 `service/README.md`, `service/doc.go`, `docs/boot.md` and the `service` row of `docs/admission-ledger.yaml`
   give the setting and its default, and say that the health listener binds every interface. Check: `task docs:check`;
   `task verify`.
   Evidence: `task verify` passed on a clean tree at `628977ad`; the integration tests it selected include `service`.
+
+## 1b. First review round
+
+- [x] 1.4 A `null` `http_host` and an IPv6 address with a zone are refused, in answer to the review at `ee1c7846`:
+  <https://github.com/C360Studio/semengine/pull/1015#issuecomment-7749182671>. Check: the new refusal cases fail on
+  `ee1c7846`; `task mutate:check` detects each check's removal; `task verify`.
+  Evidence: [notes/1.2.md](notes/1.2.md).
+- [x] 1.5 `notes/1.2.md` records which values `http_host` accepts and is linked from the pull request.
 
 ## 2. Review and archive
 

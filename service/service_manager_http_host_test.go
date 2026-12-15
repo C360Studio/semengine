@@ -38,9 +38,9 @@ func TestMainListenerBindsHTTPHost(t *testing.T) {
 	}
 }
 
-// configureWithHTTPHost gives ConfigureFromServices a service-manager entry with host as its
-// http_host, and returns the manager, how many services were constructed, and the error.
-func configureWithHTTPHost(t *testing.T, host string) (*Manager, int, error) {
+// configureManager gives ConfigureFromServices config as its service-manager entry, as written in a
+// configuration file, and returns the manager, how many services were constructed, and the error.
+func configureManager(t *testing.T, config string) (*Manager, int, error) {
 	t.Helper()
 	constructed := 0
 	registry := NewServiceRegistry()
@@ -48,41 +48,50 @@ func configureWithHTTPHost(t *testing.T, host string) (*Manager, int, error) {
 		constructed++
 		return newStandInComponentManager(), nil
 	}))
-	config, err := json.Marshal(map[string]string{"http_host": host})
-	require.NoError(t, err)
-
 	manager := NewServiceManager(registry)
-	err = manager.ConfigureFromServices(types.ServiceConfigs{
-		"service-manager":       {Enabled: true, Config: config},
+	err := manager.ConfigureFromServices(types.ServiceConfigs{
+		"service-manager":       {Enabled: true, Config: json.RawMessage(config)},
 		"metrics":               {Enabled: false},
 		"max-delivery-observer": {Enabled: false},
 	}, createTestServiceDependencies())
 	return manager, constructed, err
 }
 
-// TestConfigureRefusesHTTPHostThatIsNotAnIPAddress: a value that is not an IP address is refused,
-// naming the key, before any service is constructed.
+// TestConfigureRefusesHTTPHostThatIsNotAnIPAddress: a present value that is neither an IP address
+// nor empty is refused, naming the key, before any service is constructed. null is one: read as
+// absent, it would bind every interface.
 //
 // spec: operator-surface / The service manager serves only diagnostics until boot commits
 func TestConfigureRefusesHTTPHostThatIsNotAnIPAddress(t *testing.T) {
-	for _, host := range []string{"127.0.0.1:8080", "[::1]", "[::1]:8080", "localhost", " ", "127.0.0.1 "} {
-		t.Run(host, func(t *testing.T) {
-			_, constructed, err := configureWithHTTPHost(t, host)
+	for _, value := range []string{
+		`"127.0.0.1:8080"`, `"[::1]"`, `"[::1]:8080"`, `"localhost"`, `" "`, `"127.0.0.1 "`,
+		`"::1%lo0]:8080"`, `"::1%[lo0"`, `"::1%lo0]"`, `"::1%lo0:8080"`, `"::1%lo0"`, `"fe80::1%en0"`,
+		`null`, `8080`,
+	} {
+		t.Run(value, func(t *testing.T) {
+			_, constructed, err := configureManager(t, `{"http_host":`+value+`}`)
 			require.ErrorContains(t, err, "http_host")
 			require.Zero(t, constructed, "a service was constructed before the refusal")
 		})
 	}
 }
 
-// TestConfigureAcceptsHTTPHost: an IP address, and an empty value, reach the manager's
+// TestConfigureAcceptsHTTPHost: an IP address, an empty value and an absent key reach the manager's
 // configuration as written.
 func TestConfigureAcceptsHTTPHost(t *testing.T) {
-	for _, host := range []string{"", "127.0.0.1", "0.0.0.0", "::1", "::"} {
-		t.Run(host, func(t *testing.T) {
-			manager, constructed, err := configureWithHTTPHost(t, host)
+	for _, tt := range []struct{ config, want string }{
+		{`{}`, ""},
+		{`{"http_host":""}`, ""},
+		{`{"http_host":"127.0.0.1"}`, "127.0.0.1"},
+		{`{"http_host":"0.0.0.0"}`, "0.0.0.0"},
+		{`{"http_host":"::1"}`, "::1"},
+		{`{"http_host":"::"}`, "::"},
+	} {
+		t.Run(tt.config, func(t *testing.T) {
+			manager, constructed, err := configureManager(t, tt.config)
 			require.NoError(t, err)
 			require.Equal(t, 1, constructed)
-			require.Equal(t, host, manager.config.HTTPHost)
+			require.Equal(t, tt.want, manager.config.HTTPHost)
 		})
 	}
 }

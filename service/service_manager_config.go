@@ -1,8 +1,11 @@
 package service
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"net/netip"
+	"net"
 	"time"
 )
 
@@ -13,8 +16,8 @@ type ManagerConfig struct {
 	SwaggerUI  bool     `json:"swagger_ui"`
 	ServerInfo InfoSpec `json:"server_info"`
 
-	// HTTPHost is the IP address, IPv4 or IPv6, the main listener binds. Empty
-	// binds every interface.
+	// HTTPHost is the IP address, IPv4 or IPv6 without a zone, the main listener
+	// binds. Empty binds every interface.
 	HTTPHost string `json:"http_host,omitempty"`
 
 	// HTTPReadTimeout caps how long the server waits for the request body.
@@ -40,15 +43,35 @@ const (
 	DefaultHTTPWriteTimeout = 120 * time.Second
 )
 
+// decodeManagerConfig decodes the service-manager entry strictly and refuses a
+// null http_host. The decoder leaves the field empty for null, as it does for an
+// absent key, and an empty host binds every interface.
+func decodeManagerConfig(raw json.RawMessage) (ManagerConfig, error) {
+	var cfg ManagerConfig
+	if err := decodeStrictServiceJSON(raw, &cfg); err != nil {
+		return ManagerConfig{}, err
+	}
+	var present struct {
+		HTTPHost json.RawMessage `json:"http_host"`
+	}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &present); err != nil {
+			return ManagerConfig{}, err
+		}
+	}
+	if bytes.Equal(present.HTTPHost, []byte("null")) {
+		return ManagerConfig{}, errors.New("http_host is null: want an IP address, or leave the key out to bind every interface")
+	}
+	return cfg, nil
+}
+
 // Validate checks if the configuration is valid
 func (c ManagerConfig) Validate() error {
 	if c.HTTPPort < 0 || c.HTTPPort > 65535 {
 		return fmt.Errorf("invalid HTTP port: %d", c.HTTPPort)
 	}
-	if c.HTTPHost != "" {
-		if _, err := netip.ParseAddr(c.HTTPHost); err != nil {
-			return fmt.Errorf("invalid http_host %q: want an IP address without a port, such as 127.0.0.1 or ::1: %w", c.HTTPHost, err)
-		}
+	if c.HTTPHost != "" && net.ParseIP(c.HTTPHost) == nil {
+		return fmt.Errorf("invalid http_host %q: want an IP address without a port or a zone, such as 127.0.0.1 or ::1", c.HTTPHost)
 	}
 	if c.HTTPReadTimeout != "" {
 		if _, err := time.ParseDuration(c.HTTPReadTimeout); err != nil {

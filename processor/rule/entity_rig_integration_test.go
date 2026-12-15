@@ -255,6 +255,17 @@ func (r *entityRig) awaitIndexed(t *testing.T, rev uint64) {
 	require.NoError(t, err, "revision %d never completed", rev)
 }
 
+// awaitReplayed waits until the started processor has completed its replay of ENTITY_STATES, so
+// every later write is live. It asks the follower itself: the readiness record the pack publishes
+// says the same, up to a heartbeat later.
+func (r *entityRig) awaitReplayed(t *testing.T) {
+	t.Helper()
+	f := r.follower(t)
+	_, err := probe.Await(t.Context(), func(ctx context.Context) (bool, error) { return true, f.QueryReady(ctx) },
+		func(ready bool) bool { return ready })
+	require.NoError(t, err, "the replay never completed")
+}
+
 // awaitHeld waits until h holds a run, or until rev is complete without it, and requires the
 // first: a processor that completes the revision without running the action fails here at
 // once rather than at the go test deadline.

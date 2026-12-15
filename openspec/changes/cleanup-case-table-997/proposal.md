@@ -22,9 +22,9 @@ Approving accepts the recommended option of each decision unless you name anothe
   carries it, with an example and a count per case; you approve it, or a judge in hold-my-beer mode. Cost: a wrong row
   reaches every later lane. Other option: on the issue, where nothing ties an approval to the exact text.
 - **What a later lane carries.** Recommended: no OpenSpec change. Its description links the table, gives the count per
-  case and names each place left as it was; the code review checks every place. `task spec:check` passes with no change
-  present, and the merge check reads none. Cost: you first see a lane at review. Other option: one shared change with a
-  task per lane, which stays open on `main` between merges and which every lane edits.
+  case and names each place left as it was; the code review checks every place. Neither `task spec:check` nor the
+  merge check requires a change. Cost: you first see a lane at review. Other option: one shared change with a task per
+  lane, which stays open on `main` between merges and which every lane edits.
 - **When a lane still asks.** Recommended: a place that fits no case is one question on the pull request, for you or a
   judge, and the answer becomes a row. A lane that also changes a check, a spec or product behaviour writes a proposal
   for that part only. Cost: #988 and #994 each still need that short proposal, as both may change the check. Other

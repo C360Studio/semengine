@@ -185,11 +185,13 @@ Three values here are easy to take from the wrong copy:
   you leave it out, they come from the configuration manager as it is when step 8 runs, so an edit stored since step 4
   starts components that do not match the streams and services. A `BootConfig` with a platform other than the
   configuration manager's, or one that `config.Config.Validate` refuses, makes `ConfigureFromServices` fail before any
-  component is built. A service constructor you write yourself reads `deps.BootConfig` too, not `deps.Manager`.
+  component is built. A matching platform does not show that the copy is current: where the stored platform ID equals the
+  file's, the file's settings pass and run. A service constructor you write yourself reads `deps.BootConfig` too, not
+  `deps.Manager`.
 
 `deps.Manager` stays live: `/health` reports whether stored changes still reach the process, and `/services` compares the
-running services with the stored ones. A service setting you changed in `effective` for this run only therefore shows
-under `pending_service_changes`, with `restart_required` true, for as long as the stored value differs.
+running services with the stored ones. A setting of an enabled service that you changed in `effective` for this run only
+therefore shows under `pending_service_changes`, with `restart_required` true, for as long as the stored value differs.
 
 Nothing is composed unless every constructor succeeds.
 
@@ -334,11 +336,12 @@ calls them `stop`.
 | Step 6, no payload registry | graph-ingest or the object store refuses to build | boot error |
 | Step 6, product payload type missing | each message is counted and logged as refused | run time, per message |
 | Step 6, vocabulary registered late | name lookup and text search miss your names | nowhere |
-| Step 8, `deps.Platform` from the file | `ConfigureFromServices` fails, naming both pairs | boot error |
+| Step 8, `deps.Platform` from the file, where its ID is not the stored one | `ConfigureFromServices` fails, naming both pairs | boot error |
 | Step 3 skipped, or run after step 8 | `ConfigureFromServices` fails, naming `config.Manager.Start` | boot error |
 | Step 8, `cfg.Services` instead of effective | the file's services run | nowhere |
 | Step 8, `deps.BootConfig` left out | an edit stored since step 4 reaches the components and not the streams or services | nowhere |
-| Step 8, `deps.BootConfig` from the file | `ConfigureFromServices` fails, naming both pairs | boot error |
+| Step 8, `deps.BootConfig` from the file, where its platform ID is not the stored one | `ConfigureFromServices` fails, naming both pairs | boot error |
+| Step 8, `deps.BootConfig` from the file, where the IDs are equal | the file's components and TLS settings run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
 | Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |
 | Step 9, a write to the `rules` keys while the process starts | `rules.Start` fails, naming two sequences | boot error |

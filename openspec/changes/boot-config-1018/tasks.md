@@ -20,7 +20,9 @@ One pull request. Premises are at base `de33178c`.
   first: with a TLS setting only `BootConfig` holds, the server shows that setting; with the field nil it does not.
 - [x] 1.3 The refusals (D2, D3). Check, seen to fail first: the stem instead of the minted ID and another org, each with
   `deps.Platform` set and empty; a component without a factory name; malformed component settings. Each returns an
-  error naming the cause with no factory run. `task mutate:check` detects each check being dropped.
+  error naming the cause with no factory run. `task mutate:check` detects the validation and
+  the checked copy being dropped. The platform check's tests need the integration tag, which that command does not pass,
+  so dropping it was run by hand with Go's `-overlay` (`notes/1.md`).
 - [x] 1.4 `internal/smoke/stack_integration_test.go:319` passes `BootConfig: effective` (D4). Check: the smoke tests pass.
 - [x] 1.5 `docs/boot.md` (steps 3, 4 and 8, the table of skipped steps), `service/README.md`, `service/doc.go` and the
   `service` row of `docs/admission-ledger.yaml`. Check: `task docs:check`; `task verify` on a clean tree.

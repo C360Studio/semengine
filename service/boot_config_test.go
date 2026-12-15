@@ -25,24 +25,32 @@ func onlyComponentManager() types.ServiceConfigs {
 	}
 }
 
-// composeWithRecorder runs ConfigureFromServices with the component manager as the only
-// service. It returns the configuration each call of the "recording" factory received.
-func composeWithRecorder(t *testing.T, deps Dependencies) (*Manager, []string, error) {
+// composeWithFactory runs ConfigureFromServices with the component manager as the only
+// service and the "recording" factory built by factory.
+func composeWithFactory(t *testing.T, deps Dependencies, factory component.Factory) (*Manager, error) {
 	t.Helper()
-	var received []string
 	deps.ComponentRegistry = component.NewRegistry()
 	require.NoError(t, deps.ComponentRegistry.Register(component.Registration{
 		Name: "recording", Type: types.ComponentTypeProcessor,
-		Factory: func(raw json.RawMessage, _ component.Dependencies) (component.Discoverable, error) {
-			received = append(received, string(raw))
-			return &mockDiscoverableComponent{}, nil
-		},
-		Ports: func(json.RawMessage, string) (component.PortConfig, error) { return component.PortConfig{}, nil },
+		Factory: factory,
+		Ports:   func(json.RawMessage, string) (component.PortConfig, error) { return component.PortConfig{}, nil },
 	}))
 	services := NewServiceRegistry()
 	require.NoError(t, services.Register(componentManagerName, NewComponentManager))
 	manager := NewServiceManager(services)
-	err := manager.ConfigureFromServices(onlyComponentManager(), &deps)
+	return manager, manager.ConfigureFromServices(onlyComponentManager(), &deps)
+}
+
+// composeWithRecorder is composeWithFactory with a factory that records. It returns the
+// configuration each call of the factory received.
+func composeWithRecorder(t *testing.T, deps Dependencies) (*Manager, []string, error) {
+	t.Helper()
+	var received []string
+	manager, err := composeWithFactory(t, deps,
+		func(raw json.RawMessage, _ component.Dependencies) (component.Discoverable, error) {
+			received = append(received, string(raw))
+			return &mockDiscoverableComponent{}, nil
+		})
 	return manager, received, err
 }
 
@@ -90,6 +98,50 @@ func TestBootConfigIsCopied(t *testing.T) {
 	require.Equal(t, []string{"captured"}, components.bootSecurity.TLS.Server.MTLS.AllowedClientCNs)
 	require.Equal(t, "m", components.bootModelRegistry.GetEndpoint("captured").Model)
 	require.Contains(t, components.bootStreams, "CAPTURED")
+}
+
+// TestBootConfigKeepsModelOptions: a component's factory gets every number in an endpoint's options as
+// the caller wrote it, at any depth, including an integer a float64 cannot hold. A number a float64 does
+// hold arrives as one, as it does from the configuration manager. The encoded text is compared, because
+// decoding it would round both sides. Editing the caller's options afterwards changes nothing.
+//
+// spec: service-lifecycle / Services are built from the boot configuration the caller captured
+func TestBootConfigKeepsModelOptions(t *testing.T) {
+	deps := testComponentDependencies(t, nil)
+	deps.BootConfig = deps.Manager.GetConfig().Get()
+	deps.BootConfig.Components = config.ComponentConfigs{"worker": recordingComponent(`{}`)}
+	nested := map[string]any{"id": uint64(18446744073709551615)}
+	list := []any{int64(9007199254740995), nested, 7}
+	options := map[string]any{
+		"request_id": int64(9007199254740993), "number": json.Number("12345678901234567890"), "list": list,
+		"thinking_budget": 4096, "ratio": 0.1, "large": 1e21, "enable_thinking": true, "mode": "fast", "none": nil,
+	}
+	deps.BootConfig.ModelRegistry = &model.Registry{
+		Endpoints: map[string]*model.EndpointConfig{
+			"captured": {URL: "http://captured.invalid", Model: "m", Options: options},
+		},
+		Defaults: model.DefaultsConfig{Model: "captured"},
+	}
+
+	var got map[string]any
+	_, err := composeWithFactory(t, *deps,
+		func(_ json.RawMessage, componentDeps component.Dependencies) (component.Discoverable, error) {
+			got = componentDeps.ModelRegistry.GetEndpoint("captured").Options
+			return &mockDiscoverableComponent{}, nil
+		})
+	require.NoError(t, err)
+
+	options["request_id"] = 1
+	list[0] = 1
+	nested["id"] = 1
+	encoded, err := json.Marshal(got)
+	require.NoError(t, err)
+	require.Equal(t, `{"enable_thinking":true,"large":1e+21,"list":[9007199254740995,{"id":18446744073709551615},7],`+
+		`"mode":"fast","none":null,"number":12345678901234567890,"ratio":0.1,"request_id":9007199254740993,`+
+		`"thinking_budget":4096}`, string(encoded))
+	require.Equal(t, float64(4096), got["thinking_budget"])
+	require.Equal(t, 0.1, got["ratio"])
+	require.Equal(t, float64(7), got["list"].([]any)[2])
 }
 
 // TestBootConfigLeavesServiceListLive: with services composed from a BootConfig, /services still

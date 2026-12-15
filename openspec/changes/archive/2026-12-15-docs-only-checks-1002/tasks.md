@@ -39,5 +39,7 @@ tree.
 
 ## 3. Land
 
-- [ ] 3.1 After the approving review record, archive the change in one documents-only commit. Check: the checks
+- [x] 3.1 After the approving review record, archive the change in one documents-only commit. Check: the checks
   preflight selects for it (`task fmt:check`, `task docs:check`, `git diff --check`, `task spec:check`).
+  Approved by codex (gpt-6.3-astra, high) at `63eeb9ca`:
+  <https://github.com/C360Studio/semengine/pull/1008#issuecomment-7742003115>.

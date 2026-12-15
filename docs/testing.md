@@ -80,7 +80,8 @@ go test -race -count=1 -tags integration -run '^TestFixtureRoundTrip$' ./interna
 branch changes against `origin/main` (committed, uncommitted and untracked), and runs the integration tests of each
 package that imports a changed package, directly or through other packages, its tests' imports included. It prints
 the packages it runs and the packages it skips. A change no integration package can reach, such as one to `docs/` or
-`openspec/` alone, runs none. A file that is not Go code counts as a change to the package in its folder or the
+`openspec/` alone, runs none. A changed `_test.go` file runs only its own package's integration tests, because Go
+compiles it into no other package. A file that is not Go code counts as a change to the package in its folder or the
 nearest folder above it, so a `testdata/` file runs its own package's tests.
 
 Some changes affect tests in ways the imports do not show, and these run every integration package: `go.mod` and

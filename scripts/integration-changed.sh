@@ -5,7 +5,8 @@
 # A changed file (scripts/changed-files.sh) belongs to the nearest folder at or above it that
 # holds a .go file; a file under no such folder (docs/, openspec/) belongs to no package. An
 # integration package runs when a changed package is the package itself or is in the Deps that
-# go list -tags integration -test reports for any of its test variants.
+# go list -tags integration -test reports for any of its test variants. A changed _test.go file
+# reaches only its own package: Go compiles it into no other package's tests.
 #
 # The import graph cannot see every input, so a change to a path in run_all_paths runs every
 # integration package: module files, the NATS image pin (natsfixture embeds it), the Task pin, the
@@ -51,14 +52,17 @@ module=$(go list -m) || run_all "go list -m failed"
 godirs=$(git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*.go' |
   awk -F/ '{ if (NF == 1) print "."; else { NF--; print } }' OFS=/ | sort -u)
 
-changed_pkgs=()
+# changed_tests holds the packages of changed _test.go files, changed_pkgs those of every other file.
+changed_pkgs=() changed_tests=()
 while IFS= read -r file; do
   [ -n "$file" ] || continue
   dir=$file
   while :; do
     if [[ "$dir" == */* ]]; then dir=${dir%/*}; else dir=.; fi
     if grep -qxF -- "$dir" <<<"$godirs"; then
-      if [ "$dir" = . ]; then changed_pkgs+=("$module"); else changed_pkgs+=("$module/$dir"); fi
+      pkg=$module
+      [ "$dir" = . ] || pkg=$module/$dir
+      if [[ "$file" == *_test.go ]]; then changed_tests+=("$pkg"); else changed_pkgs+=("$pkg"); fi
       break
     fi
     [ "$dir" != . ] || break
@@ -76,13 +80,15 @@ if ! graph=$(go list -tags integration -test \
   run_all "the import graph could not be read (go list failed)"
 fi
 int_paths=$(for p in $ints; do if [ "$p" = . ]; then echo "$module"; else echo "$module/${p#./}"; fi; done)
-selected=$(awk -v changed="${changed_pkgs[*]:-}" -v ints="$(paste -sd ' ' - <<<"$int_paths")" -v mod="$module" '
+selected=$(awk -v changed="${changed_pkgs[*]:-}" -v tests="${changed_tests[*]:-}" -v ints="$(paste -sd ' ' - <<<"$int_paths")" -v mod="$module" '
   BEGIN {
     n = split(changed, c, " "); for (i = 1; i <= n; i++) ch[c[i]] = 1
+    n = split(tests, t, " "); for (i = 1; i <= n; i++) own[t[i]] = 1
     n = split(ints, p, " "); for (i = 1; i <= n; i++) isint[p[i]] = 1
   }
   ($1 in isint) {
     owner = $1
+    if (owner in own) hit[owner] = 1
     for (i = 1; i <= NF; i++) if ($i in ch) hit[owner] = 1
   }
   END {

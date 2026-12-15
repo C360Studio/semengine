@@ -431,7 +431,8 @@ The reasoning behind these rules, and the mutation procedure step by step, is in
   test needs `// Own deadline: <reason>` on the line above (`synctest` fake clock, a deadline that is the behaviour
   under test, or a tool-package timer arm that is the only code killing a helper process a `go test -timeout` panic
   would leave running), and so does a `context.WithTimeout` under an hour on your own wait;
-  `TestNoOwnDeadlineInTests` refuses the rest. Take the form of each wait from the table in `docs/testing.md`, "Which form a wait takes".
+  `TestNoOwnDeadlineInTests` refuses the rest. Take the form of each wait from the table in `docs/testing.md`,
+  "Which form a wait takes".
 - Run gates through the Task entrypoint: focused tests during iteration, then `task verify` before an implementation
   push; `scripts/verify.sh` lists the gates it runs, including `task test:integration:changed` (the integration tests
   the change can reach; a push to `main` runs them all) and `task cover:check`.

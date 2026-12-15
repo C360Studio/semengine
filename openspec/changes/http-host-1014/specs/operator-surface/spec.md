@@ -30,3 +30,23 @@ manager's read-only routes when it provides them, and SHALL answer any other pat
 - **WHEN** `ConfigureFromServices` is given an `http_host` of `127.0.0.1:8080`, `[::1]` or `localhost`
 - **THEN** it returns an error naming `http_host`, and no service constructor has run
 - **AND** the test that verifies this is `TestConfigureRefusesHTTPHostThatIsNotAnIPAddress`
+
+### Requirement: /openapi.json documents the mounted routes
+
+`/openapi.json` SHALL answer an OpenAPI 3.0.0 document whose `info` is `server_info` (defaults `SemEngine API`,
+`SemEngine framework API`, `0.0.0`), whose one server URL is `http://localhost:<http_port>`, or `/` when `http_host` is
+set, whose paths are each `HTTPHandler` service's paths under its prefix, and whose component schemas are those of every
+registered spec's request and response types.
+
+#### Scenario: A mounted service's routes
+
+- **WHEN** a manager composes a service named `widgets` whose spec has the path `/items`, and `/openapi.json` is
+  requested after boot
+- **THEN** the body parses as JSON, its `openapi` is `3.0.0`, and its paths include `/widgets/items`
+- **AND** the test that verifies this is `TestOpenAPIDocumentListsMountedRoutes`
+
+#### Scenario: The server URL
+
+- **WHEN** the document is generated with `http_host` empty, and with it set to `127.0.0.1`
+- **THEN** its server URL is `http://localhost:<http_port>` in the first and `/` in the second
+- **AND** the test that verifies this is `TestOpenAPIServerURLFollowsHTTPHost`

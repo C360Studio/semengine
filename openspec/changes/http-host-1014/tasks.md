@@ -12,10 +12,11 @@ One PR. Gate: `task verify` on a clean tree.
 - [ ] 1.1 Tests first, in `service/service_manager_http_host_test.go`: the bound listener's own address is `127.0.0.1`
   with `http_host` `127.0.0.1`, `::1` with `::1`, and unspecified with it empty; a value that is not an IP address
   (`127.0.0.1:8080`, `[::1]`, `localhost`, a space) is refused by `ConfigureFromServices`, naming `http_host`, with no
-  service constructed; a valid value reaches the manager's configuration. Check: the loopback and refusal cases fail
-  without the change.
-- [ ] 1.2 `ManagerConfig.HTTPHost`, its check in `Validate`, and the bind through `net.JoinHostPort`. Check: the tests
-  of 1.1 pass.
+  service constructed; a valid value reaches the manager's configuration; the generated API document's
+  server URL is `http://localhost:<port>` with `http_host` empty and `/` with it set. Check: the loopback, refusal and
+  `/` cases fail without the change.
+- [ ] 1.2 `ManagerConfig.HTTPHost`, its check in `Validate`, the bind through `net.JoinHostPort`, and the API document's
+  server URL. Check: the tests of 1.1 pass.
 - [ ] 1.3 `service/README.md`, `service/doc.go`, `docs/boot.md` and the `service` row of `docs/admission-ledger.yaml`
   give the setting and its default, and say that the health listener binds every interface. Check: `task docs:check`;
   `task verify`.

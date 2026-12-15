@@ -2,7 +2,7 @@
 
 Approved-by:
 
-Track: `quick`: changes one existing requirement of one capability (`operator-surface`) and adds none.
+Track: `quick`: changes two existing requirements of one capability (`operator-surface`) and adds none.
 Closes #1014. Milestone `v0.1.0-alpha.17.1`.
 
 ## Why
@@ -18,6 +18,8 @@ its accepted design needs the socket itself bound to `127.0.0.1`.
   IPv6. Absent or empty, the listener binds every interface, as today.
 - A value that is not an IP address, such as `127.0.0.1:8080`, is refused by `ConfigureFromServices` before any
   service is built, with an error that names `http_host`.
+- With `http_host` set, the API document (`/openapi.json`) gives its server address as `/` instead of
+  `http://localhost:<port>`, so "Try it out" on `/docs` calls the address the page came from.
 - The documents that say the main listener always binds every interface state the setting and its default, and say that
   the health listener (`StartHealthListener`) and the metrics listener still bind every interface.
 
@@ -32,10 +34,9 @@ Approving accepts the recommended option of each decision unless you name anothe
   and refuse only values that cannot be one.
 - **The key is `http_host`, beside `http_port`.** Recommended: it is the name the issue gives, and the existing keys
   for this listener start with `http_`. Other option: another name, before a consumer depends on it.
-- **The API document still gives its server address as `http://localhost:<port>`.** Recommended: leave it, since the
-  issue does not ask for it and it is right for the default and for `127.0.0.1`. The cost: with `http_host` set to
-  another address of the machine, the "Try it out" button on `/docs` calls an address nothing listens on. Other
-  option: build that address from `http_host`, a few more lines and one more test.
+- **The API document's server address follows `http_host`.** When `http_host` is empty or absent, keep the existing
+  `http://localhost:<port>` server URL. When set, use the relative server URL `/` so Swagger UI calls the origin that
+  served the document. Test both cases in the generated document.
 
 ## Impact
 

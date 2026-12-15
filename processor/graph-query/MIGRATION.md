@@ -198,8 +198,8 @@ change the following.
 
 ## Any caller
 
-Every verb refuses a request key it does not define, invalid `invalid_request`, naming the key; the old version ignored
-it. `entity`, `batch`, `prefix` and `prefixIDs` still accept and ignore `min_revision`.
+Every verb refuses a request key it does not define, invalid `invalid_request`, naming the key. `entity`, `batch`,
+`prefix` and `prefixIDs` accept `min_revision` and ignore it.
 
 **Upgrade order.** Where `graph-query` and `graph-index` run as separate processes, upgrade `graph-query` first. An older
 `graph-query` passes `direction` on to `graph-index`, which now refuses it, so every `relationships` request fails until

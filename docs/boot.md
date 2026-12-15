@@ -179,17 +179,21 @@ Two values here are easy to take from the wrong copy:
 
 Nothing is composed unless every constructor succeeds.
 
-The default ports are fixed, and they bind every network interface: the main listener is `http_port`, default 8080
-(`service/service_manager.go:165-166`), and metrics is on at 9090 unless the `metrics` service config sets
+The default ports are fixed, and by default they bind every network interface: the main listener is `http_port`,
+default 8080 (`service/service_manager.go:165-166`), and metrics is on at 9090 unless the `metrics` service config sets
 `"enabled": false` (`service/service_configs.go:90`). A second process on one host fails to bind. The service
 manager has no way to ask for a free port, so set the ports in the configuration.
+
+To bind the main listener to one address, set `http_host` in the `service-manager` config to an IP address, such as
+`127.0.0.1`. The metrics listener and the health listener (step 9) have no such setting and always bind every
+interface.
 
 ### 9. Optional and conditional calls
 
 Between step 8 and step 10:
 
 - `manager.StartHealthListener(ctx, port)`: probes answer while a slow start runs, such as step 5's wait. A second call
-  is refused (`service/service_manager_http.go:127`).
+  is refused (`service/service_manager_http.go:128`).
 - `manager.UseHTTPMiddleware(...)`: before `StartAll` (`service/service_manager_http.go:44`).
 - `service.ConfigureRulePackMutations(manager)`: after `ConfigureFromServices` and before `StartAll`; without it, no
   rule-pack component receives its mutation client (`service/rule_pack_bind.go:76-79`).

@@ -214,7 +214,7 @@
     Taskfile.yml (test:integration keeps the pin's go test flags and runs only the packages that have an
     integration-tagged test, listed by scripts/test-pkgs.sh; openspec change test-infra-audit,
     #205, removed the runner script that carried the pin's host lock, Docker preflight and image pull)
-  contract: -race -failfast -tags=integration -count=1 -p 2
+  contract: -race -failfast -tags=integration -count=1 -p 4
   dependencies_and_side_effects: go test only
   known_risks: -p 2 inherited unmeasured
   proving_tests: >-

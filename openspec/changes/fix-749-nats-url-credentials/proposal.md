@@ -2,7 +2,7 @@
 
 Approved-by:
 
-Track: `design` (adds one Requirement to `transport-client`). Closes #749. Milestone `v0.1.0-alpha.18`, first in its
+Track: `design` (adds two Requirements to `transport-client`). Closes #749. Milestone `v0.1.0-alpha.18`, first in its
 order. No gate file changes.
 
 ## Why
@@ -15,24 +15,27 @@ issue does not name: when a URL cannot be parsed, for example because the passwo
 
 ## What changes
 
-- The three log lines name each server by scheme, host and port only: `nats://host:4222`.
-- When a server URL cannot be parsed, `Connect`'s error says so and names the servers the same way, without nats.go's
-  text, which quotes the URL.
-- An entry that cannot be read safely is shown as `[unreadable server URL]`, never as written.
+- The three log lines show each server's scheme, host and port only: `nats://host:4222`. An entry that cannot be told
+  apart from a credential is shown as `[unreadable server URL]`.
+- When a server URL cannot be parsed, or cannot be told apart from a credential, `Connect` returns one fixed message
+  that says how to write the URLs and quotes nothing from them. Every other failure reads as it does today.
 
-`Client.URLs()` still returns the URLs as given, because callers dial with them; its doc comment says that the value
-can hold a credential.
+`Connect` dials exactly what it was given, as before. `Client.URLs()` still returns the URLs as given, because callers
+dial with them; its doc comment says that the value can hold a credential.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **The log names servers by scheme, host and port** (recommended): user, password, token, path and query are left
-  out. Anyone reading the log still sees which servers were dialled. The other option masks only the password, which
-  would still print a token, because a token sits where the user name goes (D1).
-- **The fix also covers the error for a URL that cannot be parsed** (recommended): the operator is told that a URL in
-  the list is bad and sees the ones that can be read, but not the parser's reason, since that reason can quote part of
-  the password. The other option fixes only the log lines and leaves this leak for another issue (D2).
+- **The log shows scheme, host and port, and only where they are certain** (recommended): a password or token with an
+  unescaped comma or slash can make part of itself look like a server. Where that could have happened the log says
+  `[unreadable server URL]`, for the whole list when a comma is the cause. A few working lists lose their names in the
+  log too: `a:4222,token@b:4222` is one, and writing `nats://` before each server brings them back. The other option
+  masks only the password, which would still print a token, because a token sits where the user name goes (D1).
+- **The same change covers `Connect`'s error** (recommended): for a URL the log calls unreadable, the operator gets
+  the fixed message in place of the reason the connection failed, since that reason can quote a piece of the
+  credential. Retry behaviour does not change. The other option fixes only the log lines and leaves this leak for
+  another issue (D2).
 
 ## Impact
 

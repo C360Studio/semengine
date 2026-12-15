@@ -130,11 +130,14 @@ the keys of `pathSearch`, `hierarchyStats` and `summary` changed, so code writte
 
 Every enveloped verb takes an optional `min_revision`, the `kv_revision` of your write (`graph.MinRevisionField`). If
 the index has not reached it, the verb refuses with transient `revision_not_reached`, the revision reached in the
-detail, and never waits; retry it. A bare verb (`entity`, `batch`, `prefix`, and `hierarchyStats` on `graph.query.*`)
-ignores the field: graph-ingest, which answers it, is the authority. On `graph.query.*`, `byName`, `predicate`,
+detail, and never waits; retry it. A bare verb (`entity`, `batch`, `prefix`, `prefixIDs`, and `hierarchyStats` on
+`graph.query.*`) ignores the field: graph-ingest, which answers it, is the authority. On `graph.query.*`, `byName`, `predicate`,
 `entityByAlias`, `relationships`, `pathSearch`, `localSearch`, `globalSearch`, `searchGraph`, `mergedSearch` and
 `summary` (unless it excludes predicates) honour it. The search verbs pass it to the word index, which holds them to a
 write it has applied.
+
+A key a verb's request does not define is refused invalid `invalid_request`, naming the key, so a misspelled
+`min_revision` never answers without the check.
 
 To know that graph-ingest has applied an input you published, not a write you made through a mutation, ask its
 `appliedSequence` verb with the entity ID and the stream and sequence the publish acknowledgement reports. `reached`

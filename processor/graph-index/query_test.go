@@ -59,6 +59,62 @@ func TestQueryRefusesInvalidRequestsBeforeAnyRead(t *testing.T) {
 	}
 }
 
+// TestQueryRequestsDecodeStrictly: on every verb graph.QueryVerbs declares for graph-index, a key the
+// request does not define, or data after the JSON object, is refused class invalid, code
+// invalid_request, naming it. The bodies are otherwise valid, so a request whose key was ignored
+// would reach the follower an unstarted component lacks and panic.
+func TestQueryRequestsDecodeStrictly(t *testing.T) {
+	c, err := createFromJSON(t, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handlers := c.queryHandlers()
+	valid := map[string]string{
+		"outgoing":          `{"entity_id":"acme.ops.test.system.widget.001"}`,
+		"incoming":          `{"entity_id":"acme.ops.test.system.widget.001"}`,
+		"alias":             `{"alias":"sn-1"}`,
+		"predicate":         `{"predicate":"test.link.to"}`,
+		"predicateList":     `{"namespace":"test.link"}`,
+		"predicateStats":    `{"predicate":"test.link.to"}`,
+		"predicateCompound": `{"predicates":["test.link.to"],"operator":"AND"}`,
+		"byName":            `{"name":"Alpha"}`,
+	}
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder != graph.ResponderGraphIndex {
+			continue
+		}
+		body, ok := valid[verb.Name]
+		if !ok {
+			t.Errorf("no request here for declared verb %s", verb.Name)
+			continue
+		}
+		requireStrictRefusal(t, verb.Name, handlers[verb.Name], strings.TrimSuffix(body, "}")+`,"min_revison":3}`, `"min_revison"`)
+		requireStrictRefusal(t, verb.Name, handlers[verb.Name], body+` {}`, "data after the request object")
+	}
+}
+
+// requireStrictRefusal requires handler to refuse body class invalid, code invalid_request, with a
+// message holding names. A handler that reads on panics; that is reported as the failure.
+func requireStrictRefusal(t *testing.T, verb string, handler func(context.Context, []byte) ([]byte, error), body, names string) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("%s %s: got past the request checks: %v", verb, body, r)
+		}
+	}()
+	reply, err := handler(context.Background(), []byte(body))
+	var classified *errs.ClassifiedError
+	if !errors.As(err, &classified) || classified.Class != errs.ErrorInvalid ||
+		classified.Code != graph.ErrorCodeInvalidRequest {
+		t.Errorf("%s %s: reply %q err %v, want class invalid, code %s", verb, body, reply, err,
+			graph.ErrorCodeInvalidRequest)
+		return
+	}
+	if !strings.Contains(err.Error(), names) {
+		t.Errorf("%s %s: refusal %q does not hold %q", verb, body, err, names)
+	}
+}
+
 // TestMinRevisionMalformedIsRefusedBeforeAnyRead: a min_revision that is not a whole number from 0
 // to the largest uint64 is an invalid request on every verb, and validation comes before the
 // comparison. The component is never started, so a request that got past validation panics on

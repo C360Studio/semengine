@@ -26,8 +26,8 @@ func (c *Component) handleQueryAppliedSequenceNATS(ctx context.Context, data []b
 	defer cancel()
 
 	var req graph.AppliedSequenceRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, rejectInvalid(graph.ErrorCodeInvalidRequest, fmt.Errorf("invalid request: %w", err))
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 	if err := semtypes.ValidateEntityID(req.EntityID); err != nil {
 		return nil, rejectInvalid(graph.ErrorCodeInvalidRequest, fmt.Errorf("invalid request: entity ID: %w", err))

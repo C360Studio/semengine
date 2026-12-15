@@ -70,12 +70,12 @@ func (c *Component) handleQueryEntityNATS(ctx context.Context, data []byte) ([]b
 	defer cancel()
 
 	// Parse request
-	var req graph.EntityRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		// SemStreams ADR-060: invalid request → invalid class + Code invalid_request, so a
-		// consumer reads ce.Code instead of sniffing the message.
-		return nil, errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeInvalidRequest,
-			fmt.Errorf("invalid request: %w", err))
+	var req struct {
+		graph.EntityRequest
+		graph.MinRevisionField // accepted and ignored: this reads the authority, which is never behind
+	}
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 
 	// Validate before any authority I/O. Exact reads never reinterpret malformed
@@ -114,9 +114,12 @@ func (c *Component) handleQueryBatchNATS(ctx context.Context, data []byte) ([]by
 	defer cancel()
 
 	// Parse request
-	var req graph.EntityBatchRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, rejectInvalid(graph.ErrorCodeInvalidRequest, fmt.Errorf("invalid request: %w", err))
+	var req struct {
+		graph.EntityBatchRequest
+		graph.MinRevisionField // accepted and ignored, as the entity verb does
+	}
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 	if len(req.IDs) == 0 {
 		return json.Marshal(graph.EntityBatchResponse{})
@@ -286,9 +289,12 @@ type prefixListing struct {
 // no stored value: an exact six-part prefix with nothing under it is only checked for existence.
 func (c *Component) listPrefixKeys(ctx context.Context, data []byte) (prefixListing, error) {
 	// Parse the typed request. An omitted cursor denotes the first page.
-	var req graph.PrefixQueryRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return prefixListing{}, rejectInvalid(graph.ErrorCodeInvalidRequest, fmt.Errorf("invalid request: %w", err))
+	var req struct {
+		graph.PrefixQueryRequest
+		graph.MinRevisionField // accepted and ignored, as the entity verb does
+	}
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return prefixListing{}, err
 	}
 	if req.Prefix != "" && req.Pattern != "" {
 		return prefixListing{}, rejectInvalid(graph.ErrorCodeInvalidRequest,

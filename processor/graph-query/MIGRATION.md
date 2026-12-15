@@ -198,6 +198,13 @@ change the following.
 
 ## Any caller
 
+Every verb refuses a request key it does not define, invalid `invalid_request`, naming the key; the old version ignored
+it. `entity`, `batch`, `prefix` and `prefixIDs` still accept and ignore `min_revision`.
+
+**Upgrade order.** Where `graph-query` and `graph-index` run as separate processes, upgrade `graph-query` first. An older
+`graph-query` passes `direction` on to `graph-index`, which now refuses it, so every `relationships` request fails until
+`graph-query` is upgraded too.
+
 | Verb | Change |
 | --- | --- |
 | `entityByAlias` | Request key `alias`, was `aliasOrID`. Reply enveloped, with the entity in `data`. Refusals reach you: `alias_ambiguous`, `index_not_ready`, `internal`, `revision_not_reached`. An unknown alias not shaped like an ID answers `entity_not_found`, not `invalid_request`; this narrows one sentence of ADR-114, which ADR-114 now records |

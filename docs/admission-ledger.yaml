@@ -2618,7 +2618,9 @@
     (10) DeclarePorts and OutputPorts report a kv-write output on ENTITY_STATES and on GRAPH_INGEST_APPLIED_SEQ, the
     buckets it alone writes, whatever the configuration says, and a configuration that lists ports.outputs is
     refused naming the remedy, where the pin required the ENTITY_STATES output in configuration (spec
-    component-registration; feat-875-declare-catalog-buckets, #875)
+    component-registration; feat-875-declare-catalog-buckets, #875); (11) every query verb decodes its request with
+    graph.DecodeQueryRequest, refusing an unknown key by name; entity, batch, prefix and prefixIDs accept and ignore
+    min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887)
   dependencies_and_side_effects: >-
     component, graph, graph/inference, graph/kvcatalog, graph/readiness, internal/cache,
     internal/damage, internal/dispatch, internal/graphmutation, message, metric, natsclient,
@@ -2649,6 +2651,7 @@
     query_verbs_integration_test.go, query_prefix_unit_test.go, query_prefix_integration_test.go,
     entity_writes_seam_test.go, write_modes_test.go, hierarchy_birth_test.go,
     metrics_registry_test.go, config_strict_test.go, failed_start_callbacks_integration_test.go,
+    query_refusal_codes_test.go (TestQueryRequestsDecodeStrictly),
     poison_scoping_test.go, mutation_port_contract_test.go (TestConfigValidateMutationProviderRefusals),
     commit_ambiguity_integration_test.go,
     unconfirmed_write_integration_test.go, dataflow_integration_test.go
@@ -3690,7 +3693,9 @@
     (13) DeclarePorts and OutputPorts report a kv-write output on each of the six buckets it alone writes (the five
     index buckets and GRAPH_INDEX_RECORDS) whatever the configuration says, and a configuration that lists
     ports.outputs is refused naming the remedy, where the pin required the four relationship and lookup indexes as
-    configured outputs (spec component-registration; feat-875-declare-catalog-buckets, #875)
+    configured outputs (spec component-registration; feat-875-declare-catalog-buckets, #875); (14) every one of the
+    eight verbs decodes its request with graph.DecodeQueryRequest, refusing an unknown key by name, and predicateList
+    still takes a request with no body (fix-887-strict-query-requests, #887)
   dependencies_and_side_effects: >-
     component, graph, graph/follower, graph/kvcatalog, graph/readiness, internal/dispatch, metric, natsclient,
     pkg/errs, pkg/types, vocabulary (in-set); nats.go/jetstream, prometheus/client_golang; KV reads and writes on the
@@ -3724,7 +3729,7 @@
     TestConfigRefusesOutputs, TestConfigRefusesInputsTheFollowerDoesNotRead, TestConfigRefusesNegativeStartupWait),
     factory_test.go, metrics_test.go,
     lifecycle_test.go,
-    query_test.go, index_integration_test.go (TestIndexReplacementThroughEveryIndex,
+    query_test.go (TestQueryRequestsDecodeStrictly), index_integration_test.go (TestIndexReplacementThroughEveryIndex,
     TestFailedWriteWithholdsReadinessAndRepairClearsIt, TestDamagedEntityLeftOutAndNamed (damaged_integration_test.go),
     TestRepairedEntityReturns (damaged_integration_test.go), TestKVUnsafeAliasIsIndexed), lifecycle_integration_test.go (TestGraphIndexLifecycleSuite,
     TestStopDropsQueuedWork, TestStopDropsQueuedWorkFromItsStart, TestSecondStartIsRefused,
@@ -4606,7 +4611,8 @@
     query_timeout_ms; the pin's query_timeout, request_timeout and traversal keys are refused); the pin's
     requester interface, test hooks and validators on the forwarded verbs are gone; entityByAlias reads the request
     key alias (the pin read aliasOrID) and propagates alias_ambiguous, index_not_ready, internal and
-    revision_not_reached instead of swallowing them (ADR-114); relationships requires direction and names the
+    revision_not_reached instead of swallowing them (ADR-114); relationships requires direction, refuses a key it
+    does not define, sends graph-index only entity_id and min_revision (#887), and names the
     predicate where the pin named edge_type; the entity reply names kv_revision
   dependencies_and_side_effects: >-
     production: component, graph, graph/clustering, graph/kvcatalog, graph/query, internal/kvwatch, metric, natsclient,
@@ -4648,6 +4654,7 @@
     TestNoRespondersIsTransient, TestQueryTimeoutIsRead, TestGraphQueryServesExactlyTheDeclaredVerbs,
     TestUnknownConfigKeyIsRefused, TestStartThroughTheTable, TestEntityByAlias,
     TestRelationshipsEnvelopeKeepsIndexRevision, TestRelationshipsRowKeys, TestRelationshipsRefusesUnknownDirection,
+    TestRelationshipsRefusesUnknownKey, TestAuthorityReadsIgnoreMinRevision,
     TestRelationshipsRefusesBrokenIndexReply, TestReadYourWrites, TestMinRevisionRefusalThroughGraphQuery,
     TestGraphQueryRepliesDecodeByTheTable) and, for step 2, TestPathSearchRefusesBadRequests, TestPathSearchOnARealIndex,
     TestPathSearchTruncatedIsExact, TestPathSearchRequestsAreBounded, TestCountsReadOnePage,

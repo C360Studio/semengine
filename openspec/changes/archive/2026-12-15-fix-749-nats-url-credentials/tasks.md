@@ -35,6 +35,7 @@ One pull request. Premises are at base `1ac93950`.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-749-nats-url-credentials` in one documents-only commit, syncing the
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. APPROVE at `8018c50a` by gemini
+  (gemini-4-carbon, high): <https://github.com/C360Studio/semengine/pull/1006#issuecomment-7745213647>
+- [x] 2.2 Archive: `openspec archive fix-749-nats-url-credentials` in one documents-only commit, syncing the
   `transport-client` delta. Check: `task spec:check`.

@@ -1,6 +1,7 @@
 # Proposal: docs-only-checks-1002
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:c6f66954ab26
 
 Track: `quick`: agent guidance text only; no spec Requirement, capability, command or CI job changes. Closes #1002.
 

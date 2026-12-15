@@ -30,3 +30,18 @@ passing: the saved match still stops a second entry.
 
 `TestLocalSearchAfterWatchLoss` proves more than the assertion it took over. The moved check followed a failure with
 a different text, so it passed even when the "view opened in between" condition was missing.
+
+## After the first review: an empty answer with no data
+
+The review found that the two empty-result questions in `TestSmoke_OneConfigAnswers` passed when the reply held no
+`data` field, which the test refused before this change. `askIndexed` now requires the data, and a reply read at the
+requested revision or above. Each wrong change below is applied alone, in that index's `answer`, only when the answer
+is empty, and run with `go test -race -overlay`:
+
+| Wrong change | graph-index-spatial | graph-index-temporal |
+| --- | --- | --- |
+| the reply omits `data` | fails: `the reply holds no data` | fails: `the reply holds no data` |
+| the reply's `data` is `null` | fails: `the reply holds no data` | fails: `the reply holds no data` |
+| the reply's `indexed_revision` is 1 | fails: `want 15 or above` | fails: `want 17 or above` |
+
+With no wrong change the test passes (12.5 s).

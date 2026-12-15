@@ -674,6 +674,22 @@ func askSearch(t *testing.T, o observer, s stack, verb string, request, out any)
 	}
 }
 
+// askIndexed is askSearch for a verb whose answer may rightly be empty: it returns the reply's data,
+// and fails on a reply that holds none, which would otherwise read as an empty answer, or that was
+// read below revision, the request's min_revision.
+func askIndexed[T any](t *testing.T, o observer, s stack, verb string, request any, revision uint64) T {
+	t.Helper()
+	var reply graph.QueryResponse[*T]
+	askSearch(t, o, s, verb, request, &reply)
+	if reply.Data == nil {
+		t.Fatalf("%s %+v: the reply holds no data: %+v", verb, request, reply)
+	}
+	if reply.IndexedRevision < revision {
+		t.Fatalf("%s %+v: indexed_revision %d, want %d or above", verb, request, reply.IndexedRevision, revision)
+	}
+	return *reply.Data
+}
+
 // checkWordSearches checks that localSearch on the lead and global search on word answer
 // wantIDs, the word index's expected hits for it, in that order, read at revision or above. Every
 // fixed entity is in the lead's group, so the scoped and the unscoped search find the same
@@ -805,7 +821,7 @@ func checkSpatial(t *testing.T, o observer, s stack, f fixture) {
 		t.Fatalf("publish %s: %v", id, err)
 	}
 	o.awaitAcknowledged(t, s, ack.Sequence)
-	revision := o.entityRevision(t) // the index's own revision orders the questions (askSearch)
+	revision := o.entityRevision(t) // the index's own revision orders the questions (askIndexed)
 
 	for _, tc := range []struct {
 		box  graph.SpatialBoundsRequest
@@ -815,9 +831,7 @@ func checkSpatial(t *testing.T, o observer, s stack, f fixture) {
 		{graph.SpatialBoundsRequest{North: 1, South: -1, East: 1, West: -1}, []graph.SpatialHit{}},
 	} {
 		tc.box.MinRevision = revision
-		var reply graph.QueryResponse[graph.SpatialData]
-		askSearch(t, o, s, "spatial", tc.box, &reply)
-		got := reply.Data
+		got := askIndexed[graph.SpatialData](t, o, s, "spatial", tc.box, revision)
 		if !slices.Equal(got.Results, tc.want) || got.Truncated || got.UnusableLocations != 0 {
 			t.Errorf("spatial %+v = %+v, want %+v", tc.box, got, tc.want)
 		}
@@ -858,7 +872,7 @@ func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
 		ack = published.Sequence
 	}
 	o.awaitAcknowledged(t, s, ack)
-	revision := o.entityRevision(t) // the index's own revision orders the questions (askSearch)
+	revision := o.entityRevision(t) // the index's own revision orders the questions (askIndexed)
 
 	read, err := o.ask(t, "entity", graph.EntityRequest{ID: writtenID})
 	if err != nil {
@@ -883,9 +897,7 @@ func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
 			[]graph.TemporalHit{}},
 	} {
 		tc.window.MinRevision = revision
-		var reply graph.QueryResponse[graph.TemporalData]
-		askSearch(t, o, s, "temporal", tc.window, &reply)
-		got := reply.Data
+		got := askIndexed[graph.TemporalData](t, o, s, "temporal", tc.window, revision)
 		if !slices.EqualFunc(got.Results, tc.want, sameHit) || got.Truncated || got.UnusableTimes != 0 {
 			t.Errorf("temporal %+v = %+v, want %+v", tc.window, got, tc.want)
 		}
@@ -894,9 +906,7 @@ func checkTemporal(t *testing.T, o observer, s stack, f fixture) {
 	// the answer must hold this one at that time, not only this one.
 	window := graph.TemporalRangeRequest{StartTime: written, EndTime: written}
 	window.MinRevision = revision
-	var reply graph.QueryResponse[graph.TemporalData]
-	askSearch(t, o, s, "temporal", window, &reply)
-	got := reply.Data
+	got := askIndexed[graph.TemporalData](t, o, s, "temporal", window, revision)
 	if !slices.ContainsFunc(got.Results, func(h graph.TemporalHit) bool {
 		return sameHit(h, graph.TemporalHit{EntityID: writtenID, Time: written})
 	}) || got.Truncated || got.UnusableTimes != 0 {

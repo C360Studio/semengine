@@ -55,6 +55,13 @@ Left as they are, the time being what the test proves:
 Sharing start-up cost: graph-query, rule and the smoke tests that do not restart the broker already share one server
 per package; the two smoke tests that restart the broker need their own (`docs/test-infrastructure.md`).
 
+## 1b. First review round
+
+- [x] 1.7 The spatial and temporal questions refuse a reply with no data, or one read below the requested revision
+  (`askIndexed`), in answer to the HIGH finding at `4cb31328`:
+  <https://github.com/C360Studio/semengine/pull/1010#issuecomment-7744079658>. Check: each omission fails alone at the
+  payload check (`notes/failure-evidence.md`), and the normal smoke test passes.
+
 ## 2. Review and archive
 
 - [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.

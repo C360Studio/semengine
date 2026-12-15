@@ -155,6 +155,27 @@ on optional maintenance.
   before every commit and push, verify that the worktree's current branch is the draft PR head; a mismatch stops the
   operation. The prefix says who claimed the work, never
   whether that agent's worktree is idle.
+- **Clean-up of many places:** a change that applies one rule to many places is ruled by its cases, not place by place
+  (owner decision of 2026-12-14, #997). A *class* is the rule and every place it applies to; a *lane* is one pull
+  request of that class.
+  - **The table.** The guide or contract that holds the rule also holds one table: each case, the form it takes, and one
+    example. For a wait in a test it is `docs/testing.md`, "Which form a wait takes". When the rule has no table yet, the
+    first lane's `proposal.md` carries it, with the number of places in each case, and is approved like any proposal:
+    by the owner, or by a judge in hold-my-beer mode. That lane's pull request writes the table into the guide. The
+    list of places goes in `tasks.md`, the change's notes or the pull request description, and the code review checks
+    it, not the proposal approval.
+  - **A lane whose table is on `main`** carries no OpenSpec change. Its pull request description links the table, gives
+    the number of places in each case, and names each place left as it was with its case. It takes the same code review
+    as any pull request, and its handoff gives the track as `quick`.
+  - **What still needs a ruling.** A place that fits no case stops that place, not the lane: the developer posts it as
+    one question on the pull request with a proposed row, and the answer is added to the table in that pull request. A
+    row changes only the same way. A lane that also changes a check, a spec or product behaviour carries a proposal for
+    that part alone, and the approved table is not reopened.
+  - **Order.** The first lane merges before the next starts; after that the rest may run together. Whoever files or
+    splits the class puts `Depends on: #<first lane's issue>` on a line of its own in each later issue, in the body or a
+    comment; `ateam state next` then skips the issue until the first one closes. Before claiming a later lane, the
+    developer confirms that the first lane's pull request merged and reads its rulings and review records; the new pull
+    request's description links that pull request. The reviewer checks both.
 - **Bootstrap exception:** while the repository has no base protocol, SETUP 01 (epic #5, claim PR #12, branch
   `setup-01-foundation`, unprefixed) is claimed under the plan's bounded exception. The exception ends when that PR
   merges; every later claim follows the rules above.

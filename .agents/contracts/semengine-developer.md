@@ -34,6 +34,9 @@ or runtime mechanics; they do not replace this project-specific role.
 
 1. Read `docs/setup-plan.md`, the applicable current capability specs, and every file in the active change before
    coding. Read the full proposal, design, spec deltas, and tasks rather than relying on excerpts or task summaries.
+   A clean-up that applies one rule to many places works from a ruled table of cases instead of a proposal for each
+   pull request ([protocol](../protocol.md), "Clean-up of many places"): never list the places in a proposal, and never
+   choose a form the table does not give.
 2. Confirm one coherent, architect-reviewed task slice. Identify the relevant callers, callees, persistence seams,
    query surfaces, and gates. For an extraction slice, find its admission-ledger row (source path and full SHA,
    contract, proving tests, disposition) and stay inside it; changed behavior needs a failing-first test, unchanged
@@ -427,10 +430,8 @@ The reasoning behind these rules, and the mutation procedure step by step, is in
   own for work that must finish: `go test -timeout` is the one deadline. A `case <-time.After(...)` arm that fails the
   test needs `// Own deadline: <reason>` on the line above (`synctest` fake clock, a deadline that is the behaviour
   under test, or a tool-package timer arm that is the only code killing a helper process a `go test -timeout` panic
-  would leave running); `TestNoOwnDeadlineInTests` refuses the rest. A `context.WithTimeout` on your own wait for work
-  that must finish is the same shape, which the check cannot see; one narrowed because the deadline is the behaviour
-  under test is not. Where the awaited call has a shorter fallback of its own, make it unreachable, or the old deadline
-  was the assertion (`docs/testing.md`, "Concurrency and cleanup"; #392, #500).
+  would leave running), and so does a `context.WithTimeout` on your own wait; `TestNoOwnDeadlineInTests` refuses the
+  rest. Take the form of each wait from the table in `docs/testing.md`, "Which form a wait takes".
 - Run gates through the Task entrypoint: focused tests during iteration, then `task verify` before an implementation
   push; `scripts/verify.sh` lists the gates it runs, including `task test:integration:changed` (the integration tests
   the change can reach; a push to `main` runs them all) and `task cover:check`.

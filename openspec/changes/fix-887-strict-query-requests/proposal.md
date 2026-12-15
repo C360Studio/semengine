@@ -1,6 +1,7 @@
 # Proposal: fix-887-strict-query-requests
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:f502709c90a2
 
 Track: `design` (adds requirements; changes `graph-transport-boundary` and `graph-query`). Closes #887. Milestone
 `v0.1.0-alpha.18`.

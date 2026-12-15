@@ -1,6 +1,7 @@
 # Proposal: test-1004-slow-test-waits
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:cd469a3e0bf3
 
 Track: `quick`: three packages' integration tests only; no Requirement added or changed, no production code.
 Closes #1004. Milestone `harness-a`.

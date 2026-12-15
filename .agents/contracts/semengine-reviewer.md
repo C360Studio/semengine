@@ -582,4 +582,8 @@ qualification, not an assumed rewrite or a passing verdict.
 A PASS or `APPROVE` names the commit it rests on and the `task verify` run behind it: one the reviewer made on that
 commit, or else the implementer's local result, recorded as reported by the implementer, never as passed. It never
 rests on a CI run: a step is done when `task verify` passes on its commit, and CI is checked once, before merge, where
-that run is the independent check (owner ruling of 2026-10-10, issue #171).
+that run is the independent check (owner ruling of 2026-10-10, issue #171). The checks the
+[preflight skill](../skills/preflight/SKILL.md) selects stand in for that `task verify` run in two cases only: the pull
+request changes only documents, or this is a re-review and the entire range since the last reviewed commit changes only
+documents. Judge by the range under review, never by its last commit: a commit that only records evidence often
+follows the code (protocol, "Cross-agent review"; issue #1002).

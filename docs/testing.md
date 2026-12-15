@@ -80,7 +80,8 @@ go test -race -count=1 -tags integration -run '^TestFixtureRoundTrip$' ./interna
 branch changes against `origin/main` (committed, uncommitted and untracked), and runs the integration tests of each
 package that imports a changed package, directly or through other packages, its tests' imports included. It prints
 the packages it runs and the packages it skips. A change no integration package can reach, such as one to `docs/` or
-`openspec/` alone, runs none. A file that is not Go code counts as a change to the package in its folder or the
+`openspec/` alone, runs none. A changed `_test.go` file runs only its own package's integration tests, because Go
+compiles it into no other package. A file that is not Go code counts as a change to the package in its folder or the
 nearest folder above it, so a `testdata/` file runs its own package's tests.
 
 Some changes affect tests in ways the imports do not show, and these run every integration package: `go.mod` and
@@ -586,13 +587,9 @@ including those.
   must finish, a deadline made in a file that is not a test file (a harness helper), a helper that takes a duration
   bound, or a change that removes one call and adds another in the same package, which leaves the count unchanged, so
   a reviewer checks those.
-- Removing a deadline is safe only when a wrong implementation hangs. Where the awaited call has a shorter fallback of
-  its own (a 30 s context, a library timeout), make that fallback unreachable (derive from `t.Context()`, or give it a
-  budget of an hour) so a hang is the only wrong outcome; otherwise the old deadline was the assertion.
 - Run with `-race`. `task test:unit` and `task test:integration` both do.
-- Pass contexts in. Derive test contexts from `t.Context()`. Narrow one with `context.WithTimeout` only when the
-  deadline is the behaviour under test, never to bound a wait for work that must finish. Helpers take the caller's
-  context rather than making their own.
+- Pass contexts in. Derive test contexts from `t.Context()`; "Which form a wait takes" below says when one gets a limit.
+  Helpers take the caller's context rather than making their own.
 - Bound cleanup. The test's context is already cancelled when `t.Cleanup` functions run, so cleanup needs its own
   context, and it must have a deadline: `context.WithTimeout(context.Background(), budget)`. `task cleanup-roots:check`
   fails any test that calls `Stop`, `Close` or `Terminate` with a bare `context.Background()` or `context.TODO()`.
@@ -627,6 +624,37 @@ including those.
   reads as a flake. natsclient's `ownProcessBubble` (`natsclient/subscribe_registration_test.go`) does this: the test
   runs the test binary again for itself alone and fails unless that run reports it passed. Bubbles that drive only
   fakes, as natsclient's others do, need no process of their own.
+
+### Which form a wait takes
+
+A test that waits uses the form of its case below. Decide first whether the wait is cleanup or the limit is what the
+test checks; the other cases are for everything else.
+
+| The wait | The form it takes | Example |
+| --- | --- | --- |
+| Work that must finish | `t.Context()`, with no limit | `probe.Await(t.Context(), ...)`; a plain channel receive |
+| A call that adds its own short limit to a context without one, or refuses such a context; here, a direct JetStream call or a flush with a context | `context.WithTimeout(t.Context(), time.Hour)` | a call made directly on a `jetstream` handle; `nc.FlushWithContext` |
+| A call that takes a duration | its context form where it has one, otherwise `time.Hour` | `sub.NextMsgWithContext(t.Context())`; the request timeout in `internal/smoke`, an hour |
+| Cleanup, in `t.Cleanup` or a `defer` | a short limit: `context.WithTimeout(context.Background(), budget)` | stopping a component when the test ends |
+| The limit is what the test checks, or a `synctest` fake clock drives it | the limit stays, with `// Own deadline: <reason>` on the line above | `Close` must return when its context ends |
+| A short wait that shows nothing arrives | the wait stays; it needs the comment only where `TestNoOwnDeadlineInTests` counts it | no second update within 200 ms |
+| A limit the product applies whatever the context | it stays, unless it would let wrong code pass: then the test sets it to an hour | `natsclient.KVStore`'s 5 s per operation stays; a test that `Close` does not wait on a held handler raises the 30 s drain timeout |
+| A child process that runs a helper in the test binary | `prochost.Start`, then `Wait(t.Context())`, and an exit code that only a finished helper returns | `TestGenericJSONRefusesCycles` |
+
+- Removing a limit is safe only when wrong code then hangs. If wrong code would still end, at a limit of the call's or
+  the product's own, and the test would pass, the old limit was the assertion: raise the other limit first.
+- A helper that makes a limit from a duration its caller passes is changed once, in the helper, not at each caller.
+- A helper called both from a test body and from cleanup takes the caller's context, so each caller uses its own form.
+- The hour is this project's choice for the calls named in its row, not a statement of what `nats.go` does: its
+  defaults can change with its version. Before using it for another library call, probe that call at the pinned version.
+- Check a helper's reserved exit code, not only that it exited without an error: `prochost.Helper` does nothing for a
+  name it was not given, so a child whose helper is missing can exit 0. A helper ends when its test process does
+  (`TestHelperEndsWhenItsTestProcessEnds`).
+- A child that is another program, such as `tail -f /dev/null`, cannot use that form. Where a timer arm is the only
+  code that would kill it, the arm stays with its `// Own deadline: <reason>`, the third reason listed above.
+
+A clean-up that applies this table to many tests follows "Clean-up of many places" in `.agents/protocol.md`. A wait
+that fits no case is a question on the pull request, and the answer becomes a row here.
 
 ## Services and the lifecycle suite
 

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -330,14 +332,75 @@ func NewClient(urls string, opts ...ClientOption) (*Client, error) {
 
 	c.setStatus(StatusDisconnected)
 
-	c.logger.Debug("Created NATS client", slog.String("urls", urls))
+	names, _ := serverNames(urls)
+	c.logger.Debug("Created NATS client", slog.String("urls", names))
 
 	return c, nil
 }
 
-// URLs returns the NATS server URLs (comma-separated for clustering)
+// URLs returns the NATS server URLs (comma-separated for clustering) as given
+// to NewClient. The value can hold a token or a password: do not log it.
 func (m *Client) URLs() string {
 	return m.urls
+}
+
+// unreadableServerURL stands in a log line for a server URL, or a list of them,
+// that might show part of a credential.
+const unreadableServerURL = "[unreadable server URL]"
+
+// errServerURLs replaces the cause of a failed Connect when serverNames could
+// not read every server URL, because the cause can quote a URL or what looks
+// like its host.
+var errServerURLs = stderrors.New("invalid or ambiguous server URLs: percent-encode the credentials, " +
+	"and try one server at a time to see the cause")
+
+// serverNames returns the scheme, host and port of each server in urls, for a
+// log line, and whether it could read them all. It shows nothing that could be
+// part of a credential whose special characters were not percent-encoded.
+func serverNames(urls string) (names string, readable bool) {
+	var shown []string
+	readable = true
+	for _, entry := range strings.Split(urls, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		// The comma before this entry may belong to a credential that ends at
+		// this "@", and nothing marks the entry that credential began in.
+		if len(shown) > 0 && strings.Contains(entry, "@") {
+			return unreadableServerURL, false
+		}
+		name, ok := serverName(entry)
+		if !ok {
+			name, readable = unreadableServerURL, false
+		}
+		shown = append(shown, name)
+	}
+	return strings.Join(shown, ","), readable
+}
+
+// serverName returns the scheme, host and port of one server URL, and false
+// when they cannot be told apart from a credential.
+func serverName(entry string) (string, bool) {
+	if !strings.Contains(entry, "://") {
+		entry = "nats://" + entry
+	}
+	u, err := url.Parse(entry)
+	if err != nil || u.Host == "" {
+		return "", false
+	}
+	switch u.Scheme {
+	case "nats", "tls", "ws", "wss":
+	default: // may be the start of a token
+		return "", false
+	}
+	// An "@" after the host means that the credential held a "/", "?" or "#",
+	// and that what parsed as the host is its first part.
+	_, rest, _ := strings.Cut(entry, "://")
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 && strings.Contains(rest[end:], "@") {
+		return "", false
+	}
+	return u.Scheme + "://" + u.Host, true
 }
 
 // Status returns the current connection status
@@ -459,7 +522,10 @@ func (m *Client) GetStatus() *Status {
 // Close has begun before it finished; the connection it dialled is then closed
 // and nothing it would have started runs. A Connect that returns an error has
 // no event handler of the connection it dialled still running, and does not
-// change the status of a connection another Connect installed.
+// change the status of a connection another Connect installed. When a server
+// URL cannot be read, or may show part of a credential, the error is a fixed
+// transient one in place of the cause, which could quote the credential
+// (TestConnectErrorQuotesNoCredential).
 func (m *Client) Connect(ctx context.Context) error {
 	if ctx == nil {
 		return errs.WrapInvalid(stderrors.New("nil context"), "Client", "Connect", "missing context")
@@ -489,7 +555,8 @@ func (m *Client) Connect(ctx context.Context) error {
 		m.setStatus(StatusConnecting)
 	}
 	m.mu.Unlock()
-	m.logger.Info("Connecting to NATS", slog.String("urls", m.urls))
+	servers, readable := serverNames(m.urls)
+	m.logger.Info("Connecting to NATS", slog.String("urls", servers))
 
 	// nats.Connect takes no context, so the context reaches the dial through
 	// the dialer: when it ends, cut closes the socket and ends the dial
@@ -513,6 +580,9 @@ func (m *Client) Connect(ctx context.Context) error {
 	if err != nil {
 		m.discardCandidate(conn)
 		m.connectFailed()
+		if !readable {
+			err = errServerURLs
+		}
 		return errs.WrapTransient(err, "Client", "Connect", "establish connection")
 	}
 
@@ -562,7 +632,7 @@ func (m *Client) Connect(ctx context.Context) error {
 	m.setStatus(StatusConnected)
 	m.mu.Unlock()
 
-	m.logger.Info("Successfully connected to NATS", slog.String("urls", m.urls))
+	m.logger.Info("Successfully connected to NATS", slog.String("urls", servers))
 
 	// The poller starts through startBackground, so a Close that has begun
 	// since admission refuses it.

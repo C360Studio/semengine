@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/internal/revcoalesce"
 )
@@ -36,7 +35,7 @@ func (r *entityRig) startDebounced(t *testing.T, window int, rules ...string) *e
 	t.Helper()
 	p := r.build(t, nil, map[string]any{"debounce_delay_ms": window}, rules...)
 	require.NoError(t, p.Start(t.Context()))
-	awaitBootstrap(t, r.client, readiness.RuleKey(testPackID))
+	r.awaitReplayed(t)
 	in := r.run(t).entity
 	require.NotNil(t, in.coalescer, "debounce_delay_ms %d builds no coalescer", window)
 	return in

@@ -9,7 +9,8 @@ import (
 )
 
 // integrationModule is a planted module: integration package b reaches library a through c,
-// integration package d reaches nothing, and docs/ holds no Go file.
+// integration package d reaches nothing, integration package g reaches integration package f, and docs/
+// holds no Go file.
 var integrationModule = map[string]string{
 	".gitignore": "coverage/\n",
 	"go.mod":     "module example.com/m\n\ngo 1.22\n",
@@ -26,6 +27,11 @@ var integrationModule = map[string]string{
 	// A folder whose name ends in _test: package e, and its external test package e_test.
 	"e_test/e.go":                  "package e\n",
 	"e_test/e_integration_test.go": integrationLine + "package e_test\n\nimport \"testing\"\n\nfunc TestE(t *testing.T) {}\n",
+	"f/f.go":                       "package f\n\nvar X = 1\n",
+	"f/f_test.go":                  "package f\n\nimport \"testing\"\n\nfunc TestUnit(t *testing.T) {}\n",
+	"f/f_integration_test.go":      integrationLine + "package f\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {}\n",
+	"g/g_integration_test.go": integrationLine + "package g\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/f\"\n)\n\n" +
+		"func TestG(t *testing.T) { _ = f.X }\n",
 }
 
 // runAllPaths is integration-test-runner › "Changes the import graph cannot see run every integration
@@ -90,6 +96,38 @@ func TestIntegrationChanged(t *testing.T) {
 			wantTask: "test:integration -- ./e_test",
 		},
 		{
+			// Go compiles f's test files into no other package, so g, which imports f, is skipped.
+			name:     "a test file of an integration package another one imports",
+			change:   edit(map[string]string{"f/f_integration_test.go": integrationLine + "package f\n"}),
+			wantTask: "test:integration -- ./f", want: "integration tests skipped: ./b ./d ./e_test ./g\n",
+		},
+		{
+			name: "a test file of a package with no integration tests", change: edit(map[string]string{"a/a_test.go": "package a\n"}),
+			want: "integration tests skipped: ./b ./d ./e_test ./f ./g\n",
+		},
+		{
+			name: "a deleted test file", change: func(t *testing.T, root string) {
+				if err := os.Remove(filepath.Join(root, "f", "f_test.go")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantTask: "test:integration -- ./f",
+		},
+		{
+			name: "code of an integration package another one imports", change: edit(map[string]string{"f/f.go": "package f\n\nvar X = 2\n"}),
+			wantTask: "test:integration -- ./f ./g",
+		},
+		{
+			name:     "a test file and code of one package",
+			change:   edit(map[string]string{"f/f.go": "package f\n\nvar X = 2\n", "f/f_test.go": "package f\n"}),
+			wantTask: "test:integration -- ./f ./g",
+		},
+		{
+			name:     "a test helper that is not a test file",
+			change:   edit(map[string]string{"a/helper.go": "package a\n\nimport \"testing\"\n\nfunc Help(t *testing.T) { t.Helper() }\n"}),
+			wantTask: "test:integration -- ./b",
+		},
+		{
 			name: "a CI push", env: []string{"GITHUB_ACTIONS=true", "GITHUB_EVENT_NAME=push"},
 			wantTask: "test:integration", want: "push",
 		},
@@ -145,8 +183,8 @@ func TestIntegrationChangedRecordsAnEmptySelection(t *testing.T) {
 	if ran != "" {
 		t.Fatalf("task ran with %q, want no run\n%s", ran, out)
 	}
-	if !strings.Contains(out, "integration tests skipped: ./b ./d ./e_test") {
-		t.Errorf("output does not name both skipped packages:\n%s", out)
+	if !strings.Contains(out, "integration tests skipped: ./b ./d ./e_test ./f ./g\n") {
+		t.Errorf("output does not name every skipped package:\n%s", out)
 	}
 	pkgs, err := os.ReadFile(filepath.Join(root, "coverage", "integration.pkgs"))
 	if err != nil || len(strings.TrimSpace(string(pkgs))) != 0 {

@@ -155,6 +155,38 @@ on optional maintenance.
   before every commit and push, verify that the worktree's current branch is the draft PR head; a mismatch stops the
   operation. The prefix says who claimed the work, never
   whether that agent's worktree is idle.
+- **Clean-up of many places:** a change that applies one rule to many places is ruled by its cases, not place by place
+  (owner decision of 2026-12-14, #997). A *class* is the rule and every place it applies to; a *lane* is one pull
+  request of that class.
+  - **The table.** The guide or contract that holds the rule also holds one table: each case, the form it takes, and one
+    example. For a wait in a test it is `docs/testing.md`, "Which form a wait takes". When the rule has no table yet, the
+    first lane's `proposal.md` carries it, with the number of places in each case, and is approved like any proposal:
+    by the owner, or by a judge in hold-my-beer mode. That lane's pull request writes the table into the guide. The
+    list of places goes in `tasks.md`, the change's notes or the pull request description, and the code review checks
+    it, not the proposal approval.
+  - **A lane that only applies a table on `main`** carries no OpenSpec change, whether or not it is the first. Its pull
+    request description links the table, gives the number of places in each case, and names each place left as it was
+    with its case; its handoff gives the track as `quick`. It takes the same code review as any pull request, and a
+    `REQUEST CHANGES` round is answered in a pull request comment, with the description's numbers corrected. The steps
+    of "Land" below that need a change (its tasks, notes and archive) do not apply: after the approving record the
+    developer hands off as it would after the archive.
+  - **What still needs a ruling.** A lane that also changes a check, a spec or product behaviour carries an OpenSpec
+    change with a proposal for that part alone. Its description still links the table, gives the number of places in
+    each case and names each place left as it was, and its places are reviewed against the table. A place that fits no
+    case, or a case whose form looks wrong, is one question on the pull request, proposing the new or changed row and
+    nothing else. The developer may first finish the places that do not depend on the answer; after posting, it stops
+    and waits, as for any question: a coordinated run hands off as `question`, and one with no coordinator asks the
+    owner. The owner's answer, or a judge's in hold-my-beer mode, is written into the table in that pull request. No
+    other row is reopened.
+  - **Order.** The first lane merges before the next starts; after that the rest may run together. Whoever files or
+    splits the class puts `Depends on: #<first lane's issue>` on a line of its own in each later issue, in the body or a
+    comment; `ateam state next` then skips the issue until the first one closes. Before claiming a later lane, the
+    developer confirms that the first lane's pull request merged and reads its rulings and review findings. The new pull
+    request's description links that pull request and says how each ruling or finding that applies here was carried over.
+  - **Review.** On every lane the reviewer checks each place and the number in each case against the table. On a later
+    lane, with or without an OpenSpec change, it checks both parts of the order: that the first lane had merged before
+    this one was claimed, and that its rulings and review findings were read. For the second it follows the link, reads
+    them itself, and reports one that applies here and was not carried over, even when every place matches the table.
 - **Bootstrap exception:** while the repository has no base protocol, SETUP 01 (epic #5, claim PR #12, branch
   `setup-01-foundation`, unprefixed) is claimed under the plan's bounded exception. The exception ends when that PR
   merges; every later claim follows the rules above.
@@ -238,7 +270,9 @@ on optional maintenance.
   those reviews find defects early and are not the gate. The pull request carries both halves of the review:
   - The implementer asks with a PR comment headed `Review request`. It names the kind of review (the lane), the commit
     SHA to read, the diff range, the implementer's `task verify` result on that commit (run on a clean tree), and the
-    issue or ruling the change answers. It does not say what the reviewer should conclude.
+    issue or ruling the change answers. When that commit changes only documents, the request names its preflight
+    results instead and, if the branch also changes code, the `task verify` pass on its last code-changing commit
+    (developer contract § Handoff). It does not say what the reviewer should conclude.
   - The implementer then starts the reviewer: `.agents/review-policy.json` sets `review_launch: agent` (owner,
     2026-11-06). `ateam review request <n>` prints the reviewer runs the merge gate accepts, the prompt `/review-pr <n>`
     and the head SHA. Pass `--return-to <conversation id>` in Enjoy, which puts no conversation id in the environment.
@@ -262,6 +296,10 @@ on optional maintenance.
     is recorded as reported by the implementer, never as passed. The implementer does not wait on or watch a CI run
     before asking, and the record does not rest on one: the CI run before merge is the check (owner ruling of
     2026-10-10, issue #171). A check the reviewer could not run and CI does not run is recorded as not run.
+    For a documents-only re-review, one whose entire range since the last reviewed commit changes only documents,
+    apply [preflight](skills/preflight/SKILL.md) to the changes since the reviewed commit, in place of the full rerun
+    in `review-pr` § 4; a documents-only pull request needs only its preflight checks. Keep `task verify` for the
+    initial review of a code pull request and for code changes (issue #1002).
   - A record covers the commit it names. A later commit that changes code (any file the classifier above does not
     call a document) needs a new record from the reviewing agent. A later commit that changes documents only (the
     archive among them), and a merge of `origin/main` that touches no file the pull request changes, carry the record

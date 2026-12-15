@@ -34,6 +34,9 @@ or runtime mechanics; they do not replace this project-specific role.
 
 1. Read `docs/setup-plan.md`, the applicable current capability specs, and every file in the active change before
    coding. Read the full proposal, design, spec deltas, and tasks rather than relying on excerpts or task summaries.
+   A clean-up that applies one rule to many places works from a ruled table of cases; the
+   [protocol](../protocol.md), "Clean-up of many places", says which pull requests carry a proposal. Never list the
+   places in a proposal, and never choose a form the table does not give.
 2. Confirm one coherent, architect-reviewed task slice. Identify the relevant callers, callees, persistence seams,
    query surfaces, and gates. For an extraction slice, find its admission-ledger row (source path and full SHA,
    contract, proving tests, disposition) and stay inside it; changed behavior needs a failing-first test, unchanged
@@ -427,10 +430,9 @@ The reasoning behind these rules, and the mutation procedure step by step, is in
   own for work that must finish: `go test -timeout` is the one deadline. A `case <-time.After(...)` arm that fails the
   test needs `// Own deadline: <reason>` on the line above (`synctest` fake clock, a deadline that is the behaviour
   under test, or a tool-package timer arm that is the only code killing a helper process a `go test -timeout` panic
-  would leave running); `TestNoOwnDeadlineInTests` refuses the rest. A `context.WithTimeout` on your own wait for work
-  that must finish is the same shape, which the check cannot see; one narrowed because the deadline is the behaviour
-  under test is not. Where the awaited call has a shorter fallback of its own, make it unreachable, or the old deadline
-  was the assertion (`docs/testing.md`, "Concurrency and cleanup"; #392, #500).
+  would leave running), and so does a `context.WithTimeout` under an hour on your own wait;
+  `TestNoOwnDeadlineInTests` refuses the rest. Take the form of each wait from the table in `docs/testing.md`,
+  "Which form a wait takes".
 - Run gates through the Task entrypoint: focused tests during iteration, then `task verify` before an implementation
   push; `scripts/verify.sh` lists the gates it runs, including `task test:integration:changed` (the integration tests
   the change can reach; a push to `main` runs them all) and `task cover:check`.
@@ -478,3 +480,10 @@ before the run, since `task verify` also builds and tests files git does not tra
 the result. Do not wait on or watch a CI run. Push when review is requested and at the end, not after each step, and
 batch documents-only fixes into those pushes: every push starts a CI run, and the next push cancels it. CI is checked
 once, before merge, where the `required` job stops a red head (owner ruling of 2026-10-10, issue #171).
+
+A commit that changes only documents (the archive and spec sync commit, or a documents-only fix) is done when the
+checks the [preflight skill](../skills/preflight/SKILL.md) § 2 selects for it pass, not a full `task verify`.
+"Documents" is the protocol's definition ("Cross-agent review"), so a change to an agent instruction file still takes
+the full run, and so does a merge of `main`. The handoff names the documents-only commit and its preflight results. If
+the branch also changes code, it cites the clean-tree `task verify` pass on its last code-changing commit, with only
+documents-only commits since; a branch with no code change needs no `task verify` run (issue #1002).

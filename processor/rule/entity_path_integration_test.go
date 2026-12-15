@@ -424,7 +424,7 @@ func TestReplayedTombstoneListsNothing(t *testing.T) {
 	rig.del(t, gone)
 	listings := watchAPI(t, rig.client, ruleStateListings...)
 	rig.start(t, entityLevelRule("r", testEntityPattern, map[string]string{"on_enter": "enter"}))
-	awaitBootstrap(t, rig.client, readiness.RuleKey(testPackID))
+	rig.awaitReplayed(t)
 
 	// The processor shares the test's connection, so a listing it made before the build
 	// completed reaches the API watch before this one.
@@ -625,7 +625,7 @@ func TestPutDeleteRecreateOrder(t *testing.T) {
 		assert.Less(t, rig.follower(t).Indexed(), replayed, "the superseded replayed put completed before its recovery settled")
 		exitHeld.free()
 
-		awaitBootstrap(t, rig.client, readiness.RuleKey(testPackID))
+		rig.awaitReplayed(t)
 		rig.awaitIndexed(t, recreated)
 		assert.Equal(t, []actionRun{{"gate", gated}, {"exit", id}, {"enter", id}}, rig.script.recorded(),
 			"the recovery ends at the tombstone, and the recreation enters")
@@ -649,7 +649,7 @@ func TestPutDeleteRecreateOrder(t *testing.T) {
 
 		written := rig.put(t, id, 4)
 		gateHeld.free()
-		awaitBootstrap(t, rig.client, readiness.RuleKey(testPackID))
+		rig.awaitReplayed(t)
 		rig.awaitIndexed(t, written)
 		assert.Equal(t, []actionRun{{"gate", gated}, {"recover", id}}, rig.script.recorded(),
 			"the recovery follows the key to the first value it can evaluate")

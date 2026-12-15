@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/component"
@@ -100,21 +101,44 @@ func TestBootConfigIsCopied(t *testing.T) {
 	require.Contains(t, components.bootStreams, "CAPTURED")
 }
 
-// TestBootConfigKeepsModelOptions: a component's factory gets every number in an endpoint's options as
-// the caller wrote it, at any depth, including an integer a float64 cannot hold. A number a float64 does
-// hold arrives as one, as it does from the configuration manager. The encoded text is compared, because
-// decoding it would round both sides. Editing the caller's options afterwards changes nothing.
+// encodedFloat is a float that encodes itself, as an integer no float64 equals.
+type encodedFloat float64
+
+func (encodedFloat) MarshalJSON() ([]byte, error) { return []byte("1800000000000000300"), nil }
+
+// TestBootConfigKeepsModelOptions: the number a component's factory reads from an endpoint's options
+// equals the one the caller stored, at any depth. The values are compared and not their JSON, because
+// int64(1800000000000000300) and float64(1800000000000000256) both encode to 1800000000000000300.
+// Small integers and floats arrive as float64, as they do from the configuration manager. Editing the
+// caller's options afterwards changes nothing.
 //
 // spec: service-lifecycle / Services are built from the boot configuration the caller captured
 func TestBootConfigKeepsModelOptions(t *testing.T) {
 	deps := testComponentDependencies(t, nil)
 	deps.BootConfig = deps.Manager.GetConfig().Get()
 	deps.BootConfig.Components = config.ComponentConfigs{"worker": recordingComponent(`{}`)}
-	nested := map[string]any{"id": uint64(18446744073709551615)}
-	list := []any{int64(9007199254740995), nested, 7}
+	nested := map[string]any{"int": int64(1000000000000000100), "float": float64(1800000000000000256), "small": 7}
+	list := []any{int64(-1000000000000000100), nested, 7}
+	negative, pointed := int64(-1800000000000000300), float64(1800000000000000256)
+	type key string
+	type settings struct {
+		ID    int64   `json:"id"`
+		Ratio float64 `json:"ratio"`
+	}
 	options := map[string]any{
-		"request_id": int64(9007199254740993), "number": json.Number("12345678901234567890"), "list": list,
-		"thinking_budget": 4096, "ratio": 0.1, "large": 1e21, "enable_thinking": true, "mode": "fast", "none": nil,
+		"int": int64(1800000000000000300), "negative int": int64(-1000000000000000100),
+		"uint": uint64(10000000000000002000), "largest uint": uint64(18446744073709551615),
+		"number": json.Number("1000000000000000100"), "exponent number": json.Number("1e+23"),
+		"long fraction number": json.Number("0.12345678901234567890"), "small number": json.Number("5"),
+		"above 2^53": int64(9007199254740993), "2^53": int64(9007199254740992), "-2^53": int64(-9007199254740992),
+		"small": 4096, "float": float64(1800000000000000256), "exponent float": 1e23, "ratio": 0.1,
+		"float32": float32(0.1), "large float32": float32(16777216), "pointer": &negative, "float pointer": &pointed,
+		"below -2^53": int64(-9007199254740993), "named keys": map[key]float64{"f": 1800000000000000256},
+		"encodes itself": encodedFloat(1),
+		"list":           list, "ints": []int64{1800000000000000300, 1}, "floats": []float64{1800000000000000256, 0.5},
+		"int map": map[string]uint64{"id": 10000000000000002000}, "raw": json.RawMessage(`{"id":1800000000000000300}`),
+		"struct":          settings{ID: 1800000000000000300, Ratio: 0.5},
+		"enable_thinking": true, "mode": "fast", "none": nil,
 	}
 	deps.BootConfig.ModelRegistry = &model.Registry{
 		Endpoints: map[string]*model.EndpointConfig{
@@ -131,17 +155,40 @@ func TestBootConfigKeepsModelOptions(t *testing.T) {
 		})
 	require.NoError(t, err)
 
-	options["request_id"] = 1
+	options["int"] = 1
 	list[0] = 1
-	nested["id"] = 1
-	encoded, err := json.Marshal(got)
-	require.NoError(t, err)
-	require.Equal(t, `{"enable_thinking":true,"large":1e+21,"list":[9007199254740995,{"id":18446744073709551615},7],`+
-		`"mode":"fast","none":null,"number":12345678901234567890,"ratio":0.1,"request_id":9007199254740993,`+
-		`"thinking_budget":4096}`, string(encoded))
-	require.Equal(t, float64(4096), got["thinking_budget"])
-	require.Equal(t, 0.1, got["ratio"])
-	require.Equal(t, float64(7), got["list"].([]any)[2])
+	nested["int"] = 1
+	negative, pointed = 1, 1
+	for name, want := range map[string]any{
+		"int": json.Number("1800000000000000300"), "negative int": json.Number("-1000000000000000100"),
+		"uint": json.Number("10000000000000002000"), "largest uint": json.Number("18446744073709551615"),
+		"number": json.Number("1000000000000000100"), "exponent number": json.Number("1e+23"),
+		"long fraction number": json.Number("0.12345678901234567890"), "small number": float64(5),
+		"above 2^53": json.Number("9007199254740993"), "2^53": float64(9007199254740992),
+		"-2^53": float64(-9007199254740992),
+		"small": float64(4096), "float": float64(1800000000000000256), "exponent float": 1e23, "ratio": 0.1,
+		"float32": 0.100000001490116119384765625, "large float32": float64(16777216),
+		"pointer": json.Number("-1800000000000000300"), "float pointer": float64(1800000000000000256),
+		"below -2^53": json.Number("-9007199254740993"), "named keys": map[string]any{"f": float64(1800000000000000256)},
+		"encodes itself": json.Number("1800000000000000300"),
+		"list": []any{
+			json.Number("-1000000000000000100"),
+			map[string]any{
+				"int": json.Number("1000000000000000100"), "float": float64(1800000000000000256), "small": float64(7),
+			},
+			float64(7),
+		},
+		"ints":            []any{json.Number("1800000000000000300"), float64(1)},
+		"floats":          []any{float64(1800000000000000256), 0.5},
+		"int map":         map[string]any{"id": json.Number("10000000000000002000")},
+		"raw":             map[string]any{"id": json.Number("1800000000000000300")},
+		"struct":          map[string]any{"id": json.Number("1800000000000000300"), "ratio": json.Number("0.5")},
+		"enable_thinking": true, "mode": "fast", "none": nil,
+	} {
+		assert.Contains(t, got, name)
+		assert.Equal(t, want, got[name], name)
+	}
+	assert.Len(t, got, len(options))
 }
 
 // TestBootConfigLeavesServiceListLive: with services composed from a BootConfig, /services still

@@ -26,6 +26,13 @@ One pull request. Premises are at base `de33178c`.
 - [x] 1.4 `internal/smoke/stack_integration_test.go:319` passes `BootConfig: effective` (D4). Check: the smoke tests pass.
 - [x] 1.5 `docs/boot.md` (steps 3, 4 and 8, the table of skipped steps), `service/README.md`, `service/doc.go` and the
   `service` row of `docs/admission-ledger.yaml`. Check: `task docs:check`; `task verify` on a clean tree.
+- [x] 1.6 Review round 1 (<https://github.com/C360Studio/semengine/pull/1019#issuecomment-7752369620>): `docs/boot.md`
+  says which file snapshots the platform check lets through and limits the pending-setting example to an enabled service;
+  task 1.3 names which checks the manual overlay runs cover. Check: `task docs:check`.
+- [x] 1.7 Review rounds 1 and 2 (<https://github.com/C360Studio/semengine/pull/1019#issuecomment-7753054807>): the number a
+  component reads from a model endpoint's options equals the one the program stored in `BootConfig`. Check, seen to fail
+  first: `TestBootConfigKeepsModelOptions` compares signed, unsigned, `json.Number`, float and nested values in the
+  factory with literals; `task mutate:check` detects each wrong change listed in `notes/1.md`.
 
 - Evidence: `notes/1.md`; `task verify` passed on a clean tree at `3cfa4127`.
 

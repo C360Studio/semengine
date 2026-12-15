@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
+	"strconv"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/config"
@@ -30,10 +32,11 @@ type Dependencies struct {
 	// program captured from Manager after its Start, with any change it makes for
 	// this run only. NewComponentManager and NewMetrics then read a copy of it and
 	// not Manager's current configuration, so a setting stored after the capture
-	// waits for the next boot. In the copy, a number in a model endpoint's Options is
-	// a float64, or a json.Number when a float64 would change it. Nil means they read Manager's. A constructor a
-	// product writes must read it the same way. Manager stays the live one that
-	// /health and /services report on.
+	// waits for the next boot. In the copy, a number in a model endpoint's Options
+	// is a float64, as it is in Manager's configuration, when the float64 equals the
+	// number given here; any other is a json.Number with the digits it has in JSON.
+	// Nil means they read Manager's. A constructor a product writes must read it the
+	// same way. Manager stays the live one that /health and /services report on.
 	BootConfig *config.Config
 }
 
@@ -54,39 +57,60 @@ func (d *Dependencies) copyBootConfig() (*config.Config, error) {
 		return nil, fmt.Errorf("copy deps.BootConfig: %w", err)
 	}
 	if copied.ModelRegistry != nil {
-		for _, endpoint := range copied.ModelRegistry.Endpoints {
-			if endpoint != nil {
-				floatNumbers(endpoint.Options)
+		for name, endpoint := range copied.ModelRegistry.Endpoints {
+			if given := d.BootConfig.ModelRegistry.Endpoints[name]; given != nil && endpoint != nil {
+				floatEqualNumbers(endpoint.Options, reflect.ValueOf(given.Options))
 			}
 		}
 	}
 	return &copied, nil
 }
 
-// floatNumbers replaces, at any depth of value, each json.Number that a float64
-// holds without changing its text by that float64, the type a reader of these
-// options gets from the configuration manager. Any other number stays a
-// json.Number, so it keeps every digit. It returns the value to store.
-func floatNumbers(value any) any {
-	switch typed := value.(type) {
+// maxExactInteger is 2^53. A float64 holds every integer from -2^53 to 2^53.
+const maxExactInteger = 1 << 53
+
+// floatEqualNumbers replaces, at any depth of copied, each json.Number by a
+// float64 where that float64 equals the number given, and returns the value to
+// store. copied is what given decoded to after encoding it to JSON. The digits
+// alone do not tell: int64(1800000000000000300) and float64(1800000000000000256)
+// encode to the same ones. So a number becomes a float64 only when given is a
+// float that those digits parse back to, or when it is an integer within
+// maxExactInteger. Every other number keeps its digits as a json.Number.
+func floatEqualNumbers(copied any, given reflect.Value) any {
+	for given.Kind() == reflect.Interface || given.Kind() == reflect.Pointer {
+		given = given.Elem()
+	}
+	switch typed := copied.(type) {
 	case map[string]any:
 		for key, element := range typed {
-			typed[key] = floatNumbers(element)
+			var from reflect.Value
+			if given.Kind() == reflect.Map && given.Type().Key().Kind() == reflect.String {
+				from = given.MapIndex(reflect.ValueOf(key).Convert(given.Type().Key()))
+			}
+			typed[key] = floatEqualNumbers(element, from)
 		}
 	case []any:
 		for i, element := range typed {
-			typed[i] = floatNumbers(element)
+			var from reflect.Value
+			if given.Kind() == reflect.Slice && given.Len() == len(typed) {
+				from = given.Index(i)
+			}
+			typed[i] = floatEqualNumbers(element, from)
 		}
 	case json.Number:
-		float, err := typed.Float64()
-		if err != nil {
+		if given.IsValid() && given.CanFloat() {
+			float, err := strconv.ParseFloat(typed.String(), given.Type().Bits())
+			if err == nil && float == given.Float() {
+				return float
+			}
 			return typed
 		}
-		if text, err := json.Marshal(float); err == nil && string(text) == typed.String() {
-			return float
+		integer, err := typed.Int64()
+		if err == nil && -maxExactInteger <= integer && integer <= maxExactInteger {
+			return float64(integer)
 		}
 	}
-	return value
+	return copied
 }
 
 // Constructor defines the standard constructor signature for all services.

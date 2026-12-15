@@ -7,10 +7,11 @@ Closes #1004. Milestone `harness-a`.
 
 ## Why
 
-In the issue's run, 19 integration tests held 273 s in `processor/graph-query`, `processor/rule` and `internal/smoke`. Nearly all of it is
-production's fixed intervals, none configurable: 5 s between readiness writes to `GRAPH_STATUS`, 5 s before
-graph-query reopens `COMMUNITY_INDEX`, 5 s before a waiting rule delivery comes again, and about 20 s until nats.go
-reports a deleted bucket's watch lost. Some tests pay an interval two or three times, or pay one they do not prove.
+In the issue's run, 19 integration tests held 273 s in `processor/graph-query`, `processor/rule` and `internal/smoke`.
+Nearly all of it is production's fixed intervals, none configurable: 5 s between readiness writes to `GRAPH_STATUS`, 5
+s before graph-query reopens `COMMUNITY_INDEX`, 5 s before a waiting rule delivery comes again, and about 20 s until
+nats.go reports a deleted bucket's watch lost. Some tests pay an interval two or three times, or pay one they do not
+prove.
 
 ## What changes
 

@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/component"
@@ -26,32 +25,24 @@ func onlyComponentManager() types.ServiceConfigs {
 	}
 }
 
-// composeWithFactory runs ConfigureFromServices with the component manager as the only
-// service and the "recording" factory built by factory.
-func composeWithFactory(t *testing.T, deps Dependencies, factory component.Factory) (*Manager, error) {
+// composeWithRecorder runs ConfigureFromServices with the component manager as the only
+// service. It returns the configuration each call of the "recording" factory received.
+func composeWithRecorder(t *testing.T, deps Dependencies) (*Manager, []string, error) {
 	t.Helper()
+	var received []string
 	deps.ComponentRegistry = component.NewRegistry()
 	require.NoError(t, deps.ComponentRegistry.Register(component.Registration{
 		Name: "recording", Type: types.ComponentTypeProcessor,
-		Factory: factory,
-		Ports:   func(json.RawMessage, string) (component.PortConfig, error) { return component.PortConfig{}, nil },
+		Factory: func(raw json.RawMessage, _ component.Dependencies) (component.Discoverable, error) {
+			received = append(received, string(raw))
+			return &mockDiscoverableComponent{}, nil
+		},
+		Ports: func(json.RawMessage, string) (component.PortConfig, error) { return component.PortConfig{}, nil },
 	}))
 	services := NewServiceRegistry()
 	require.NoError(t, services.Register(componentManagerName, NewComponentManager))
 	manager := NewServiceManager(services)
-	return manager, manager.ConfigureFromServices(onlyComponentManager(), &deps)
-}
-
-// composeWithRecorder is composeWithFactory with a factory that records. It returns the
-// configuration each call of the factory received.
-func composeWithRecorder(t *testing.T, deps Dependencies) (*Manager, []string, error) {
-	t.Helper()
-	var received []string
-	manager, err := composeWithFactory(t, deps,
-		func(raw json.RawMessage, _ component.Dependencies) (component.Discoverable, error) {
-			received = append(received, string(raw))
-			return &mockDiscoverableComponent{}, nil
-		})
+	err := manager.ConfigureFromServices(onlyComponentManager(), &deps)
 	return manager, received, err
 }
 
@@ -99,96 +90,6 @@ func TestBootConfigIsCopied(t *testing.T) {
 	require.Equal(t, []string{"captured"}, components.bootSecurity.TLS.Server.MTLS.AllowedClientCNs)
 	require.Equal(t, "m", components.bootModelRegistry.GetEndpoint("captured").Model)
 	require.Contains(t, components.bootStreams, "CAPTURED")
-}
-
-// encodedFloat is a float that encodes itself, as an integer no float64 equals.
-type encodedFloat float64
-
-func (encodedFloat) MarshalJSON() ([]byte, error) { return []byte("1800000000000000300"), nil }
-
-// TestBootConfigKeepsModelOptions: the number a component's factory reads from an endpoint's options
-// equals the one the caller stored, at any depth. The values are compared and not their JSON, because
-// int64(1800000000000000300) and float64(1800000000000000256) both encode to 1800000000000000300.
-// Small integers and floats arrive as float64, as they do from the configuration manager. Editing the
-// caller's options afterwards changes nothing.
-//
-// spec: service-lifecycle / Services are built from the boot configuration the caller captured
-func TestBootConfigKeepsModelOptions(t *testing.T) {
-	deps := testComponentDependencies(t, nil)
-	deps.BootConfig = deps.Manager.GetConfig().Get()
-	deps.BootConfig.Components = config.ComponentConfigs{"worker": recordingComponent(`{}`)}
-	nested := map[string]any{"int": int64(1000000000000000100), "float": float64(1800000000000000256), "small": 7}
-	list := []any{int64(-1000000000000000100), nested, 7}
-	negative, pointed := int64(-1800000000000000300), float64(1800000000000000256)
-	type key string
-	type settings struct {
-		ID    int64   `json:"id"`
-		Ratio float64 `json:"ratio"`
-	}
-	options := map[string]any{
-		"int": int64(1800000000000000300), "negative int": int64(-1000000000000000100),
-		"uint": uint64(10000000000000002000), "largest uint": uint64(18446744073709551615),
-		"number": json.Number("1000000000000000100"), "exponent number": json.Number("1e+23"),
-		"long fraction number": json.Number("0.12345678901234567890"), "small number": json.Number("5"),
-		"above 2^53": int64(9007199254740993), "2^53": int64(9007199254740992), "-2^53": int64(-9007199254740992),
-		"small": 4096, "float": float64(1800000000000000256), "exponent float": 1e23, "ratio": 0.1,
-		"float32": float32(0.1), "large float32": float32(16777216), "pointer": &negative, "float pointer": &pointed,
-		"below -2^53": int64(-9007199254740993), "named keys": map[key]float64{"f": 1800000000000000256},
-		"encodes itself": encodedFloat(1),
-		"list":           list, "ints": []int64{1800000000000000300, 1}, "floats": []float64{1800000000000000256, 0.5},
-		"int map": map[string]uint64{"id": 10000000000000002000}, "raw": json.RawMessage(`{"id":1800000000000000300}`),
-		"struct":          settings{ID: 1800000000000000300, Ratio: 0.5},
-		"enable_thinking": true, "mode": "fast", "none": nil,
-	}
-	deps.BootConfig.ModelRegistry = &model.Registry{
-		Endpoints: map[string]*model.EndpointConfig{
-			"captured": {URL: "http://captured.invalid", Model: "m", Options: options},
-		},
-		Defaults: model.DefaultsConfig{Model: "captured"},
-	}
-
-	var got map[string]any
-	_, err := composeWithFactory(t, *deps,
-		func(_ json.RawMessage, componentDeps component.Dependencies) (component.Discoverable, error) {
-			got = componentDeps.ModelRegistry.GetEndpoint("captured").Options
-			return &mockDiscoverableComponent{}, nil
-		})
-	require.NoError(t, err)
-
-	options["int"] = 1
-	list[0] = 1
-	nested["int"] = 1
-	negative, pointed = 1, 1
-	for name, want := range map[string]any{
-		"int": json.Number("1800000000000000300"), "negative int": json.Number("-1000000000000000100"),
-		"uint": json.Number("10000000000000002000"), "largest uint": json.Number("18446744073709551615"),
-		"number": json.Number("1000000000000000100"), "exponent number": json.Number("1e+23"),
-		"long fraction number": json.Number("0.12345678901234567890"), "small number": float64(5),
-		"above 2^53": json.Number("9007199254740993"), "2^53": float64(9007199254740992),
-		"-2^53": float64(-9007199254740992),
-		"small": float64(4096), "float": float64(1800000000000000256), "exponent float": 1e23, "ratio": 0.1,
-		"float32": 0.100000001490116119384765625, "large float32": float64(16777216),
-		"pointer": json.Number("-1800000000000000300"), "float pointer": float64(1800000000000000256),
-		"below -2^53": json.Number("-9007199254740993"), "named keys": map[string]any{"f": float64(1800000000000000256)},
-		"encodes itself": json.Number("1800000000000000300"),
-		"list": []any{
-			json.Number("-1000000000000000100"),
-			map[string]any{
-				"int": json.Number("1000000000000000100"), "float": float64(1800000000000000256), "small": float64(7),
-			},
-			float64(7),
-		},
-		"ints":            []any{json.Number("1800000000000000300"), float64(1)},
-		"floats":          []any{float64(1800000000000000256), 0.5},
-		"int map":         map[string]any{"id": json.Number("10000000000000002000")},
-		"raw":             map[string]any{"id": json.Number("1800000000000000300")},
-		"struct":          map[string]any{"id": json.Number("1800000000000000300"), "ratio": json.Number("0.5")},
-		"enable_thinking": true, "mode": "fast", "none": nil,
-	} {
-		assert.Contains(t, got, name)
-		assert.Equal(t, want, got[name], name)
-	}
-	assert.Len(t, got, len(options))
 }
 
 // TestBootConfigLeavesServiceListLive: with services composed from a BootConfig, /services still

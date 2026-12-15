@@ -1,6 +1,7 @@
 # Proposal: boot-config-1018
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:9b02def9a798
 
 Track: `design` (adds two Requirements to `service-lifecycle`). Closes #1018. Milestone
 `v0.1.0-alpha.17.1`, second after #1014. No gate file changes.

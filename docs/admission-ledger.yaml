@@ -3954,7 +3954,8 @@
     refused, and a JetStream input that declares consumer_name is refused (the consumer is named from the instance
     and subject; the pin dropped the declared name silently) (#438), as is one whose ack_policy is all or none, which
     the pin accepted (#1040); a JetStream input's declared ack_wait reaches the durable consumer (#438);
-    (14) the Component runs on component.Lifecycle: the input handlers outlive Start's context (the pin's stopped both lanes when it ended, G7), Stop waits for every handler through
+    (14) the Component runs on component.Lifecycle: the input handlers outlive Start's context
+    (the pin's stopped both lanes when it ended, G7), Stop waits for every handler through
     natsclient.WaitConsumerHandlers (#439, D11), and a failed Start whose cleanup also fails keeps its inputs for a
     later Stop; (15) a JetStream input whose consume loop ended while running, or whose durable consumer cannot be
     found by name, makes Health report the Component not healthy until a process restart (#216's ruling,
@@ -3999,8 +4000,8 @@
     Observe adapter); write_integration_test.go
     (TestWriteLaneStoresBodyAndEmitsReference, TestStartContextEndKeepsBothLanesWriting, TestWriteLaneRefusals,
     TestStoredEmitFailureNaksThenRedeliveryStores, TestFailedPublishStaysOwedAfterLaterSuccess);
-    stop_join_integration_test.go (TestStopJoinsHandlerAfterConnectionLoss, TestJetStreamInputAckWaitReachesConsumer); notes/2.1.md, 2.2.md,
-    4.1.md and 4.3.md record each shown failing first
+    stop_join_integration_test.go (TestStopJoinsHandlerAfterConnectionLoss, TestJetStreamInputAckWaitReachesConsumer);
+    notes/2.1.md, 2.2.md, 4.1.md and 4.3.md record each shown failing first
   owner: >-
     setup-04a-04-graph-roots-objectstore-store developer; Component by setup-04a-04-graph-roots-objectstore-component
     developer and technical writer

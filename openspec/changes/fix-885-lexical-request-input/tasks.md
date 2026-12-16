@@ -9,7 +9,6 @@ One pull request. Premises are at base `5a6147e7`.
   <https://github.com/C360Studio/semengine/pull/1024#issuecomment-7769383720>.
   The second was judged Yes at `sha256:d18829be7a66`; the review below then changed D1:
   <https://github.com/C360Studio/semengine/pull/1024#issuecomment-7769505249>
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

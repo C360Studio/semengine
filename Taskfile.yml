@@ -135,7 +135,7 @@ tasks:
       - 'go test -count=5 -cpu 1 -shuffle=on -timeout 5m {{.CLI_ARGS | default .PKGS}}'
 
   test:integration:
-    desc: Run Docker-backed tests with plain go test over every package with integration tests, shuffled, two packages at a time; on a pass, record the packages it ran and the tree it measured for cover:check; -- <pkgs> to focus
+    desc: Run Docker-backed tests with plain go test over every package with integration tests, shuffled, four packages at a time; on a pass, record the packages it ran and the tree it measured for cover:check; -- <pkgs> to focus
     vars:
       PKGS:
         sh: scripts/test-pkgs.sh integration
@@ -144,7 +144,7 @@ tasks:
       # at the first failing command, so the package list and the fingerprint exist only after go
       # test passed.
       - rm -f coverage/integration.tree coverage/integration.pkgs && mkdir -p coverage
-      - 'go test -race -failfast -tags=integration -count=1 -p 2 -shuffle=on -timeout 10m -coverprofile=coverage/integration.coverprofile {{.CLI_ARGS | default .PKGS}}'
+      - 'go test -race -failfast -tags=integration -count=1 -p 4 -shuffle=on -timeout 10m -coverprofile=coverage/integration.coverprofile {{.CLI_ARGS | default .PKGS}}'
       - echo {{.CLI_ARGS | default .PKGS}} > coverage/integration.pkgs
       - scripts/tree-state.sh > coverage/integration.tree
 

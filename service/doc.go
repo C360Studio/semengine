@@ -218,7 +218,7 @@
 // desired state for the next boot and change nothing in the running set
 // (ADR-094 and ADR-096, docs/adr). It builds each enabled component
 // through Registry.CreateComponent in instance-name order, checks the whole set
-// with composition.Analyze, and seals the registry (ADR-100). It returns an
+// with composition.AnalyzeConfigured, and seals the registry (ADR-100). It returns an
 // error, and no service, when the Manager or ComponentRegistry is missing, when
 // any enabled component cannot be built (the error names every one that
 // failed), or when the composition has an error-severity finding.

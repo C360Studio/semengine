@@ -421,12 +421,12 @@ func checkUniqueRulePackIDs(records []*componentRecord) error {
 	return nil
 }
 
-// analyzeBootComposition runs composition.Analyze over the registry's admitted
-// declarations and the boot configuration's explicit streams, logs every
-// finding, retains the result for the HTTP projections, and returns an error,
+// analyzeBootComposition runs composition.AnalyzeConfigured over the registry's
+// admitted declarations and the boot configuration's explicit streams and
+// component settings, logs every finding, retains the result for the HTTP projections, and returns an error,
 // refusing boot, when the result has an error-severity finding.
 func (cm *ComponentManager) analyzeBootComposition() error {
-	result := composition.Analyze(cm.registry.Snapshots(), cm.bootStreams)
+	result := composition.AnalyzeConfigured(cm.registry.Snapshots(), cm.bootStreams, cm.componentConfigs)
 	cm.bootFindings = result
 
 	for _, finding := range result.Warnings {

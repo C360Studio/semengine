@@ -1,6 +1,7 @@
 package composition
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,8 +18,8 @@ import (
 // Analyze is the graph-level half of composition validation: it connects the
 // declarations, analyzes connectivity, stream requirements, and interface
 // contracts, and projects the graph. Validate runs it over declared
-// components; service's component manager runs it at boot over the admitted
-// ones.
+// components and service's component manager over the admitted ones, both
+// through AnalyzeConfigured, which adds the findings that need a setting.
 //
 // streams is the configuration's explicit `streams` block (nil when it has
 // none). Stream provisioning derives streams from JetStream OUTPUT ports and
@@ -122,6 +123,85 @@ func Analyze(declarations []component.Declaration, streams config.StreamConfigs)
 	result.Graph = graphOf(sorted, graph)
 	result.finalize()
 	return result
+}
+
+// AnalyzeConfigured is Analyze plus the findings that need a component's
+// settings, which declarations do not carry: a missing_responder warning for
+// each graph-query enable key that is true while no declaration is of the
+// factory that answers what the key turns on. Validate and service's component
+// manager call it, so boot and the offline check agree.
+//
+// components is the configuration's component map and supplies settings only:
+// a component that is disabled or was refused is in it but has no declaration,
+// and does not count as present. A graph-query declaration whose entry is
+// absent from components, or does not decode, draws no warning; neither
+// happens to a declaration made from that entry, which graph-query's own
+// decoder has accepted.
+func AnalyzeConfigured(
+	declarations []component.Declaration, streams config.StreamConfigs, components config.ComponentConfigs,
+) *Result {
+	result := Analyze(declarations, streams)
+	for _, finding := range missingResponderFindings(declarations, components) {
+		result.add(finding)
+	}
+	result.finalize()
+	return result
+}
+
+// graphQueryEnables holds graph-query's enable keys, read as its Config reads
+// them: a key left out or null is false. The package cannot import graph-query,
+// whose tests import this one.
+type graphQueryEnables struct {
+	Embedding bool `json:"embedding_enabled"`
+	Spatial   bool `json:"spatial_enabled"`
+	Temporal  bool `json:"temporal_enabled"`
+}
+
+// missingResponderFindings reports, for each graph-query declaration, each
+// enable key its configuration sets true whose responder no declaration is an
+// instance of. It matches factory names, not ports, because a responder need
+// not declare the requests it answers.
+func missingResponderFindings(declarations []component.Declaration, components config.ComponentConfigs) []Finding {
+	present := map[string]bool{}
+	for _, declaration := range declarations {
+		present[declaration.FactoryIdentity] = true
+	}
+	var findings []Finding
+	for _, declaration := range declarations {
+		if declaration.FactoryIdentity != graph.ResponderGraphQuery {
+			continue
+		}
+		var enables graphQueryEnables
+		if err := json.Unmarshal(components[declaration.InstanceName].Config, &enables); err != nil {
+			continue // an absent or empty configuration sets no key; AnalyzeConfigured says what else lands here
+		}
+		for _, need := range []struct {
+			key       string
+			enabled   bool
+			responder string
+		}{
+			{"embedding_enabled", enables.Embedding, graph.ResponderGraphEmbedding},
+			{"spatial_enabled", enables.Spatial, graph.ResponderGraphIndexSpatial},
+			{"temporal_enabled", enables.Temporal, graph.ResponderGraphIndexTemporal},
+		} {
+			if !need.enabled || present[need.responder] {
+				continue
+			}
+			findings = append(findings, Finding{
+				Type: TypeMissingResponder, Severity: severityOf(TypeMissingResponder, nil),
+				Component: declaration.InstanceName,
+				Message: fmt.Sprintf("instance %q of factory %q sets %q to true, but this composition has no instance of "+
+					"factory %q, which answers the requests that key turns on",
+					declaration.InstanceName, declaration.FactoryIdentity, need.key, need.responder),
+				Suggestions: []string{
+					fmt.Sprintf("Enable a component of factory %q", need.responder),
+					fmt.Sprintf("Or remove %q or set it to false, so those requests are refused as not enabled", need.key),
+					"Or change nothing when that component runs in another process",
+				},
+			})
+		}
+	}
+	return findings
 }
 
 // reservedSubjects returns the request subjects no stream may capture: the

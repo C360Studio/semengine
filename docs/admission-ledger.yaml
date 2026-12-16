@@ -3547,7 +3547,10 @@
     (#338); a component whose own claims clash gives port_declaration_error; a NATS-request input port whose
     subject overlaps a subject of graph.QueryVerbs() gives one request_subject_conflict error when the component's
     factory identity is not the verb's responder, or on the later instance when two are (setup-04a-04-graph-roots-
-    graph-query D6; it sees declared ports only, so a subscriber with no port is not seen); the reserved-subject requirement of the
+    graph-query D6; it sees declared ports only, so a subscriber with no port is not seen); AnalyzeConfigured, which
+    Validate and service's component manager call, is Analyze plus one missing_responder warning for each graph-query
+    enable key (embedding_enabled, spatial_enabled, temporal_enabled) that is true while no declaration is of the
+    factory that answers it (#911); the reserved-subject requirement of the
     graph-transport-boundary spec (the composition share of #16): Analyze gives one reserved_subject_capture error for
     each explicit stream filter and JetStream output filter that overlaps a subject of graph.QueryVerbs() or
     graphmutation.SubjectFamily, read from those declarations, naming the stream (a derived one by

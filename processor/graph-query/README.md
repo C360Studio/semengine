@@ -45,7 +45,8 @@ authority read on `entity`, `batch`, `prefix` and `prefixIDs` accepts and ignore
 key its request does not define, class invalid, code `invalid_request`, naming the key. The embedding responder
 is in this tree (graph-embedding), and so are the spatial one (graph-index-spatial) and the temporal one
 (graph-index-temporal). A verb whose enable key is true and whose responder is not running is refused transient
-`internal`, naming the subject.
+`internal`, naming the subject. Boot and the `validate` verb warn of a key that is true with no such component in the
+composition (`missing_responder`); it is only a warning, because the component may run in another process.
 
 Each of these four verbs forwards only when its enable key is true, which it is not when the key is left out:
 `embedding_enabled` for `semantic` and `similar`, `spatial_enabled` for `spatial`, `temporal_enabled` for `temporal`.

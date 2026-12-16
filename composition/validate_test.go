@@ -31,11 +31,12 @@ var allFindingTypes = []string{
 	composition.TypeReservedSubjectCapture,
 	composition.TypeMalformedSubject,
 	composition.TypeRequestSubjectConflict,
+	composition.TypeMissingResponder,
 }
 
 // TestValidateFindingsVocabularyIsClosed drives compositions that exhibit each
-// of the sixteen conditions and asserts every emitted type is one of the
-// sixteen constants and every constant is emitted at least once.
+// of the seventeen conditions and asserts every emitted type is one of the
+// seventeen constants and every constant is emitted at least once.
 func TestValidateFindingsVocabularyIsClosed(t *testing.T) {
 	registry := fakeRegistry(t,
 		fakeSpec{name: "src", typ: "input", outputs: []component.PortDefinition{natsOut("out", "data.raw", nil)}},
@@ -50,6 +51,7 @@ func TestValidateFindingsVocabularyIsClosed(t *testing.T) {
 		fakeSpec{name: "writer", typ: "processor", outputs: []component.PortDefinition{{Name: "idx", Config: component.KVWritePort{Bucket: "SHARED"}}}},
 		fakeSpec{name: "broken", typ: "processor", declareErr: errors.New("declarer refused")},
 		fakeSpec{name: "squatter", typ: "processor", inputs: []component.PortDefinition{requestIn("in", "graph.query.entity")}},
+		fakeSpec{name: "graph-query", typ: "processor", inputs: []component.PortDefinition{requestIn("in", "graph.query.*")}},
 	)
 	reservedCapture := compositionOf(config.ComponentConfigs{"a": instance("src", types.ComponentTypeInput)})
 	reservedCapture.Streams = config.StreamConfigs{"GRAPH": {Subjects: []string{"graph.>"}}}
@@ -72,6 +74,7 @@ func TestValidateFindingsVocabularyIsClosed(t *testing.T) {
 		"reserved":         reservedCapture,
 		"malformed":        malformed,
 		"second_responder": compositionOf(config.ComponentConfigs{"a": instance("squatter", types.ComponentTypeProcessor)}),
+		"no_responder":     compositionOf(config.ComponentConfigs{"a": processorWith("graph-query", `{"spatial_enabled": true}`)}),
 	}
 	allowed := map[string]bool{}
 	for _, typ := range allFindingTypes {

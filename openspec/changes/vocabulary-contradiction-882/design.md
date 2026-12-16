@@ -4,17 +4,17 @@ Issue #882. Base `5a6147e7`. Every `file:line` without a repository name is at t
 
 ## Context
 
-- **`Register`** (`vocabulary/registry.go:301-327`) starts from the stored metadata, applies the options over it,
-  validates, and stores. Its comment (`:277-290`) documents overriding, and passing an explicit zero to clear a field.
+- **`Register`** (`vocabulary/registry.go:301-328`) starts from the stored metadata, applies the options over it,
+  validates, and stores. Its comment (`:279-291`) documents overriding, and passing an explicit zero to clear a field.
   An invalid registration panics.
-- **`RegisterPack`** (`vocabulary/pack.go:237-268`) works on a copy of both maps, and swaps them in after the prefix
-  registrar succeeds. `stagePredicateSpec` (`:311-374`) overwrites each field the pack sets; a zero value in a pack
+- **`RegisterPack`** (`vocabulary/pack.go:237-266`) works on a copy of both maps, and swaps them in after the prefix
+  registrar succeeds. `stagePredicateSpec` (`:298-363`) overwrites each field the pack sets; a zero value in a pack
   means "not given". An error leaves everything unchanged.
 - **Entity types**: `RegisterEntityType` (`vocabulary/entity_type.go:103`) and `stageEntityTypeSpec`
-  (`pack.go:376`) overwrite the description and class IRI and merge the superclasses.
-- **Prefixes** already refuse a second namespace (`vocabulary/export/prefix.go:45-49`).
+  (`pack.go:365`) overwrite the description and class IRI and merge the superclasses.
+- **Prefixes** already refuse a second namespace (`vocabulary/export/prefix.go:41-44`).
 - **Already refused, unchanged:** a predicate both symmetric and with an inverse, and an inverse that points elsewhere
-  (`registry.go:348-384`).
+  (`registry.go:363-378`).
 - **Production registrations here** are the six `init` functions of `vocabulary`; no predicate appears twice.
 - **Tests here.** A copy of the tree that logged each changed field ran every unit test. The calls that change one:
   `registry_test.go:213`, `:239`, `:289`, `lookup_iri_test.go:43`, `:95`, `projection_test.go:53`,
@@ -33,6 +33,11 @@ the name is computed. None was built or run.
 | semsparql `e7f827c4` | tests only, equal details |
 | semconnect `d0d06e00` | none. If it also loads SemVocab's `sensorml` pack, the IRIs of `sensorml.process.attached-to`, `sensorml.process.position` and `sensorml.capability.value` differ |
 | boxbotix/bbops `c5e0eda3` (its PR 118, on v0.1.0-alpha.17.1) | none. Its host registers three packs (`internal/host/config.go:634-640`): `internal/uxsvocab/uxs_pack.json`, `internal/control/vocab.go:177` and `internal/copvocab/cop_pack.json`. No predicate or entity type is in two of them, and none is SemEngine's. Its `main`, `dd29fcf2`, has the same three |
+
+**Inverses** in production code, read the same way, are all pairs whose halves name each other, so D6 refuses none:
+`hierarchy` here (`vocabulary/hierarchy.go:21-64`), `agent.delegation.from` and `.to` in SemTeams
+(`internal/agentic/vocab/register.go:245-255`, and one pair in a test), `sensorml.system.hosts` and
+`sensorml.component.is-hosted-by` in SemVocab's pack and SemConnect. The other five repositories name none.
 
 ## Goals / Non-Goals
 
@@ -66,36 +71,49 @@ would still depend on package load order.
 contradicts nothing, since a type can have several. The alternative leaves the class IRI overwritten, so a lookup by
 the earlier IRI stops finding the type.
 
-**D5. One comparison, used by all four paths.** It takes the stored and the new metadata and lists every contradicted
-field in declaration order. It runs after validation and before anything is stored, and for a pack before the prefix
-registrar. Field names in the message are the pack file's keys (`data_type`, `iri`, `class_iri`), which both kinds of
-caller can map to their option. Example:
+**D5. One comparison per metadata type, made before any check against the registry (recommended).** Standalone pack
+validation stays first. Once the candidate is formed, the first changed set field is refused, before a check against
+the registry can mask it. The message names the predicate or entity type, the field, the stored value and the proposed
+one. All existing validation still runs before anything is stored, and a refused pack never reaches the prefix
+registrar. The alternative, comparing after validation, hides the stored value: with `a` inverse `b` and `c` inverse
+`d` stored, giving `a` the inverse `c` is reported as "`c` points to `d`, not `a`".
 
-```text
-register predicate "dc.terms.title": already registered with a different value: description is "A", refused "B"
-```
+- A pack compares all its entries before it validates any of them against the registry. Otherwise a pack that pairs a
+  new `n` with `a` is refused at `n`, and the change to `a` is not named. `RegisterPack` already validates every entry
+  in a second pass (`pack.go:280`), so the earlier per-entry validation (`:358`) gives way to the comparison.
+- Field names are the pack file's keys, which map to the options in code. Example:
+  `register predicate "x.y.z": already registered with a different value: data_type is "int", refused "float"`
+
+**D6. Refuse a new inverse that conflicts with an existing declaration pointing to this predicate (recommended).** The
+check today follows only the inverse the new registration names (`registry.go:374-378`). So `a` inverse `b`, then `b`
+inverse `c`, is accepted, and repeating the first is refused. The check also reads the stored entries, with no second
+index, and refuses when one other than the named inverse points here. The alternative leaves the earlier pack unsafe
+to repeat. Two predicates may still name the same third while it names none, as today; repeating either is safe.
+
+Both were tried on a throwaway copy of the base: the examples behaved as described through a pack, and the two
+single-predicate ones through code; unit tests outside `vocabulary` passed (tool, `contract`, `scorecard` not run).
 
 ## Proof
 
-- A table test over every field of both metadata types, through code and through a pack: fill accepted, repeat
-  accepted, change refused naming predicate, field and both values, stored metadata unchanged. A second check reads
-  the struct's fields and fails when one is missing from the table, so a new field cannot be left out.
+- Table-test each configurable field through its supported paths, including zero, repeat, fill, refusal and unchanged
+  state. A refusal names the key, the field and both values.
+- The D5 example through a pack and through code: refused naming `inverse_of`, `b` and `c`, and `a` still has inverse
+  `b`. The pack that pairs a new predicate with `a`: refused naming the change to `a`.
+- The D6 sequence through both paths: the second registration is refused, and the first then repeats without error.
 - A pack whose last entry contradicts leaves the predicates, entity types and prefixes as they were.
-- Order matters here, so a generated test registers random sequences and compares the registry with a reference model
-  (a map from predicate and field to the first non-empty value) after each step. `TestPropLookupByIRIRoundTrip`
-  becomes that test for IRIs. Named cases for fill, repeat and refusal run before it.
+- Order matters here, so a generated test registers random sequences, inverses included, and compares the registry
+  after each step with a reference model: the first non-empty value of each field. `TestPropLookupByIRIRoundTrip`
+  becomes that test for IRIs. The named cases above run before it.
 
 ## Risks / Trade-offs
 
 - A product meets its contradictions one start at a time, since the first refused predicate stops it.
-- Two packages that register in `init` load in an order Go derives from imports, so either side may be the one named
-  as refused. Both values are in the message.
+- Go derives the order of `init` from imports, so either side of a contradiction may be the one refused.
 - Merge order: #1007 and the #885 change land first. #1007 shares only `docs/admission-ledger.yaml`, in other rows.
 
 ## Migration Plan
 
-`vocabulary/MIGRATION.md` states the rule, the table above, and each project's edit. Nothing stored changes: the
-vocabulary is in memory only.
+`vocabulary/MIGRATION.md` states the rule and each project's edit. The vocabulary is in memory only.
 
 ## Open Questions
 

@@ -9,11 +9,13 @@ One PR. Gate: `task verify` on a clean tree. No task changes a gate file.
 
 ## 1. The change
 
-- [ ] 1.1 Tests first: the field table for predicates and entity types, through code and a pack, with the check that
-  no struct field is missing (`vocabulary/registry.go:301`, `pack.go:311`, `:376`, `entity_type.go:103`); the pack that
-  changes nothing when refused; the generated sequence test. Check: every refusal case fails on the base.
-- [ ] 1.2 The one comparison and its four callers (design D2, D4, D5). Check: the tests of 1.1 pass; `task mutate:check`
-  detects the removal of each call and of the alias, projection and weight cases.
+- [ ] 1.1 Tests first: table-test each configurable field through its supported paths, including zero, repeat, fill,
+  refusal and unchanged state (`vocabulary/registry.go:301`, `pack.go:298`, `:365`, `entity_type.go:103`); the inverse
+  examples of design D5 and D6 through a pack and through code; the pack that changes nothing when refused; the
+  generated sequence test. Check: every refusal case fails on the base.
+- [ ] 1.2 The comparison and its callers (design D2, D4, D5), and the inverse check (D6). Check: the tests of 1.1 pass;
+  `task mutate:check` detects the removal of each call, of the alias, projection and weight cases and of the inverse
+  check, and the comparison moved after validation.
 - [ ] 1.3 The seven test calls that change a set value (design, Context) expect a refusal, or fill an empty field when
   the test is about something else. Check: `go test ./vocabulary/...`.
 - [ ] 1.4 The integration tests that register predicates run on the change. Check: `task verify`, with the packages it

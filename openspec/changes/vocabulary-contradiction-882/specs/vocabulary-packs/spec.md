@@ -26,9 +26,9 @@ included. Once a predicate is an alias, its alias type and priority both count a
 
 ### Requirement: A refused change names the field and both values
 
-A refused change SHALL name the predicate, each contradicted field, the stored value and the refused value, and SHALL
-leave the registry unchanged. `vocabulary.Register` SHALL report it by panicking and `vocabulary.RegisterPack` by
-returning an error.
+A refused change SHALL name the predicate, the first changed field, the stored value and the refused value, also when
+the new value would fail a check against other registered predicates, and SHALL leave the registry unchanged.
+`vocabulary.Register` SHALL report it by panicking and `vocabulary.RegisterPack` by returning an error.
 
 #### Scenario: Changing a set field in code
 
@@ -42,6 +42,25 @@ returning an error.
   registered
 - **THEN** `RegisterPack` returns an error that names the predicate, `iri` and both values, and the new predicate and
   the prefix are not registered
+
+#### Scenario: Changing an inverse to one that is taken
+
+- **WHEN** `ops.rel.a` has inverse `ops.rel.b`, `ops.rel.c` has inverse `ops.rel.d`, and `ops.rel.a` is registered
+  with inverse `ops.rel.c`, in code or in a pack
+- **THEN** the refusal names `ops.rel.a`, `inverse_of`, `ops.rel.b` and `ops.rel.c`, and `ops.rel.a` still has inverse
+  `ops.rel.b`
+
+### Requirement: A new inverse cannot break a declared pair
+
+When a registered predicate names another as its inverse, `vocabulary.Register` and `vocabulary.RegisterPack` SHALL
+refuse to give that other predicate a different inverse, naming both predicates and leaving the registry unchanged, so
+that the earlier registration can be repeated.
+
+#### Scenario: The earlier pack stays safe to repeat
+
+- **WHEN** a pack gives `ops.rel.a` the inverse `ops.rel.b`, a second gives `ops.rel.b` the inverse `ops.rel.c`, and
+  the first is registered again
+- **THEN** the second is refused and the repeat succeeds
 
 ### Requirement: An entity type's description and class IRI cannot be changed
 

@@ -43,7 +43,9 @@ The first five, and `semantic`, `similar`, `spatial` and `temporal`, are forward
 unchanged, neither decoded nor checked, so `min_revision` reaches graph-index on `byName` and `predicate`, and an
 authority read on `entity`, `batch` and `prefix` ignores it. The embedding responder is in this tree (graph-embedding),
 and so are the spatial one (graph-index-spatial) and the temporal one (graph-index-temporal). A verb whose enable key is
-true and whose responder is not running is refused transient `internal`, naming the subject.
+true and whose responder is not running is refused transient `internal`, naming the subject. Boot and the `validate`
+verb warn of a key that is true with no such component in the composition (`missing_responder`); it is only a warning,
+because the component may run in another process.
 
 Each of these four verbs forwards only when its enable key is true, which it is not when the key is left out:
 `embedding_enabled` for `semantic` and `similar`, `spatial_enabled` for `spatial`, `temporal_enabled` for `temporal`.

@@ -150,6 +150,8 @@ backend (`cmd/cs-graph-backend/main.go:127`).
   `not_enabled`, naming the verb, instead of the transient `internal` refusal a caller would retry without success.
 - `spatial_enabled` and `temporal_enabled` work the same way for `spatial` and `temporal`. Set each to true when the
   composition runs `processor/graph-index-spatial` or `processor/graph-index-temporal`, and leave it out otherwise.
+- A key that is true while its component is not in the composition draws a `missing_responder` warning at boot and from
+  `composition.Validate`. Nothing is refused; when that component runs in another process, ignore it.
 - Keep the `graph-query` port block in `deploy/semstreams.json`: by reading, not run, it is accepted as written
   (`outputs: []` counts as none). Only the three keys above must go.
 - Your 5 s default (`gateway/cs-api/config.go:157`) is under ingest's 10 s budget, so a 5 to 10 s `batch` still times

@@ -18,6 +18,7 @@ import (
 	"github.com/c360studio/semengine/composition"
 	"github.com/c360studio/semengine/config"
 	"github.com/c360studio/semengine/natsclient"
+	graphquery "github.com/c360studio/semengine/processor/graph-query"
 	"github.com/c360studio/semengine/types"
 )
 
@@ -235,6 +236,42 @@ func TestBootRefusesSecondResponder(t *testing.T) {
 		}, nil)
 		require.Empty(t, manager.bootCompositionResult().Errors)
 	})
+}
+
+// TestBootWarnsOfMissingResponder: a composition of the real graph-query with an enable key true and
+// no component that answers it boots, and the kept result carries the same warnings the offline check
+// reports for the same configuration.
+//
+// spec: service-lifecycle / An error finding in the boot composition refuses construction
+func TestBootWarnsOfMissingResponder(t *testing.T) {
+	client := fixtureClient(t)
+	registry := component.NewRegistry()
+	require.NoError(t, graphquery.Register(registry))
+	query := bootFindingsProcessor("graph-query")
+	query.Config = json.RawMessage(`{"spatial_enabled": true}`)
+	components := config.ComponentConfigs{"gq": query}
+
+	offline, err := composition.Validate(registry, &config.Config{
+		Version:    "1.0.0",
+		Platform:   config.PlatformConfig{Org: "acme", ID: "missing-responder", Type: "test"},
+		Components: components,
+	})
+	require.NoError(t, err)
+
+	boot := bootFindingsComponentManager(t, client, registry, "missing-responder", components, nil).bootCompositionResult()
+	require.Equal(t, offline.Warnings, boot.Warnings, "boot and the offline check disagree")
+	require.Empty(t, boot.Errors)
+	require.Equal(t, composition.StatusWarnings, boot.Status)
+	var missing []composition.Finding
+	for _, finding := range boot.Warnings {
+		if finding.Type == composition.TypeMissingResponder {
+			missing = append(missing, finding)
+		}
+	}
+	require.Len(t, missing, 1)
+	require.Equal(t, "gq", missing[0].Component)
+	require.Contains(t, missing[0].Message, `"spatial_enabled"`)
+	require.Contains(t, missing[0].Message, `"graph-index-spatial"`)
 }
 
 // TestComponentManagerExposesBootFindings: a booted composition with one disconnected_node

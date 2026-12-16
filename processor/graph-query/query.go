@@ -287,26 +287,36 @@ func (c *Component) readEntity(ctx context.Context, entitySubject, id string) ([
 	return c.ask(ctx, entitySubject, request)
 }
 
-// relationships answers an entity's links in the one direction asked for, sending the request's
-// bytes unchanged to that direction's verb, so min_revision and any field graph-query does not know
-// reach the index. Any other direction, or none, is refused before a request goes out: reading it
-// as outgoing would silently answer another question, half the links for "both" or none. Counted
-// as entityByAlias is.
+// edgeRequest is the request graph-index's outgoing and incoming verbs take.
+type edgeRequest struct {
+	EntityID string `json:"entity_id"`
+	graph.MinRevisionField
+}
+
+// relationships answers an entity's links in the one direction asked for, sending that direction's
+// verb the request without direction, which is graph-query's own key and which the index refuses. A
+// key relationships does not define, and any direction but outgoing or incoming, or none, is refused
+// before a request goes out: reading an unknown direction as outgoing would silently answer another
+// question, half the links for "both" or none. Counted as entityByAlias is.
 func (c *Component) relationships(outgoingSubject, incomingSubject string) queryHandler {
 	return func(ctx context.Context, data []byte) ([]byte, error) {
 		c.lifecycle.CountInput(len(data))
 		var request struct {
-			EntityID  string `json:"entity_id"`
+			edgeRequest
 			Direction string `json:"direction"`
 		}
-		if err := json.Unmarshal(data, &request); err != nil {
-			return nil, invalidRequest(err)
+		if err := graph.DecodeQueryRequest(data, &request); err != nil {
+			return nil, err
+		}
+		indexRequest, err := json.Marshal(request.edgeRequest)
+		if err != nil {
+			return nil, internalError(err)
 		}
 		switch request.Direction {
 		case "outgoing":
-			return c.outgoingEdges(ctx, outgoingSubject, request.EntityID, data)
+			return c.outgoingEdges(ctx, outgoingSubject, request.EntityID, indexRequest)
 		case "incoming":
-			return c.incomingEdges(ctx, incomingSubject, request.EntityID, data)
+			return c.incomingEdges(ctx, incomingSubject, request.EntityID, indexRequest)
 		default:
 			return nil, invalidRequest(fmt.Errorf("direction %q is not outgoing or incoming", request.Direction))
 		}

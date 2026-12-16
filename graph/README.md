@@ -49,7 +49,7 @@ transport"; `TestGraphImportsNoTransport`).
 - **Reading at a revision.** A request on an enveloped verb may carry `min_revision` (`MinRevisionField`), the
   `kv_revision` of a write the answer must include. An index that has not reached it refuses with transient
   `revision_not_reached` (`ErrorCodeRevisionNotReached`), the revision it reached in the detail, and does not wait. The
-  bare verbs ignore the field.
+  bare verbs ignore the field, except `appliedSequence`, which refuses it.
 - **The verb table.** `QueryVerbs` declares the request/reply verbs, each with its subject and responder:
   graph-ingest's `entity`, `batch`, `prefix`, `prefixIDs` and `appliedSequence` on `graph.ingest.query.*` (the last
   answers whether a caller's input is applied, `AppliedSequenceRequest` and `AppliedSequenceResponse`; see

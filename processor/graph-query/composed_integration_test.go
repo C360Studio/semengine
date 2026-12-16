@@ -525,8 +525,8 @@ func TestRelationshipsRowKeys(t *testing.T) {
 
 // TestRelationshipsEnvelopeKeepsIndexRevision: the envelope carries the index reply's revision, in
 // each direction. A later write to another entity moves a real index past the entity's own write. A
-// stub with a revision no write produced shows it is the reply's own, and a min_revision and an
-// unknown field reach the index in the request's bytes.
+// stub with a revision no write produced shows it is the reply's own, and that the index receives
+// entity_id and min_revision and nothing else: direction is graph-query's own key.
 func TestRelationshipsEnvelopeKeepsIndexRevision(t *testing.T) {
 	t.Run("real index", func(t *testing.T) {
 		stack := startStack(t)
@@ -565,14 +565,15 @@ func TestRelationshipsEnvelopeKeepsIndexRevision(t *testing.T) {
 			{"outgoing", `[{"predicate":"` + linkTo + `","from_entity_id":"` + drone1 + `","to_entity_id":"` + drone2 + `"}]`, "77"},
 			{"incoming", `[{"predicate":"` + linkTo + `","from_entity_id":"` + drone2 + `","to_entity_id":"` + drone1 + `"}]`, "78"},
 		} {
-			request := fmt.Sprintf(`{ "entity_id" : %q,  "direction": %q, "min_revision": 7, "unknown_field":[1.50] }`, drone1, tc.direction)
+			request := fmt.Sprintf(`{ "entity_id" : %q,  "direction": %q, "min_revision": 7 }`, drone1, tc.direction)
 			raw, err := client.RequestClassified(t.Context(), "graph.query.relationships", []byte(request), requestTimeout)
 			if err != nil {
 				t.Fatalf("%s: %v", tc.direction, err)
 			}
 			// The stub stores before it replies, so before the reply above.
-			if got := received[tc.direction].Load(); got == nil || string(*got) != request {
-				t.Errorf("%s: the index received %s, want %q", tc.direction, printable(got), request)
+			sent := fmt.Sprintf(`{"entity_id":%q,"min_revision":7}`, drone1)
+			if got := received[tc.direction].Load(); got == nil || string(*got) != sent {
+				t.Errorf("%s: the index received %s, want %q", tc.direction, printable(got), sent)
 			}
 			want := `{"data":` + tc.row + `,"indexed_revision":` + tc.revision + `,"producer":"graph-query","timestamp":"`
 			if !bytes.HasPrefix(raw, []byte(want)) {
@@ -607,6 +608,33 @@ func TestRelationshipsRefusesUnknownDirection(t *testing.T) {
 	} {
 		raw, err := client.RequestClassified(t.Context(), "graph.query.relationships", []byte(request), requestTimeout)
 		requireRefusal(t, raw, err, errs.ErrorInvalid, "invalid_request")
+		// A stub counts before it replies, so before graph-query's refusal.
+		if n := indexRequests.Load(); n != 0 {
+			t.Fatalf("%s: the index received %d requests, want none", request, n)
+		}
+	}
+}
+
+// TestRelationshipsRefusesUnknownKey: a key relationships does not define is invalid_request naming
+// it, in each direction, and no index verb receives a request: a misspelled min_revision ignored
+// would answer without the check the caller asked for.
+func TestRelationshipsRefusesUnknownKey(t *testing.T) {
+	client := fixtureClient(t)
+	startComponent(t, client, `{}`)
+	var indexRequests atomic.Int64
+	for _, name := range []string{"outgoing", "incoming"} {
+		serve(t, client, verbRow(t, graph.ResponderGraphIndex, name).Subject, func(context.Context, []byte) ([]byte, error) {
+			indexRequests.Add(1)
+			return []byte(`{"data":{"relationships":[]},"producer":"graph-index"}`), nil
+		})
+	}
+	for _, direction := range []string{"outgoing", "incoming"} {
+		request := fmt.Sprintf(`{"entity_id":%q,"direction":%q,"min_revison":7}`, drone1, direction)
+		raw, err := client.RequestClassified(t.Context(), "graph.query.relationships", []byte(request), requestTimeout)
+		requireRefusal(t, raw, err, errs.ErrorInvalid, "invalid_request")
+		if !strings.Contains(err.Error(), `"min_revison"`) {
+			t.Errorf("%s: refusal %q does not name min_revison", direction, err)
+		}
 		// A stub counts before it replies, so before graph-query's refusal.
 		if n := indexRequests.Load(); n != 0 {
 			t.Fatalf("%s: the index received %d requests, want none", request, n)

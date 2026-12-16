@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -303,4 +304,52 @@ func TestQueryBatchEmptyIDsRepliesAnEmptyResponse(t *testing.T) {
 	if string(reply) != `{"entities":null}` {
 		t.Errorf("reply = %s, want {\"entities\":null}", reply)
 	}
+}
+
+// TestQueryRequestsDecodeStrictly: on every verb graph.QueryVerbs declares for graph-ingest, a key
+// the request does not define, or data after the JSON object, is refused class invalid, code
+// invalid_request, naming it. prefix and prefixIDs are called past the connection's payload limit,
+// which an unconnected client cannot answer. min_revision is such a key on appliedSequence alone.
+func TestQueryRequestsDecodeStrictly(t *testing.T) {
+	const entity = "acme.ops.robotics.gcs.drone.001"
+	c, _ := createTestComponentWithMockKVBucket(t, withAuthority("acme", "ops"))
+	handlers := c.queryHandlers()
+	handlers["prefix"] = func(ctx context.Context, data []byte) ([]byte, error) {
+		return c.handleQueryPrefixWithMaxPayload(ctx, data, 1<<20)
+	}
+	handlers["prefixIDs"] = func(ctx context.Context, data []byte) ([]byte, error) {
+		return c.handleQueryPrefixIDsWithMaxPayload(ctx, data, 1<<20)
+	}
+	valid := map[string]string{
+		"entity":          `{"id":"` + entity + `"}`,
+		"batch":           `{"ids":["` + entity + `"]}`,
+		"prefix":          `{"prefix":"acme"}`,
+		"prefixIDs":       `{"prefix":"acme"}`,
+		"appliedSequence": `{"entity_id":"` + entity + `","stream":"ENTITY","sequence":1}`,
+	}
+	refused := func(verb, body, names string) {
+		t.Helper()
+		reply, err := handlers[verb](context.Background(), []byte(body))
+		var classified *errs.ClassifiedError
+		if !errors.As(err, &classified) || classified.Class != errs.ErrorInvalid || classified.Code != "invalid_request" {
+			t.Errorf("%s %s: reply %q err %v, want class invalid, code invalid_request", verb, body, reply, err)
+			return
+		}
+		if !strings.Contains(err.Error(), names) {
+			t.Errorf("%s %s: refusal %q does not hold %q", verb, body, err, names)
+		}
+	}
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder != graph.ResponderGraphIngest {
+			continue
+		}
+		body, ok := valid[verb.Name]
+		if !ok {
+			t.Errorf("no request here for declared verb %s", verb.Name)
+			continue
+		}
+		refused(verb.Name, strings.TrimSuffix(body, "}")+`,"min_revison":3}`, `"min_revison"`)
+		refused(verb.Name, body+` {}`, "data after the request object")
+	}
+	refused("appliedSequence", strings.TrimSuffix(valid["appliedSequence"], "}")+`,"min_revision":3}`, `"min_revision"`)
 }

@@ -51,7 +51,8 @@ version it read; 1.6 to 1.8 change it.
 
 ## 2. Review and archive
 
-- [ ] 2.1 `main` with PR #1007 merged into this branch, then another agent's review approves the head. Check: the
-  record's URL.
-- [ ] 2.2 Archive: `openspec archive fix-885-lexical-request-input` in one documents-only commit, syncing the
+- [x] 2.1 `main` with PR #1007 merged into this branch, then another agent's review approves the head. Check: the
+  record's URL. Approved by codex (gpt-6.3-astra, high) at `d1029d3e`:
+  <https://github.com/C360Studio/semengine/pull/1024#issuecomment-7772708062>
+- [x] 2.2 Archive: `openspec archive fix-885-lexical-request-input` in one documents-only commit, syncing the
   `graph-lexical` delta. Check: `task spec:check`.

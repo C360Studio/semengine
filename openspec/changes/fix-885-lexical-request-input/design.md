@@ -39,10 +39,10 @@ search verb, its request or its reply.
 
 ## Decisions
 
-**D1. Declare the search request as an input (recommended).** A required `nats-request` input; D3 says on which subject.
-The existing error follows. Blast radius: one component's declaration. Forecloses nothing. Alternative: a rule in
-  `composition` that refuses two instances of a factory owning a readiness key. That is a
-new mechanism for a case the present one covers, and it lands in code #911 and #886 are to change.
+**D1. Declare the search request as an input (recommended).** A required `nats-request` input; D3 says on which
+subject. The existing error follows. Blast radius: one component's declaration. Forecloses nothing. Alternative: a
+rule in `composition` that refuses two instances of a factory owning a readiness key. That is a new mechanism for a
+case the present one covers, and it lands in code #911 and #886 are to change.
 
 **D2. The component adds the input itself (recommended).** `resolveConfig` checks and resolves the configured inputs as
 today, then adds the search input after them, once. `Config`, `DefaultConfig`, `ApplyDefaults` and `Validate` do not

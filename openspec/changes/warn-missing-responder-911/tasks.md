@@ -31,7 +31,8 @@ One PR. Gate: `task verify` on a clean tree.
 - [x] 1.4 Documents: `composition/doc.go`; `service/doc.go` and `service/README.md`, which name `Analyze` as the boot
   check; the three keys in `processor/graph-query/README.md` and `MIGRATION.md`; the `composition` row of
   `docs/admission-ledger.yaml`. Check: `task docs:check`.
-- [ ] 1.5 Merge `origin/main` once #1007, #1024 and #1023 are in, then `task verify` on a clean tree. Check: it passes.
+- [x] 1.5 Merge `origin/main` once #1007, #1024 and #1023 are in, then `task verify` on a clean tree. Check: it passes.
+  Evidence: `main` at `44db6b69` merged as `9529de86`; `task verify` passed there on a clean tree.
 
 ## 2. Review and archive
 

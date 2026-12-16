@@ -32,6 +32,7 @@ the name is computed. None was built or run.
 | semvocab `3faba58b` | none across its packs. `packs/registration_test.go:404-451` expects a changed description, class IRI and predicate IRI to succeed; `packs/diekm/diekm.go:53-55` and `packs/sensorml/sensorml.go:57-59` describe it |
 | semsparql `e7f827c4` | tests only, equal details |
 | semconnect `d0d06e00` | none. If it also loads SemVocab's `sensorml` pack, the IRIs of `sensorml.process.attached-to`, `sensorml.process.position` and `sensorml.capability.value` differ |
+| boxbotix/bbops `c5e0eda3` (its PR 118, on v0.1.0-alpha.17.1) | none. Its host registers three packs (`internal/host/config.go:634-640`): `internal/uxsvocab/uxs_pack.json`, `internal/control/vocab.go:177` and `internal/copvocab/cop_pack.json`. No predicate or entity type is in two of them, and none is SemEngine's. Its `main`, `dd29fcf2`, has the same three |
 
 ## Goals / Non-Goals
 

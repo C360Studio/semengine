@@ -46,6 +46,7 @@ Found by reading each project's source; none was built or run against this chang
 | SemSource | `dc.terms.title` and `code.structure.belongs`, description only | drop its description of the first; keep one description of the second |
 | SemVocab | none in its packs; one test expects the overwrite | the test, and the comments in `diekm.go` and `sensorml.go` |
 | SemTeams, SemBoids, SemMachina, SemSPARQL | none | SemMachina's brief says later packs amend set details |
+| bbops (`boxbotix/bbops`, not in `docs/inventory-scope.md`; read on request) | none | nothing |
 | SemConnect (still on SemStreams) | none | three IRIs clash if it also loads SemVocab's `sensorml` pack |
 
 SemSource is affected when it moves to a release with this change, not before.

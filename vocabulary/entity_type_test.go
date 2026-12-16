@@ -97,13 +97,12 @@ func TestRegisterEntityType(t *testing.T) {
 
 	// Amend preserves omitted fields and deduplicates Superclasses in registration order.
 	RegisterEntityType("uxs.uas",
-		WithEntityTypeDescription("Amended UAS description"),
 		WithSuperclass("http://www.ontologyrepository.com/CommonCoreOntologies/Aircraft"),
 		WithSuperclass("https://confirm.mil/diekm/Platform"))
 
 	amended := GetEntityTypeMetadata("uxs.uas")
 	require.NotNil(t, amended)
-	assert.Equal(t, "Amended UAS description", amended.Description)
+	assert.Equal(t, "Unmanned aerial system", amended.Description)
 	assert.Equal(t, "https://confirm.mil/diekm/UnmannedAerialSystem", amended.ClassIRI)
 	assert.Equal(t, []string{
 		"http://www.ontologyrepository.com/CommonCoreOntologies/Aircraft",

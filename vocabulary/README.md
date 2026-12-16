@@ -327,6 +327,27 @@ err = pack.Validate()
 err = vocabulary.RegisterPack(pack, vocabulary.WithPrefixRegistrar(export.RegisterPrefixes))
 ```
 
+#### Registering the same predicate more than once
+
+A process has one vocabulary, and every package and pack registers into it. A later registration:
+
+- keeps every detail it does not give, and fills any detail that is still empty;
+- may repeat a detail that is set, so registering the same pack twice changes nothing;
+- cannot change a detail that is set. `Register` panics and `RegisterPack` returns an error, naming the predicate, the
+  detail, the stored value and the refused one, and nothing from that registration is kept.
+
+```text
+register predicate "sensor.temperature.celsius": already registered with a different value: data_type is "float", refused "int"
+```
+
+Descriptions, units and ranges count like any other detail. An explicit empty value in code, such as
+`WithRuleOpaque(false)`, is refused over a set one; in a pack an empty value means "not given". Once a predicate is an
+alias, its priority is set too, 0 included, so a pack that repeats the alias repeats its priority. A predicate that
+another names as its inverse cannot be given a different inverse.
+
+For an entity type the same holds for its description and class IRI; superclasses are added together. Two vocabularies
+that disagree need two processes. [MIGRATION.md](MIGRATION.md) says what to change before you upgrade.
+
 ### Retrieval and Reverse Lookup
 
 ```go

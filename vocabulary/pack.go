@@ -231,8 +231,11 @@ func (p *PackSpec) Validate() error {
 }
 
 // RegisterPack validates every prefix, predicate, and entity type in pack
-// before mutating state. If any entry is invalid or if the optional batch
-// prefix registrar returns an error, RegisterPack leaves the predicate and
+// before mutating state. Like Register and RegisterEntityType, it fills details
+// that are still empty and refuses to change one that is set, with an error
+// naming the entry, the detail and both values. A detail the pack omits, or
+// gives as its empty value, is kept. If any entry is refused or if the optional
+// batch prefix registrar returns an error, RegisterPack leaves the predicate and
 // entity-type registries unchanged.
 func RegisterPack(pack PackSpec, opts ...PackOption) error {
 	var cfg packConfig
@@ -295,6 +298,10 @@ func stagePackLocked(pack PackSpec) (map[string]PredicateMetadata, map[string]En
 	return stagedPredicates, stagedEntityTypes, nil
 }
 
+// stagePredicateSpec adds one entry to staged, refusing one that changes a set
+// field. The caller validates the metadata once every entry is staged: checked
+// entry by entry, a pack that changes one predicate's inverse would be refused
+// at the new predicate it pairs with, without naming the change.
 func stagePredicateSpec(i int, spec PredicateSpec, staged map[string]PredicateMetadata) error {
 	parts, err := ParsePredicate(spec.Name)
 	if err != nil {
@@ -355,7 +362,7 @@ func stagePredicateSpec(i int, spec PredicateSpec, staged map[string]PredicateMe
 		meta.Projection = cloned
 	}
 
-	if err := validatePredicateMetadataIn(meta, staged); err != nil {
+	if err := refusePredicateChange(staged[spec.Name], meta); err != nil {
 		return fmt.Errorf("predicates[%d] (%q): %w", i, spec.Name, err)
 	}
 	staged[spec.Name] = meta
@@ -387,6 +394,9 @@ func stageEntityTypeSpec(i int, spec EntityTypeSpec, staged map[string]EntityTyp
 		if !slices.Contains(meta.Superclasses, sc) {
 			meta.Superclasses = append(meta.Superclasses, sc)
 		}
+	}
+	if err := refuseEntityTypeChange(staged[spec.DomainType], meta); err != nil {
+		return fmt.Errorf("entity_types[%d] (%q): %w", i, spec.DomainType, err)
 	}
 	if err := validateEntityTypeMetadata(meta); err != nil {
 		return fmt.Errorf("entity_types[%d] (%q): %w", i, spec.DomainType, err)

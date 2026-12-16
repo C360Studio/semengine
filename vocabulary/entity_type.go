@@ -97,9 +97,12 @@ func ParseEntityTypeKey(domainType string) (domain, entityType string, err error
 	return segments[0], segments[1], nil
 }
 
-// RegisterEntityType registers or amends metadata for a "<domain>.<type>"
-// entity-type key. It panics if domainType does not satisfy ParseEntityTypeKey
-// or if any option supplies an empty or whitespace-containing IRI.
+// RegisterEntityType registers metadata for a "<domain>.<type>" entity-type
+// key, or fills in what an earlier registration left empty. Superclasses are
+// added to those already there. It panics if domainType does not satisfy
+// ParseEntityTypeKey, if any option supplies an empty or whitespace-containing
+// IRI, or if it would change a description or class IRI that is already set,
+// naming both values. A refused registration leaves the registry unchanged.
 func RegisterEntityType(domainType string, opts ...EntityTypeOption) {
 	domain, entityType, err := ParseEntityTypeKey(domainType)
 	if err != nil {
@@ -117,6 +120,9 @@ func RegisterEntityType(domainType string, opts ...EntityTypeOption) {
 
 	for _, opt := range opts {
 		opt(&meta)
+	}
+	if err := refuseEntityTypeChange(entityTypeRegistry[domainType], meta); err != nil {
+		panic(fmt.Sprintf("register entity type %q: %v", domainType, err))
 	}
 	if err := validateEntityTypeMetadata(meta); err != nil {
 		panic(fmt.Sprintf("register entity type %q: %v", domainType, err))

@@ -271,24 +271,25 @@ func WithWeight(weight float64) Option {
 	}
 }
 
-// Register registers (or amends) a predicate's metadata in the global registry.
+// Register adds a predicate's metadata to the process's one vocabulary, or fills
+// in details an earlier registration left empty.
 // This should be called during package initialization (init functions) by domain vocabularies.
 //
 // The predicate name must follow three-level dotted notation: domain.category.property
 //
-// AMEND semantics: a re-Register of an already-registered predicate
-// starts from the EXISTING metadata, then applies the given options. Options
-// override every field they set; fields the re-Register OMITS are RETAINED, not
-// cleared. This lets a product attach its own Description/IRI to a
-// framework-registered predicate WITHOUT silently stripping the framework's
-// declared roles (e.g. a WithAlias(AliasTypeLabel, …) on dc.terms.title, which
-// the NAME_INDEX / graph.query.byName / fusion-readiness path depends on). A
-// first registration starts from a zero struct, so it holds only the options it
-// is given.
+// A later registration of the same predicate keeps every detail it omits and
+// fills every detail that is still empty. So a product can give a
+// framework-registered predicate units, or an IRI it lacks, without repeating
+// its declared roles (such as the label alias on dc.terms.title, which name
+// lookup depends on). Repeating a registration changes nothing.
 //
-// Amend cannot CLEAR a field by omitting its option; pass the explicit zero
-// (WithRuleOpaque(false), WithWeight(0), WithDescription(""), …) to clear one.
-// The alias flag has no un-alias option.
+// A later registration cannot change a detail that is set. Register panics,
+// naming the predicate, the first changed detail, the stored value and the
+// refused one, and the registry stays as it was. An explicit empty value
+// (WithRuleOpaque(false), WithWeight(0), WithDescription(""), …) over a set one
+// is such a change; over an empty one it does nothing. Once a predicate is an
+// alias, its type and its priority are both set, priority 0 included. A
+// predicate that another names as its inverse cannot be given a different one.
 //
 // Example:
 //
@@ -307,18 +308,20 @@ func Register(name string, opts ...Option) {
 	registryMu.Lock()
 	defer registryMu.Unlock()
 
-	// Seed from the existing registration when present (zero value if absent), so
-	// options amend rather than replace — a re-Register that omits a field keeps
-	// the previously-declared value instead of silently dropping it.
-	meta := predicateRegistry[name]
+	// Start from the existing registration (zero value if absent), so a later one
+	// that omits a field keeps the value already declared.
+	stored := predicateRegistry[name]
+	meta := stored
 	meta.Projection = cloneProjectionSpec(meta.Projection)
 	meta.Name = name
 	meta.Domain = parts.Domain
 	meta.Category = parts.Category
 
-	// Apply functional options (each overrides the field it sets).
 	for _, opt := range opts {
 		opt(&meta)
+	}
+	if err := refusePredicateChange(stored, meta); err != nil {
+		panic(fmt.Sprintf("register predicate %q: %v", name, err))
 	}
 	if err := validatePredicateMetadataLocked(meta); err != nil {
 		panic(fmt.Sprintf("register predicate %q: %v", name, err))
@@ -375,6 +378,21 @@ func validatePredicateMetadataIn(meta PredicateMetadata, reg map[string]Predicat
 		inverse.InverseOf != "" && inverse.InverseOf != meta.Name {
 		return fmt.Errorf("inverse predicate %q points to %q, not %q",
 			meta.InverseOf, inverse.InverseOf, meta.Name)
+	}
+	if meta.InverseOf == "" {
+		return nil
+	}
+	// A predicate that already names this one as its inverse must be the one named
+	// here, or repeating its registration would be refused above.
+	var conflicting string
+	for name, other := range reg {
+		if other.InverseOf == meta.Name && name != meta.InverseOf && (conflicting == "" || name < conflicting) {
+			conflicting = name
+		}
+	}
+	if conflicting != "" {
+		return fmt.Errorf("cannot declare inverse %q: predicate %q already declares this one as its inverse",
+			meta.InverseOf, conflicting)
 	}
 	return nil
 }

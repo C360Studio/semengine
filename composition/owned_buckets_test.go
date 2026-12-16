@@ -1,7 +1,6 @@
 package composition_test
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -111,16 +110,26 @@ var undeclaredBuckets = map[string]string{
 // default declaration has a kv-write output on that bucket, unless undeclaredBuckets names the
 // row. The rows come from the catalog, so a new owner fails here until it is registered above and
 // declares its bucket; a component that declares an undeclared bucket fails until its entry goes.
+// Outputs are read as the registry resolves them, so a port declared by pointer counts too.
 func TestCatalogOwnersDeclareTheirBuckets(t *testing.T) {
+	registry := ownerRegistry(t)
 	writers := map[string][]string{}
-	for name, registration := range ownerRegistry(t).ListFactories() {
-		declared, err := registration.Ports(json.RawMessage(`{}`), name)
+	for name, registration := range registry.ListFactories() {
+		declared, err := registry.Declare(name, instance(name, registration.Type))
 		if err != nil {
 			t.Fatalf("declare %s: %v", name, err)
 		}
-		for _, output := range declared.Outputs {
-			if write, ok := output.Config.(component.KVWritePort); ok {
-				writers[write.Bucket] = append(writers[write.Bucket], name)
+		for _, output := range declared.OutputPorts {
+			write, ok := output.Config.(component.KVWritePort)
+			if !ok {
+				continue
+			}
+			writers[write.Bucket] = append(writers[write.Bucket], name)
+			// The configuration row names a family of buckets, so the loop over the rows below
+			// never sees a concrete one; SpecFor resolves it to its row's owner.
+			if spec, ok := kvcatalog.SpecFor(write.Bucket); ok && spec.Owner != name {
+				t.Errorf("%s declares a kv-write output on %s, which the catalog gives to %q",
+					name, write.Bucket, spec.Owner)
 			}
 		}
 	}

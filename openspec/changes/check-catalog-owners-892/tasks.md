@@ -14,6 +14,10 @@ One PR. Gate: `task verify` on a clean tree.
 - [x] 1.2 The `AGENTS.md` row and the `.agents/rules-index.md` row say that the test covers every catalog owner and
   what stays review only. Check: `task ateam:doctor` (`AGENTS.md` under 24,000 bytes), `task docs:check`.
 - [x] 1.3 Merge `main` once PR #1027 and PR #1029 have landed. Check: `task verify` on a clean tree.
+- [x] 1.4 Review round 1: the test reads outputs as `Registry.Declare` resolves them, and refuses a declared bucket the
+  catalog gives to another owner, a concrete configuration bucket included. Check: a probe owner that also declares a
+  configuration bucket, or `COMMUNITY_SUMMARIES` by pointer or by value, fails the test; one that declares its own
+  bucket by pointer passes.
 
 ## 2. Review and archive
 

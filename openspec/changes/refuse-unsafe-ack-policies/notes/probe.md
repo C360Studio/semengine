@@ -26,6 +26,10 @@ nats: API error: code=500 err_code=10012 description=ack policy can not be updat
 The server's check is in `server/consumer.go:2603-2604` (nats-server v2.15.3). objectstore was not run: it creates its
 consumer through the same `natsclient` call. The test was not kept, since it would test the server.
 
+What the probe does not show: it published one input, so it says nothing about a stream that holds several inputs of
+one entity. There, older inputs are applied late when the stream is read again, and can bring back removed facts
+(`design.md`, "What reading again does in graph-ingest"; from the code, not run).
+
 ## Who sets either value
 
 GitHub code search for `ack_policy` on 2026-12-16 in each consumer repository's default branch. No hit is a component

@@ -23,8 +23,10 @@ One pull request, #1049. Premises are at base `c885d1d0`. No task changes a gate
   second message succeeds; the first is still pending, then delivered again and published. Check: passes, and fails
   with `all` and with `none` when 1.2 is taken out.
 - [ ] 1.6 `processor/graph-ingest/README.md`, `storage/objectstore/README.md`, `storage/objectstore/doc.go` and the
-  objectstore row of `docs/admission-ledger.yaml`: the rule, and in the READMEs the upgrade step (D2). Check:
-  `task docs:check`.
+  objectstore row of `docs/admission-ledger.yaml`: the rule. In each README also the upgrade steps in the
+  proposal's order (D2): the warning to check `deliver_policy`, and what reading the stream again does to that
+  component, comes before the step that deletes the consumer. graph-ingest's says older inputs can be applied late and
+  bring back removed facts. Check: `task docs:check`.
 - [ ] 1.7 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive

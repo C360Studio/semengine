@@ -28,15 +28,16 @@ refuses them.
 ## What an existing configuration must change
 
 A deployment that sets neither value changes nothing. One that sets `all` or `none` on one of these inputs stops
-booting, and has two steps to take:
+booting. Its operator takes three steps, in this order:
 
 1. Remove `ack_policy` from the port, or set `explicit`.
-2. Delete that input's durable consumer on the server once. NATS does not let a consumer change its ack policy, so
-   without this step the next start fails with `ack policy can not be updated` (reproduced in `notes/probe.md`).
-
-The new consumer then reads the stream again, from the start unless the port's `deliver_policy` says otherwise.
-graph-ingest recognises inputs it already applied. objectstore does not: it stores each body again under a new key and
-publishes its reference again.
+2. Check the port's `deliver_policy`, and whether reading the stream again is acceptable. By default the replacement
+   consumer reads everything the stream still holds, from the beginning:
+   - graph-ingest skips, for each entity, only the input it applied last. Older inputs can be applied late and bring
+     back facts that were removed since.
+   - objectstore stores each body again under a new key and publishes its reference again.
+3. Delete that input's durable consumer on the server, once. NATS does not let a consumer change its ack policy, so
+   without this the next start fails with `ack policy can not be updated` (`notes/probe.md`).
 
 None of the six consumers read (semsource, semconnect, semteams, semboids, semmachina, bbops) sets either value on
 such a port.
@@ -48,8 +49,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A deployment that sets `all` or `none` stops booting** (recommended). The owner decided this on 2026-12-16, on both
   issues. The other option, a warning, leaves messages being lost.
 - **The operator deletes the old consumer by hand; the engine does not** (recommended). Deleting it makes the stream be
-  read again, which for objectstore stores bodies twice, so it should be someone's choice. The README gives the step.
-  The other option, the engine deleting it at start, does that unasked.
+  read again, which can bring back removed facts and stores bodies twice, so it should be someone's choice. The READMEs
+  give the warning, then the step. The other option, the engine deleting it at start, does that unasked.
 
 ## Impact
 

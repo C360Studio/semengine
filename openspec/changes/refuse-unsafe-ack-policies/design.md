@@ -32,7 +32,16 @@ Non-goals: #1041, #1042, the port format, and replacing an existing consumer.
   reads a different value (`StreamFacts`), so it is not smaller. An `ack_policy` on objectstore's `stored` output stays
   accepted, as it has no effect and refusing it would stop a working configuration.
 - **D2. The old consumer stays the operator's to delete.** Start keeps failing on it, loudly, with the server's reason.
-  Each README names the step and what is read again.
+  Each README gives the warning first, then the step: check the port's `deliver_policy`, because by default the
+  replacement reads the retained stream from the beginning. No migration code, and late writes stay as they are.
+- **What reading again does in graph-ingest.** The applied-sequence record holds one sequence per entity and stream
+  generation, the newest applied. An input at that sequence is skipped; an older one is applied late
+  (`processor/graph-ingest/keyed_ingest.go:102-110`, `:307-327`). So if input 1 set a fact, the entity was deleted, and
+  input 2 created it again without that fact, reading both again stores the fact from input 1 and then skips input 2
+  (`processor/graph-ingest/README.md:67-74` declares this for any late input). If the entity is absent, a late input is
+  dropped.
+- **What it does in objectstore.** It keeps no record of what it stored, so each body is stored under a new key and its
+  reference published again.
 
 ## How it is proved
 
@@ -52,4 +61,4 @@ four, and all four are tested.
 ## Risks
 
 An operator who reads only the refusal message fixes the setting and meets the server's error at the next start. The
-README and the release notes carry the second step.
+READMEs and the release notes carry the warning and the remaining steps.

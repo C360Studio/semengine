@@ -38,7 +38,8 @@ One pull request. Premises are at base `de33178c`.
 
 ## 2. Review and archive
 
-- [ ] 2.1 `main` with PR #1015 is merged into this branch, then another agent's review approves the head. Check: the
-  record's URL.
-- [ ] 2.2 Archive: `openspec archive boot-config-1018` in one documents-only commit, syncing the `service-lifecycle`
+- [x] 2.1 `main` with PR #1015 is merged into this branch, then another agent's review approves the head. Check: the
+  record's URL. Approved by codex (gpt-6.3-astra, high) at `e0d91b40`:
+  <https://github.com/C360Studio/semengine/pull/1019#issuecomment-7754466291>
+- [x] 2.2 Archive: `openspec archive boot-config-1018` in one documents-only commit, syncing the `service-lifecycle`
   delta. Check: `task spec:check`.

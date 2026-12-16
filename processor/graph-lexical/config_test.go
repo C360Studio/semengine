@@ -2,6 +2,7 @@ package graphlexical
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -26,24 +27,24 @@ func createFromJSON(t *testing.T, raw string) (*Component, error) {
 	return built.(*Component), nil
 }
 
-// requireRefused fails the test unless raw is refused by CreateGraphLexical and by DeclarePorts
-// with an invalid-config error whose text holds every one of want.
+// requireRefused fails the test unless raw is refused by CreateGraphLexical and by DeclarePorts,
+// each with an invalid-config error whose text holds every one of want.
 func requireRefused(t *testing.T, raw string, want ...string) {
 	t.Helper()
-	_, err := createFromJSON(t, raw)
-	if err == nil {
-		t.Fatalf("CreateGraphLexical accepted %s", raw)
-	}
-	if !errs.IsInvalid(err) {
-		t.Fatalf("CreateGraphLexical(%s) = %v; want an invalid-config error", raw, err)
-	}
-	for _, w := range want {
-		if !strings.Contains(err.Error(), w) {
-			t.Fatalf("CreateGraphLexical(%s) = %v; want it to say %q", raw, err, w)
+	_, created := createFromJSON(t, raw)
+	_, declared := DeclarePorts(json.RawMessage(raw), key)
+	for what, err := range map[string]error{"CreateGraphLexical": created, "DeclarePorts": declared} {
+		if err == nil {
+			t.Fatalf("%s accepted %s", what, raw)
 		}
-	}
-	if _, err := DeclarePorts(json.RawMessage(raw), key); err == nil {
-		t.Fatalf("DeclarePorts accepted %s", raw)
+		if !errs.IsInvalid(err) {
+			t.Fatalf("%s(%s) = %v; want an invalid-config error", what, raw, err)
+		}
+		for _, w := range want {
+			if !strings.Contains(err.Error(), w) {
+				t.Fatalf("%s(%s) = %v; want it to say %q", what, raw, err, w)
+			}
+		}
 	}
 }
 
@@ -96,7 +97,8 @@ func TestConfigRefusesDataAfterTheObject(t *testing.T) {
 
 // TestConfigRefusesPortsItDoesNotRead: graph-lexical reads one input, a kv-watch of every
 // ENTITY_STATES key with no history, and writes through no output port; any other port, a second
-// input or none is refused, naming the port where there is one.
+// input or none is refused, naming the port where there is one. The search request input, which the
+// component adds itself, is one of those other ports.
 func TestConfigRefusesPortsItDoesNotRead(t *testing.T) {
 	watch := component.PortDefinition{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}}
 	cases := map[string]struct {
@@ -111,6 +113,8 @@ func TestConfigRefusesPortsItDoesNotRead(t *testing.T) {
 			{Name: "w", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates, History: true}}}}, `"w"`},
 		"second input": {map[string]any{"inputs": []component.PortDefinition{watch,
 			{Name: "entity_states", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}}}}, `"entity_states"`},
+		"search request": {map[string]any{"inputs": []component.PortDefinition{watch, wantSearchInput("lexical_queries")}},
+			`"lexical_queries"`},
 		"none": {map[string]any{"inputs": []component.PortDefinition{}}, graph.BucketEntityStates},
 	}
 	for name, tc := range cases {
@@ -120,6 +124,62 @@ func TestConfigRefusesPortsItDoesNotRead(t *testing.T) {
 				t.Fatalf("marshal ports: %v", err)
 			}
 			requireRefused(t, string(raw), tc.want)
+		})
+	}
+}
+
+// wantSearchInput is the search request input as the spec states it, under name, written here rather
+// than read from the package, so a change to the package's own definition is seen.
+func wantSearchInput(name string) component.PortDefinition {
+	return component.PortDefinition{
+		Name:     name,
+		Required: true,
+		Config:   component.NATSRequestPort{Subject: "graph.lexical.query.search"},
+	}
+}
+
+// TestDeclaresSearchInput: graph-lexical adds its search request input after the configured watch,
+// whatever the configuration says: with no ports, with a ports block that lists only the watch, as
+// products' configuration files do, and with the watch under another name, even the added input's
+// own, which then takes its other name. DeclarePorts and the built component report the same inputs.
+func TestDeclaresSearchInput(t *testing.T) {
+	watchOnly := func(name string) string {
+		return `{"ports": {"inputs": [{"name": "` + name + `", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}]}}`
+	}
+	cases := map[string]struct{ raw, watch, search string }{
+		"no ports":               {`{}`, "entity_watch", "lexical_queries"},
+		"watch only":             {watchOnly("entity_watch"), "entity_watch", "lexical_queries"},
+		"watch under any name":   {watchOnly("my_feed"), "my_feed", "lexical_queries"},
+		"watch takes the name":   {watchOnly("lexical_queries"), "lexical_queries", "graph_lexical_queries"},
+		"watch takes the second": {watchOnly("graph_lexical_queries"), "graph_lexical_queries", "lexical_queries"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var want []component.Port
+			for _, definition := range []component.PortDefinition{
+				{Name: tc.watch, Config: component.KVWatchPort{Bucket: "ENTITY_STATES"}},
+				wantSearchInput(tc.search),
+			} {
+				port, err := definition.Resolve(component.DirectionInput)
+				if err != nil {
+					t.Fatalf("resolve the expected port %q: %v", definition.Name, err)
+				}
+				want = append(want, port)
+			}
+			c, err := createFromJSON(t, tc.raw)
+			if err != nil {
+				t.Fatalf("CreateGraphLexical(%s): %v", tc.raw, err)
+			}
+			if got := c.InputPorts(); !reflect.DeepEqual(got, want) {
+				t.Errorf("InputPorts = %+v; want %+v", got, want)
+			}
+			declared, err := DeclarePorts(json.RawMessage(tc.raw), key)
+			if err != nil {
+				t.Fatalf("DeclarePorts(%s): %v", tc.raw, err)
+			}
+			if wantConfig := component.PortConfigFrom(want, nil); !reflect.DeepEqual(declared, wantConfig) {
+				t.Errorf("DeclarePorts = %+v; want %+v", declared, wantConfig)
+			}
 		})
 	}
 }

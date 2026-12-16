@@ -18,8 +18,8 @@ One PR. Gate: `task verify` on a clean tree. No task changes a gate file.
   check, and the comparison moved after validation.
 - [ ] 1.3 The seven test calls that change a set value (design, Context) expect a refusal, or fill an empty field when
   the test is about something else. Check: `go test ./vocabulary/...`.
-- [ ] 1.4 Every unit test, and the integration tests that register predicates, run on the change. Check: `task verify`, with the packages it
-  selected named here.
+- [ ] 1.4 Every unit test, and the integration tests that register predicates, run on the change. Check:
+  `task verify`, with the integration packages it selected named here.
 - [ ] 1.5 Documents: the comments of `Register`, `RegisterEntityType` and `RegisterPack`; `vocabulary/README.md`,
   `doc.go` and a new `MIGRATION.md`; one sentence in `docs/contract.md`; the `vocabulary` row of
   `docs/admission-ledger.yaml`. Check: `task docs:check`; no text in the repository still says a later option wins.

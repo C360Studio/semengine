@@ -45,7 +45,7 @@ version it read; 1.6 to 1.8 change it.
 - [x] 1.7 `requireRefused` checks the invalid class and every expected text on `DeclarePorts` too
   (`processor/graph-lexical/config_test.go:31-49`). Check: the review's mutant, `DeclarePorts` returning a bare error,
   is detected where it survived.
-- [ ] 1.8 Check: `task verify` passes on a clean tree.
+- [x] 1.8 Check: `task verify` passes on a clean tree. Passed at `249e9765`.
 
 - Evidence: `notes/2.md`.
 

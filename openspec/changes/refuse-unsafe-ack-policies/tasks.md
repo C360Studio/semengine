@@ -4,9 +4,10 @@ One pull request, #1049. Premises are at base `c885d1d0`. No task changes a gate
 
 ## 0. Approval
 
-- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Judged by codex (gpt-6.3-astra, high) at `sha256:6d5f123e7393`:
-  <https://github.com/C360Studio/semengine/pull/1049#issuecomment-7786330589>
+- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. An earlier version was approved at `sha256:6d5f123e7393`
+  (<https://github.com/C360Studio/semengine/pull/1049#issuecomment-7786330589>); review round 1 changed what D2 costs.
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 
@@ -30,6 +31,17 @@ One pull request, #1049. Premises are at base `c885d1d0`. No task changes a gate
 - [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `4daad1df`.
 
 - Evidence: `notes/1.md`.
+
+### Review round 1
+
+The record: <https://github.com/C360Studio/semengine/pull/1049#issuecomment-7787325148>. One blocking finding, on the
+upgrade steps that 1.6 wrote.
+
+- [x] 1.8 Reproduce it on the pinned server. Check: `notes/probe-interest.md`.
+- [x] 1.9 Both READMEs, the proposal, the design and the pull request body: retention, unfinished work, publishers and
+  the starting position are checked before the deletion, and an `interest` stream stops the operator there. Check: every
+  copy of the steps is in the same order, and `task docs:check` passes.
+- [ ] 1.10 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

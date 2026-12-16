@@ -110,11 +110,21 @@ Two keys, both optional. Any other key is refused when the Component is built, n
 Earlier versions accepted both values on a JetStream input. For a deployment that set one, in this order:
 
 1. Remove `ack_policy` from the port, or set `explicit`.
-2. Check the port's `deliver_policy`, and whether reading the stream again is acceptable. By default the replacement
-   consumer reads everything the stream still holds, from the beginning. The Component keeps no record of what it
-   stored, so each body is stored again under a new key and its reference is published again.
-3. Delete the input's old durable consumer on the server, once. NATS does not let a consumer change its ack policy, so
-   until then Start fails with `ack policy can not be updated`. The next Start creates the replacement.
+2. Check the port's `deliver_policy`, which decides where the replacement consumer starts reading. Left out, or `all`,
+   it reads everything the stream still holds, from the beginning. The Component keeps no record of what it stored,
+   so it stores each body again under a new key and publishes its reference again. With `new` it skips everything
+   already in the stream, unread messages included.
+3. On the server, check the stream's retention, how many messages the old consumer has not finished (unread or waiting
+   for an acknowledgement), and whether publishers are stopped. With `limits`, the default, messages stay in the stream
+   when a consumer is deleted.
+4. **With `interest` retention, stop here first.** Deleting the old consumer also deletes the messages it has not
+   finished, unless another consumer still needs them. Messages published before the replacement exists can be lost
+   too, although their publishers get a success. To keep both, create a second durable consumer on the same stream and
+   subject, with ack policy `explicit` and deliver policy `all`, and read nothing from it. This needs a replacement
+   that reads from the beginning (step 2). Go on without it only if you accept the loss.
+5. Delete the input's old durable consumer, once, and start the component, which creates the replacement. NATS does not
+   let a consumer change its ack policy, so until the old one is gone Start fails with
+   `ack policy can not be updated`. If you made the second consumer, delete it after the component has started.
 
 ### What happens to a message
 

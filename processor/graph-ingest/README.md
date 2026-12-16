@@ -124,21 +124,31 @@ finishes each input on its own, and lanes finish in any order: under `all`, ackn
 earlier ones still being written, and under `none` an input is finished as soon as it is delivered. Give `explicit` or
 leave `ack_policy` out, which means the same. The offline composition check reports the same refusal.
 
+The component is also refused when its dependencies carry no NATS client, no payload registry, or no deployment
+authority (`platform.org` and `platform.id`). The registry is the type authority every create is checked against, so
+graph-ingest is never built without one, and no write path checks for a missing registry (O-15).
+
 ### Upgrading from `ack_policy` `all` or `none`
 
 Earlier versions accepted both values on a JetStream input. For a deployment that set one, in this order:
 
 1. Remove `ack_policy` from the port, or set `explicit`.
-2. Check the port's `deliver_policy`, and whether reading the stream again is acceptable. By default the replacement
-   consumer reads everything the stream still holds, from the beginning. For each entity, graph-ingest skips only the
+2. Check the port's `deliver_policy`, which decides where the replacement consumer starts reading. Left out, or `all`,
+   it reads everything the stream still holds, from the beginning. For each entity, graph-ingest skips only the
    input it applied last from that stream. Older inputs can be applied late and bring back facts that were removed
-   since ([Inputs applied late](#inputs-applied-late)).
-3. Delete the input's old durable consumer on the server, once. NATS does not let a consumer change its ack policy, so
-   until then Start fails with `ack policy can not be updated`. The next Start creates the replacement.
-
-The component is also refused when its dependencies carry no NATS client, no payload registry, or no deployment
-authority (`platform.org` and `platform.id`). The registry is the type authority every create is checked against, so
-graph-ingest is never built without one, and no write path checks for a missing registry (O-15).
+   since ([Inputs applied late](#inputs-applied-late)). With `new` it skips everything already in the stream, unread
+   messages included.
+3. On the server, check the stream's retention, how many messages the old consumer has not finished (unread or waiting
+   for an acknowledgement), and whether publishers are stopped. With `limits`, the default, messages stay in the stream
+   when a consumer is deleted.
+4. **With `interest` retention, stop here first.** Deleting the old consumer also deletes the messages it has not
+   finished, unless another consumer still needs them. Messages published before the replacement exists can be lost
+   too, although their publishers get a success. To keep both, create a second durable consumer on the same stream and
+   subject, with ack policy `explicit` and deliver policy `all`, and read nothing from it. This needs a replacement
+   that reads from the beginning (step 2). Go on without it only if you accept the loss.
+5. Delete the input's old durable consumer, once, and start the component, which creates the replacement. NATS does not
+   let a consumer change its ack policy, so until the old one is gone Start fails with
+   `ack policy can not be updated`. If you made the second consumer, delete it after the component has started.
 
 ## Ports
 

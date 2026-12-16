@@ -32,8 +32,15 @@ Non-goals: #1041, #1042, the port format, and replacing an existing consumer.
   reads a different value (`StreamFacts`), so it is not smaller. An `ack_policy` on objectstore's `stored` output stays
   accepted, as it has no effect and refusing it would stop a working configuration.
 - **D2. The old consumer stays the operator's to delete.** Start keeps failing on it, loudly, with the server's reason.
-  Each README gives the warning first, then the step: check the port's `deliver_policy`, because by default the
-  replacement reads the retained stream from the beginning. No migration code, and late writes stay as they are.
+  Each README gives the checks first, then the step: where the replacement starts reading, the stream's retention, the
+  work the old consumer has not finished, and the publishers. No migration code, and late writes stay as they are.
+- **What deleting the consumer does to the stream.** With `limits` retention, nothing. With `interest`, the server drops
+  each message no remaining consumer still needs, so the old consumer's unfinished messages go, and a message published
+  while no consumer wants it is acknowledged and not kept. Another application's consumer does not protect a message it
+  has already acknowledged. A second durable consumer on the same subject, `explicit` and reading from the beginning,
+  made before the deletion and never read, keeps both until the replacement exists. All of this was run
+  (`notes/probe-interest.md`). A `workqueue` stream refuses `all` and `none` itself, so no such consumer exists there.
+- **What `deliver_policy: new` does.** The replacement skips everything already in the stream, unread or not.
 - **What reading again does in graph-ingest.** The applied-sequence record holds one sequence per entity and stream
   generation, the newest applied. An input at that sequence is skipped; an older one is applied late
   (`processor/graph-ingest/keyed_ingest.go:102-110`, `:307-327`). So if input 1 set a fact, the entity was deleted, and
@@ -60,5 +67,6 @@ four, and all four are tested.
 
 ## Risks
 
-An operator who reads only the refusal message fixes the setting and meets the server's error at the next start. The
-READMEs and the release notes carry the warning and the remaining steps.
+An operator who reads only the refusal message fixes the setting and meets the server's error at the next start. One who
+then deletes the consumer without reading further loses unfinished messages on an `interest` stream. The READMEs and
+the release notes put the checks before the deletion; nothing in the engine enforces them.

@@ -32,6 +32,10 @@ One PR. Gate: `task verify` on a clean tree. No task changes a gate file.
   `doc.go` and a new `MIGRATION.md`; one sentence in `docs/contract.md`; the `vocabulary` row of
   `docs/admission-ledger.yaml`. Check: `task docs:check`; no text in the repository still says a later option wins.
   Evidence: `task docs:check` passes; a search of `vocabulary/` and `docs/` finds no such text.
+- [x] 1.6 First review's three findings: a pack names a changed entity type before a taken inverse; a symmetric
+  predicate counts as its own inverse; an unknown data type over a registered one lists the accepted ones. Check: a
+  test for each, failing before its fix; `task verify`. Evidence: `notes/1.2.md`; `task verify` passed on a clean tree
+  at `8ccd5a71`.
 
 ## 2. Review and archive
 

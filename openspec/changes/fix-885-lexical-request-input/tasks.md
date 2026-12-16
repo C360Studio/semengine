@@ -25,7 +25,7 @@ One pull request. Premises are at base `5a6147e7`.
 - [x] 1.4 `processor/graph-lexical/README.md` (its example stays as it is; the `ports` row and a paragraph say the
   component adds the search input, that it is not listed in a configuration, and that two instances are refused at
   boot) and `doc.go`. Check: `task docs:check`.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `cbc3f16d`.
 
 - Evidence: `notes/1.md`.
 

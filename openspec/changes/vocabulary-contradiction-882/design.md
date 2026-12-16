@@ -16,9 +16,9 @@ Issue #882. Base `5a6147e7`. Every `file:line` without a repository name is at t
 - **Already refused, unchanged:** a predicate both symmetric and with an inverse, and an inverse that points elsewhere
   (`registry.go:363-378`).
 - **Production registrations here** are the six `init` functions of `vocabulary`; no predicate appears twice.
-- **Tests here.** A copy of the tree that logged each changed field ran every unit test. The calls that change one:
+- **Tests here.** A copy that logged each changed field ran the unit tests (not the tool or `contract` packages). The calls:
   `registry_test.go:213`, `:239`, `:289`, `lookup_iri_test.go:43`, `:95`, `projection_test.go:53`,
-  `entity_type_test.go:99`. Integration tests were not run with it; task 1.4 runs them.
+  `entity_type_test.go:99`. Integration tests were not run with it; task 1.4 runs the rest.
 
 Consumers, each read at its `main` with a parser that lists every registered name and its options, then by hand where
 the name is computed. None was built or run.

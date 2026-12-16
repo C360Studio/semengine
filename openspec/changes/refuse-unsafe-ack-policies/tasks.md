@@ -27,7 +27,7 @@ One pull request, #1049. Premises are at base `c885d1d0`. No task changes a gate
   proposal's order (D2): the warning to check `deliver_policy`, and what reading the stream again does to that
   component, comes before the step that deletes the consumer. graph-ingest's says older inputs can be applied late and
   bring back removed facts. Check: `task docs:check`.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `4daad1df`.
 
 - Evidence: `notes/1.md`.
 

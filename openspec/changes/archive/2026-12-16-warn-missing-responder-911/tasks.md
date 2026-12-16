@@ -36,6 +36,8 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive warn-missing-responder-911` in one documents-only commit, with the count of finding
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  APPROVE at `5c23e55f` by codex (gpt-6.3-astra, high), no findings:
+  <https://github.com/C360Studio/semengine/pull/1027#issuecomment-7774922052>
+- [x] 2.2 Archive: `openspec archive warn-missing-responder-911` in one documents-only commit, with the count of finding
   types in the `composition-validation` Purpose, which says fifteen, set to seventeen. Check: `task spec:check`.

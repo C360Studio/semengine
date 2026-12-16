@@ -189,7 +189,7 @@ func TestCombineMultipleOptions(t *testing.T) {
 	assert.Equal(t, "rel", meta.Category)
 }
 
-func TestRegisterOverwrite(t *testing.T) {
+func TestRegisterDoesNotOverwrite(t *testing.T) {
 	originalRegistry := make(map[string]PredicateMetadata)
 	registryMu.RLock()
 	for k, v := range predicateRegistry {
@@ -209,20 +209,21 @@ func TestRegisterOverwrite(t *testing.T) {
 		WithDescription("Original description"),
 		WithInverseOf("test.rel.contains"))
 
-	// Overwrite with new registration
-	Register("test.rel.member",
-		WithDescription("Updated description"),
-		WithInverseOf("test.rel.includes"))
+	assert.Panics(t, func() {
+		Register("test.rel.member",
+			WithDescription("Updated description"),
+			WithInverseOf("test.rel.includes"))
+	})
 
 	meta := GetPredicateMetadata("test.rel.member")
 	require.NotNil(t, meta)
-	assert.Equal(t, "Updated description", meta.Description)
-	assert.Equal(t, "test.rel.includes", meta.InverseOf)
+	assert.Equal(t, "Original description", meta.Description)
+	assert.Equal(t, "test.rel.contains", meta.InverseOf)
 }
 
 // TestRegisterAmend_OmittedFieldsRetained: a re-Register that adds
-// Description/IRI but OMITS the alias role must NOT strip that role. If
-// re-registering dc.terms.title with a description clobbered its label alias,
+// units and an IRI but OMITS the alias role must NOT strip that role. If
+// re-registering dc.terms.title with an IRI clobbered its label alias,
 // the NAME_INDEX (and thus graph.query.byName + the GRAPH_STATUS readiness
 // envelope) would go empty.
 func TestRegisterAmend_OmittedFieldsRetained(t *testing.T) {
@@ -234,16 +235,17 @@ func TestRegisterAmend_OmittedFieldsRetained(t *testing.T) {
 		WithDescription("A name given to the resource"),
 		WithAlias(AliasTypeLabel, 1))
 
-	// A product re-registers to attach its own description/IRI — WITHOUT
+	// A product re-registers to attach units and an IRI — WITHOUT
 	// re-declaring the alias role (the footgun).
 	Register("dc.terms.title",
-		WithDescription("Product-specific title"),
+		WithUnits("characters"),
 		WithIRI("http://purl.org/dc/terms/title"))
 
 	meta := GetPredicateMetadata("dc.terms.title")
 	require.NotNil(t, meta)
-	// New fields overrode.
-	assert.Equal(t, "Product-specific title", meta.Description)
+	// Empty fields were filled.
+	assert.Equal(t, "A name given to the resource", meta.Description)
+	assert.Equal(t, "characters", meta.Units)
 	assert.Equal(t, "http://purl.org/dc/terms/title", meta.StandardIRI)
 	// Omitted alias role RETAINED (the fix).
 	assert.True(t, meta.IsAlias, "label alias role must survive a role-less re-Register")
@@ -276,23 +278,6 @@ func TestRegisterAmend_WeightRetained(t *testing.T) {
 	require.NotNil(t, meta)
 	assert.Equal(t, "Serial number", meta.Description)
 	assert.Equal(t, 1.5, meta.Weight, "weight must survive a weight-less re-Register")
-}
-
-// TestRegisterAmend_OptionsStillOverride confirms amend does not prevent a
-// re-Register from CHANGING a field (options win over the retained value).
-func TestRegisterAmend_OptionsStillOverride(t *testing.T) {
-	defer SnapshotRegistry()()
-	ClearRegistry()
-
-	Register("test.rel.parent", WithAlias(AliasTypeLabel, 1), WithRuleOpaque(true))
-	// Re-register changing the alias priority and role-opacity is respected.
-	Register("test.rel.parent", WithAlias(AliasTypeIdentity, 5))
-
-	meta := GetPredicateMetadata("test.rel.parent")
-	require.NotNil(t, meta)
-	assert.Equal(t, AliasTypeIdentity, meta.AliasType, "changed alias type must override")
-	assert.Equal(t, 5, meta.AliasPriority, "changed priority must override")
-	assert.True(t, meta.RuleOpaque, "omitted RuleOpaque retained from prior registration")
 }
 
 func TestSymmetricWithIRI(t *testing.T) {

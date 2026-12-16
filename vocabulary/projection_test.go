@@ -26,7 +26,6 @@ func TestRegisterWithProjection(t *testing.T) {
 	}
 
 	Register("sensor.temperature.celsius",
-		WithDescription("Ambient temperature in degrees Celsius"),
 		WithDataType(DataTypeFloat),
 		WithIRI("http://www.ontologyrepository.com/CommonCoreOntologies/has_temperature"),
 		WithProjection(spec))
@@ -50,10 +49,10 @@ func TestRegisterWithProjection(t *testing.T) {
 	assert.Equal(t, "http://purl.obolibrary.org/obo/RO_0000056", again.Projection.Steps[0].PredicateIRI)
 
 	// Amending without WithProjection preserves the existing Projection.
-	Register("sensor.temperature.celsius", WithDescription("Updated temperature description"))
+	Register("sensor.temperature.celsius", WithDescription("Ambient temperature in degrees Celsius"))
 	amended := GetPredicateMetadata("sensor.temperature.celsius")
 	require.NotNil(t, amended)
-	assert.Equal(t, "Updated temperature description", amended.Description)
+	assert.Equal(t, "Ambient temperature in degrees Celsius", amended.Description)
 	require.NotNil(t, amended.Projection)
 	assert.Len(t, amended.Projection.Steps, 2)
 

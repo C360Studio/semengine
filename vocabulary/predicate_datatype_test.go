@@ -2,6 +2,7 @@ package vocabulary
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -218,8 +219,15 @@ func TestRegistrationRefusalNamesTheValueAndTheVocabulary(t *testing.T) {
 	defer SnapshotRegistry()()
 
 	const refused = "PeerReviewPayload"
+	const registered = "datatype.refuse.registered"
+	Register(registered, WithDescription("first"), WithDataType(DataTypeInt))
+	want := GetPredicateMetadata(registered)
 	paths := map[string]func(){
-		"functional option": func() { Register("datatype.refuse.optionpath", WithDataType(refused)) },
+		"functional option":    func() { Register("datatype.refuse.optionpath", WithDataType(refused)) },
+		"registered predicate": func() { Register(registered, WithDataType(refused)) },
+		"registered predicate, another detail changed first": func() {
+			Register(registered, WithDescription("second"), WithDataType(refused))
+		},
 	}
 
 	for name, register := range paths {
@@ -243,6 +251,22 @@ func TestRegistrationRefusalNamesTheValueAndTheVocabulary(t *testing.T) {
 
 	if GetPredicateMetadata("datatype.refuse.optionpath") != nil {
 		t.Error("a refused registration was still stored")
+	}
+	if got := GetPredicateMetadata(registered); !reflect.DeepEqual(got, want) {
+		t.Errorf("a refused registration changed the stored one: got %+v, want %+v", got, want)
+	}
+
+	// The change is still named first, with both values.
+	for name, tt := range map[string]struct {
+		register func()
+		change   string
+	}{
+		"data type":   {paths["registered predicate"], `different value: data_type is "int", refused "PeerReviewPayload"`},
+		"description": {paths["registered predicate, another detail changed first"], `different value: description is "first", refused "second"`},
+	} {
+		if msg := registrationPanic(tt.register); !strings.Contains(msg, tt.change) {
+			t.Errorf("%s: refusal does not name the change %q: %s", name, tt.change, msg)
+		}
 	}
 }
 

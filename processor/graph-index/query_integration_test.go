@@ -409,6 +409,29 @@ func TestQueryResponseCarriesIndexedRevisionAndProducer(t *testing.T) {
 	}
 }
 
+// TestPredicateListEmptyBodyListsAll: a predicateList request with no body lists every predicate, as
+// an empty object does.
+func TestPredicateListEmptyBodyListsAll(t *testing.T) {
+	const src, target = "acme.ops.test.system.widget.001", "acme.ops.test.system.widget.002"
+	h := startIndex(t, fixtureClient(t), `{}`)
+	rev := h.put(t, src, entityValue(t, src, stmt{linkTo, target}))
+	h.awaitIndexed(t, rev)
+	for _, body := range []string{``, `{}`} {
+		raw, err := h.client.RequestClassified(t.Context(), subjectOf(t, "predicateList"), []byte(body), requestTimeout)
+		if err != nil {
+			t.Errorf("body %q: %v, want an answer", body, err)
+			continue
+		}
+		var reply envelope[graph.PredicateListData]
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatalf("reply %s: %v", raw, err)
+		}
+		if want := []graph.PredicateSummary{{Predicate: linkTo, EntityCount: 1}}; !slices.Equal(reply.Data.Predicates, want) {
+			t.Errorf("body %q: predicates = %v, want %v", body, reply.Data.Predicates, want)
+		}
+	}
+}
+
 // replyMatchesEntry decodes raw as a caller holding verb's table entry does: the envelope when the
 // entry is Enveloped, then the entry's Reply, each refusing an unknown field. Re-encoding the decoded
 // body must give the same JSON, so a Reply with fields the wire does not carry fails too.

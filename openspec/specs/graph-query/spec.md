@@ -89,10 +89,10 @@ An alias with no holder whose input is not a valid entity ID SHALL be refused wi
 
 ### Requirement: Relationships are enveloped and refuse an unknown direction
 
-`relationships` SHALL take `entity_id` and `direction`, forwarding the request bytes unchanged, and SHALL read
-`direction` as `outgoing` or `incoming`, and SHALL refuse any other value, or none, with `invalid_request`. A success
-SHALL be a `graph.QueryResponse` from producer `graph-query`, `indexed_revision` being the index reply's and `data` a
-non-null list of `graph.RelationshipEdge`, each with `predicate`, `from_entity_id` and `to_entity_id`.
+`relationships` SHALL take `entity_id`, `direction` and optional `min_revision`, and SHALL read `direction` as
+`outgoing` or `incoming`, and SHALL refuse any other value, or none, with `invalid_request`. A success SHALL be a
+`graph.QueryResponse` from producer `graph-query`, `indexed_revision` being the index reply's and `data` a non-null
+list of `graph.RelationshipEdge`, each with `predicate`, `from_entity_id` and `to_entity_id`.
 
 #### Scenario: Row keys on the wire
 
@@ -1053,3 +1053,21 @@ a caller on natsclient's default timeout gets the word answer from a slow embedd
 
 - **WHEN** `query_timeout_ms` is 15000 and the embedding search has not answered 4 seconds after it was sent
 - **THEN** the reply is the word list with `merge` not honoured (`TestMergedSearchEmbeddingWaitBound`)
+
+### Requirement: Relationships send the index only its own keys
+
+`relationships` SHALL refuse a key other than `entity_id`, `direction` and `min_revision` with `invalid_request`,
+naming it, before any index request. It SHALL send the index verb for `direction` the request's `entity_id` and
+`min_revision` and no other key.
+
+#### Scenario: A key the verb does not define
+
+- **WHEN** a request with a valid `entity_id` and `direction` also holds `min_revison`
+- **THEN** the caller receives `invalid_request` naming `min_revison` and no index verb receives a request
+  (`TestRelationshipsRefusesUnknownKey`)
+
+#### Scenario: What the index receives
+
+- **WHEN** a request holds `entity_id`, `direction` and `min_revision` 7
+- **THEN** that direction's index verb receives exactly `entity_id` and `min_revision` 7
+  (`TestRelationshipsEnvelopeKeepsIndexRevision`)

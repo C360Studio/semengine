@@ -680,3 +680,33 @@ graph-index, graph-lexical and graph-embedding.
 - **WHEN** `InternalQueryError` is called with an error E
 - **THEN** the result is class transient, code `internal`, message "internal error: E", and `errors.Is` finds E
 - **AND** the test that verifies this is `TestQueryRefusals`
+
+### Requirement: graph-index and graph-ingest decode requests strictly
+
+Every verb `graph.QueryVerbs()` declares with responder `graph-index` or `graph-ingest` SHALL refuse a request as
+`graph.DecodeQueryRequest` does, before any read. A `predicateList` request with no body SHALL still list every
+predicate.
+
+#### Scenario: An unknown key on any of their verbs
+
+- **WHEN** an otherwise valid request on any verb of either responder also holds `min_revison`, or is followed by a
+  second JSON value
+- **THEN** it is refused class invalid, code `invalid_request`, naming the key or the trailing data
+- **AND** the test that verifies this is `TestQueryRequestsDecodeStrictly` in each package
+
+#### Scenario: A predicate list with no body
+
+- **WHEN** a `predicateList` request has no body
+- **THEN** it lists every predicate, as `{}` does
+- **AND** the test that verifies this is `TestPredicateListEmptyBodyListsAll`
+
+### Requirement: Authority reads accept and ignore `min_revision`
+
+graph-ingest's `entity`, `batch`, `prefix` and `prefixIDs` SHALL accept `min_revision` and SHALL ignore it: they read
+the authority, which has no index to catch up. `appliedSequence` SHALL refuse it as an unknown key.
+
+#### Scenario: A revision no write has reached
+
+- **WHEN** a request on `graph.query.entity`, `batch`, `prefix` or `prefixIDs` names a `min_revision` above every write
+- **THEN** it is answered as the same request without `min_revision` is
+- **AND** the test that verifies this is `TestAuthorityReadsIgnoreMinRevision`

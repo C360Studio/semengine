@@ -41,11 +41,12 @@ indexed `time`, earliest first), `truncated` and `unusable_times`.
 
 The first five, and `semantic`, `similar`, `spatial` and `temporal`, are forwards: the request and reply bytes pass
 unchanged, neither decoded nor checked, so `min_revision` reaches graph-index on `byName` and `predicate`, and an
-authority read on `entity`, `batch` and `prefix` ignores it. The embedding responder is in this tree (graph-embedding),
-and so are the spatial one (graph-index-spatial) and the temporal one (graph-index-temporal). A verb whose enable key is
-true and whose responder is not running is refused transient `internal`, naming the subject. Boot and the `validate`
-verb warn of a key that is true with no such component in the composition (`missing_responder`); it is only a warning,
-because the component may run in another process.
+authority read on `entity`, `batch`, `prefix` and `prefixIDs` accepts and ignores it. The responder refuses any other
+key its request does not define, class invalid, code `invalid_request`, naming the key. The embedding responder
+is in this tree (graph-embedding), and so are the spatial one (graph-index-spatial) and the temporal one
+(graph-index-temporal). A verb whose enable key is true and whose responder is not running is refused transient
+`internal`, naming the subject. Boot and the `validate` verb warn of a key that is true with no such component in the
+composition (`missing_responder`); it is only a warning, because the component may run in another process.
 
 Each of these four verbs forwards only when its enable key is true, which it is not when the key is left out:
 `embedding_enabled` for `semantic` and `similar`, `spatial_enabled` for `spatial`, `temporal_enabled` for `temporal`.
@@ -72,9 +73,10 @@ entity stands.
 
 ### `entityByAlias`
 
-The request is `{"alias": "...", "min_revision": ...}`, and its bytes go to the alias verb unchanged. An alias with a
-holder reads that entity. An alias nobody holds reads the input as an entity ID when it is a valid one, so an ID works
-here too. Input that is neither is refused, class invalid, code `entity_not_found`, with no second request.
+The request is `{"alias": "...", "min_revision": ...}`, and its bytes go to the alias verb unchanged, which refuses any
+other key. An alias with a holder reads that entity. An alias nobody holds reads the input as an entity ID when it is a
+valid one, so an ID works here too. Input that is neither is refused, class invalid, code `entity_not_found`, with no
+second request.
 
 `data` is the entity verb's JSON as it came, not re-decoded into a struct, so a field `graph-query` does not know
 stays. An entity reply that is not JSON is refused transient `internal`. `indexed_revision` is the alias reply's, which
@@ -82,10 +84,11 @@ is not the entity's `kv_revision`: it says how far the index had read when it an
 
 ### `relationships`
 
-The request is `{"entity_id": "...", "direction": "...", "min_revision": ...}`, and its bytes go to the verb for that
-direction unchanged. `direction` is required and is `outgoing` or `incoming`; anything else is `invalid_request`, and
-no request goes out. An entity with no links in that direction answers `[]`. Each row in `data` has `predicate`,
-`from_entity_id` and `to_entity_id`, whichever way it was asked for, and `indexed_revision` is the index reply's.
+The request is `{"entity_id": "...", "direction": "...", "min_revision": ...}`. `direction` is required and is
+`outgoing` or `incoming`; any other value, and any other key, is `invalid_request`, and no request goes out. The verb
+for that direction receives `entity_id` and `min_revision`. An entity with no links in that direction answers `[]`. Each
+row in `data` has `predicate`, `from_entity_id` and `to_entity_id`, whichever way it was asked for, and
+`indexed_revision` is the index reply's.
 
 ### `pathSearch`
 

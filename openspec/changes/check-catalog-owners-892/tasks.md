@@ -13,7 +13,7 @@ One PR. Gate: `task verify` on a clean tree.
   row added for an owner the test does not register, and `COMMUNITY_SUMMARIES` declared.
 - [x] 1.2 The `AGENTS.md` row and the `.agents/rules-index.md` row say that the test covers every catalog owner and
   what stays review only. Check: `task ateam:doctor` (`AGENTS.md` under 24,000 bytes), `task docs:check`.
-- [ ] 1.3 Merge `main` once PR #1027 and PR #1029 have landed. Check: `task verify` on a clean tree.
+- [x] 1.3 Merge `main` once PR #1027 and PR #1029 have landed. Check: `task verify` on a clean tree.
 
 ## 2. Review and archive
 

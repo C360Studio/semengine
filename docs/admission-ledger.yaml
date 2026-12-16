@@ -214,9 +214,9 @@
     Taskfile.yml (test:integration keeps the pin's go test flags and runs only the packages that have an
     integration-tagged test, listed by scripts/test-pkgs.sh; openspec change test-infra-audit,
     #205, removed the runner script that carried the pin's host lock, Docker preflight and image pull)
-  contract: -race -failfast -tags=integration -count=1 -p 2
+  contract: -race -failfast -tags=integration -count=1 -p 4
   dependencies_and_side_effects: go test only
-  known_risks: -p 2 inherited unmeasured
+  known_risks: more than -p 4 is unmeasured; -p 4 takes 35 to 38% less time in CI than -p 2 on runners of like speed
   proving_tests: >-
     TestUnitInvocationsPinned (internal/harness/toolcheck/mergegate_test.go; the test:integration command line
     and its package list); TestTestPkgsLists (internal/harness/toolcheck/testpkgs_test.go)
@@ -3183,7 +3183,9 @@
     HTTP projections serve the result kept at construction); pin ADR-063 (the store registry) cited through #321 and
     not carried; ADR-108 Decision 2 (the component manager composes internal/lifecycleguard); ADR-110 and pin
     ADR-091 (ConfigureRulePackMutations writes through graph-ingest's mutation seam). Kept with contract lines:
-    ComponentManager, NewComponentManager (registered by RegisterAll), ComponentsImplementing,
+    ComponentManager, NewComponentManager (registered by RegisterAll), Dependencies.BootConfig (the configuration a
+    program captured at boot, which the component manager and the metrics service read in place of the configuration
+    manager's current one; boxbotix/bbops passes its process-only listener ports this way), ComponentsImplementing,
     ConfigureRulePackMutations, ProjectionBinder, BuildComponentTypeCatalog, the HTTPHandler methods
     RegisterHTTPHandlers and OpenAPISpec, and projection.PredicateReconciler; read inside the package and kept as
     at the pin: GetComponentHealth, GetComponentStatus, ComponentStatus, GetFlowPaths (which returns composition.FlowPaths of the
@@ -3227,7 +3229,8 @@
     payloadregistry, pkg/errs, pkg/lifecyclecleanup,
     pkg/projection, pkg/rulepack, pkg/security, pkg/types, storage/storeregistry, types, vocabulary, composition,
     model (all in tree); BaseService runs one health goroutine, joined in Stop; MaybeStartPProf binds :port on every interface and serves http.DefaultServeMux on a goroutine
-    joined in Shutdown; the Manager binds :http_port (default 8080) and an optional health port on every interface,
+    joined in Shutdown; the Manager binds http_port (default 8080) on the IP address in http_host, or on every
+    interface when http_host is empty, and an optional health port on every interface,
     serves until StopAll, publishes each service's health on health.service.<name> every 5 s, and starts the metrics
     server it claims (default :9090); WireGraphRuntime may rewrite the retention of inactive catalog buckets; the
     OpenAPI registry is process-global; the component manager builds, starts and stops every enabled component

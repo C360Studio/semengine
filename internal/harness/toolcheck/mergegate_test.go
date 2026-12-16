@@ -42,7 +42,7 @@ const (
 // because Task runs a task's commands in order and stops at the first that fails.
 var requiredIntegrationCmds = []string{
 	"rm -f coverage/integration.tree coverage/integration.pkgs && mkdir -p coverage",
-	"go test -race -failfast -tags=integration -count=1 -p 2 -shuffle=on -timeout 10m -coverprofile=coverage/integration.coverprofile {{.CLI_ARGS | default .PKGS}}",
+	"go test -race -failfast -tags=integration -count=1 -p 4 -shuffle=on -timeout 10m -coverprofile=coverage/integration.coverprofile {{.CLI_ARGS | default .PKGS}}",
 	"echo {{.CLI_ARGS | default .PKGS}} > coverage/integration.pkgs",
 	"scripts/tree-state.sh > coverage/integration.tree",
 }

@@ -322,6 +322,7 @@ func runStack(ctx context.Context) (result error) {
 		Logger:            logger,
 		Platform:          types.PlatformMeta{Org: effective.Platform.Org, Platform: effective.Platform.ID},
 		Manager:           configManager,
+		BootConfig:        effective,
 		ComponentRegistry: components,
 		PayloadRegistry:   payloads,
 	}); err != nil {

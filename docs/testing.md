@@ -66,7 +66,7 @@ task test:integration -- ./internal/harness/natsfixture/
 ```
 
 `task test:integration` is plain `go test` with its flags pinned:
-`go test -race -failfast -tags=integration -count=1 -p 2 -shuffle=on -timeout 10m`, writing a coverage profile to
+`go test -race -failfast -tags=integration -count=1 -p 4 -shuffle=on -timeout 10m`, writing a coverage profile to
 `coverage/`. On a pass it also records which tree it measured, so `task cover:check` can refuse a profile taken from
 a different tree, and the packages it ran, so `task cover:check` skips the coverage floor of a package whose
 integration tests did not run and says so. Any `go test -tags integration` command runs the same tests, which is the

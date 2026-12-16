@@ -42,7 +42,7 @@ upgrade steps that 1.6 wrote.
 - [x] 1.9 Both READMEs, the proposal, the design and the pull request body: retention, unfinished work, publishers and
   the starting position are checked before the deletion, and an `interest` stream stops the operator there. Check: every
   copy of the steps is in the same order, and `task docs:check` passes.
-- [ ] 1.10 Check: `task verify` passes on a clean tree.
+- [x] 1.10 Check: `task verify` passes on a clean tree. Passed at `7fc56065`.
 
 ## 2. Review and archive
 

@@ -222,8 +222,7 @@ the defaults on both.
 | output | `graph_index_records` | kv-write | `GRAPH_INDEX_RECORDS` |
 
 graph-index declares these outputs itself, one for each bucket it alone writes, whatever the configuration says, so the
-composition check refuses a second writer of any of them, a second graph-index included. No component declares that it
-watches these buckets, so each output is reported as an unwatched index, a warning that does not stop boot.
+composition check refuses a second writer of any of them, a second graph-index included.
 
 ## Health and readiness
 

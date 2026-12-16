@@ -97,7 +97,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `verify` | The `graph` root package imports no NATS client, directly or transitively | `graph-transport-boundary` spec |
 | `verify+review` | Predicates (3 parts), literal entity IDs (6 parts, <=256B), entity patterns/prefixes, NATS KV keys/filters pass shared validators at entry; sort/dedup before limit; no partial readiness | `dev`, `rev` |
 | `verify+review` | Only `graph-ingest` writes domain entities to `ENTITY_STATES`; other code emits `graph.Graphable`, calls the mutation protocol (`pkg/projection.MutationClient` outside), or writes its own `graph/kvcatalog` bucket; single-valued predicates replace | `dev`, `rev`; `graph-entity-writes` spec |
-| `verify+review` | `DeclarePorts` returns a `kv-write` port per catalog bucket the owner alone writes, not `GRAPH_STATUS`, `RULE_STATE` | `component-registration` spec |
+| `verify+review` | Every catalog owner's `DeclarePorts` returns a `kv-write` port per bucket it alone writes, not `GRAPH_STATUS`, `RULE_STATE` | `component-registration` spec |
 
 ### 3. Testing and verification
 

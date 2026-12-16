@@ -147,6 +147,58 @@ func TestComponentRefusesUnsupportedInputs(t *testing.T) {
 	}
 }
 
+// TestComponentRefusesAckPolicy: the Component settles each message on its own, which the ack
+// policies all (one acknowledgement covers every earlier message) and none (a message is finished
+// on delivery) would undo. Both are refused on a JetStream input by the port declarer and by
+// construction, naming the port and the policy. An explicit or omitted policy is admitted and
+// gives the consumer explicit, and a stored output's policy, which nothing reads, stays admitted
+// (object-store spec, "An objectstore input acknowledges each message explicitly").
+func TestComponentRefusesAckPolicy(t *testing.T) {
+	// The core NATS input beside it has no ack policy and is admitted in every case. Each
+	// argument is the JSON of an ack_policy field, or nothing.
+	config := func(inputPolicy, outputPolicy string) string {
+		return `{"ports": {"inputs": [` + writeInput + `, {"name": "store_in", "config": {"kind": "jetstream", ` +
+			inputPolicy + `"stream_name": "MAPPED", "subjects": ["mapped.messages"]}}], "outputs": [` +
+			`{"name": "stored", "config": {"kind": "jetstream", ` + outputPolicy +
+			`"stream_name": "STORED", "subjects": ["stored.messages"]}}]}}`
+	}
+	for _, policy := range []string{"all", "none"} {
+		t.Run(policy, func(t *testing.T) {
+			raw := config(`"ack_policy": "`+policy+`", `, "")
+			_, declareErr := registration(t).Ports(json.RawMessage(raw), "objectstore")
+			_, buildErr := buildFromJSON(t, raw)
+			for path, err := range map[string]error{"port declarer": declareErr, "construction": buildErr} {
+				if err == nil || !strings.Contains(err.Error(), `"store_in"`) ||
+					!strings.Contains(err.Error(), `ack policy "`+policy+`"`) {
+					t.Errorf("%s error = %v, want a refusal naming store_in and %s", path, err, policy)
+				}
+			}
+		})
+	}
+	for name, raw := range map[string]string{
+		"explicit":         config(`"ack_policy": "explicit", `, ""),
+		"omitted":          config("", ""),
+		"policy on stored": config("", `"ack_policy": "none", `),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := registration(t).Ports(json.RawMessage(raw), "objectstore"); err != nil {
+				t.Fatalf("port declarer: %v", err)
+			}
+			c, err := buildFromJSON(t, raw)
+			if err != nil {
+				t.Fatalf("construction: %v", err)
+			}
+			consumer, err := component.GetConsumerConfig(c.InputPorts()[1])
+			if err != nil {
+				t.Fatalf("GetConsumerConfig: %v", err)
+			}
+			if consumer.AckPolicy != "explicit" {
+				t.Errorf("consumer ack policy = %q, want explicit", consumer.AckPolicy)
+			}
+		})
+	}
+}
+
 // TestDeclarePortsMatchesComponentPorts: the registered port declarer reports exactly the ports
 // the built Component reports, for the default and for a configured set; the defaults are the
 // write input, the stored output carrying storage.stored.v1, and store-provide for the one

@@ -93,14 +93,39 @@ Two keys, both optional. Any other key is refused when the Component is built, n
 - An input is core NATS or JetStream, one subject each. A Component with an input must have the `stored` output, and
   `stored` is the only output name allowed, because a body stored with no reference published reaches nobody. A
   Component with no inputs only offers its Store and needs no output.
-- A JetStream input's stream must already exist. Start waits for it and fails if it does not appear; it does not
-  create it. The durable consumer is created with a name derived from the subject, so an input that declares
-  `consumer_name` is refused. The other consumer settings, `ack_wait` included, reach the consumer
-  (`TestJetStreamInputAckWaitReachesConsumer`), and delivery starts at the beginning of the stream unless the port
-  says otherwise.
+- A JetStream input's stream must already exist. Start waits for it and fails if it does not appear; it does not create
+  it. The durable consumer is created with a name derived from the subject, so an input that declares `consumer_name` is
+  refused. So is one whose `ack_policy` is `all` or `none`, naming the port and the policy: the Component finishes each
+  message on its own, and under either setting the server could count a message as finished before it is. Give
+  `explicit` or leave it out, which means the same; see [Upgrading from `ack_policy` `all` or
+  `none`](#upgrading-from-ack_policy-all-or-none). The other consumer settings, `ack_wait` included, reach the consumer
+  (`TestJetStreamInputAckWaitReachesConsumer`), and delivery starts at the beginning of the stream unless the port says
+  otherwise.
 - The Component registers its Store under the name `objectstore` through `ProvidedStores`, and every reference it
   publishes carries that name. A process runs one such Component; starting a second one fails the boot
   (`TestSecondComponentRefusedAtStart`).
+
+### Upgrading from `ack_policy` `all` or `none`
+
+Earlier versions accepted both values on a JetStream input. For a deployment that set one, in this order:
+
+1. Remove `ack_policy` from the port, or set `explicit`.
+2. Check the port's `deliver_policy`, which decides where the replacement consumer starts reading. Left out, or `all`,
+   it reads everything the stream still holds, from the beginning. The Component keeps no record of what it stored,
+   so it stores each body again under a new key and publishes its reference again. With `new` it skips everything
+   already in the stream, unread messages included.
+3. On the server, check the stream's retention, how many messages the old consumer has not finished (unread or waiting
+   for an acknowledgement), and whether publishers are stopped. With `limits`, the default, messages stay in the stream
+   when a consumer is deleted.
+4. **With `interest` retention, stop here first.** Deleting the old consumer also deletes the messages it has not
+   finished, unless another consumer still needs them. Messages published before the replacement exists can be lost
+   too, although their publishers get a success. To keep both, create a second durable consumer on the same stream and
+   subject, with ack policy `explicit` and deliver policy `all`, and read nothing from it. This needs a replacement
+   that reads from the beginning (step 2). Go on without it only if you accept the loss.
+5. Delete the input's old durable consumer, once, and start the component, which creates the replacement. NATS does not
+   let a consumer change its ack policy, so until the old one is gone Start fails with
+   `ack policy can not be updated`. If you made the second consumer, delete it once the
+   replacement has no message unread or waiting for an acknowledgement.
 
 ### What happens to a message
 

@@ -231,9 +231,9 @@ func resolveConfig(rawConfig json.RawMessage) (componentConfig, []component.Port
 }
 
 // resolvePorts resolves the configured ports and appends the store-provide output. Each port is
-// core NATS or JetStream on one subject and declares no consumer_name, and names are unique. The
-// only output is stored, and an input needs it: a body stored with no reference published is
-// addressable by nobody.
+// core NATS or JetStream on one subject and declares no consumer_name, no JetStream input has the
+// ack policy all or none, and names are unique. The only output is stored, and an input needs it:
+// a body stored with no reference published is addressable by nobody.
 func resolvePorts(ports component.PortConfig) ([]component.Port, []component.Port, error) {
 	seen := make(map[string]bool, len(ports.Inputs)+len(ports.Outputs))
 	resolve := func(definitions []component.PortDefinition, direction component.Direction) ([]component.Port, error) {
@@ -268,6 +268,14 @@ func resolvePorts(ports component.PortConfig) ([]component.Port, []component.Por
 			if js, ok := port.Config.(component.JetStreamPort); ok && js.ConsumerName != "" {
 				return nil, fmt.Errorf("port %q declares consumer_name, which is not supported: "+
 					"the consumer is named from the instance and subject", port.Name)
+			}
+			// The Component settles each delivery on its own. Under all, one ack would settle every
+			// earlier message too, one waiting for its redelivery included; under none, a message is
+			// settled on delivery. An output creates no consumer, so its policy is not read.
+			if js, ok := port.Config.(component.JetStreamPort); ok && direction == component.DirectionInput &&
+				(js.AckPolicy == "all" || js.AckPolicy == "none") {
+				return nil, fmt.Errorf("input port %q: ack policy %q cannot settle each message on its own; "+
+					"give \"explicit\", or leave ack_policy out", port.Name, js.AckPolicy)
 			}
 			resolved = append(resolved, port)
 		}

@@ -2,22 +2,35 @@
 
 ## ADDED Requirements
 
+### Requirement: graph-lexical declares the search request it answers
+
+`DeclarePorts` and `InputPorts` SHALL report the configured `ENTITY_STATES` watch and exactly one required
+`nats-request` input on `graph.lexical.query.*`, interface `graph.lexical` v1, which the component adds itself. It SHALL
+be named `lexical_queries`, or `graph_lexical_queries` when the watch has that name. A configuration that lists the
+request input SHALL be refused class invalid, naming the port.
+
+#### Scenario: The input comes from code
+
+- **WHEN** a configuration omits `ports`, or lists only the watch, under `entity_watch`, another name or
+  `lexical_queries`
+- **THEN** it is accepted, and `DeclarePorts` and the built component report the watch as configured and exactly one
+  search input, with no two inputs of one name
+- **AND** the test that verifies this is `TestDeclaresSearchInput`
+
+#### Scenario: A configuration that lists the search input
+
+- **WHEN** `ports.inputs` holds the watch and a `nats-request` input named `lexical_queries`
+- **THEN** construction and `DeclarePorts` fail naming `lexical_queries`
+- **AND** the test that verifies this is `TestConfigRefusesPortsItDoesNotRead`
+
 ### Requirement: A second instance is refused at composition
 
-graph-lexical's inputs SHALL include the required `nats-request` input `lexical_queries` on `graph.lexical.query.*`,
-interface `graph.lexical` v1, in its default configuration and in every configuration it accepts; one that lacks it,
-changes it or lists it twice SHALL be refused class invalid naming the port, at construction and in `DeclarePorts`.
+A composition holding two graph-lexical instances SHALL be refused at boot, whether their configurations omit `ports`
+or list only the watch; one instance SHALL be accepted.
 
 #### Scenario: Two instances
 
-- **WHEN** a composition holds two graph-lexical instances
+- **WHEN** a composition holds two graph-lexical instances, with `ports` omitted or listing only the watch
 - **THEN** analysis reports a `request_subject_conflict` error on the second, which refuses boot, and one instance
   alone reports none
 - **AND** the test that verifies this is `TestTwoLexicalInstancesRefused` in `composition`
-
-#### Scenario: A ports block without the input
-
-- **WHEN** a configuration's `ports.inputs` holds only the `ENTITY_STATES` watch, or a changed or repeated
-  `lexical_queries`
-- **THEN** construction and `DeclarePorts` fail naming `lexical_queries`
-- **AND** the test that verifies this is `TestConfigRequiresQueriesPort`

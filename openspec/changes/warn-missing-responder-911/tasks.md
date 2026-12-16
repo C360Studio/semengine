@@ -5,30 +5,30 @@ One PR. Gate: `task verify` on a clean tree.
 ## 0. Approval
 
 - [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+  First ruling, No at `sha256:3f2cebaaf8f3`, replaced the registration function with one composition check:
+  <https://github.com/C360Studio/semengine/pull/1027#issuecomment-7770206821>
   Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 
-- [ ] 1.1 Tests first for `component`: `TestDeclarationCarriesEnabledResponders` and
-  `TestEnabledRespondersErrorRefusesTheInstance`. Then `EnabledResponder`, the two fields, and `declare`,
-  `prepareComponent` and `cloneComponentDeclaration` (`component/registry.go:311`, `:192`, `:708`). Check: the tests pass,
-  and `task mutate:check` detects the copy onto the admitted declaration being dropped and the clone being dropped.
-- [ ] 1.2 graph-query: one list of key, responder and value behind `enableKey` (`processor/graph-query/query.go:158`) and
-  the registration's function. Check: `TestConfigEnableKeys` and `TestDerivedIndexVerbsRefuseWhenNotEnabled` still pass.
-- [ ] 1.3 Tests first for `composition`: the 64-case `TestValidateReportsMissingResponder` over the real factories,
-  `TestValidateReportsDisabledResponder`, `TestAnalyzeReportsMissingResponderWhenTheGraphCannotBeBuilt`, and the new type
-  in `TestValidateFindingsVocabularyIsClosed` (`composition/validate_test.go:39`). Then `TypeMissingResponder`, its severity
-  and the check beside `requestConflictFindings` (`composition/analyze.go:41`). Check: the tests fail without the check
-  and pass with it; `task mutate:check` detects the severity changed to error.
-- [ ] 1.4 `TestBootWarnsOfMissingResponder` in `service/component_manager_boot_findings_integration_test.go`. Check: it
-  passes, and fails with the severity changed to error.
-- [ ] 1.5 Documents: `composition/doc.go`; the `embedding_enabled`, `spatial_enabled` and `temporal_enabled` text in
-  `processor/graph-query/README.md` and `MIGRATION.md`; the three rows of `docs/admission-ledger.yaml`; the count of
-  finding types in the `composition-validation` spec's Purpose, which says fifteen and will be seventeen. Check:
-  `task docs:check`, `task spec:check`.
-- [ ] 1.6 Merge `origin/main` once #1007, #1024 and #1023 are in, then `task verify` on a clean tree. Check: it passes.
+- [ ] 1.1 Tests first in `composition`, over the real factories: the 64-case `TestValidateReportsMissingResponder`;
+  `TestValidateMissingResponderEdges` (keys absent, keys null, responder disabled, responder refused, responder
+  renamed); `TestEveryGraphQueryEnableKeyIsChecked`; `TestAnalyzeConfiguredWhenTheGraphCannotBeBuilt`; and the new type
+  in `TestValidateFindingsVocabularyIsClosed` (`composition/validate_test.go:39`). Check: they fail without the check.
+- [ ] 1.2 `TypeMissingResponder` and its severity (`composition/findings.go:46`, `:78`), `AnalyzeConfigured` with its
+  private three-boolean struct, and `Validate`'s call (`composition/validate.go:68`). Check: the tests of 1.1 pass;
+  `task mutate:check` detects the severity changed to error, the presence check reading the configuration map instead
+  of the declarations, and the second finalize dropped.
+- [ ] 1.3 The boot call (`service/component_manager.go:429`) and `TestBootWarnsOfMissingResponder` in
+  `service/component_manager_boot_findings_integration_test.go`, which compares the kept warnings with `Validate`'s for
+  the same configuration. Check: it fails with the call left as `Analyze`, and passes with it changed.
+- [ ] 1.4 Documents: `composition/doc.go`; `service/doc.go` and `service/README.md`, which name `Analyze` as the boot
+  check; the three keys in `processor/graph-query/README.md` and `MIGRATION.md`; the `composition` row of
+  `docs/admission-ledger.yaml`. Check: `task docs:check`.
+- [ ] 1.5 Merge `origin/main` once #1007, #1024 and #1023 are in, then `task verify` on a clean tree. Check: it passes.
 
 ## 2. Review and archive
 
 - [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive warn-missing-responder-911` in one documents-only commit. Check: `task spec:check`.
+- [ ] 2.2 Archive: `openspec archive warn-missing-responder-911` in one documents-only commit, with the count of finding
+  types in the `composition-validation` Purpose, which says fifteen, set to seventeen. Check: `task spec:check`.

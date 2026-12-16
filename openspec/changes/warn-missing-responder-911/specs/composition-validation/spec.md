@@ -30,38 +30,55 @@ every `orphaned_port` except a required stream input with no publisher. Severity
 
 ## ADDED Requirements
 
-### Requirement: An enabled key with no responder is a warning finding
+### Requirement: Configured analysis adds the findings that need a setting
 
-For each responder a component's declaration says its configuration turns on, `Analyze` SHALL yield one
-`missing_responder` warning, on that component, when no declaration in the composition has that responder's factory
-identity. The message SHALL name the instance, the configuration key and the missing factory. An instance of the factory
-under any instance name SHALL satisfy the key.
+`composition.AnalyzeConfigured(declarations, streams, components)` SHALL return `Analyze`'s result for the declarations
+and streams, with the `missing_responder` findings added and the status and order derived from all of them. `Validate` SHALL
+report its result. `Analyze` SHALL report no `missing_responder`, having no settings to read.
+
+#### Scenario: Boot and offline agree
+
+- **WHEN** one configuration with a missing responder is judged by `Validate` and boots a component manager
+- **THEN** both report the same warnings, and construction succeeds (`TestBootWarnsOfMissingResponder`)
 
 #### Scenario: The graph cannot be built
 
 - **WHEN** a composition with a missing responder also has two writers to one KV bucket
-- **THEN** the result carries the `missing_responder` beside the `connection_pattern_error`
-  (`TestAnalyzeReportsMissingResponderWhenTheGraphCannotBeBuilt`)
+- **THEN** the result carries the `missing_responder` beside the `connection_pattern_error`, and its status is `errors`
+  (`TestAnalyzeConfiguredWhenTheGraphCannotBeBuilt`)
 
-#### Scenario: A responder in another process
+### Requirement: A graph-query key with no responder is a warning finding
 
-- **WHEN** graph-embedding runs in another process and this composition sets `embedding_enabled` true
-- **THEN** the warning is reported: the check sees one composition (`TestValidateReportsMissingResponder`)
+For each declared graph-query instance, configured analysis SHALL yield one `missing_responder` warning, on that
+instance, for each of `embedding_enabled`, `spatial_enabled` and `temporal_enabled` that is true in that instance's
+configuration while no declaration has the factory that answers it: graph-embedding, graph-index-spatial and
+graph-index-temporal. The message SHALL name the instance, the key and the factory. A key that is absent or null SHALL
+read false.
 
-#### Scenario: Each graph-query enable key
+#### Scenario: Each key with and without its component
 
-- **WHEN** graph-query is composed with each combination of `embedding_enabled`, `spatial_enabled` and
-  `temporal_enabled`, beside each combination of graph-embedding, graph-index-spatial and graph-index-temporal
+- **WHEN** graph-query is composed with each combination of the three keys, beside each combination of the three
+  components
 - **THEN** there is one `missing_responder` for each key that is true while its component is absent, naming that key and
   that factory, and none otherwise (`TestValidateReportsMissingResponder`)
 
-#### Scenario: A disabled responder
+#### Scenario: Keys left out or null
 
-- **WHEN** `spatial_enabled` is true and the graph-index-spatial entry has `enabled` false
-- **THEN** the result carries one `missing_responder` naming `spatial_enabled`
-  (`TestValidateReportsDisabledResponder`)
+- **WHEN** the three keys are absent, or null, and none of the three components is configured
+- **THEN** the result carries no `missing_responder` (`TestValidateMissingResponderEdges`)
 
-#### Scenario: Boot goes on
+#### Scenario: A disabled or refused responder
 
-- **WHEN** the component manager boots a composition whose only findings include a `missing_responder`
-- **THEN** construction succeeds and the kept result carries the warning (`TestBootWarnsOfMissingResponder`)
+- **WHEN** `spatial_enabled` is true and the graph-index-spatial entry has `enabled` false, or a configuration its
+  factory refuses
+- **THEN** the result carries one `missing_responder` naming `spatial_enabled` (`TestValidateMissingResponderEdges`)
+
+#### Scenario: A renamed responder
+
+- **WHEN** `spatial_enabled` is true and graph-index-spatial runs under the instance name `places`
+- **THEN** the result carries no `missing_responder` (`TestValidateMissingResponderEdges`)
+
+#### Scenario: Every enable key graph-query has
+
+- **WHEN** each key of graph-query's registered schema that ends in `_enabled` is set true alone, with no responder
+- **THEN** the result carries one `missing_responder` naming that key (`TestEveryGraphQueryEnableKeyIsChecked`)

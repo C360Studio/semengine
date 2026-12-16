@@ -8,7 +8,8 @@ table, or marked "none", is not inventoried; adding one is an owner ruling, not 
 SemEngine's consumers at the start are **semsource, semconnect, semteams and semboids**. **semembed and seminstruct
 are support services**, not consumers. SemStreams is the source at the pin and retires if this effort succeeds. The
 rest of the portfolio is archived, folded into semteams, or post-MVP, and is not a requirement source.
-**semmachina** joined as a migrating consumer on 2026-12-06 (owner).
+**semmachina** joined as a migrating consumer on 2026-12-06 (owner). **bbops** (`boxbotix/bbops`, outside the
+C360Studio organization) joined as a consumer on 2026-12-16 (owner).
 
 | Repository | SemStreams dependency (2026-10-01) | Role | What may be inventoried from it |
 | --- | --- | --- | --- |
@@ -17,6 +18,7 @@ rest of the portfolio is archived, folded into semteams, or post-MVP, and is not
 | semteams | beta.160 | **named next consumer**; absorbs semdev; home of any UI work | symbol-level use of `processor/rule`, `pkg/lifecycle` and the agentic seams — the qualifying workload for rules and business workflows |
 | semboids | beta.160 | **verification consumer** — the measuring fixture the owner runs against each slice as soon as it can | the workload it drives (streams, rates, entities, lifecycle use); symbol-level use of `pkg/lifecycle`, `processor/rule` |
 | semmachina | beta.160 (2026-12-06) | **migrating consumer** (owner, 2026-12-06) | its migration brief (`docs/proposals/semvocab-ruleset-packs.md`) and its use of the surfaces that brief names: vocabulary packs through semvocab, projection contracts, rule deadlines and cron, merged search |
+| boxbotix/bbops | none; `semengine` `v0.1.0-alpha.7` on its `main`, `v0.1.0-alpha.17.1` on its open pull request boxbotix/bbops#118 (2026-12-16) | **consumer** (owner, 2026-12-16): a ground control station that runs SemEngine inside its own program | which SemEngine components it registers and enables, and their configuration (`configs/bbops.json`); how it starts and connects the engine's services (`internal/host`); the request verbs it sends |
 | semembed | provider service | support | provider identity (image, model artifact, dimensions, preprocessing) in baseline evidence — never code |
 | seminstruct | service | support | nothing unless a matrix row names it |
 | semvocab | `semengine` (`vocabulary`, `vocabulary/export`) | **vocabulary-pack library** | ontology pack registrations (`RegisterPack`, `LoadPackJSON`, `LoadPackYAML`, `RegisterEntityType`, `WithProjection`) for BFO 2020, CCO, and DIEKM |

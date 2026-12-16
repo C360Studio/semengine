@@ -32,6 +32,8 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive drop-unwatched-output-warning-886` in one commit that touches only `openspec/`.
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  APPROVE at `256b5814` by codex (gpt-6.3-astra, high):
+  <https://github.com/C360Studio/semengine/pull/1029#issuecomment-7777717150>
+- [x] 2.2 Archive: `openspec archive drop-unwatched-output-warning-886` in one commit that touches only `openspec/`.
   Check: `task spec:check`.

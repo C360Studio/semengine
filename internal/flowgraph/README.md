@@ -77,7 +77,8 @@ for _, orphan := range result.OrphanedPorts {
 
 - `ConnectedComponents`: groups of components joined by edges. A component with no edge is a group of one.
 - `DisconnectedNodes`: components with no edge.
-- `OrphanedPorts`: ports no edge reaches. Network, http-client, store and timer ports are never orphans. Each orphan
+- `OrphanedPorts`: ports no edge reaches. Network, http-client, store and timer ports are never orphans, and neither is
+  a `kv-write` output: its bucket can be read through requests, which no port declares as a read of it. Each orphan
   carries an `Issue`, one of the package's `Issue` constants, and the port's `Required` flag.
 
 The analysis reports facts and no severity. Whether an orphan or a lone component is a problem is the reader's

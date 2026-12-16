@@ -399,8 +399,6 @@ func orphanedPortFinding(port flowgraph.OrphanedPort) Finding {
 		}
 	case flowgraph.IssueOptionalAPIUnused:
 		suggestions = []string{"This API port is optional"}
-	case flowgraph.IssueOptionalIndexUnwatched:
-		suggestions = []string{"KV index ports are optional observation points"}
 	default:
 		suggestions = []string{}
 	}

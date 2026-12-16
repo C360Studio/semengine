@@ -264,7 +264,9 @@ func main() {
   endpoint over the graph (`gateway/graph-gateway`), which your program registers like any other component.
 - **Own your UI.** UI work for SemEngine-based apps lives in `semteams/ui`, using only the documented endpoints above.
 - **Own your domain.** Vocabularies, query lenses (how a search in your field is resolved and ranked), prompts and
-  policy for your field stay in your repository.
+  policy for your field stay in your repository. A process has one vocabulary, which your packages and packs register
+  into: a later registration can fill a detail an earlier one left empty, and one that would change a set detail is
+  refused. Two vocabularies that disagree need two deployments.
 
 ## What is deliberately not in the engine
 

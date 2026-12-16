@@ -489,6 +489,8 @@
     LookupEntityTypesByClassIRI), reified ontology projection metadata (WithProjection,
     ProjectionSpec.Validate), declarative JSON/YAML pack loading, pure validation, and fail-closed
     registration (LoadPackJSON, LoadPackYAML, PackSpec.Validate, RegisterPack, PrefixSpec.Validate),
+    one vocabulary per process, in which a later registration fills empty details and is refused when it
+    would change a set one (a break for consumers: vocabulary/MIGRATION.md),
     dotted-name and namespace validation, and RequireDeclaredPredicate as at the pin, with
     SemEngineBase ("https://semengine.semanticstream.ing") replacing SemStreamsBase (#69, #234,
     #237, #251, #256) and dead surface removed
@@ -510,7 +512,8 @@
     and IRIREF validation, and strict alias_priority rejection; doc.go and README.md updated to match.
     ParsePredicate keeps no memo; parseDomainCategory removed (#219)
   proving_tests: >-
-    vocabulary/*_test.go (16 test files covering predicate syntax, registration, reverse IRI lookup,
+    vocabulary/*_test.go (17 test files covering predicate syntax, registration, later registrations
+    (amend_test.go), reverse IRI lookup,
     entity-type class metadata, projection specs, declarative JSON/YAML packs, hierarchy,
     relationships, namespace authority, and the framework alias predicate
     (TestCoreIdentityAliasIsDeclared in identity_test.go), the rule cap predicate (TestCapPredicateDeclared in

@@ -196,7 +196,8 @@
 //
 // The global predicate and entity-type registry provides:
 //
-//	// Register a predicate
+//	// Register a predicate. A later registration fills empty details and
+//	// panics rather than change one that is set.
 //	Register(name string, opts ...Option)
 //
 //	// Retrieve metadata or reverse-lookup canonical predicates by IRI

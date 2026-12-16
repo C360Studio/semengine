@@ -26,7 +26,9 @@ One PR. Gate: `task verify` on a clean tree.
   Evidence: the tests pass; `task mutate:check` reports detection with the skip removed for each of the three tests.
 - [x] 1.3 `internal/flowgraph/doc.go`, `internal/flowgraph/README.md` and the `internal/flowgraph` row of
   `docs/admission-ledger.yaml` say that a `kv-write` output is never an orphan. Check: `task docs:check`.
-- [ ] 1.4 Merge `main` once PR #1027 has landed. Check: `task verify` on a clean tree.
+- [x] 1.4 Merge `main` once PR #1027 has landed. Check: `task verify` on a clean tree.
+  Evidence: merged `fbfb307f` with no conflict; `task verify` passed at the merge commit `96db4ecd`. The requirement this
+  change modifies reads the same on `main`, so the delta stands; the seventeenth finding type touches two others.
 
 ## 2. Review and archive
 

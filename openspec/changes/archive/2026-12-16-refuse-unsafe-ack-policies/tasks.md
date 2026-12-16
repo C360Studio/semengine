@@ -46,6 +46,7 @@ upgrade steps that 1.6 wrote.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-unsafe-ack-policies` in one documents-only commit, syncing both spec deltas.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. Approved by codex (gpt-6.3-astra, high) at
+  `56df3e84`: <https://github.com/C360Studio/semengine/pull/1049#issuecomment-7788189356>
+- [x] 2.2 Archive: `openspec archive refuse-unsafe-ack-policies` in one documents-only commit, syncing both spec deltas.
   Check: `task spec:check`.

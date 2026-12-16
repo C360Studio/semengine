@@ -19,6 +19,9 @@
 // index_not_ready until the initial build is applied and while the feed is lost, and answers
 // min_revision against the follower's floor as graph-index does. No body state withholds it.
 //
+// The component declares the request input it answers that verb on itself, whatever its
+// configuration says, so the composition check refuses a second graph-lexical at boot.
+//
 // A composition registers the factory with Register and creates the component through the
 // component manager, with a configuration that Config describes.
 package graphlexical

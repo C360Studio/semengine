@@ -129,7 +129,7 @@ File paths are not indexed unless a product adds the suffix of its path predicat
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ports` | object | the input above | Exactly one input, a `kv-watch` of every `ENTITY_STATES` key with no history; no outputs. A `ports` block that is present is used as written |
+| `ports` | object | the input above | Exactly one input, a `kv-watch` of every `ENTITY_STATES` key with no history, under any name; no outputs. A `ports` block that is present is used as written |
 | `text_suffixes` | array | `.title .content .description .summary .text .name .body .abstract .subject` | Predicate suffixes whose string values are indexed as text |
 | `max_text_len` | int | 16000 | Characters of body indexed per entity, 0 to 1,000,000; 0 means the default |
 | `startup_attempts` | int | 30 | Tries to find `ENTITY_STATES` at startup |
@@ -139,6 +139,14 @@ The configuration is decoded strictly: a key not listed here is refused at const
 top-level key written in another letter case (`Max_Text_Len` for `max_text_len`), naming both spellings. Offloaded bodies
 are read from the stores in the composition's store registry, which the component looks up at each read; no store
 port is configured.
+
+The component also declares the input it answers searches on, so do not list it: a configuration that does is refused,
+naming the port. It is the required `nats-request` input `lexical_queries` on `graph.lexical.query.*`, interface
+`graph.lexical` v1, and it shows among the component's ports whatever the configuration says. If the watch is itself
+named `lexical_queries`, the search input is named `graph_lexical_queries`.
+
+Run one graph-lexical in a configuration. Two would answer the same searches and overwrite each other's readiness
+record, so a second enabled instance is refused at boot with a `request_subject_conflict` error naming it.
 
 A product adds the component to its composition by calling `graphlexical.Register` on its component registry and
 listing `graph-lexical` among its components.

@@ -73,7 +73,9 @@ func run(m *testing.M) int {
 // one. Every other component takes its defaults, except that graph-clustering publishes the changed
 // groups every second rather than every 30 s, so a community wait lasts about a second, graph-query
 // forwards its spatial verb to graph-index-spatial and its temporal verb to graph-index-temporal,
-// which tier 0 runs since neither needs a provider, and the websocket output streams applied ENTITY_STATES on the loopback port the test picked.
+// which tier 0 runs since neither needs a provider, graph-lexical's ports block lists its one configured input, the watch,
+// as product configuration files do, though the component declares a second, and the websocket output streams applied
+// ENTITY_STATES on the loopback port the test picked.
 const stackConfig = `{
   "version": "1.0.0",
   "platform": {"org": "c360", "id": "smoke", "type": "test", "environment": "test"},
@@ -91,7 +93,8 @@ const stackConfig = `{
     "graph-index": {"type": "processor", "name": "graph-index", "enabled": true, "config": {}},
     "graph-clustering": {"type": "processor", "name": "graph-clustering", "enabled": true,
       "config": {"detection_interval": "1s"}},
-    "graph-lexical": {"type": "processor", "name": "graph-lexical", "enabled": true, "config": {}},
+    "graph-lexical": {"type": "processor", "name": "graph-lexical", "enabled": true, "config": {"ports": {
+      "inputs": [{"name": "entity_watch", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}]}}},
     "graph-index-spatial": {"type": "processor", "name": "graph-index-spatial", "enabled": true, "config": {}},
     "graph-index-temporal": {"type": "processor", "name": "graph-index-temporal", "enabled": true, "config": {}},
     "graph-query": {"type": "processor", "name": "graph-query", "enabled": true,

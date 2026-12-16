@@ -100,7 +100,9 @@ lists every entity once: about 38 minutes for 40,000 entities on one lane, infer
 ## Query verbs
 
 Every verb is declared in `graph.QueryVerbs()` (`graph/query_verbs.go`) with its subject; spell no subject as a
-literal. All eight are on `graph.index.query.` followed by the name.
+literal. All eight are on `graph.index.query.` followed by the name. A request that holds a key its verb does not
+define, or data after the JSON object, is refused class invalid, code `invalid_request`, naming it, before any read. A
+`predicateList` request with no body lists every predicate.
 
 | Verb | Request | Reply `data` |
 | --- | --- | --- |

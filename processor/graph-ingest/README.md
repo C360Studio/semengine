@@ -155,6 +155,10 @@ other query subject. Replies are bare JSON, not wrapped in an envelope.
 | prefixIDs | `graph.ingest.query.prefixIDs` | `graph.PrefixIDsResponse` |
 | appliedSequence | `graph.ingest.query.appliedSequence` | `graph.AppliedSequenceResponse` |
 
+A request that holds a key its verb does not define, or data after the JSON object, is refused class invalid, code
+`invalid_request`, naming it. `entity`, `batch`, `prefix` and `prefixIDs` also accept `min_revision` and ignore it: they
+read the stored entities, not an index that can be behind. `appliedSequence` refuses it.
+
 `graph.ingest.query.prefix` accepts `graph.PrefixQueryRequest`, which filters keys either by a 1–6 part literal
 `prefix` (`Prefix`) or by an exact 6-position `*` wildcard `pattern` (`Pattern`, validated by
 `pkg/types.ValidateEntityIDPattern` and evaluated via `KVStore.KeysByFilter`). `prefix` and `pattern` are mutually

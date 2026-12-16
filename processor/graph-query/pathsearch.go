@@ -101,10 +101,7 @@ type pathHop func(ctx context.Context, entityID, direction string) ([]graph.Rela
 // hop's entity, so a caller can find a hub too large to answer.
 func (c *Component) indexHop(outgoingSubject, incomingSubject string, minRevision uint64) pathHop {
 	return func(ctx context.Context, entityID, direction string) ([]graph.RelationshipEdge, indexRead, error) {
-		request, err := json.Marshal(struct {
-			EntityID string `json:"entity_id"`
-			graph.MinRevisionField
-		}{entityID, graph.MinRevisionField{MinRevision: minRevision}})
+		request, err := json.Marshal(edgeRequest{entityID, graph.MinRevisionField{MinRevision: minRevision}})
 		if err != nil {
 			return nil, indexRead{}, internalError(err)
 		}

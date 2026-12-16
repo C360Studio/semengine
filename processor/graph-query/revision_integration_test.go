@@ -97,6 +97,34 @@ func TestReadYourWrites(t *testing.T) {
 	}
 }
 
+// TestAuthorityReadsIgnoreMinRevision: entity, batch, prefix and prefixIDs read graph-ingest, which
+// has no index to catch up, so a min_revision no write has reached changes nothing in the answer.
+func TestAuthorityReadsIgnoreMinRevision(t *testing.T) {
+	stack := startStack(t)
+	stack.create(t, drone1, [2]string{linkTo, drone2})
+	for verb, body := range map[string]string{
+		"entity":    fmt.Sprintf(`"id":%q`, drone1),
+		"batch":     fmt.Sprintf(`"ids":[%q]`, drone1),
+		"prefix":    `"prefix":"c360.test"`,
+		"prefixIDs": `"prefix":"c360.test"`,
+	} {
+		subject := verbRow(t, graph.ResponderGraphQuery, verb).Subject
+		plain, err := stack.client.RequestClassified(t.Context(), subject, []byte("{"+body+"}"), requestTimeout)
+		if err != nil || !bytes.Contains(plain, []byte(drone1)) {
+			t.Fatalf("%s without min_revision = %s, %v; want an answer holding %s", verb, plain, err, drone1)
+		}
+		ahead, err := stack.client.RequestClassified(t.Context(), subject,
+			fmt.Appendf(nil, `{%s,"min_revision":%d}`, body, uint64(1<<63)), requestTimeout)
+		if err != nil {
+			t.Errorf("%s with min_revision: %v, want the same answer as without", verb, err)
+			continue
+		}
+		if !bytes.Equal(ahead, plain) {
+			t.Errorf("%s with min_revision = %s, want %s", verb, ahead, plain)
+		}
+	}
+}
+
 // TestMinRevisionRefusalThroughGraphQuery: each enveloped verb asked for a revision far above the
 // index's passes on the index's refusal with class, code and detail, localSearch passes on the word
 // index's, as do globalSearch and searchGraph whatever the question's hints, while the same request without

@@ -18,6 +18,7 @@ import (
 // waits for the held work, so a test releases the pause before Stop.
 type pauseOnRecord struct {
 	msg         string
+	entityID    string // when set, only a record whose entity_id is this one is held
 	enterOnce   sync.Once
 	entered     chan struct{}
 	releaseOnce sync.Once
@@ -33,6 +34,16 @@ func (p *pauseOnRecord) Enabled(context.Context, slog.Level) bool { return true 
 func (p *pauseOnRecord) Handle(_ context.Context, record slog.Record) error {
 	if record.Message != p.msg {
 		return nil
+	}
+	if p.entityID != "" {
+		held := false
+		record.Attrs(func(attr slog.Attr) bool {
+			held = attr.Key == "entity_id" && attr.Value.String() == p.entityID
+			return !held
+		})
+		if !held {
+			return nil
+		}
 	}
 	p.enterOnce.Do(func() { close(p.entered) })
 	<-p.release

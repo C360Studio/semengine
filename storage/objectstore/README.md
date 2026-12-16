@@ -95,12 +95,26 @@ Two keys, both optional. Any other key is refused when the Component is built, n
   Component with no inputs only offers its Store and needs no output.
 - A JetStream input's stream must already exist. Start waits for it and fails if it does not appear; it does not
   create it. The durable consumer is created with a name derived from the subject, so an input that declares
-  `consumer_name` is refused. The other consumer settings, `ack_wait` included, reach the consumer
+  `consumer_name` is refused. So is one whose `ack_policy` is `all` or `none`, naming the port and the policy: the
+  Component finishes each message on its own, and under either setting the server could count a message as finished
+  before it is. Give `explicit` or leave it out, which means the same; see
+  [Upgrading from `ack_policy` `all` or `none`](#upgrading-from-ack_policy-all-or-none). The other consumer settings, `ack_wait` included, reach the consumer
   (`TestJetStreamInputAckWaitReachesConsumer`), and delivery starts at the beginning of the stream unless the port
   says otherwise.
 - The Component registers its Store under the name `objectstore` through `ProvidedStores`, and every reference it
   publishes carries that name. A process runs one such Component; starting a second one fails the boot
   (`TestSecondComponentRefusedAtStart`).
+
+### Upgrading from `ack_policy` `all` or `none`
+
+Earlier versions accepted both values on a JetStream input. For a deployment that set one, in this order:
+
+1. Remove `ack_policy` from the port, or set `explicit`.
+2. Check the port's `deliver_policy`, and whether reading the stream again is acceptable. By default the replacement
+   consumer reads everything the stream still holds, from the beginning. The Component keeps no record of what it
+   stored, so each body is stored again under a new key and its reference is published again.
+3. Delete the input's old durable consumer on the server, once. NATS does not let a consumer change its ack policy, so
+   until then Start fails with `ack policy can not be updated`. The next Start creates the replacement.
 
 ### What happens to a message
 

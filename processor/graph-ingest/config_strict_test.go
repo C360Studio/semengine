@@ -145,3 +145,65 @@ func TestConfigRefusesDeclaredConsumerName(t *testing.T) {
 		t.Fatalf("CreateGraphIngest with the default config: %v", err)
 	}
 }
+
+// TestConfigRefusesAckPolicy: graph-ingest settles each input on its own, which the ack policies
+// all (one acknowledgement covers every earlier input) and none (an input is finished on delivery)
+// would undo. Both are refused as invalid on every path that validates, naming the port and the
+// policy; explicit and an omitted policy are admitted, and both give the consumer explicit
+// (graph-ingest-recovery, "A graph-ingest input acknowledges each message explicitly").
+func TestConfigRefusesAckPolicy(t *testing.T) {
+	// The second input shows that every JetStream input is checked, not the first alone.
+	withPolicy := func(policy string) Config {
+		config := DefaultConfig()
+		config.Ports.Inputs = append(config.Ports.Inputs, component.PortDefinition{
+			Name: "imports", Config: component.JetStreamPort{StreamName: "IMPORT", Subjects: []string{"import.>"}, AckPolicy: policy},
+		})
+		return config
+	}
+	for _, policy := range []string{"all", "none"} {
+		t.Run(policy, func(t *testing.T) {
+			config := withPolicy(policy)
+			raw, err := json.Marshal(config)
+			if err != nil {
+				t.Fatalf("marshal config: %v", err)
+			}
+			_, declareErr := DeclarePorts(raw, "graph-ingest")
+			_, createErr := newUnstartedGraphIngest(t, nil, raw)
+			for path, err := range map[string]error{
+				"DeclarePorts": declareErr, "CreateGraphIngest": createErr, "Validate": config.Validate(),
+			} {
+				var classified *errs.ClassifiedError
+				if !errors.As(err, &classified) || classified.Class != errs.ErrorInvalid {
+					t.Errorf("%s error = %v, want one classified invalid", path, err)
+					continue
+				}
+				if !strings.Contains(err.Error(), `"imports"`) || !strings.Contains(err.Error(), `ack policy "`+policy+`"`) {
+					t.Errorf("%s error does not name the port and the policy: %v", path, err)
+				}
+			}
+		})
+	}
+	for name, policy := range map[string]string{"explicit": "explicit", "omitted": ""} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(withPolicy(policy))
+			if err != nil {
+				t.Fatalf("marshal config: %v", err)
+			}
+			if _, err := DeclarePorts(raw, "graph-ingest"); err != nil {
+				t.Fatalf("DeclarePorts: %v", err)
+			}
+			c, err := newUnstartedGraphIngest(t, nil, raw)
+			if err != nil {
+				t.Fatalf("CreateGraphIngest: %v", err)
+			}
+			inputs := c.InputPorts()
+			consumer, err := component.GetConsumerConfig(inputs[len(inputs)-1])
+			if err != nil {
+				t.Fatalf("GetConsumerConfig: %v", err)
+			}
+			if consumer.AckPolicy != "explicit" {
+				t.Errorf("consumer ack policy = %q, want explicit", consumer.AckPolicy)
+			}
+		})
+	}
+}

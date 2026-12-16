@@ -507,3 +507,98 @@ func TestStoredEmitFailureNaksThenRedeliveryStores(t *testing.T) {
 		t.Fatalf("ErrorCount = %d, want the one failed publish", got)
 	}
 }
+
+// TestFailedPublishStaysOwedAfterLaterSuccess: the first document's body is stored but its
+// reference cannot be published, because the test deleted the stored output's stream, so the
+// delivery is NAKed for redelivery after 30 seconds. With the stream back, a second document is
+// stored, published and acknowledged. That acknowledgement must not cover the first document: the
+// server still holds it as pending, delivers it again, and its reference is published
+// (object-store spec, "A later message succeeds while an earlier one waits for its retry").
+func TestFailedPublishStaysOwedAfterLaterSuccess(t *testing.T) {
+	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
+	// five-second timeout. go test -timeout ends the test long before the hour does.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
+	js := clientJetStream(t, client)
+	createInputStream(ctx, t, js, jetstream.FileStorage)
+	const (
+		storedStream  = "OBJECTSTORE_STORED"
+		storedSubject = "objectstore.test.stored"
+	)
+	if _, err := natsfixture.CreateStream(ctx, js, jetstream.FileStorage, storedStream, storedSubject); err != nil {
+		t.Fatalf("CreateStream %s: %v", storedStream, err)
+	}
+	c, _, stop := startLogged(ctx, t, client, `{"bucket_name": "STILL_OWED", "ports": {"inputs": [`+
+		`{"name": "`+inputPort+`", "config": {"kind": "jetstream", "stream_name": "`+inputStream+
+		`", "subjects": ["`+inputSubject+`"]}}], "outputs": [`+
+		`{"name": "stored", "config": {"kind": "jetstream", "stream_name": "`+storedStream+
+		`", "subjects": ["`+storedSubject+`"]}}]}}`)
+	defer stop()
+	consumer, err := js.Consumer(ctx, inputStream, inputConsumer)
+	if err != nil {
+		t.Fatalf("Consumer: %v", err)
+	}
+	publish := func(id string) {
+		if err := client.PublishToStream(ctx, inputSubject, wire(t, &document{ID: id, Body: "body of " + id})); err != nil {
+			t.Fatalf("publish %s: %v", id, err)
+		}
+	}
+
+	const (
+		first  = "acme.test.objectstore.content.document.owed"
+		second = "acme.test.objectstore.content.document.later"
+	)
+	if err := js.DeleteStream(ctx, storedStream); err != nil {
+		t.Fatalf("DeleteStream %s: %v", storedStream, err)
+	}
+	publish(first)
+	awaitErrorCount(ctx, t, c, 1) // counted after the NAK was sent
+	output, err := natsfixture.CreateStream(ctx, js, jetstream.FileStorage, storedStream, storedSubject)
+	if err != nil {
+		t.Fatalf("CreateStream %s again: %v", storedStream, err)
+	}
+	publish(second)
+
+	// Both documents are delivered, so fewer than two pending means the server counts one as
+	// finished. While there were two deliveries that can only be the second. A third delivery is
+	// the first document coming back, which shows by itself that it was still owed.
+	info, err := probe.Await(ctx, func(ctx context.Context) (*jetstream.ConsumerInfo, error) {
+		return consumer.Info(ctx)
+	}, func(info *jetstream.ConsumerInfo) bool { return info.Delivered.Stream == 2 && info.NumAckPending < 2 })
+	if err != nil {
+		t.Fatalf("the second document was never acknowledged: %v", err)
+	}
+	if info.Delivered.Consumer == 2 && (info.NumAckPending != 1 || info.AckFloor.Stream != 0) {
+		t.Fatalf("after the second document's acknowledgement %d are pending and the ack floor is %d; "+
+			"want the first document still pending and the floor before it", info.NumAckPending, info.AckFloor.Stream)
+	}
+
+	// The redelivery waits out the 30-second transient NAK delay.
+	info, err = probe.Await(ctx, func(ctx context.Context) (*jetstream.ConsumerInfo, error) {
+		return consumer.Info(ctx)
+	}, func(info *jetstream.ConsumerInfo) bool { return info.NumAckPending == 0 })
+	if err != nil {
+		t.Fatalf("the first document was never acknowledged: %v", err)
+	}
+	if info.Delivered.Consumer != 3 || info.AckFloor.Stream != 2 {
+		t.Fatalf("consumer delivered %d, ack floor %d; want three deliveries, both documents acknowledged",
+			info.Delivered.Consumer, info.AckFloor.Stream)
+	}
+	// Each reference is published before its delivery is acknowledged.
+	published := map[string]int{}
+	final, err := output.Info(ctx)
+	if err != nil {
+		t.Fatalf("%s Info: %v", storedStream, err)
+	}
+	for seq := uint64(1); seq <= final.State.LastSeq; seq++ {
+		raw, err := output.GetMsg(ctx, seq)
+		if err != nil {
+			t.Fatalf("GetMsg %d: %v", seq, err)
+		}
+		published[decodeStored(t, raw.Data).EntityID()]++
+	}
+	if len(published) != 2 || published[first] != 1 || published[second] != 1 {
+		t.Fatalf("published references = %v, want one for each document", published)
+	}
+}

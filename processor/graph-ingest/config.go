@@ -37,15 +37,27 @@ func (c *Config) Validate() error {
 			"graph-ingest declares the buckets it writes itself; remove ports.outputs")
 	}
 	// graph-ingest names each JetStream input's durable consumer from its subject
-	// (consume.go), so a declared consumer_name would be dropped; it is refused.
+	// (consume.go), so a declared consumer_name would be dropped; it is refused. It
+	// settles each input on its own, in any order across lanes: under ack policy all one
+	// acknowledgement would settle every earlier input too, and under none an input is
+	// settled on delivery, so both are refused.
 	for _, definition := range c.Ports.Inputs {
 		port, err := definition.Resolve(component.DirectionInput)
 		if err != nil {
 			return errs.WrapInvalid(err, "Config", "Validate", "resolve input port")
 		}
-		if js, ok := port.Config.(component.JetStreamPort); ok && js.ConsumerName != "" {
+		js, ok := port.Config.(component.JetStreamPort)
+		if !ok {
+			continue
+		}
+		if js.ConsumerName != "" {
 			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", fmt.Sprintf(
 				"check input port %q (consumer_name is not supported: graph-ingest names the consumer from the subject)", definition.Name))
+		}
+		if js.AckPolicy == "all" || js.AckPolicy == "none" {
+			return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", fmt.Sprintf(
+				"check input port %q (ack policy %q cannot settle each message on its own; give \"explicit\", or leave ack_policy out)",
+				definition.Name, js.AckPolicy))
 		}
 	}
 	if err := requireMutationProviderPort(c.Ports); err != nil {

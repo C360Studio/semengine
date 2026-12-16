@@ -37,7 +37,9 @@
 // JetStream input must name a stream that exists: Start does not create it, waits
 // for it, and fails if it never appears. A JetStream input that declares
 // consumer_name is refused, because the durable consumer is named from the
-// subject; its ack_wait and the other consumer settings are used.
+// subject. One whose ack_policy is all or none is refused too: the Component
+// settles each message on its own, so it needs explicit, which an omitted
+// ack_policy means. Its ack_wait and the other consumer settings are used.
 //
 // The default core NATS input keeps nothing: a message that is refused, or whose
 // write fails, is logged at error level, counted in Health's ErrorCount, and gone.

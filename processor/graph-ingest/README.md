@@ -119,6 +119,23 @@ Where applying late differs from applying in order, the difference is declared, 
 
 A configuration key not in this table is refused when the component is built, with an error naming the key.
 
+A JetStream input whose `ack_policy` is `all` or `none` is refused, naming the port and the policy. graph-ingest
+finishes each input on its own, and lanes finish in any order: under `all`, acknowledging one input would also finish
+earlier ones still being written, and under `none` an input is finished as soon as it is delivered. Give `explicit` or
+leave `ack_policy` out, which means the same. The offline composition check reports the same refusal.
+
+### Upgrading from `ack_policy` `all` or `none`
+
+Earlier versions accepted both values on a JetStream input. For a deployment that set one, in this order:
+
+1. Remove `ack_policy` from the port, or set `explicit`.
+2. Check the port's `deliver_policy`, and whether reading the stream again is acceptable. By default the replacement
+   consumer reads everything the stream still holds, from the beginning. For each entity, graph-ingest skips only the
+   input it applied last from that stream. Older inputs can be applied late and bring back facts that were removed
+   since ([Inputs applied late](#inputs-applied-late)).
+3. Delete the input's old durable consumer on the server, once. NATS does not let a consumer change its ack policy, so
+   until then Start fails with `ack policy can not be updated`. The next Start creates the replacement.
+
 The component is also refused when its dependencies carry no NATS client, no payload registry, or no deployment
 authority (`platform.org` and `platform.id`). The registry is the type authority every create is checked against, so
 graph-ingest is never built without one, and no write path checks for a missing registry (O-15).

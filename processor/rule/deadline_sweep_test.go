@@ -297,6 +297,21 @@ func TestDeadlineSweepSelects(t *testing.T) {
 	})
 }
 
+// settleAroundSweepStop makes the stop of run's sweep let every other
+// goroutine of the bubble go as far as it can just before the sweep's context
+// ends and again just after, so whatever a stop step before or after that one
+// sets off has happened by then.
+func settleAroundSweepStop(run *runState) {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	stop := run.stopSweep
+	run.stopSweep = func() {
+		synctest.Wait()
+		stop()
+		synctest.Wait()
+	}
+}
+
 // Requirement: rule-processor/"The re-arm sweep stops when input stops".
 // Each case pauses the sweep, then stops the pack; the bubble returning
 // proves no goroutine the sweep started is left.
@@ -331,8 +346,10 @@ func TestDeadlineSweeperStop(t *testing.T) {
 				tc.setup(f)
 				p := sweptPack(t, f, sweepRule("linger"))
 				synctest.Wait() // the sweep is paused where the case put it
+				settleAroundSweepStop(p.run)
 
 				require.NoError(t, p.Stop(t.Context()))
+				assert.Zero(t, testutil.CollectAndCount(p.metrics.failures), "a stop is not a failure")
 				_, jobs, ended := f.snapshot()
 				assert.Equal(t, jobs, ended, "Stop returned only after every submitted job ended")
 				assert.Contains(t, logs.String(), "stopped before it finished")
@@ -345,6 +362,46 @@ func TestDeadlineSweeperStop(t *testing.T) {
 			})
 		})
 	}
+
+	t.Run("every record job ended before the sweep saw its context end", func(t *testing.T) {
+		logs := captureSweepLogs(t)
+		ctx, stop := context.WithCancel(t.Context())
+		live := mustBuild(t, entityPack(t, map[string]any{"inline_rules": []any{rawRule(t, sweepRule("linger"))}}))
+		s := newDeadlineSweeper(testPackID, sweepDeps{
+			live: live.liveEntityRule,
+			list: func(context.Context, string) ([]string, error) { return []string{sweepKey("a")}, nil },
+			read: func(ctx context.Context, _, _ string) (*MatchState, error) {
+				stop()
+				return nil, ctx.Err()
+			},
+			wait: func(ctx context.Context, _ int) bool { return ctx.Err() == nil },
+			// The job ends before its submission returns, so the sweep finds
+			// it complete without waiting.
+			submit: func(ctx context.Context, _ string, job laneJob) error {
+				job(ctx)
+				return nil
+			},
+		})
+		s.request("linger")
+		require.ErrorIs(t, s.Run(ctx), context.Canceled)
+		assert.Contains(t, logs.String(), "stopped before it finished")
+		assert.NotContains(t, logs.String(), "deadline re-arm sweep finished")
+	})
+
+	t.Run("a sweep started after input stopped", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			captureSweepLogs(t)
+			f := newSweepFakes()
+			p := sweptPack(t, f, entityRule("on-entities", true))
+			synctest.Wait()
+			p.run.endInput()
+			require.NoError(t, p.run.joinSweeper(t.Context()))
+			p.run.startSweeper(t.Context(), f.deps(p.run), []string{"linger"})
+			require.NoError(t, p.run.joinSweeper(t.Context()), "the sweeper starts stopped")
+			assert.Zero(t, f.lists["linger"])
+			require.NoError(t, p.Stop(t.Context()))
+		})
+	})
 
 	t.Run("an apply after Stop began", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {

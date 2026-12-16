@@ -137,15 +137,17 @@ func newRunState(runCtx context.Context, cancel context.CancelFunc, p *Processor
 	return r, nil
 }
 
-// endInput closes inputStopped, once, and ends the re-arm sweep's context.
+// endInput ends the re-arm sweep's context and then closes inputStopped,
+// once: a sweep whose retry wait inputStopped cuts short must find its context
+// ended, or it would report the cut as a failure. Both steps hold mu, so a
+// sweeper starting meanwhile is either ended here or finds input stopped.
 func (r *runState) endInput() {
-	r.stopInput.Do(func() { close(r.inputStopped) })
 	r.mu.Lock()
-	stop := r.stopSweep
-	r.mu.Unlock()
-	if stop != nil {
-		stop()
+	defer r.mu.Unlock()
+	if r.stopSweep != nil {
+		r.stopSweep()
 	}
+	r.stopInput.Do(func() { close(r.inputStopped) })
 }
 
 // inputHasStopped reports whether the processor has stopped taking input.

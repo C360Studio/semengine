@@ -1,6 +1,7 @@
 # Proposal: vocabulary-contradiction-882
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:212b1a4691e2
 
 Track: `design` (adds four Requirements to `vocabulary-packs`). Closes #882. Milestone `v0.1.0-alpha.18`, third in its
 order. Scope: the [owner ruling](https://github.com/C360Studio/semengine/issues/882#issuecomment-7466327827). No gate

@@ -1,6 +1,7 @@
 # Proposal: drop-unwatched-output-warning-886
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:19b15f32e30c
 
 Track: `quick`: changes one existing requirement of one capability (`composition-validation`) and adds none.
 Closes #886. Milestone `v0.1.0-alpha.18`.

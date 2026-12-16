@@ -141,9 +141,10 @@ are read from the stores in the composition's store registry, which the componen
 port is configured.
 
 The component also declares the input it answers searches on, so do not list it: a configuration that does is refused,
-naming the port. It is the required `nats-request` input `lexical_queries` on `graph.lexical.query.*`, interface
-`graph.lexical` v1, and it shows among the component's ports whatever the configuration says. If the watch is itself
-named `lexical_queries`, the search input is named `graph_lexical_queries`.
+naming the port. It is the required `nats-request` input `lexical_queries` on `graph.lexical.query.search`, and it shows
+among the component's ports whatever the configuration says. If the watch is itself named `lexical_queries`, the search
+input is named `graph_lexical_queries`. The input has no interface type, so a component that calls the search may give
+its own port any type, and a product may serve its own verbs under `graph.lexical.query.` beside it.
 
 Run one graph-lexical in a configuration. Two would answer the same searches and overwrite each other's readiness
 record, so a second enabled instance is refused at boot with a `request_subject_conflict` error naming it.

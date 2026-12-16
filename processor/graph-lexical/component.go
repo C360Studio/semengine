@@ -103,6 +103,12 @@ func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, error) 
 // configuration says, lets the composition check see the verb's responder, so a second instance is
 // refused at boot rather than left to answer the same subject and overwrite the same readiness key.
 // The watch may have any name, so the input takes its other name when the watch has its first.
+//
+// The input names the verb's one subject and no interface type. The composition check joins request
+// ports whose subjects match, and refuses boot when two joined ports name different types. A type
+// here would so refuse a client of the search that gave its port another, and a wildcard would join
+// a product's own verb beside the search, which graph-lexical does not answer. A table with no
+// search verb leaves the subject empty, which does not resolve.
 func searchInput(configured []component.PortDefinition) component.PortDefinition {
 	name := "lexical_queries"
 	for _, input := range configured {
@@ -110,13 +116,16 @@ func searchInput(configured []component.PortDefinition) component.PortDefinition
 			name = "graph_lexical_queries"
 		}
 	}
+	var subject string
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder == graph.ResponderGraphLexical && verb.Name == "search" {
+			subject = verb.Subject
+		}
+	}
 	return component.PortDefinition{
 		Name:     name,
 		Required: true,
-		Config: component.NATSRequestPort{
-			Subject:   "graph.lexical.query.*",
-			Interface: &component.InterfaceContract{Type: "graph.lexical", Version: "v1"},
-		},
+		Config:   component.NATSRequestPort{Subject: subject},
 	}
 }
 

@@ -27,24 +27,24 @@ func createFromJSON(t *testing.T, raw string) (*Component, error) {
 	return built.(*Component), nil
 }
 
-// requireRefused fails the test unless raw is refused by CreateGraphLexical and by DeclarePorts
-// with an invalid-config error whose text holds every one of want.
+// requireRefused fails the test unless raw is refused by CreateGraphLexical and by DeclarePorts,
+// each with an invalid-config error whose text holds every one of want.
 func requireRefused(t *testing.T, raw string, want ...string) {
 	t.Helper()
-	_, err := createFromJSON(t, raw)
-	if err == nil {
-		t.Fatalf("CreateGraphLexical accepted %s", raw)
-	}
-	if !errs.IsInvalid(err) {
-		t.Fatalf("CreateGraphLexical(%s) = %v; want an invalid-config error", raw, err)
-	}
-	for _, w := range want {
-		if !strings.Contains(err.Error(), w) {
-			t.Fatalf("CreateGraphLexical(%s) = %v; want it to say %q", raw, err, w)
+	_, created := createFromJSON(t, raw)
+	_, declared := DeclarePorts(json.RawMessage(raw), key)
+	for what, err := range map[string]error{"CreateGraphLexical": created, "DeclarePorts": declared} {
+		if err == nil {
+			t.Fatalf("%s accepted %s", what, raw)
 		}
-	}
-	if _, err := DeclarePorts(json.RawMessage(raw), key); err == nil {
-		t.Fatalf("DeclarePorts accepted %s", raw)
+		if !errs.IsInvalid(err) {
+			t.Fatalf("%s(%s) = %v; want an invalid-config error", what, raw, err)
+		}
+		for _, w := range want {
+			if !strings.Contains(err.Error(), w) {
+				t.Fatalf("%s(%s) = %v; want it to say %q", what, raw, err, w)
+			}
+		}
 	}
 }
 
@@ -134,10 +134,7 @@ func wantSearchInput(name string) component.PortDefinition {
 	return component.PortDefinition{
 		Name:     name,
 		Required: true,
-		Config: component.NATSRequestPort{
-			Subject:   "graph.lexical.query.*",
-			Interface: &component.InterfaceContract{Type: "graph.lexical", Version: "v1"},
-		},
+		Config:   component.NATSRequestPort{Subject: "graph.lexical.query.search"},
 	}
 }
 

@@ -52,3 +52,46 @@ func TestTwoLexicalInstancesRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestOneLexicalBesideTypedRequests: one graph-lexical beside a product's request port is not
+// refused over the port's interface type, nor warned about, whether the port names a verb of the product's own under
+// the search verb's prefix, the search itself, or a wildcard that covers it.
+func TestOneLexicalBesideTypedRequests(t *testing.T) {
+	typed := func(subject, interfaceType string) []component.PortDefinition {
+		return []component.PortDefinition{{Name: "request", Required: true, Config: component.NATSRequestPort{
+			Subject: subject, Interface: &component.InterfaceContract{Type: interfaceType, Version: "v1"},
+		}}}
+	}
+	sources := typed("graph.lexical.query.sources", "app.sources")
+	server := fakeSpec{name: "server", typ: types.ComponentTypeProcessor, inputs: sources}
+	client := func(ports []component.PortDefinition) fakeSpec {
+		return fakeSpec{name: "client", typ: types.ComponentTypeProcessor, outputs: ports}
+	}
+	for name, product := range map[string][]fakeSpec{
+		"a client and a server of its own verb": {client(sources), server},
+		"a server of its own verb":              {server},
+		"a client of the search":                {client(typed("graph.lexical.query.search", "app.search"))},
+		"a client of every lexical verb":        {client(typed("graph.lexical.query.*", "app.search"))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			registry := fakeRegistry(t, product...)
+			if err := graphlexical.Register(registry); err != nil {
+				t.Fatalf("register: %v", err)
+			}
+			components := map[string]types.ComponentConfig{
+				"lexical": instance("graph-lexical", types.ComponentTypeProcessor),
+			}
+			for _, spec := range product {
+				components[spec.name] = instance(spec.name, spec.typ)
+			}
+			got := validateRoundTrip(t, registry, compositionOf(components))
+			if len(got.Errors) != 0 {
+				t.Errorf("errors = %+v; want none", got.Errors)
+			}
+			// graph-lexical does not answer the product's verb, so nothing compares their types.
+			if missing := findingsOfType(got.Warnings, composition.TypeMissingInterface); len(missing) != 0 {
+				t.Errorf("missing_interface findings = %+v; want none", missing)
+			}
+		})
+	}
+}

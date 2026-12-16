@@ -35,7 +35,7 @@ Step 3 failed with `ack policy can not be updated` in every row but the two with
 server named the first difference it checks: `deliver policy can not be updated`.
 
 A message the old consumer had delivered but not finished behaves as an unread one. On an `interest` stream with ack
-policy `all`, one message pending and the consumer deleted, the stream held 0 messages; with the second consumer it held
-1. This was run against the server alone, without the component.
+policy `all`, one message pending and the consumer deleted, the stream held no message; with the second consumer it
+still held that one. This was run against the server alone, without the component.
 
 Not shown: a clustered server. The tests were not kept, since they would test the server.

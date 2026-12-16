@@ -124,7 +124,8 @@ Earlier versions accepted both values on a JetStream input. For a deployment tha
    that reads from the beginning (step 2). Go on without it only if you accept the loss.
 5. Delete the input's old durable consumer, once, and start the component, which creates the replacement. NATS does not
    let a consumer change its ack policy, so until the old one is gone Start fails with
-   `ack policy can not be updated`. If you made the second consumer, delete it after the component has started.
+   `ack policy can not be updated`. If you made the second consumer, delete it once the
+   replacement has no message unread or waiting for an acknowledgement.
 
 ### What happens to a message
 

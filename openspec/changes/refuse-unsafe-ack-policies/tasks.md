@@ -4,9 +4,11 @@ One pull request, #1049. Premises are at base `c885d1d0`. No task changes a gate
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. An earlier version was approved at `sha256:6d5f123e7393`
   (<https://github.com/C360Studio/semengine/pull/1049#issuecomment-7786330589>); review round 1 changed what D2 costs.
+  This version is judged by codex (gpt-6.3-astra, high) at `sha256:e79e4d6d611c`:
+  <https://github.com/C360Studio/semengine/pull/1049#issuecomment-7787488169>
 
 ## 1. The change
 

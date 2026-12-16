@@ -1,6 +1,7 @@
 # Proposal: check-catalog-owners-892
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:b163ffc9c079
 
 Track: `quick`: changes one existing requirement of one capability (`component-registration`) and adds none.
 Closes #892. Milestone `v0.1.0-alpha.18`.

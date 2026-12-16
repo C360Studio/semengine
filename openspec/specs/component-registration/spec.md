@@ -380,6 +380,21 @@ because several components write each by design. No other bucket is exempt.
 - **THEN** the analysis holds an error-severity finding naming `COMMUNITY_INDEX`, which refuses boot
 - **AND** the test that verifies this is `TestOwnedBucketWriters` in `composition`
 
+#### Scenario: A new owner
+
+- **WHEN** a catalog row names an owner whose default declaration has no `kv-write` output on the row's bucket, or an
+  owner the test does not register
+- **THEN** the test fails, naming the bucket and the owner, with no edit to its list of components
+- **AND** the test that verifies this is `TestCatalogOwnersDeclareTheirBuckets` in `composition`
+
+#### Scenario: A bucket no component declares
+
+- **WHEN** each registered component's `DeclarePorts` is called with its default configuration
+- **THEN** none declares `GRAPH_STATUS` or `RULE_STATE`, which several components write; `STORAGE_REPORT` or a
+  configuration bucket, which framework code outside any component writes; or `COMMUNITY_SUMMARIES`, which nothing
+  writes
+- **AND** the test that verifies this is `TestCatalogOwnersDeclareTheirBuckets` in `composition`
+
 ### Requirement: A configuration lists no catalog bucket a component writes
 
 graph-ingest, graph-index, graph-clustering and graph-embedding SHALL refuse, with an error of the invalid class, a

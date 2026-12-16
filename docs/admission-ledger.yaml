@@ -216,7 +216,7 @@
     #205, removed the runner script that carried the pin's host lock, Docker preflight and image pull)
   contract: -race -failfast -tags=integration -count=1 -p 4
   dependencies_and_side_effects: go test only
-  known_risks: more than -p 4 is unmeasured; five green CI runs at -p 4 took 42% less time than -p 2
+  known_risks: more than -p 4 is unmeasured; -p 4 takes 35 to 38% less time in CI than -p 2 on runners of like speed
   proving_tests: >-
     TestUnitInvocationsPinned (internal/harness/toolcheck/mergegate_test.go; the test:integration command line
     and its package list); TestTestPkgsLists (internal/harness/toolcheck/testpkgs_test.go)

@@ -17,7 +17,8 @@ One pull request. Lines are on `main` at `1ac93950`. Gate file this change edits
   Record each run's link, result, step time, end load and slowest packages in `notes/measure.md`. Check: all five
   green and the median step at least 25% below 1.1's. A red that the same commit does not show at `-p 2` ends the
   trial: restore `-p 2`, record the numbers and hand off with the split as the open question.
-  Result: five green, median 479 s against 828 s, 42% shorter (`notes/measure.md`, "The trial").
+  Result: five green, median 479 s against 828 s, 42% shorter; 35 to 38% on
+  runners of like speed (`notes/measure.md`, "The trial" and "Fast and slow runners").
 
 ## 2. Documents
 

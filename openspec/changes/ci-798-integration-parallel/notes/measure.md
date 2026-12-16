@@ -99,7 +99,8 @@ The pull request at `-p 4`, five attempts of one run at one head:
 | `b9ade6bf` | [49630707235, attempt 4](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152871932456) | green | 479 | 553 | 2.7 / 2.4 / 1.4 |
 | `b9ade6bf` | [49630707235, attempt 5](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152878794864) | green | 479 | 557 | 3.0 / 2.1 / 1.2 |
 
-The packages themselves did not slow down beside three others. Slowest packages, median seconds:
+In these runs the packages took about as long beside three others as beside one (but see "Fast and slow runners").
+Slowest packages, median seconds:
 
 | Package | `main`, two at a time | Trial, four at a time |
 | --- | --- | --- |
@@ -111,3 +112,27 @@ The packages themselves did not slow down beside three others. Slowest packages,
 
 Not measured: more than four at a time, and several local verify runs at once on one machine. One local `task verify`
 on 12 cores passed at `b9ade6bf`, with 457 seconds in this step.
+
+## Fast and slow runners
+
+GitHub's runners differ in speed, and the trial's five were all fast ones. `cover:check`, which this change does not
+touch, shows it: 23 to 25 seconds on a fast runner, 34 to 37 on a slow one. The trial's five runs took 23 to 25; the
+five of `main` took 25, 27, 29, 35 and 36. So part of the 42% is the runners. The first run after `main` was merged
+in again, at `a5d7d5b0`, met a slow one. Compared like for like, with the later runs of `main` added:
+
+| Runner (`cover:check`) | `main`, two at a time | Four at a time | Change |
+| --- | --- | --- | --- |
+| fast, 23 to 25 seconds | 771, 773 | 476, 479, 479, 483, 486 | 38% shorter |
+| slow, 34 to 37 seconds | 886, 889, 894, 900 | 579 | 35% shorter |
+
+Both are past the 25% asked for; the slow row rests on one run. On that run packages did slow each other:
+`internal/smoke` took 319 seconds against about 269 on a slow runner of `main`, and `processor/graph-index` 170 against
+about 121. The load at its end was 4.1 / 3.7 / 2.4 on 4 cores, so a slow runner has little room for more than four. The
+slowest package is at about half of its 10-minute limit.
+
+Runs not listed above:
+
+- four at a time: [`a5d7d5b0`](https://github.com/C360Studio/semengine/actions/runs/49686376933/job/153048615392), 579 seconds
+- `main`: [`18b72f8c`](https://github.com/C360Studio/semengine/actions/runs/49684277595/job/153041413867), 886
+- `main`: [`2598dafd`](https://github.com/C360Studio/semengine/actions/runs/49661845681/job/152962292000), 773
+- `main`: [`dcc56157`](https://github.com/C360Studio/semengine/actions/runs/49652345035/job/152928264982), 889

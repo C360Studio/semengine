@@ -67,7 +67,8 @@ func (c MetricsConfig) Validate() error {
 // NewMetrics creates the metrics service from its JSON configuration: port
 // (default 9090) and path (default "/metrics"). A key the configuration does not
 // define, or one in another letter case, is refused. The server uses the
-// platform TLS settings from deps.Manager and logs through deps.Logger.
+// platform TLS settings from deps.BootConfig when that is set, from deps.Manager
+// otherwise, and logs through deps.Logger.
 func NewMetrics(rawConfig json.RawMessage, deps *Dependencies) (Service, error) {
 	var cfg MetricsConfig
 	if err := decodeStrictServiceJSON(rawConfig, &cfg); err != nil {
@@ -86,7 +87,13 @@ func NewMetrics(rawConfig json.RawMessage, deps *Dependencies) (Service, error) 
 	}
 
 	var securityCfg security.Config
-	if deps.Manager != nil {
+	if deps.BootConfig != nil {
+		bootConfig, err := deps.copyBootConfig()
+		if err != nil {
+			return nil, errs.WrapInvalid(err, "Metrics", "NewMetrics", "boot configuration check")
+		}
+		securityCfg = bootConfig.Security
+	} else if deps.Manager != nil {
 		if fullConfig := deps.Manager.GetConfig(); fullConfig != nil {
 			securityCfg = fullConfig.Get().Security
 		}

@@ -49,7 +49,8 @@ func (c *Config) Validate() error {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
 			"graph-lexical declares no output ports; remove ports.outputs")
 	}
-	// The follower reads one feed, so any other input would advertise a feed nothing reads.
+	// The follower reads one feed, so any other input would advertise a feed nothing reads. The
+	// search input is not listed either: graph-lexical declares it itself (searchInput).
 	if err := follower.CheckInputs(c.Ports.Inputs, nil); err != nil {
 		return err
 	}

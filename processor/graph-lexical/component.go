@@ -70,8 +70,9 @@ func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, er
 	return component.PortConfigFrom(inputs, nil), nil
 }
 
-// resolveConfig decodes rawConfig, applies defaults, validates, and resolves the input ports. It
-// is the one derivation DeclarePorts and CreateGraphLexical share. Validate refused every declared
+// resolveConfig decodes rawConfig, applies defaults, validates, and resolves the input ports,
+// the configured watch and then the search input graph-lexical declares itself (searchInput). It is
+// the one derivation DeclarePorts and CreateGraphLexical share. Validate refused every declared
 // output, so there are none to resolve.
 func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, error) {
 	config, err := decodeConfig(rawConfig)
@@ -90,7 +91,42 @@ func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, error) 
 		}
 		inputs = append(inputs, port)
 	}
-	return config, inputs, nil
+	search, err := searchInput(config.Ports.Inputs).Resolve(component.DirectionInput)
+	if err != nil {
+		return Config{}, nil, errs.WrapInvalid(err, "CreateGraphLexical", "factory", "resolve the search input")
+	}
+	return config, append(inputs, search), nil
+}
+
+// searchInput returns the request input graph-lexical answers its search verb on, to declare beside
+// the configured inputs, which Validate holds to the one watch. Declaring it in code, whatever the
+// configuration says, lets the composition check see the verb's responder, so a second instance is
+// refused at boot rather than left to answer the same subject and overwrite the same readiness key.
+// The watch may have any name, so the input takes its other name when the watch has its first.
+//
+// The input names the verb's one subject and no interface type. The composition check joins request
+// ports whose subjects match, and refuses boot when two joined ports name different types. A type
+// here would so refuse a client of the search that gave its port another, and a wildcard would join
+// a product's own verb beside the search, which graph-lexical does not answer. A table with no
+// search verb leaves the subject empty, which does not resolve.
+func searchInput(configured []component.PortDefinition) component.PortDefinition {
+	name := "lexical_queries"
+	for _, input := range configured {
+		if input.Name == name {
+			name = "graph_lexical_queries"
+		}
+	}
+	var subject string
+	for _, verb := range graph.QueryVerbs() {
+		if verb.Responder == graph.ResponderGraphLexical && verb.Name == "search" {
+			subject = verb.Subject
+		}
+	}
+	return component.PortDefinition{
+		Name:     name,
+		Required: true,
+		Config:   component.NATSRequestPort{Subject: subject},
+	}
 }
 
 // CreateGraphLexical is the factory function for graph-lexical components. It opens no

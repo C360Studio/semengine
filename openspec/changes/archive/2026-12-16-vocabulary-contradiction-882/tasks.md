@@ -39,6 +39,8 @@ One PR. Gate: `task verify` on a clean tree. No task changes a gate file.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive vocabulary-contradiction-882` in one documents-only commit. Check:
-  `task spec:check`.
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. Evidence: approved
+  at `84de6231`, <https://github.com/C360Studio/semengine/pull/1023#issuecomment-7773257300>.
+- [x] 2.2 Archive: `openspec archive vocabulary-contradiction-882` in one documents-only commit. Check:
+  `task spec:check`. Evidence: `task spec:check` and `task docs:check` pass on the archived tree; `task verify` passed
+  at `1a08e8d6`, which merges `main` with #885.

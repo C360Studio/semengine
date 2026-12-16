@@ -7,7 +7,6 @@ One pull request, #1049. Premises are at base `c885d1d0`. No task changes a gate
 - [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. An earlier version was approved at `sha256:6d5f123e7393`
   (<https://github.com/C360Studio/semengine/pull/1049#issuecomment-7786330589>); review round 1 changed what D2 costs.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

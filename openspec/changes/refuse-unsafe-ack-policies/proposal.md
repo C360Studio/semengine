@@ -1,7 +1,7 @@
 # Proposal: refuse-unsafe-ack-policies
 
 Approved-by:
-Judged-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:e79e4d6d611c
 
 Track: `design` (adds one Requirement each to `graph-ingest-recovery` and `object-store`). Closes #1039 and #1040.
 Milestone `v0.1.0-alpha.18`; no other pull request of it is open. No gate file changes.

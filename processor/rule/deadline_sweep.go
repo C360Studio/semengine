@@ -209,10 +209,14 @@ func (s *deadlineSweeper) sweep(ctx context.Context, id string) {
 	s.mu.Lock()
 	done := *run
 	s.mu.Unlock()
+	if done.cancelled > 0 {
+		// ctx ended, and every job returned before the wait above saw it.
+		s.cutShort(run)
+		return
+	}
 	slog.Default().Info("rule processor: deadline re-arm sweep finished",
 		slog.String("pack_id", s.packID), slog.String("rule_id", id), slog.Int("records", done.listed),
-		slog.Int("rearmed", done.rearmed), slog.Int("skipped", done.skipped), slog.Int("failed", done.failed),
-		slog.Int("cancelled", done.cancelled))
+		slog.Int("rearmed", done.rearmed), slog.Int("skipped", done.skipped), slog.Int("failed", done.failed))
 }
 
 // rearm publishes again the timer of key's pending deadline for r, when r's
@@ -366,12 +370,10 @@ func (r *runState) startSweeper(runCtx context.Context, deps sweepDeps, ids []st
 	done := make(chan struct{})
 	r.mu.Lock()
 	r.sweeper, r.stopSweep, r.sweepDone = s, stop, done
-	r.mu.Unlock()
-	select {
-	case <-r.inputStopped:
+	if r.inputHasStopped() {
 		stop()
-	default:
 	}
+	r.mu.Unlock()
 	go func() {
 		defer close(done)
 		_ = s.Run(ctx)

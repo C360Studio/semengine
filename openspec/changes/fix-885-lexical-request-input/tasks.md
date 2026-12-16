@@ -7,7 +7,6 @@ One pull request. Premises are at base `5a6147e7`.
 - [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. The first version was ruled No at `sha256:5db188ef2778`:
   <https://github.com/C360Studio/semengine/pull/1024#issuecomment-7769383720>
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

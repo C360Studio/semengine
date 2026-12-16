@@ -1,6 +1,7 @@
 # Proposal: fix-885-lexical-request-input
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:d18829be7a66
 
 Track: `design` (adds two Requirements to `graph-lexical`). Closes #885. Milestone `v0.1.0-alpha.18`, merged after #887.
 No gate file changes.

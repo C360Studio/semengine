@@ -4,11 +4,12 @@ One pull request. Premises are at base `5a6147e7`.
 
 ## 0. Approval
 
-- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. The first version was ruled No at `sha256:5db188ef2778`:
   <https://github.com/C360Studio/semengine/pull/1024#issuecomment-7769383720>.
-  This one is judged by codex (gpt-6.3-astra, high) at `sha256:d18829be7a66`:
+  The second was judged Yes at `sha256:d18829be7a66`; the review below then changed D1:
   <https://github.com/C360Studio/semengine/pull/1024#issuecomment-7769505249>
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 
@@ -28,6 +29,22 @@ One pull request. Premises are at base `5a6147e7`.
 - [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `cbc3f16d`.
 
 - Evidence: `notes/1.md`.
+
+### Review round 1
+
+The record: <https://github.com/C360Studio/semengine/pull/1024#issuecomment-7771556526>. Tasks 1.1 to 1.5 describe the
+version it read; 1.6 to 1.8 change it.
+
+- [ ] 1.6 The added input names the `search` row's subject from `graph.QueryVerbs()` and no interface type
+  (`processor/graph-lexical/component.go:101-121`; D3). Checks, seen to fail first: `TestLexicalBootsBesideTypedRequests`
+  in `service` (through `NewComponentManager`, the review's reproduction and the typed client of the search) and
+  `TestOneLexicalBesideTypedRequests` in `composition` (the first four rows of D3's table). `task mutate:check` detects
+  the wildcard subject and the interface type, each put back alone. `TestDeclaresSearchInput`, the README and the spec
+  delta name the same port.
+- [ ] 1.7 `requireRefused` checks the invalid class and every expected text on `DeclarePorts` too
+  (`processor/graph-lexical/config_test.go:31-49`). Check: the review's mutant, `DeclarePorts` returning a bare error,
+  is detected where it survived.
+- [ ] 1.8 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

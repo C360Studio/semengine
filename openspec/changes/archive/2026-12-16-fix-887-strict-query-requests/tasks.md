@@ -32,5 +32,6 @@ commit; before it, each code task runs its own tests.
 - [x] 3.1 The three components' READMEs, `processor/graph-query/MIGRATION.md` (the refusal, and graph-query upgraded
   before graph-index), `.agents/skills/query-pattern/SKILL.md`, doc comments naming the old pass-through
   (`processor/graph-query/query.go:290-293`) and the ledger rows say what is refused. Check: `task docs:check`.
-- [ ] 3.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 3.3 Archive with spec sync in one documents-only commit. Check: `task spec:check`.
+- [x] 3.2 Another agent's review approves the head; its record is on the PR. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1007#issuecomment-7770159229>.
+- [x] 3.3 Archive with spec sync in one documents-only commit. Check: `task spec:check`.

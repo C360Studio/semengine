@@ -137,7 +137,8 @@ detail, and never waits; retry it. A bare verb (`entity`, `batch`, `prefix`, `pr
 write it has applied.
 
 A key a verb's request does not define is refused invalid `invalid_request`, naming the key, so a misspelled
-`min_revision` never answers without the check.
+`min_revision` never answers without the check. A verb whose enable key is false answers `not_enabled` first, without
+reading the request.
 
 To know that graph-ingest has applied an input you published, not a write you made through a mutation, ask its
 `appliedSequence` verb with the entity ID and the stream and sequence the publish acknowledgement reports. `reached`

@@ -279,11 +279,6 @@ func stagePackLocked(pack PackSpec) (map[string]PredicateMetadata, map[string]En
 			return nil, nil, err
 		}
 	}
-	for i, spec := range pack.Predicates {
-		if err := validatePredicateMetadataIn(stagedPredicates[spec.Name], stagedPredicates); err != nil {
-			return nil, nil, fmt.Errorf("predicates[%d] (%q): %w", i, spec.Name, err)
-		}
-	}
 
 	stagedEntityTypes := make(map[string]EntityTypeMetadata, len(entityTypeRegistry)+len(pack.EntityTypes))
 	for k, v := range entityTypeRegistry {
@@ -295,11 +290,19 @@ func stagePackLocked(pack PackSpec) (map[string]PredicateMetadata, map[string]En
 		}
 	}
 
+	// Last, so that an inverse which another predicate has taken does not hide a
+	// changed detail of any entry, entity types included.
+	for i, spec := range pack.Predicates {
+		if err := validatePredicateMetadataIn(stagedPredicates[spec.Name], stagedPredicates); err != nil {
+			return nil, nil, fmt.Errorf("predicates[%d] (%q): %w", i, spec.Name, err)
+		}
+	}
+
 	return stagedPredicates, stagedEntityTypes, nil
 }
 
 // stagePredicateSpec adds one entry to staged, refusing one that changes a set
-// field. The caller validates the metadata once every entry is staged: checked
+// field. The caller validates the metadata once the whole pack is staged: checked
 // entry by entry, a pack that changes one predicate's inverse would be refused
 // at the new predicate it pairs with, without naming the change.
 func stagePredicateSpec(i int, spec PredicateSpec, staged map[string]PredicateMetadata) error {

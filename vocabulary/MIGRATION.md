@@ -56,3 +56,6 @@ Go through every predicate and entity type that your program registers twice, or
   priority, and is refused when the registered priority is another.
 - **Inverses.** Once a predicate names another as its inverse, that other one cannot be given a different inverse.
   *Do:* let the two halves of a pair name each other.
+- **Symmetric predicates.** A symmetric predicate is its own inverse. Making a predicate symmetric after another has
+  named it as its inverse is refused, and so is the other order. No product listed above registers a symmetric
+  predicate. *Do:* give the pair two predicates that name each other, or keep one symmetric predicate.

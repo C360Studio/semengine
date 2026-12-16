@@ -245,7 +245,8 @@ func WithRuleOpaque(opaque bool) Option {
 //	    WithSymmetric(true))
 //
 // When IsSymmetric is true, GetInversePredicate() returns the predicate itself.
-// Do not set both WithSymmetric(true) and WithInverseOf() on the same predicate.
+// Do not set both WithSymmetric(true) and WithInverseOf() on the same predicate,
+// and do not name a symmetric predicate as another's inverse: both are refused.
 func WithSymmetric(symmetric bool) Option {
 	return func(m *PredicateMetadata) {
 		m.IsSymmetric = symmetric
@@ -289,7 +290,8 @@ func WithWeight(weight float64) Option {
 // (WithRuleOpaque(false), WithWeight(0), WithDescription(""), …) over a set one
 // is such a change; over an empty one it does nothing. Once a predicate is an
 // alias, its type and its priority are both set, priority 0 included. A
-// predicate that another names as its inverse cannot be given a different one.
+// predicate that another names as its inverse cannot be given a different one,
+// or be made symmetric, which would make it its own inverse.
 //
 // Example:
 //
@@ -321,6 +323,10 @@ func Register(name string, opts ...Option) {
 		opt(&meta)
 	}
 	if err := refusePredicateChange(stored, meta); err != nil {
+		// An unknown data type over a registered one still lists the accepted ones.
+		if typeErr := validateDataType(meta.DataType); typeErr != nil {
+			err = fmt.Errorf("%w; %w", err, typeErr)
+		}
 		panic(fmt.Sprintf("register predicate %q: %v", name, err))
 	}
 	if err := validatePredicateMetadataLocked(meta); err != nil {
@@ -374,27 +380,43 @@ func validatePredicateMetadataIn(meta PredicateMetadata, reg map[string]Predicat
 		return fmt.Errorf("alias metadata requires IsAlias=true")
 	}
 
-	if inverse, ok := reg[meta.InverseOf]; meta.InverseOf != "" && ok &&
-		inverse.InverseOf != "" && inverse.InverseOf != meta.Name {
-		return fmt.Errorf("inverse predicate %q points to %q, not %q",
-			meta.InverseOf, inverse.InverseOf, meta.Name)
-	}
-	if meta.InverseOf == "" {
+	own := meta.inverse()
+	if own == "" {
 		return nil
+	}
+	if other, ok := reg[own]; ok && own != meta.Name {
+		if other.IsSymmetric {
+			return fmt.Errorf("inverse predicate %q is symmetric, so it is its own inverse, not that of %q", own, meta.Name)
+		}
+		if other.InverseOf != "" && other.InverseOf != meta.Name {
+			return fmt.Errorf("inverse predicate %q points to %q, not %q", own, other.InverseOf, meta.Name)
+		}
 	}
 	// A predicate that already names this one as its inverse must be the one named
 	// here, or repeating its registration would be refused above.
 	var conflicting string
 	for name, other := range reg {
-		if other.InverseOf == meta.Name && name != meta.InverseOf && (conflicting == "" || name < conflicting) {
+		if other.InverseOf == meta.Name && name != own && (conflicting == "" || name < conflicting) {
 			conflicting = name
 		}
 	}
+	if conflicting != "" && meta.IsSymmetric {
+		return fmt.Errorf("cannot be symmetric: predicate %q already declares this one as its inverse", conflicting)
+	}
 	if conflicting != "" {
 		return fmt.Errorf("cannot declare inverse %q: predicate %q already declares this one as its inverse",
-			meta.InverseOf, conflicting)
+			own, conflicting)
 	}
 	return nil
+}
+
+// inverse returns the predicate's inverse, which for a symmetric predicate is
+// itself, or "" when it has none.
+func (m PredicateMetadata) inverse() string {
+	if m.IsSymmetric {
+		return m.Name
+	}
+	return m.InverseOf
 }
 
 func validAliasType(aliasType AliasType) bool {
@@ -527,10 +549,7 @@ func GetInversePredicate(predicate string) string {
 		return ""
 	}
 
-	if meta.IsSymmetric {
-		return predicate
-	}
-	return meta.InverseOf
+	return meta.inverse()
 }
 
 // IsRuleOpaque reports whether a predicate is marked rule-opaque.

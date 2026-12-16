@@ -403,9 +403,113 @@ func TestPackRefusedAtItsLastEntryChangesNothing(t *testing.T) {
 	}
 }
 
+// A pack can hold two faults: an inverse another predicate has taken, and a
+// changed entity type. The change is what must be named.
+func TestPackNamesAChangedEntityTypeBeforeATakenInverse(t *testing.T) {
+	const oldClass, newClass = "https://example.org/old", "https://example.org/new"
+	takenInverse := PredicateSpec{Name: "ops.rel.b", InverseOf: "ops.rel.c"}
+	for name, tt := range map[string]struct {
+		change EntityTypeSpec
+		want   string
+	}{
+		"description": {EntityTypeSpec{DomainType: "uxs.uas", Description: "second"}, `description is "first", refused "second"`},
+		"class IRI": {
+			EntityTypeSpec{DomainType: "uxs.uas", ClassIRI: newClass},
+			fmt.Sprintf("class_iri is %q, refused %q", oldClass, newClass),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer SnapshotRegistry()()
+			ClearRegistry()
+			Register("ops.rel.a", WithInverseOf("ops.rel.b"))
+			RegisterEntityType("uxs.uas", WithEntityTypeDescription("first"), WithClassIRI(oldClass))
+			require.ErrorContains(t, registerInPack(takenInverse), "already declares this one as its inverse",
+				"the inverse alone is refused, so this pack has two faults")
+			wantType := GetEntityTypeMetadata("uxs.uas")
+
+			prefixesRegistered := false
+			err := RegisterPack(PackSpec{
+				Name:        "amend-test",
+				Prefixes:    []PrefixSpec{{Prefix: "amend", Namespace: "https://example.org/amend/"}},
+				Predicates:  []PredicateSpec{takenInverse},
+				EntityTypes: []EntityTypeSpec{tt.change},
+			}, WithPrefixRegistrar(func([]PrefixSpec) error {
+				prefixesRegistered = true
+				return nil
+			}))
+			require.EqualError(t, err, `entity_types[0] ("uxs.uas"): already registered with a different value: `+tt.want)
+			assert.False(t, prefixesRegistered, "the prefix registrar must not run")
+			assert.Equal(t, []string{"ops.rel.a"}, ListRegisteredPredicates())
+			assert.Equal(t, []string{"uxs.uas"}, ListRegisteredEntityTypes())
+			assert.Equal(t, wantType, GetEntityTypeMetadata("uxs.uas"))
+		})
+	}
+}
+
+// A symmetric predicate is its own inverse, so it cannot also be another's.
+func TestSymmetricPredicateCannotBeAnothersInverse(t *testing.T) {
+	const a, b = "ops.rel.a", "ops.rel.b"
+	naming := declaration{WithInverseOf(b), PredicateSpec{InverseOf: b}}
+	symmetric := declaration{WithSymmetric(true), PredicateSpec{Symmetric: true}}
+	for path, tt := range map[string]struct {
+		where    string
+		register func(name string, d declaration) error
+	}{
+		"code": {"register predicate %q: ", func(name string, d declaration) error { return registerInCode(name, d.code) }},
+		"pack": {"predicates[0] (%q): ", func(name string, d declaration) error {
+			d.pack.Name = name
+			return registerInPack(d.pack)
+		}},
+	} {
+		t.Run(path+"/named as an inverse, then symmetric", func(t *testing.T) {
+			defer SnapshotRegistry()()
+			ClearRegistry()
+			require.NoError(t, tt.register(a, naming))
+			require.NoError(t, tt.register(b, nothing))
+
+			require.EqualError(t, tt.register(b, symmetric), fmt.Sprintf(tt.where, b)+
+				`cannot be symmetric: predicate "ops.rel.a" already declares this one as its inverse`)
+			assert.Equal(t, b, GetInversePredicate(a))
+			assert.Empty(t, GetInversePredicate(b))
+			require.NoError(t, tt.register(a, naming), "the earlier registration repeats")
+		})
+		t.Run(path+"/symmetric, then named as an inverse", func(t *testing.T) {
+			defer SnapshotRegistry()()
+			ClearRegistry()
+			require.NoError(t, tt.register(b, symmetric))
+
+			require.EqualError(t, tt.register(a, naming), fmt.Sprintf(tt.where, a)+
+				`inverse predicate "ops.rel.b" is symmetric, so it is its own inverse, not that of "ops.rel.a"`)
+			assert.Nil(t, GetPredicateMetadata(a))
+			require.NoError(t, tt.register(b, symmetric), "the earlier registration repeats")
+		})
+		t.Run(path+"/unrelated", func(t *testing.T) {
+			defer SnapshotRegistry()()
+			ClearRegistry()
+			require.NoError(t, tt.register(a, naming))
+			require.NoError(t, tt.register("ops.rel.peer", symmetric))
+			assert.Equal(t, "ops.rel.peer", GetInversePredicate("ops.rel.peer"))
+		})
+	}
+
+	entries := []PredicateSpec{{Name: a, InverseOf: b}, {Name: b, Symmetric: true}}
+	for name, specs := range map[string][]PredicateSpec{
+		"one pack":                  entries,
+		"one pack, the other order": {entries[1], entries[0]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer SnapshotRegistry()()
+			ClearRegistry()
+			require.ErrorContains(t, registerInPack(specs...), "symmetric")
+			assert.Empty(t, ListRegisteredPredicates())
+		})
+	}
+}
+
 // historyEntry is one predicate in a generated registration.
 type historyEntry struct {
 	name, description, iri, inverse string
+	symmetric                       bool
 	weight                          float64
 	// clears names a detail given as its empty value, which only code can do.
 	clears string
@@ -436,6 +540,7 @@ func (s historyState) after(entries []historyEntry) (historyState, bool) {
 			return s, false
 		}
 		ok := fill(&held.description, e.description) && fill(&held.iri, e.iri) && fill(&held.inverse, e.inverse)
+		held.symmetric = held.symmetric || e.symmetric
 		if held.weight == 0 {
 			held.weight = e.weight
 		}
@@ -445,7 +550,10 @@ func (s historyState) after(entries []historyEntry) (historyState, bool) {
 		next[e.name] = held
 	}
 	for name, held := range next {
-		if other, ok := next[held.inverse]; ok && other.inverse != "" && other.inverse != name {
+		if held.symmetric && held.inverse != "" {
+			return s, false
+		}
+		if other, ok := next[held.inverse]; ok && (other.symmetric || other.inverse != "" && other.inverse != name) {
 			return s, false
 		}
 	}
@@ -463,6 +571,9 @@ func (e historyEntry) inCode() error {
 	if e.inverse != "" || e.clears == "inverse" {
 		opts = append(opts, WithInverseOf(e.inverse))
 	}
+	if e.symmetric {
+		opts = append(opts, WithSymmetric(true))
+	}
 	if e.weight != 0 {
 		opts = append(opts, WithWeight(e.weight))
 	}
@@ -473,7 +584,7 @@ func historyInPack(entries []historyEntry) error {
 	specs := make([]PredicateSpec, 0, len(entries))
 	for _, e := range entries {
 		specs = append(specs, PredicateSpec{
-			Name: e.name, Description: e.description, IRI: e.iri, InverseOf: e.inverse, Weight: e.weight,
+			Name: e.name, Description: e.description, IRI: e.iri, InverseOf: e.inverse, Symmetric: e.symmetric, Weight: e.weight,
 		})
 	}
 	return registerInPack(specs...)
@@ -506,6 +617,7 @@ func TestPropRegistrationHistory(t *testing.T) {
 					description: rapid.SampledFrom([]string{"", "", "one", "two"}).Draw(t, "description"),
 					iri:         rapid.SampledFrom(iris).Draw(t, "iri"),
 					inverse:     rapid.SampledFrom(append([]string{"", "", "", ""}, names...)).Draw(t, "inverse"),
+					symmetric:   rapid.SampledFrom([]bool{false, false, false, true}).Draw(t, "symmetric"),
 					weight:      rapid.SampledFrom([]float64{0, 0, 1, -1}).Draw(t, "weight"),
 				}
 				if inCode {
@@ -550,7 +662,8 @@ func requireHistory(t *rapid.T, state historyState, iris []string) {
 		got := GetPredicateMetadata(name)
 		require.NotNil(t, got, name)
 		require.Equal(t, want, historyEntry{
-			name: got.Name, description: got.Description, iri: got.StandardIRI, inverse: got.InverseOf, weight: got.Weight,
+			name: got.Name, description: got.Description, iri: got.StandardIRI, inverse: got.InverseOf,
+			symmetric: got.IsSymmetric, weight: got.Weight,
 		})
 		byIRI[want.iri] = append(byIRI[want.iri], name)
 	}

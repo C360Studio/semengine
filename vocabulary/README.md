@@ -343,7 +343,8 @@ register predicate "sensor.temperature.celsius": already registered with a diffe
 Descriptions, units and ranges count like any other detail. An explicit empty value in code, such as
 `WithRuleOpaque(false)`, is refused over a set one; in a pack an empty value means "not given". Once a predicate is an
 alias, its priority is set too, 0 included, so a pack that repeats the alias repeats its priority. A predicate that
-another names as its inverse cannot be given a different inverse.
+another names as its inverse cannot be given a different inverse. A symmetric predicate is its own inverse, so it
+cannot be named as another's, in either order.
 
 For an entity type the same holds for its description and class IRI; superclasses are added together. Two vocabularies
 that disagree need two processes. [MIGRATION.md](MIGRATION.md) says what to change before you upgrade.

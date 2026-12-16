@@ -251,7 +251,7 @@ to `ConfigureFromServices`:
 are desired state for the next boot (SemStreams ADR-094 and ADR-096, carried in
 [docs/adr](../docs/adr/094-boot-only-composition-and-observable-rule-activation.md)). It builds each enabled component
 through `Registry.CreateComponent`, in instance-name order, and skips the disabled ones. It then checks the whole set
-with `composition.Analyze` and seals the registry (ADR-100). It returns an error, and no service, when:
+with `composition.AnalyzeConfigured` and seals the registry (ADR-100). It returns an error, and no service, when:
 
 - the `Manager` or the `ComponentRegistry` is missing;
 - any enabled component cannot be built. The error names every one that failed, because a boot that quietly runs

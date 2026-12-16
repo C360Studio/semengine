@@ -52,8 +52,10 @@
 //
 // [FlowGraph.AnalyzeConnectivity] reports the connected groups of components,
 // the components with no edge, and the orphaned ports: ports no edge reaches.
-// Network, http-client, store and timer ports are never orphans. Each orphan
-// carries an Issue, one of the Issue constants.
+// Network, http-client, store and timer ports are never orphans, and neither is
+// a kv-write output: its bucket can be read through requests, which no port
+// declares as a read of it. Each orphan carries an Issue, one of the Issue
+// constants.
 //
 // The analysis reports facts and no severity. Whether an orphan or a lone
 // component is a problem is the reader's judgment.

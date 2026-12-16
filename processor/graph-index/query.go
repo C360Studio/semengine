@@ -1,7 +1,6 @@
 package graphindex
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -55,8 +54,8 @@ type entityRequest struct {
 // decodeEntityRequest decodes and validates an outgoing or incoming request.
 func decodeEntityRequest(data []byte) (entityRequest, error) {
 	var req entityRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return entityRequest{}, graph.InvalidQueryRequest(err)
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return entityRequest{}, err
 	}
 	if req.EntityID == "" {
 		return entityRequest{}, graph.InvalidQueryRequest(errors.New("empty entity_id"))
@@ -191,8 +190,8 @@ func (c *Component) handleQueryAlias(ctx context.Context, data []byte) ([]byte, 
 		Alias string `json:"alias"`
 		graph.MinRevisionField
 	}
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, graph.InvalidQueryRequest(err)
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 	// Unlike a name, an alias empty after trimming is refused (ADR-114 §5).
 	if strings.TrimSpace(req.Alias) == "" {
@@ -237,8 +236,8 @@ func (c *Component) handleQueryPredicate(ctx context.Context, data []byte) ([]by
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	var req graph.PredicateRequest
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, graph.InvalidQueryRequest(err)
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 	if _, err := predicateExactFilter(req.Predicate); err != nil {
 		return nil, invalidPredicateQuery(err)
@@ -351,16 +350,15 @@ func objectString(v any) string {
 }
 
 // handleQueryPredicateList answers every predicate with its entity count, in lexical
-// order, or only those in one domain or domain.category namespace.
+// order, or only those in one domain or domain.category namespace. A request with no body lists
+// every predicate.
 func (c *Component) handleQueryPredicateList(ctx context.Context, data []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	var req graph.PredicateListQuery
 	if len(data) > 0 {
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&req); err != nil {
-			return nil, graph.InvalidQueryRequest(err)
+		if err := graph.DecodeQueryRequest(data, &req); err != nil {
+			return nil, err
 		}
 	}
 	filter := ""
@@ -402,8 +400,8 @@ func (c *Component) handleQueryPredicateStats(ctx context.Context, data []byte) 
 		SampleLimit int    `json:"sample_limit"`
 		graph.MinRevisionField
 	}
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, graph.InvalidQueryRequest(err)
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 	if _, err := predicateExactFilter(req.Predicate); err != nil {
 		return nil, invalidPredicateQuery(err)
@@ -433,8 +431,8 @@ func (c *Component) handleQueryPredicateCompound(ctx context.Context, data []byt
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
 	var req graph.CompoundPredicateQuery
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, graph.InvalidQueryRequest(err)
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 	if len(req.Predicates) == 0 {
 		return nil, graph.InvalidQueryRequest(errors.New("empty predicates"))
@@ -571,8 +569,8 @@ func (c *Component) handleQueryByName(ctx context.Context, data []byte) ([]byte,
 		Limit int    `json:"limit,omitempty"`
 		graph.MinRevisionField
 	}
-	if err := json.Unmarshal(data, &req); err != nil {
-		return nil, graph.InvalidQueryRequest(err)
+	if err := graph.DecodeQueryRequest(data, &req); err != nil {
+		return nil, err
 	}
 	if req.Name == "" {
 		return nil, graph.InvalidQueryRequest(errors.New("empty name"))

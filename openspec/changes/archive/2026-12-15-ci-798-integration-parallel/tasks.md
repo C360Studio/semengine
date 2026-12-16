@@ -29,5 +29,5 @@ One pull request. Lines are on `main` at `1ac93950`. Gate file this change edits
 
 ## 3. Archive
 
-- [ ] 3.1 After the approving review record, archive the change and sync the `integration-test-runner` spec in one
+- [x] 3.1 After the approving review record, archive the change and sync the `integration-test-runner` spec in one
   documents-only commit.

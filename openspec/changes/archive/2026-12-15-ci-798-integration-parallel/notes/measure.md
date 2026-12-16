@@ -91,13 +91,13 @@ and the push of #1012, which changes only guidance text.
 
 The pull request at `-p 4`, five attempts of one run at one head:
 
-| Commit | Run | Result | Test step | Whole run | End load, 1 / 5 / 15 minutes |
-| --- | --- | --- | --- | --- | --- |
-| `b9ade6bf` | [49630707235, attempt 1](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152850703186) | green | 476 | 539 | 2.7 / 2.2 / 1.3 |
-| `b9ade6bf` | [49630707235, attempt 2](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152857690838) | green | 486 | 555 | 2.7 / 2.3 / 1.4 |
-| `b9ade6bf` | [49630707235, attempt 3](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152864586613) | green | 483 | 562 | 2.5 / 2.1 / 1.2 |
-| `b9ade6bf` | [49630707235, attempt 4](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152871932456) | green | 479 | 553 | 2.7 / 2.4 / 1.4 |
-| `b9ade6bf` | [49630707235, attempt 5](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152878794864) | green | 479 | 557 | 3.0 / 2.1 / 1.2 |
+| Commit | Run | Result | Test step | Whole run | Slowest package | End load, 1 / 5 / 15 minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `b9ade6bf` | [49630707235, attempt 1](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152850703186) | green | 476 | 539 | `processor/rule`, 225 | 2.7 / 2.2 / 1.3 |
+| `b9ade6bf` | [49630707235, attempt 2](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152857690838) | green | 486 | 555 | `internal/smoke`, 227 | 2.7 / 2.3 / 1.4 |
+| `b9ade6bf` | [49630707235, attempt 3](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152864586613) | green | 483 | 562 | `internal/smoke`, 234 | 2.5 / 2.1 / 1.2 |
+| `b9ade6bf` | [49630707235, attempt 4](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152871932456) | green | 479 | 553 | `internal/smoke`, 232 | 2.7 / 2.4 / 1.4 |
+| `b9ade6bf` | [49630707235, attempt 5](https://github.com/C360Studio/semengine/actions/runs/49630707235/job/152878794864) | green | 479 | 557 | `processor/graph-query`, 225 | 3.0 / 2.1 / 1.2 |
 
 In these runs the packages took about as long beside three others as beside one (but see "Fast and slow runners").
 Slowest packages, median seconds:
@@ -109,6 +109,12 @@ Slowest packages, median seconds:
 | `processor/rule` | 228 | 225 |
 | `processor/graph-index` | 106 | 105 |
 | `processor/graph-embedding` | 88 | 89 |
+
+Four is the number of packages running at once, not of NATS servers. A package keeps its shared server until its
+`TestMain` ends (`internal/smoke/stack_integration_test.go`, `run`), and a test marked `// Own server:` starts another
+beside it, so a verify run can hold more than four. The reviewer of this change saw five at once, two of them from
+`internal/smoke`. Nothing caps the number, and its peak was not measured. This corrects the proposal's "up to four test
+databases at once".
 
 Not measured: more than four at a time, and several local verify runs at once on one machine. One local `task verify`
 on 12 cores passed at `b9ade6bf`, with 457 seconds in this step.

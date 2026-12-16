@@ -52,5 +52,5 @@ Two side effects, both already true of every component that declares a request i
 warning per graph-lexical instance when nothing in the configuration declares that it calls the search. A message
 logger set to watch every declared subject also records word searches.
 
-Merge order: #887 (PR #1007) first, then this, then #882 (PR #1023). This change shares no file with
-#1007; #1023 has no files yet.
+Merge order: #887 (PR #1007) first, then this, then #882 (PR #1023). This change shares no file
+with #1007; #1023 has no files yet.

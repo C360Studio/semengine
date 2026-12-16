@@ -7,7 +7,6 @@ One PR. Gate: `task verify` on a clean tree.
 - [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
   First ruling, No at `sha256:3f2cebaaf8f3`, replaced the registration function with one composition check:
   <https://github.com/C360Studio/semengine/pull/1027#issuecomment-7770206821>
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

@@ -1,6 +1,7 @@
 # Proposal: warn-missing-responder-911
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:83fbd9596160
 
 Track: `design`: adds a requirement to `composition-validation` and changes one of `service-lifecycle`.
 Closes #911. Milestone `v0.1.0-alpha.18`.

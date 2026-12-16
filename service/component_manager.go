@@ -179,6 +179,12 @@ func (r *componentRecord) managed() *component.ManagedComponent {
 // config.Manager.Start) or when it differs from that pair (naming both pairs).
 // A wholly empty deps.Platform is not refused here; a component that needs one
 // refuses it.
+//
+// The composition comes from a copy of deps.BootConfig when that is set, and
+// from deps.Manager's current configuration otherwise. A deps.BootConfig is
+// refused, classified invalid and before any component factory runs, when its
+// platform is not the pair deps.Manager holds (whether or not deps.Platform is
+// set), when config.Config.Validate refuses it, and when it cannot be copied.
 func NewComponentManager(rawConfig json.RawMessage, deps *Dependencies) (Service, error) {
 	var cfg ComponentManagerConfig
 	if err := decodeStrictServiceJSON(rawConfig, &cfg); err != nil {
@@ -202,8 +208,9 @@ func NewComponentManager(rawConfig json.RawMessage, deps *Dependencies) (Service
 			"ComponentManager", "NewComponentManager", "platform check")
 	}
 
-	// Runtime construction reads one snapshot of the configuration. Later
-	// desired writes remain configuration-manager state for the next process.
+	// Runtime construction reads one snapshot of the configuration: the caller's
+	// when it passed one, else the manager's as it is now. Later desired writes
+	// remain configuration-manager state for the next process.
 	currentConfig := deps.Manager.GetConfig()
 	if currentConfig == nil {
 		return nil, fmt.Errorf("component-manager config manager has no config")
@@ -211,6 +218,12 @@ func NewComponentManager(rawConfig json.RawMessage, deps *Dependencies) (Service
 	bootConfig := currentConfig.Get()
 	if err := checkPlatform(deps.Platform, bootConfig.Platform); err != nil {
 		return nil, err
+	}
+	if deps.BootConfig != nil {
+		var err error
+		if bootConfig, err = checkedBootConfig(deps, bootConfig.Platform); err != nil {
+			return nil, err
+		}
 	}
 	componentsConfig := bootConfig.Components
 	if componentsConfig == nil {
@@ -266,6 +279,31 @@ func checkPlatform(given types.PlatformMeta, configured config.PlatformConfig) e
 			"build it from the configuration manager's GetConfig().Get().Platform after Start",
 			given.Org, given.Platform, configured.Org, configured.ID),
 		"ComponentManager", "NewComponentManager", "platform check")
+}
+
+// checkedBootConfig returns a validated copy of deps.BootConfig. It refuses one
+// that names a platform other than established, the pair the configuration
+// manager holds: the snapshot supplies settings, never the deployment's
+// authority. Validate runs because a configuration the caller edited has passed
+// none of the checks the configuration manager makes on a change.
+func checkedBootConfig(deps *Dependencies, established config.PlatformConfig) (*config.Config, error) {
+	given := deps.BootConfig.Platform
+	if given.Org != established.Org || given.ID != established.ID {
+		return nil, errs.WrapInvalid(
+			fmt.Errorf("deps.BootConfig's platform (org %q, id %q) is not the configuration manager's (org %q, id %q); "+
+				"capture it from GetConfig().Get() after Start",
+				given.Org, given.ID, established.Org, established.ID),
+			"ComponentManager", "NewComponentManager", "boot configuration check")
+	}
+	copied, err := deps.copyBootConfig()
+	if err != nil {
+		return nil, errs.WrapInvalid(err, "ComponentManager", "NewComponentManager", "boot configuration check")
+	}
+	if err := copied.Validate(); err != nil {
+		return nil, errs.WrapInvalid(fmt.Errorf("deps.BootConfig is not valid: %w", err),
+			"ComponentManager", "NewComponentManager", "boot configuration check")
+	}
+	return copied, nil
 }
 
 // initialize builds every enabled component in instance-name order, refuses

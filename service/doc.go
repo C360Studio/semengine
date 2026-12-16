@@ -83,7 +83,8 @@
 //	deps := &service.Dependencies{
 //		NATSClient: client, MetricsRegistry: registry, Logger: logger,
 //		Platform: types.PlatformMeta{Org: effective.Platform.Org, Platform: effective.Platform.ID},
-//		Manager:  configManager, ComponentRegistry: components, PayloadRegistry: payloads,
+//		Manager:  configManager, BootConfig: effective,
+//		ComponentRegistry: components, PayloadRegistry: payloads,
 //	}
 //	if err := manager.ConfigureFromServices(effective.Services, deps); err != nil {
 //		return err
@@ -205,8 +206,11 @@
 // Every composition has one: component-manager may not be disabled. RegisterAll
 // registers its constructor, NewComponentManager, and its OpenAPI spec. Its
 // config takes no key; any key is refused, naming it. Its Dependencies fields:
-// Manager (the *config.Manager whose boot configuration it reads) and
-// ComponentRegistry are required; PayloadRegistry, NATSClient, Platform,
+// Manager (the started *config.Manager) and ComponentRegistry are required.
+// BootConfig is optional: the configuration the program captured from Manager,
+// which is then the boot configuration in place of Manager's current one. It is
+// refused when it names another platform than Manager's or is not valid.
+// PayloadRegistry, NATSClient, Platform,
 // MetricsRegistry and Logger are given to each component, and with no
 // NATSClient the manager publishes no component health.
 //

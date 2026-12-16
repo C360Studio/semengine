@@ -6,7 +6,7 @@ order, and some mistakes in that order produce no error. This page lists the ord
 happens when you skip it.
 
 The order below is the one the smoke test runs (`internal/smoke/stack_integration_test.go`, the function that builds
-the stack, lines 242-320). That test is the tested reference; if this page and the test disagree, the test is right.
+the stack, lines 222-337). That test is the tested reference; if this page and the test disagree, the test is right.
 
 Terms used here:
 
@@ -29,7 +29,7 @@ Terms used here:
 | 5 | `config.NewStreamsManager(client, logger).EnsureStreams(ctx, effective)` | effective |
 | 6 | Register components, vocabulary and payload types | none |
 | 7 | `service.RegisterAll(services)` | none |
-| 8 | `manager.ConfigureFromServices(effective.Services, deps)` | effective, with `deps.Platform` from it |
+| 8 | `manager.ConfigureFromServices(effective.Services, deps)` | effective, with `deps.Platform` and `deps.BootConfig` from it |
 | 9 | Optional and conditional calls, including the rule config manager's `Start` | none |
 | 10 | `manager.StartAll(ctx)` | none |
 | 11 | Teardown: the rule config manager's `Stop` if used, `StopAll`, then the configuration manager's `Stop`, then the client's `Close` | none |
@@ -100,15 +100,19 @@ call `Start`, so a failed start can still clean up.
 `Start` runs once. A `config.Manager` and a `service.Manager` each start once per process; to start again, build a new
 one, or restart the process.
 
-Component writes (`PutComponentToKV`, `DeleteComponentFromKV`) made after this step and before step 8 land in this
-boot. The component manager reads one snapshot of the effective configuration when step 8 builds it
-(`NewComponentManager` in `service/component_manager.go`), so a write made after step 8 is stored for the next boot only.
+Component writes (`PutComponentToKV`, `DeleteComponentFromKV`) made after this step and before step 4 land in this
+boot. Step 4 takes the one copy that steps 5 and 8 use, so a write made after step 4 is stored for the next boot only. A
+program that adds components while it boots adds them before step 4.
 
 ### 4. Read the effective configuration
 
-`effective := mgr.GetConfig().Get()`. This is the copy to pass on. Step 3 replaced the platform ID in a copy inside the
+`effective := mgr.GetConfig().Get()`. This is the copy to pass on, and you take it once: the configuration manager keeps
+applying stored changes, so a second call can return something else. Step 3 replaced the platform ID in a copy inside the
 manager, so your `cfg.Platform.ID` still holds the stem while `effective.Platform.ID` holds the minted ID
 (`config/config.go:123-133`).
+
+A program that changes settings for this run only, such as a port given on its command line, changes them in
+`effective`, before step 5. Nothing writes them to the bucket.
 
 A program that does not run `config.Manager`, such as a separate producer of entity IDs, reads the minted ID from the
 `platform_identity` key of the configuration bucket: a JSON object with exactly the fields `org`, `stem` and `id`. See
@@ -158,12 +162,13 @@ err := manager.ConfigureFromServices(effective.Services, &service.Dependencies{
     Logger:            logger,
     Platform:          types.PlatformMeta{Org: effective.Platform.Org, Platform: effective.Platform.ID},
     Manager:           mgr,
+    BootConfig:        effective,
     ComponentRegistry: components,
     PayloadRegistry:   payloads,
 })
 ```
 
-Two values here are easy to take from the wrong copy:
+Three values here are easy to take from the wrong copy:
 
 - `deps.Platform` must be built from the effective configuration. If it holds a pair other than the one the
   configuration manager holds (for example the stem instead of the minted ID, or another org), `ConfigureFromServices`
@@ -176,6 +181,17 @@ Two values here are easy to take from the wrong copy:
   `config.Manager.Start`, and no component is built.
 - `effective.Services`, not `cfg.Services`. The component manager reads the effective components, so passing the
   file's services runs the file's services next to the effective components. Nothing checks this for you.
+- `deps.BootConfig` is `effective`, the same copy. The components and the metrics server's TLS settings come from it. If
+  you leave it out, they come from the configuration manager as it is when step 8 runs, so an edit stored since step 4
+  starts components that do not match the streams and services. A `BootConfig` with a platform other than the
+  configuration manager's, or one that `config.Config.Validate` refuses, makes `ConfigureFromServices` fail before any
+  component is built. A matching platform does not show that the copy is current: where the stored platform ID equals the
+  file's, the file's settings pass and run. A service constructor you write yourself reads `deps.BootConfig` too, not
+  `deps.Manager`.
+
+`deps.Manager` stays live: `/health` reports whether stored changes still reach the process, and `/services` compares the
+running services with the stored ones. A setting of an enabled service that you changed in `effective` for this run only
+therefore shows under `pending_service_changes`, with `restart_required` true, for as long as the stored value differs.
 
 Nothing is composed unless every constructor succeeds.
 
@@ -320,9 +336,12 @@ calls them `stop`.
 | Step 6, no payload registry | graph-ingest or the object store refuses to build | boot error |
 | Step 6, product payload type missing | each message is counted and logged as refused | run time, per message |
 | Step 6, vocabulary registered late | name lookup and text search miss your names | nowhere |
-| Step 8, `deps.Platform` from the file | `ConfigureFromServices` fails, naming both pairs | boot error |
+| Step 8, `deps.Platform` from the file, where its ID is not the stored one | `ConfigureFromServices` fails, naming both pairs | boot error |
 | Step 3 skipped, or run after step 8 | `ConfigureFromServices` fails, naming `config.Manager.Start` | boot error |
 | Step 8, `cfg.Services` instead of effective | the file's services run | nowhere |
+| Step 8, `deps.BootConfig` left out | an edit stored since step 4 reaches the components and not the streams or services | nowhere |
+| Step 8, `deps.BootConfig` from the file, where its platform ID is not the stored one | `ConfigureFromServices` fails, naming both pairs | boot error |
+| Step 8, `deps.BootConfig` from the file, where the IDs are equal | the file's components and TLS settings run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
 | Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |
 | Step 9, a write to the `rules` keys while the process starts | `rules.Start` fails, naming two sequences | boot error |

@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 
 	"github.com/c360studio/semengine/component"
@@ -23,6 +24,31 @@ type Dependencies struct {
 	ComponentRegistry *component.Registry       // Component registry for ComponentManager
 	PayloadRegistry   *payloadregistry.Registry // Shared payload registry plumbed to component deps
 	ServiceManager    *Manager                  // The manager that constructs the service
+
+	// BootConfig, when set, is the configuration this boot runs: the one the
+	// program captured from Manager after its Start, with any change it makes for
+	// this run only. NewComponentManager and NewMetrics then read a copy of it and
+	// not Manager's current configuration, so a setting stored after the capture
+	// waits for the next boot. Nil means they read Manager's. A constructor a
+	// product writes must read it the same way. Manager stays the live one that
+	// /health and /services report on.
+	BootConfig *config.Config
+}
+
+// copyBootConfig returns a deep copy of d.BootConfig, which must be set.
+// config.Config.Clone does not do: given settings that are not valid JSON, which
+// a program editing its capture can leave, it returns a copy sharing the
+// caller's maps and no error.
+func (d *Dependencies) copyBootConfig() (*config.Config, error) {
+	data, err := json.Marshal(d.BootConfig)
+	if err != nil {
+		return nil, fmt.Errorf("copy deps.BootConfig: %w", err)
+	}
+	var copied config.Config
+	if err := json.Unmarshal(data, &copied); err != nil {
+		return nil, fmt.Errorf("copy deps.BootConfig: %w", err)
+	}
+	return &copied, nil
 }
 
 // Constructor defines the standard constructor signature for all services.

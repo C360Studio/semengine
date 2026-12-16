@@ -100,7 +100,7 @@ manager.UseHTTPMiddleware(authMiddleware) // optional; before StartAll
 deps := &service.Dependencies{
     NATSClient: client, MetricsRegistry: registry, Logger: logger,
     Platform: types.PlatformMeta{Org: effective.Platform.Org, Platform: effective.Platform.ID},
-    Manager:  configManager, ComponentRegistry: components, PayloadRegistry: payloads,
+    Manager:  configManager, BootConfig: effective, ComponentRegistry: components, PayloadRegistry: payloads,
 }
 if err := manager.ConfigureFromServices(effective.Services, deps); err != nil {
     return err
@@ -239,7 +239,8 @@ to `ConfigureFromServices`:
 
 | `Dependencies` field | What the component manager does with it |
 | --- | --- |
-| `Manager` (`*config.Manager`) | required; the boot configuration it reads, once |
+| `Manager` (`*config.Manager`) | required; the started configuration manager. Its configuration is the boot configuration when `BootConfig` is not set |
+| `BootConfig` (`*config.Config`) | optional; the boot configuration, usually the `effective` copy the program took after `Start`, with any change for this run only. A copy of it is read in place of the `Manager`'s. Its platform must equal the `Manager`'s and it must pass `config.Config.Validate`, or construction is refused, classified invalid |
 | `ComponentRegistry` | required; the factories it builds from, and the registry it seals |
 | `PayloadRegistry` | given to each component |
 | `NATSClient` | given to each component; with none, the manager publishes no component health |

@@ -3,7 +3,7 @@
 ## Purpose
 `composition` judges whether a configuration's components are wired correctly, without starting anything: `Validate`
 checks the configured components against a registry's factories and reports every problem as a finding from one
-closed list of fifteen types, and `Analyze` judges the graph those components form. `Catalog` lists the registered
+closed list of seventeen types, and `Analyze` judges the graph those components form. `Catalog` lists the registered
 factories with their default ports, `Mermaid` draws the graph as a diagram, and `FlowPaths` lists what each input
 of the graph reaches. A product runs it in CI and checks that no error finding is reported, and the component manager
 in `service` runs the same judgment at boot (ADR-100). Ported from SemStreams by change `port-composition` (epic #9).
@@ -57,25 +57,26 @@ finding SHALL carry `type`, `severity`, a non-empty `component`, an optional `po
 `type` SHALL be one of the exported constants `config_invalid`, `unknown_component`, `component_type_mismatch`,
 `component_config_invalid`, `port_declaration_error`, `exclusive_resource_conflict`, `connection_pattern_error`,
 `stream_requirement`, `disconnected_node`, `orphaned_port`, `interface_mismatch`, `missing_interface`,
-`empty_composition`, `reserved_subject_capture`, `malformed_subject` and `request_subject_conflict`.
+`empty_composition`, `reserved_subject_capture`, `malformed_subject`, `request_subject_conflict` and
+`missing_responder`.
 
 #### Scenario: The vocabulary is closed
 
 - **WHEN** compositions exhibiting each condition are validated
-- **THEN** every emitted `type` is one of the sixteen constants and each constant is emitted by at least one case
+- **THEN** every emitted `type` is one of the seventeen constants and each constant is emitted by at least one case
   (`TestValidateFindingsVocabularyIsClosed`)
 
 ### Requirement: Finding severity is fixed per type
 
-Severity SHALL be warning for `disconnected_node`, `missing_interface`, `empty_composition` and for every
-`orphaned_port` except a required stream input with no publisher. Severity SHALL be error for every other type.
+Severity SHALL be warning for `disconnected_node`, `missing_interface`, `empty_composition`, `missing_responder` and for
+every `orphaned_port` except a required stream input with no publisher. Severity SHALL be error for every other type.
 
 #### Scenario: Warning and error types
 
-- **WHEN** a `disconnected_node`, a `missing_interface`, an `empty_composition`, an `orphaned_port` that is not a
-  required stream input without a publisher, a required stream input with no publisher, and a `stream_requirement` are
-  each reported
-- **THEN** the first four are warnings and the last two are errors
+- **WHEN** a `disconnected_node`, a `missing_interface`, an `empty_composition`, a `missing_responder`, an
+  `orphaned_port` that is not a required stream input without a publisher, a required stream input with no publisher,
+  and a `stream_requirement` are each reported
+- **THEN** the first five are warnings and the last two are errors
 
 ### Requirement: Exclusive resource claims yield conflict findings
 
@@ -101,7 +102,8 @@ returns. A component whose own claims clash SHALL yield `port_declaration_error`
 
 A JetStream input SHALL NOT be a `stream_requirement` finding when an explicit stream that it binds to by name has
 subjects that cover each of the input's subjects. An input declared `external` SHALL raise no `orphaned_port` finding
-for a missing publisher.
+for a missing publisher. A `kv-write` output SHALL raise no `orphaned_port` finding when no component watches or reads
+its bucket, because a bucket can be read through requests that no port declares as a read of it.
 
 #### Scenario: Explicit streams and external inputs
 
@@ -111,6 +113,14 @@ for a missing publisher.
   `orphaned_port` (`TestValidateStreamRequirementSatisfiedByExplicitStream`,
   `TestValidateStreamRequirementNeedsTheNamedStream`, `TestValidateStreamRequirementNeedsCoverNotOverlap`,
   `TestValidateSuppressesOrphanOnlyForExternallyFedInput`, `TestValidateImportLaneIsExternallyFedWithoutASecondKnob`)
+
+#### Scenario: A bucket nothing watches or reads
+
+- **WHEN** a component declares a `kv-write` output and no component declares a watch or a read of that bucket
+- **THEN** that output raises no finding
+- **AND** a second `kv-write` output to the same bucket is still a `connection_pattern_error`
+- **AND** a `kv-watch` or `kv-read` input on a bucket no component writes is still an `orphaned_port` warning
+  (`TestOwnedBucketWriters`, `TestUnreadBucketOutput`)
 
 ### Requirement: Ports are judged in their own lane
 
@@ -381,3 +391,56 @@ whatever words follow it.
 - **THEN** it exits 2 and writes nothing to stdout except where the write itself failed
 - **AND** `graph` on a configuration with an error finding exits 0, and `catalog` with a word after it exits 0
 - **AND** the test that verifies this is `TestCLIExitCodes`
+
+### Requirement: Configured analysis adds the findings that need a setting
+
+`composition.AnalyzeConfigured(declarations, streams, components)` SHALL return `Analyze`'s result for the declarations
+and streams, with the `missing_responder` findings added and the status and order derived from all of them. `Validate` SHALL
+report its result. `Analyze` SHALL report no `missing_responder`, having no settings to read.
+
+#### Scenario: Boot and offline agree
+
+- **WHEN** one configuration with a missing responder is judged by `Validate` and boots a component manager
+- **THEN** both report the same warnings, and construction succeeds (`TestBootWarnsOfMissingResponder`)
+
+#### Scenario: The graph cannot be built
+
+- **WHEN** a composition with a missing responder also has two writers to one KV bucket
+- **THEN** the result carries the `missing_responder` beside the `connection_pattern_error`, and its status is `errors`
+  (`TestAnalyzeConfiguredWhenTheGraphCannotBeBuilt`)
+
+### Requirement: A graph-query key with no responder is a warning finding
+
+For each declared graph-query instance, configured analysis SHALL yield one `missing_responder` warning, on that
+instance, for each of `embedding_enabled`, `spatial_enabled` and `temporal_enabled` that is true in that instance's
+configuration while no declaration has the factory that answers it: graph-embedding, graph-index-spatial and
+graph-index-temporal. The message SHALL name the instance, the key and the factory. A key that is absent or null SHALL
+read false.
+
+#### Scenario: Each key with and without its component
+
+- **WHEN** graph-query is composed with each combination of the three keys, beside each combination of the three
+  components
+- **THEN** there is one `missing_responder` for each key that is true while its component is absent, naming that key and
+  that factory, and none otherwise (`TestValidateReportsMissingResponder`)
+
+#### Scenario: Keys left out or null
+
+- **WHEN** the three keys are absent, or null, and none of the three components is configured
+- **THEN** the result carries no `missing_responder` (`TestValidateMissingResponderEdges`)
+
+#### Scenario: A disabled or refused responder
+
+- **WHEN** `spatial_enabled` is true and the graph-index-spatial entry has `enabled` false, or a configuration its
+  factory refuses
+- **THEN** the result carries one `missing_responder` naming `spatial_enabled` (`TestValidateMissingResponderEdges`)
+
+#### Scenario: A renamed responder
+
+- **WHEN** `spatial_enabled` is true and graph-index-spatial runs under the instance name `places`
+- **THEN** the result carries no `missing_responder` (`TestValidateMissingResponderEdges`)
+
+#### Scenario: Every enable key graph-query has
+
+- **WHEN** each key of graph-query's registered schema that ends in `_enabled` is set true alone, with no responder
+- **THEN** the result carries one `missing_responder` naming that key (`TestEveryGraphQueryEnableKeyIsChecked`)

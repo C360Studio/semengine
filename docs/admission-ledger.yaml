@@ -2976,7 +2976,8 @@
     exclusive-address conflict at admission (one-exclusive-address-check, #324); (10) ComponentPortRef carries the
     port's Direction, and the orphan check keys ports by instance, direction and name, so a connected output never
     marks a same-named input connected, and a request port matching a same-named input and output gets two edges,
-    not one (port-composition, #346; the pin has the defect).
+    not one (port-composition, #346; the pin has the defect); (11) a kv-write output is never an orphan, and
+    IssueOptionalIndexUnwatched is removed (drop-unwatched-output-warning-886, #886).
     BuildFromDeclarations refuses an empty or duplicate instance name, a port/fact count mismatch and a port
     with no connection identity, then derives edges: stream and request by wildcard subject match, recording
     the side without a wildcard, watch and read by exact bucket, store as fan-in from every provider to every
@@ -3547,7 +3548,10 @@
     (#338); a component whose own claims clash gives port_declaration_error; a NATS-request input port whose
     subject overlaps a subject of graph.QueryVerbs() gives one request_subject_conflict error when the component's
     factory identity is not the verb's responder, or on the later instance when two are (setup-04a-04-graph-roots-
-    graph-query D6; it sees declared ports only, so a subscriber with no port is not seen); the reserved-subject requirement of the
+    graph-query D6; it sees declared ports only, so a subscriber with no port is not seen); AnalyzeConfigured, which
+    Validate and service's component manager call, is Analyze plus one missing_responder warning for each graph-query
+    enable key (embedding_enabled, spatial_enabled, temporal_enabled) that is true while no declaration is of the
+    factory that answers it (#911); the reserved-subject requirement of the
     graph-transport-boundary spec (the composition share of #16): Analyze gives one reserved_subject_capture error for
     each explicit stream filter and JetStream output filter that overlaps a subject of graph.QueryVerbs() or
     graphmutation.SubjectFamily, read from those declarations, naming the stream (a derived one by

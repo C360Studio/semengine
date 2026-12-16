@@ -142,10 +142,10 @@ func TestFlowGraphPortValidationRefinement(t *testing.T) {
 		}
 	})
 
-	t.Run("KV watch output ports can be intentionally unwatched", func(t *testing.T) {
+	t.Run("KV write outputs are never orphaned", func(t *testing.T) {
 		graph := newFlowGraph()
 
-		// Create component with KV watch output
+		// Create component with KV write output
 		kvOutputPorts := []component.Port{
 			{
 				Name:      "predicate_index",
@@ -167,19 +167,7 @@ func TestFlowGraphPortValidationRefinement(t *testing.T) {
 		// Analyze connectivity
 		analysis := graph.AnalyzeConnectivity()
 
-		// KV watch output should be marked as optional, not critical
-		var foundPort *OrphanedPort
-		for i, orphan := range analysis.OrphanedPorts {
-			if orphan.ComponentName == "graph" && orphan.PortName == "predicate_index" {
-				foundPort = &analysis.OrphanedPorts[i]
-				break
-			}
-		}
-
-		if foundPort != nil {
-			assert.Equal(t, "optional_index_unwatched", foundPort.Issue,
-				"KV watch output should be marked as optional, not critical")
-		}
+		assert.Empty(t, analysis.OrphanedPorts, "a KV write with no watcher or reader must not be reported orphaned")
 	})
 
 	t.Run("stream ports without connections should be marked as critical", func(t *testing.T) {
@@ -285,7 +273,7 @@ func TestFlowGraphPortValidationRefinement(t *testing.T) {
 			switch orphan.Issue {
 			case "no_publishers", "no_subscribers":
 				criticalCount++
-			case "optional_api_unused", "optional_index_unwatched":
+			case "optional_api_unused":
 				optionalCount++
 			}
 

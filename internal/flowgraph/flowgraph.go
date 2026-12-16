@@ -54,10 +54,9 @@ type ComponentPortRef struct {
 
 // Issue type constants for orphaned port classification
 const (
-	IssueNoPublishers           = "no_publishers"
-	IssueNoSubscribers          = "no_subscribers"
-	IssueOptionalAPIUnused      = "optional_api_unused"
-	IssueOptionalIndexUnwatched = "optional_index_unwatched"
+	IssueNoPublishers      = "no_publishers"
+	IssueNoSubscribers     = "no_subscribers"
+	IssueOptionalAPIUnused = "optional_api_unused"
 )
 
 // newFlowGraph creates a new empty FlowGraph
@@ -757,7 +756,8 @@ func (g *FlowGraph) dfs(node string, adj map[string][]string, visited map[string
 
 // findOrphanedPorts identifies ports with no connections
 // Network boundary ports are excluded as they are external interfaces
-// Request/Response and Watch ports are marked as optional
+// KV write outputs are excluded as a bucket can be read through undeclared requests
+// Request/Response ports are marked as optional
 func (g *FlowGraph) findOrphanedPorts() []OrphanedPort {
 	var orphaned []OrphanedPort
 
@@ -813,18 +813,17 @@ func (g *FlowGraph) findOrphanedPorts() []OrphanedPort {
 				// outbound connection so no internal subscriber is expected.
 				// component.PatternStore (ADR-063): a store-provide with no consumer is a
 				// legitimately-unread store, not an orphan. component.PatternTimer is a
-				// cadence boundary, symmetric with the input side.
-				if port.Pattern == component.PatternNetwork || port.Pattern == component.PatternHTTPClient || port.Pattern == component.PatternStore || port.Pattern == component.PatternTimer {
-					continue // Not orphaned, it's an external/federation output
+				// cadence boundary, symmetric with the input side. component.PatternWatch
+				// on an output is a KV write: its bucket can be read through requests,
+				// which no port declares as a read of it.
+				if port.Pattern == component.PatternNetwork || port.Pattern == component.PatternHTTPClient || port.Pattern == component.PatternStore || port.Pattern == component.PatternTimer || port.Pattern == component.PatternWatch {
+					continue // Not orphaned, it's an external/federation/bucket output
 				}
 
 				// Determine issue type based on pattern
 				issue := IssueNoSubscribers
 				if port.Pattern == component.PatternRequest {
 					issue = IssueOptionalAPIUnused // Request APIs are optional
-				}
-				if port.Pattern == component.PatternWatch {
-					issue = IssueOptionalIndexUnwatched // KV indexes may be intentionally unwatched
 				}
 
 				orphaned = append(orphaned, OrphanedPort{

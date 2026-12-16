@@ -44,6 +44,9 @@ const (
 	// TypeRequestSubjectConflict: a NATS-request input overlaps a subject of graph.QueryVerbs() it is
 	// not the responder for, or that an earlier instance of the responder already declares.
 	TypeRequestSubjectConflict = "request_subject_conflict"
+	// TypeMissingResponder: a graph-query instance sets an enable key true, and no component of the
+	// factory that answers what the key turns on is in the composition.
+	TypeMissingResponder = "missing_responder"
 )
 
 // Finding severities.
@@ -71,13 +74,14 @@ type Finding struct {
 }
 
 // severityOf is the one severity table. A disconnected node, a missing
-// interface and an empty composition are warnings. An orphaned port is an
+// interface, an empty composition and a missing responder are warnings, the
+// last because the responder may run in another process. An orphaned port is an
 // error exactly when it is a required stream input with no publisher, since
 // nothing will ever feed it; every other orphan is a warning. Every other
 // type is an error.
 func severityOf(typ string, orphan *flowgraph.OrphanedPort) string {
 	switch typ {
-	case TypeDisconnectedNode, TypeMissingInterface, TypeEmptyComposition:
+	case TypeDisconnectedNode, TypeMissingInterface, TypeEmptyComposition, TypeMissingResponder:
 		return SeverityWarning
 	case TypeOrphanedPort:
 		if orphan != nil && orphan.Issue == flowgraph.IssueNoPublishers &&

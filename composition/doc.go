@@ -19,8 +19,12 @@
 //     a NATS-request input overlapping a subject of graph.QueryVerbs() that is
 //     not its factory's to answer, or that an earlier instance of the responder
 //     already declares (request_subject_conflict); it sees declared ports only.
-//     Service's component manager runs Analyze over what was admitted at boot
-//     and refuses to boot on an error-severity finding (ADR-100 decision 3).
+//   - AnalyzeConfigured(declarations, streams, components) is Analyze plus the
+//     one finding that needs a setting: it warns when a graph-query enable key
+//     is true and no component of the factory that answers it is in the
+//     composition (missing_responder). Validate reports its result, and
+//     service's component manager runs it over what was admitted at boot and
+//     refuses to boot on an error-severity finding (ADR-100 decision 3).
 //
 // FlowPaths and Mermaid read the projected graph: Mermaid draws it, and
 // FlowPaths answers, for each input node, every node reachable from it. The

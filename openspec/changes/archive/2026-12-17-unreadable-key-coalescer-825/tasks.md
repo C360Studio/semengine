@@ -15,6 +15,7 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive unreadable-key-coalescer-825` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  Done: [review record](https://github.com/C360Studio/semengine/pull/1057#issuecomment-7807610185)
+- [x] 2.2 Archive: `openspec archive unreadable-key-coalescer-825` in one documents-only commit. Check:
   `task spec:check`.

@@ -160,7 +160,7 @@ func TestComponentStartupGatesReadiness(t *testing.T) {
 		url := observedManagerHTTPURL(t, manager)
 		awaitStartupAnswer(t, url+"/readyz", http.StatusOK, "READY")
 
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		requireNotReady(t, url, "stopping")
 	})
 }
@@ -247,7 +247,7 @@ func TestManagerLogsThroughTheInjectedLogger(t *testing.T) {
 	// createTestServiceManager sets it.
 	manager.config.HTTPPort = 0
 	require.NoError(t, manager.StartAll(t.Context()))
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 
 	require.Positive(t, injected.count(), "the manager logged nothing through the injected logger")
 	require.Zero(t, fallback.count(), "the manager logged through slog's default logger")

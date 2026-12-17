@@ -254,7 +254,7 @@ func TestWaitConsumerHandlersAfterClose(t *testing.T) {
 	<-delivered
 
 	// The handle is never stopped: Close stops it and joins its handlers.
-	closeClient(t, tc.Client)
+	require.NoError(t, tc.Client.Close(t.Context()))
 	expectReturned(t, tc.Client, handle)
 }
 

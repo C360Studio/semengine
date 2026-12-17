@@ -116,7 +116,7 @@ func providerRestart(t *testing.T, before, after provider) {
 	id := entityID(1)
 	rev := first.put(t, id, entityValue(t, id, nil, "doc.meta.title", "widget"))
 	stored := first.awaitGenerated(t, id, rev)
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 
 	// stale is a vector the first provider left for an entity with no ENTITY_STATES entry, so
 	// nothing regenerates it: the old half of a mixed old/new state. Its vector is the one the
@@ -226,7 +226,7 @@ func TestDeclaredWidthRestartKeepsVectors(t *testing.T) {
 	id := entityID(1)
 	rev := first.put(t, id, entityValue(t, id, nil, "doc.meta.title", "widget"))
 	stored := first.awaitGenerated(t, id, rev)
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 	before := requests.Load()
 
 	second := startEmbeddingBy(t, client, `{}`, nil, factory)

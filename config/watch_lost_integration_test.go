@@ -25,7 +25,7 @@ func TestStoppedManagerReportsNoLostWatch(t *testing.T) {
 	require.True(t, manager.Health().Healthy, "%+v", manager.Health())
 
 	// Stop has joined every watch loop, so all they logged is in place.
-	stopManager(t, manager)
+	require.NoError(t, manager.Stop(t.Context()))
 
 	require.Empty(t, logs.watchNames(), "a watch ended by Stop is not lost")
 	require.True(t, manager.Health().Healthy, "%+v", manager.Health())

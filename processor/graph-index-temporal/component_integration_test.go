@@ -100,11 +100,20 @@ func newTemporal(t *testing.T, client *natsclient.Client, raw string, registry *
 // a test.
 const stopBound = time.Hour
 
+// stopComponent is for cleanup, where the test's context has ended or is about to; a test body calls stopNow.
 func stopComponent(t *testing.T, c *Component) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), stopBound)
 	defer cancel()
 	if err := c.Stop(ctx); err != nil {
+		t.Errorf("Stop: %v", err)
+	}
+}
+
+// stopNow stops c in a test body, under the test's context. It fails the test unless Stop returns nil.
+func stopNow(t *testing.T, c *Component) {
+	t.Helper()
+	if err := c.Stop(t.Context()); err != nil {
 		t.Errorf("Stop: %v", err)
 	}
 }
@@ -374,7 +383,7 @@ func TestRestartRebuildsSameAnswers(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	check("before the restart", first)
-	stopComponent(t, first)
+	stopNow(t, first)
 
 	check("after the restart", startTemporal(t, client, metric.NewMetricsRegistry(), nil))
 }

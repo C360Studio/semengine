@@ -3,13 +3,14 @@
 package natsclient
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // These run against a real server because the create-versus-bind split is the
@@ -28,7 +29,7 @@ func TestEnsureStream_BoundsAgainstARealServer(t *testing.T) {
 	js, err := client.JetStream()
 	require.NoError(t, err)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	t.Cleanup(cancel)
 
 	// The acceptance criterion, and the assertion that the refusal left NOTHING

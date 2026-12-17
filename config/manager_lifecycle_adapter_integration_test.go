@@ -19,10 +19,11 @@ import (
 	"github.com/c360studio/semengine/natsclient"
 )
 
-// managerStopBound is the fresh finite context a test's Stop gets.
+// managerStopBound bounds a cleanup's Stop.
 const managerStopBound = 10 * time.Second
 
-// stopManager stops manager under a fresh bounded context and requires it to release everything.
+// stopManager stops manager in a cleanup, under a fresh bounded context, and requires it to release everything.
+// A Stop in a test body takes t.Context().
 func stopManager(t *testing.T, manager *Manager) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), managerStopBound)
@@ -205,7 +206,7 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 			[]string{"watchers", "subscriber channels", "goroutines", "watch consumers on the server"},
 			owner.Observe().Unresolved)
 
-		stopManager(t, manager)
+		require.NoError(t, manager.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left something held")
 		<-watchDone
 	})

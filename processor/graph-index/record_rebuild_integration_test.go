@@ -90,7 +90,7 @@ func TestRestartRebuildsRecreatedIndexBucket(t *testing.T) {
 	for _, id := range sources {
 		requireGenerations(t, client, id, oldGenerations)
 	}
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 	deleteBucket(t, client, graph.BucketIncomingIndex)
 
 	w := openWriter(t, client)
@@ -153,7 +153,7 @@ func TestDeletingRecordsRebuildsEveryEntity(t *testing.T) {
 		return sortedIDs(incomingSources(in.Relationships))
 	}
 	requireRelationship(t, "incoming before the hand edit", incomingOf(first), both)
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 
 	incoming, err := kvcatalog.EnsureCatalogBucket(t.Context(), client, graph.BucketIncomingIndex)
 	if err != nil {
@@ -167,7 +167,7 @@ func TestDeletingRecordsRebuildsEveryEntity(t *testing.T) {
 	second.awaitIndexed(t, rev) // the floor orders the read after every apply
 	requireRelationship(t, "incoming after a start with the records in place", incomingOf(second),
 		[]string{linkTo + "<" + other})
-	stopComponent(t, second.c)
+	stopNow(t, second.c)
 
 	deleteBucket(t, client, graph.BucketGraphIndexRecords)
 	third := restart(t, client, `{}`)

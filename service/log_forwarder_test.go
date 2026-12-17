@@ -35,8 +35,7 @@ func newTestLogForwarder(t *testing.T, config string, logger *slog.Logger) (*Log
 	require.NoError(t, err)
 	lf, ok := built.(*LogForwarder)
 	require.True(t, ok, "NewLogForwarderService returned %T, want *LogForwarder", built)
-	stop := stopContext(t)
-	t.Cleanup(func() { _ = lf.Stop(stop) })
+	t.Cleanup(func() { _ = lf.Stop(stopContext(t)) })
 	return lf, deps
 }
 
@@ -128,7 +127,7 @@ func TestLogForwarderSaysItForwardsNothing(t *testing.T) {
 			require.ErrorIs(t, lf.Start(t.Context()), errs.ErrAlreadyStarted)
 			require.Len(t, jsonRecords(t, logs), 1, "a second Start while running writes no record")
 
-			require.NoError(t, lf.Stop(stopContext(t)))
+			require.NoError(t, lf.Stop(t.Context()))
 			require.Len(t, jsonRecords(t, logs), 1, "Stop writes no record")
 			require.ErrorIs(t, lf.Start(t.Context()), errs.ErrAlreadyStarted)
 			require.Len(t, jsonRecords(t, logs), 1, "a refused Start writes no record")
@@ -145,7 +144,7 @@ func TestLogForwarderSaysItForwardsNothing(t *testing.T) {
 		require.Error(t, lf.Start(ended), "Start refuses an ended context")
 		require.Empty(t, jsonRecords(t, logs), "a Start refused for its context writes no record")
 
-		require.NoError(t, lf.Stop(stopContext(t)))
+		require.NoError(t, lf.Stop(t.Context()))
 		require.ErrorIs(t, lf.Start(t.Context()), errs.ErrAlreadyStarted)
 		require.Empty(t, jsonRecords(t, logs), "a Start refused after Stop writes no record")
 	})
@@ -164,7 +163,7 @@ func TestLogForwarderReportsItsStatus(t *testing.T) {
 	require.Equal(t, 0.0, requireGauge(t, registry, "semengine_service_status", labels), "built")
 	require.NoError(t, lf.Start(t.Context()))
 	require.Equal(t, 2.0, requireGauge(t, registry, "semengine_service_status", labels), "started")
-	require.NoError(t, lf.Stop(stopContext(t)))
+	require.NoError(t, lf.Stop(t.Context()))
 	require.Equal(t, 0.0, requireGauge(t, registry, "semengine_service_status", labels), "stopped")
 }
 
@@ -245,7 +244,7 @@ func TestLogForwarderPassesTheLifecycleSuite(t *testing.T) {
 	}
 	mustFail := func() lifecycletest.Owner {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		return owner
 	}
 	lifecycletest.Run(t, newOwner, mustFail, lifecycletest.Promise{})
@@ -256,7 +255,7 @@ func TestLogForwarderPassesTheLifecycleSuite(t *testing.T) {
 		owner := newOwner()
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"health-loop"}, owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left a handle")
 	})
 }

@@ -153,12 +153,20 @@ func startComponent(t *testing.T, c *Component) {
 // deadline that fails a Stop that never returns, and it prints every goroutine's stack.
 const stopBound = time.Hour
 
-// stopComponent stops c and fails the test unless Stop returns nil.
+// stopComponent is for cleanup, where the test's context has ended or is about to; a test body calls stopNow.
 func stopComponent(t *testing.T, c *Component) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), stopBound)
 	defer cancel()
 	if err := c.Stop(ctx); err != nil {
+		t.Errorf("Stop: %v", err)
+	}
+}
+
+// stopNow stops c in a test body, under the test's context. It fails the test unless Stop returns nil.
+func stopNow(t *testing.T, c *Component) {
+	t.Helper()
+	if err := c.Stop(t.Context()); err != nil {
 		t.Errorf("Stop: %v", err)
 	}
 }

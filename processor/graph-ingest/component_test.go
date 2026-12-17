@@ -899,6 +899,7 @@ func TestComponent_CanonicalAppend_MissingSubject(t *testing.T) {
 
 func TestComponent_RespectsContext_Timeout(t *testing.T) {
 	comp := createTestComponentWithMockKV(t)
+	// Own deadline: Start refusing a context whose deadline has passed is the behaviour under test
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
 	defer cancel()
 

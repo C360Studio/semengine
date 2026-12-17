@@ -84,6 +84,7 @@ func TestKeyedPoolShutdownUnderABlockedProcess(t *testing.T) {
 		require.NoError(t, p.SubmitBlocking(context.Background(), "key", "work"))
 		<-entered
 
+		// Own deadline: Shutdown returning its context's error while Process blocks is the behaviour under test
 		first, cancelFirst := context.WithTimeout(context.Background(), time.Second)
 		defer cancelFirst()
 		require.ErrorIs(t, p.Shutdown(first), context.DeadlineExceeded, "Shutdown returns ctx.Err() while Process blocks")

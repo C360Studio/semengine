@@ -77,7 +77,7 @@ func TestIntegration_StorageInventory_EnumeratesTheAccountNotTheClient(t *testin
 	require.NoError(t, err)
 	_, err = creatorJS.CreateObjectStore(ctx, jetstream.ObjectStoreConfig{Bucket: priorObjBucket})
 	require.NoError(t, err)
-	closeClient(t, creator)
+	require.NoError(t, creator.Close(t.Context()))
 
 	// --- the collecting process: a fresh client that never touched any of them -
 	registry := metric.NewMetricsRegistry()

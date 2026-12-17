@@ -573,21 +573,25 @@ including those.
 - A `context.WithTimeout` or `context.WithDeadline` on the test's own wait for work that must finish is the same
   own-deadline shape, and so is a polling call such as `require.Eventually` or `require.Never`; a context narrowed
   because the deadline is itself the behaviour under test is not. `TestNoOwnDeadlineInTests` sees both, with the same
-  `// Own deadline: <reason>` escape and the same reasons. It counts a context deadline (or its `Cause` form) whose
-  parent is anything but `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, the roots a
-  cleanup uses because the test's context is already cancelled when cleanup runs; a parent held in a variable counts
-  as the test's own, since the check does not follow assignments. The budget does not matter: an hour counts like a
-  second. A call that needs a context with a deadline takes `probe.WithoutDefaultTimeout(t.Context())`, which the check
-  does not count: its deadline is an hour away, so it cannot fire before `go test -timeout`. The check counts a call
-  named `Eventually`, `Eventuallyf`, `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver. The
-  tree held about 370 such calls when the check arrived, so each package's count is recorded in
-  `internal/harness/contract/owndeadline_record_test.go`.
-  The test fails when a package has more unmarked calls than its count, so add none; and it fails when a package has
-  fewer, so a change that removes or marks one lowers the count in the same change (a package at zero has no
-  entry). The check cannot see a `time.After` stored in a variable, a deadline on a cleanup root that bounds work that
-  must finish, a deadline made in a file that is not a test file (a harness helper), a helper that takes a duration
-  bound, or a change that removes one call and adds another in the same package, which leaves the count unchanged, so
-  a reviewer checks those.
+  `// Own deadline: <reason>` escape and the same reasons. It counts every context deadline (or its `Cause` form)
+  except a cleanup's. A cleanup's deadline has a parent written as `context.Background()`, `context.TODO()` or a
+  `context.WithoutCancel(...)` call, because the test's context is already cancelled when cleanup runs, and it is in
+  one of three places: a function literal passed to `t.Cleanup` or run by `defer`; a named helper that the package's
+  test files use only in those two ways; or, in a function taking `m *testing.M`, the statement right after
+  `code := m.Run()`, where the shared fixture is stopped. The check compares names, so another use of a helper's name
+  in the package counts as a use in a test body. A context made in the arguments of a deferred call is made in the
+  test body, and counts. A parent held in a variable counts too, since the check does not follow assignments. The
+  budget does not matter: an hour counts like a second. A call that needs a context with a deadline takes
+  `probe.WithoutDefaultTimeout(t.Context())`, which the check does not count: its deadline is an hour away, so it
+  cannot fire before `go test -timeout`. The check counts a call named `Eventually`, `Eventuallyf`, `EventuallyWithT`,
+  `EventuallyWithTf`, `Never` or `Neverf` on any receiver. The tree held about 370 such calls when the check arrived,
+  so each package's count is recorded in `internal/harness/contract/owndeadline_record_test.go`. The test fails when a
+  package has more unmarked calls than its count, so add none; and it fails when a package has fewer, so a change that
+  removes or marks one lowers the count in the same change (a package at zero has no entry). The check cannot see a
+  `time.After` stored in a variable, a deadline inside a cleanup function that bounds work that must finish, a
+  deadline made in a file that is not a test file (a harness helper), a helper that takes a duration bound, or a
+  change that removes one call and adds another in the same package, which leaves the count unchanged, so a reviewer
+  checks those.
 - Run with `-race`. `task test:unit` and `task test:integration` both do.
 - Pass contexts in. Derive test contexts from `t.Context()`; "Which form a wait takes" below says when one gets a limit.
   Helpers take the caller's context rather than making their own.
@@ -636,7 +640,7 @@ test checks; the other cases are for everything else.
 | Work that must finish | `t.Context()`, with no limit | `probe.Await(t.Context(), ...)`; a plain channel receive |
 | A call that adds its own short limit to a context without one, or refuses such a context; here, a direct JetStream call, a flush with a context or a restart of the NATS fixture | `probe.WithoutDefaultTimeout(t.Context())` | a call made directly on a `jetstream` handle; `nc.FlushWithContext`; `f.Restart` |
 | A call that takes a duration | its context form where it has one, otherwise `time.Hour` | `sub.NextMsgWithContext(t.Context())`; the request timeout in `internal/smoke`, an hour |
-| Cleanup, in `t.Cleanup` or a `defer` | a short limit: `context.WithTimeout(context.Background(), budget)` | stopping a component when the test ends |
+| Cleanup, in `t.Cleanup`, a `defer`, or right after `m.Run()` in `TestMain`'s helper | a short limit: `context.WithTimeout(context.Background(), budget)` | stopping a component when the test ends |
 | The limit is what the test checks, or a `synctest` fake clock drives it | the limit stays, with `// Own deadline: <reason>` on the line above | `Close` must return when its context ends |
 | A short wait that shows nothing arrives | the wait stays; it needs the comment only where `TestNoOwnDeadlineInTests` counts it | no second update within 200 ms |
 | A limit the product applies whatever the context | it stays, unless it would let wrong code pass: then the test sets it to an hour | `natsclient.KVStore`'s 5 s per operation stays; a test that `Close` does not wait on a held handler raises the 30 s drain timeout |
@@ -646,6 +650,12 @@ test checks; the other cases are for everything else.
   the product's own, and the test would pass, the old limit was the assertion: raise the other limit first.
 - A helper that makes a limit from a duration its caller passes is changed once, in the helper, not at each caller.
 - A helper called both from a test body and from cleanup takes the caller's context, so each caller uses its own form.
+- Eight cleanup limits are an hour, not short. `stopComponent` in graph-clustering, graph-embedding, graph-index,
+  graph-index-spatial, graph-index-temporal and graph-lexical, and `stopOutput` in `output/websocket`, use an hour so
+  that a stuck `Stop` ends at `go test -timeout`, which prints every goroutine's stack. graph-ingest's test owner
+  (`graphIngestTestOwner.stop`) uses `probe.WithoutDefaultTimeout` on a context detached from the test's, because its
+  own tests require `Stop` to get a fresh context with a deadline. An hour is no exemption: the check counts it outside
+  cleanup.
 - The hour is this project's choice for the calls named in its row, not a statement of what `nats.go` does: its
   defaults can change with its version. Before using it for another library call, probe that call at the pinned version.
 - Check a helper's reserved exit code, not only that it exited without an error: `prochost.Helper` does nothing for a

@@ -160,7 +160,7 @@ func TestComponentManagerPassesTheLifecycleSuite(t *testing.T) {
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"base-status=running", "supervisor", "component-work:suite-work"},
 			owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left a handle")
 		require.Equal(t, map[string]int{"start:suite-work": 1, "stop:suite-work": 1}, owner.Observe().Calls)
 	})

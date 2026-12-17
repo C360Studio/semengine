@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -504,14 +503,9 @@ func TestMessageLoggerRoutesAfterStop(t *testing.T) {
 	rl.store(traced, "test.after.stop", []byte(`{"n":0}`))
 	rl.store(traced, "test.after.stop", []byte(`{"n":1}`))
 
-	stop := func() error {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
-		defer cancel()
-		return rl.ml.Stop(ctx)
-	}
 	require.NoError(t, rl.ml.Start(t.Context()))
-	t.Cleanup(func() { assert.NoError(t, stop()) })
-	require.NoError(t, stop())
+	t.Cleanup(func() { assert.NoError(t, rl.ml.Stop(stopContext(t))) })
+	require.NoError(t, rl.ml.Stop(t.Context()))
 
 	require.Equal(t, []int{1, 0}, payloadNumbers(t, rl.getEntries(t, "/message-logger/entries")))
 

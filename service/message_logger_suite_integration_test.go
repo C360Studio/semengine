@@ -74,7 +74,7 @@ func TestMessageLoggerPassesTheLifecycleSuite(t *testing.T) {
 	factory := func() lifecycletest.Owner { return newOwner() }
 	mustFail := func() lifecycletest.Owner {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		return owner
 	}
 	lifecycletest.Run(t, factory, mustFail, lifecycletest.Promise{})
@@ -87,7 +87,7 @@ func TestMessageLoggerPassesTheLifecycleSuite(t *testing.T) {
 		require.Equal(t, []string{
 			"base-status=running", "subscription:suite.logger.a", "subscription:suite.logger.b",
 		}, owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left a handle")
 	})
 
@@ -95,7 +95,7 @@ func TestMessageLoggerPassesTheLifecycleSuite(t *testing.T) {
 	// holds nothing. The suite's FailedStartHoldsNothing accepts any refusal.
 	t.Run("StartAfterStopIsRefused", func(t *testing.T) {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.ErrorIs(t, owner.Start(t.Context()), errs.ErrAlreadyStarted)
 		require.Empty(t, owner.Observe().Unresolved)
 	})
@@ -133,5 +133,5 @@ func TestMessageLoggerStartFailsWhenItsContextEndsAfterSubscribing(t *testing.T)
 	default:
 	}
 	require.Empty(t, owner.Observe().Unresolved, "a failed Start holds nothing")
-	require.NoError(t, owner.Stop(stopContext(t)))
+	require.NoError(t, owner.Stop(t.Context()))
 }

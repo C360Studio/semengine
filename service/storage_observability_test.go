@@ -230,7 +230,7 @@ func TestStorageObservabilityFailedStopIsRetried(t *testing.T) {
 
 	handler.releaseHeld()
 	require.NoError(t, <-secondResult, "the second Stop finishes the join the first left")
-	require.NoError(t, s.Stop(stopContext(t)), "a Stop after one that returned nil returns nil")
+	require.NoError(t, s.Stop(t.Context()), "a Stop after one that returned nil returns nil")
 	owner := &storageObservabilityOwner{s: s}
 	assert.Empty(t, owner.Observe().Unresolved, "a stopped service holds no loop and no base status")
 }

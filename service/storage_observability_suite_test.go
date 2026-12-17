@@ -53,7 +53,7 @@ func TestStorageObservabilityPassesTheLifecycleSuite(t *testing.T) {
 	factory := func() lifecycletest.Owner { return newOwner() }
 	mustFail := func() lifecycletest.Owner {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		return owner
 	}
 	lifecycletest.Run(t, factory, mustFail, lifecycletest.Promise{})
@@ -64,7 +64,7 @@ func TestStorageObservabilityPassesTheLifecycleSuite(t *testing.T) {
 		owner := newOwner()
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"base-status=running", "loops"}, owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left a handle")
 	})
 
@@ -72,7 +72,7 @@ func TestStorageObservabilityPassesTheLifecycleSuite(t *testing.T) {
 	// holds nothing. The suite's FailedStartHoldsNothing accepts any refusal.
 	t.Run("StartAfterStopIsRefused", func(t *testing.T) {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.ErrorIs(t, owner.Start(t.Context()), errs.ErrAlreadyStarted)
 		require.Empty(t, owner.Observe().Unresolved)
 	})

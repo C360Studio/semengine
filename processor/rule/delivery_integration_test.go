@@ -470,22 +470,29 @@ func (r *streamRig) refuse(ctx context.Context, t *testing.T, ruleID, key string
 		}
 	}
 	var once sync.Once
-	restore = func() {
+	undo := func(ctx context.Context) {
 		once.Do(func() {
-			drainCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
 			if notFound != nil {
-				if err := notFound.Drain(drainCtx); err != nil {
+				if err := notFound.Drain(ctx); err != nil {
 					t.Errorf("drain the not-found reader: %v", err)
 				}
 			}
 			cfg.AllowDirect = true
-			if _, err := r.js.UpdateStream(drainCtx, cfg); err != nil {
+			if _, err := r.js.UpdateStream(ctx, cfg); err != nil {
 				t.Errorf("restore direct reads: %v", err)
 			}
 		})
 	}
-	t.Cleanup(restore)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		undo(ctx)
+	})
+	restore = func() {
+		ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+		defer cancel()
+		undo(ctx)
+	}
 	return restore, nil
 }
 

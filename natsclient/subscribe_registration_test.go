@@ -396,6 +396,7 @@ func TestSubscribeRegistrationReturnsWhileHandlerHeld(t *testing.T) {
 	ownProcessBubble(t, func(t *testing.T) {
 		// Close's context stays live through cleanup (its cancel runs after connectScripted's),
 		// so a failed assertion never turns this Close into a forced one.
+		// Own deadline: the bubble's fake clock drives it
 		closeCtx, cancelClose := context.WithTimeout(context.Background(), closeBudget)
 		t.Cleanup(cancelClose)
 		c, server := connectScripted(t)
@@ -440,6 +441,7 @@ func TestSubscribeRegistrationCloseBeginsDuringRoundTrip(t *testing.T) {
 	ownProcessBubble(t, func(t *testing.T) {
 		// Close's context stays live through cleanup (its cancel runs after connectScripted's),
 		// so a failed assertion never turns this Close into a forced one.
+		// Own deadline: the bubble's fake clock drives it
 		closeCtx, cancelClose := context.WithTimeout(context.Background(), closeBudget)
 		t.Cleanup(cancelClose)
 		c, server := connectScripted(t)

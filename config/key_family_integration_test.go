@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -62,7 +61,7 @@ func collectingFamily(t *testing.T, prefix string) (*KeyFamily, <-chan KeyFamily
 // spec: config-manager / A registered key family is delivered to its owner
 func TestKeyFamilyDeliversSnapshotThenChanges(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	// Establish the deployment first: a bucket holding rules.* keys and no
@@ -72,7 +71,7 @@ func TestKeyFamilyDeliversSnapshotThenChanges(t *testing.T) {
 	store := mustStore(t, first)
 	_, err := store.Put(ctx, "rules.a", []byte(`"a1"`))
 	require.NoError(t, err)
-	stopManager(t, first)
+	require.NoError(t, first.Stop(t.Context()))
 
 	family, entries := collectingFamily(t, "rules")
 	require.ErrorIs(t, family.Put(ctx, "early", []byte(`"x"`)), errFamilyNotRegistered,
@@ -166,12 +165,12 @@ func TestOpaqueKeyFamilyValueSurvivesRestart(t *testing.T) {
 	value, err := family.Get(ctx, "a")
 	require.NoError(t, err)
 	require.Equal(t, []byte("{"), value)
-	stopManager(t, first)
+	require.NoError(t, first.Stop(t.Context()))
 
 	nextFamily, err := NewKeyFamily("rules", func(KeyFamilyEntry) {})
 	require.NoError(t, err)
 	next, err := NewConfigManager(identityTestConfig("acme", "family"), tc, nil, WithKeyFamily(nextFamily))
 	require.NoError(t, err)
 	require.NoError(t, next.Start(ctx), "the Manager must not decode another owner's family value")
-	stopManager(t, next)
+	require.NoError(t, next.Stop(t.Context()))
 }

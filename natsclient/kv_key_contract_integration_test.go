@@ -17,6 +17,8 @@ import (
 
 	gonats "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // This conformance test runs against the fixture's broker, the one NATS image
@@ -34,7 +36,7 @@ const pinnedNATSGoVersion = pinnedNATSGoContractVersion
 
 func TestKVKeyContractNormativeNATS(t *testing.T) {
 	natsURL := startFixture(t).URL()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	dialer := &recordingDialer{}

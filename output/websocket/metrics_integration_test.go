@@ -72,8 +72,8 @@ func TestMetricsCountTraffic(t *testing.T) {
 
 	// Stop drains the subscription and joins every client's handler and writer, so every count
 	// below has been made once it returns.
-	stopOutput(t, a.c)
-	stopOutput(t, b.c)
+	stopNow(t, a.c)
+	stopNow(t, b.c)
 	for _, want := range []struct {
 		o      instance
 		value  float64

@@ -1173,10 +1173,19 @@ when it scanned no test file.
 #### Scenario: What counts as a deadline call
 
 - **WHEN** a call is `context.WithTimeout`, `context.WithDeadline`, `context.WithTimeoutCause` or
-  `context.WithDeadlineCause` whose parent is not `context.Background()`, `context.TODO()` or a
-  `context.WithoutCancel(...)` call, whatever its budget; or a call named `Eventually`, `Eventuallyf`,
-  `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver
+  `context.WithDeadlineCause`, whatever its budget, unless it is a cleanup limit; or a call named `Eventually`,
+  `Eventuallyf`, `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver
 - **THEN** it is a deadline call; a parent held in a variable counts, because the check does not follow assignments
+
+#### Scenario: What counts as a cleanup limit
+
+- **WHEN** the call's parent is `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, and the
+  call is inside a function literal passed to a `Cleanup` method or run by `defer`, inside a declared function whose name
+  the package's test files use at least once and only there (called, deferred or passed to `Cleanup`), or, in a function
+  with a `*testing.M` parameter, in the statement immediately following the direct assignment of that parameter's
+  `Run()` result, in the same block
+- **THEN** it is a cleanup limit and not a deadline call; an argument of a deferred call is evaluated in the test body,
+  so a limit made there is a deadline call; a `*testing.M` parameter alone grants no exemption
 
 #### Scenario: The hour fallback
 
@@ -1194,9 +1203,9 @@ when it scanned no test file.
 
 #### Scenario: Shapes outside the check
 
-- **WHEN** a test stores `time.After(...)` in a variable and receives from that, bounds work that must finish with a
-  deadline on `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, uses a deadline made in
-  a file that is not a test file, or calls a helper that takes a duration bound
+- **WHEN** a test stores `time.After(...)` in a variable and receives from that, bounds work that must finish
+  inside a cleanup function, uses a deadline made in a file that is not a test file, or calls a helper that takes a
+  duration bound
 - **THEN** the check does not see it, and those shapes stay review work
 
 #### Scenario: A test fails on its own deadline
@@ -1228,9 +1237,26 @@ when it scanned no test file.
 
 #### Scenario: A cleanup deadline and the hour fallback
 
-- **WHEN** a test file gains `context.WithTimeout(context.Background(), 30*time.Second)` or
-  `probe.WithoutDefaultTimeout(t.Context())`
+- **WHEN** a test file gains `context.WithTimeout(context.Background(), 30*time.Second)` inside a `t.Cleanup` function,
+  or `probe.WithoutDefaultTimeout(t.Context())` anywhere
 - **THEN** the contract test passes
+
+#### Scenario: A cleanup root in a test body
+
+- **WHEN** a test file in a package with no recorded count gains `context.WithTimeout(context.Background(), time.Second)`
+  in a test's body
+- **THEN** the contract test fails naming the package, the file and line, and the call
+
+#### Scenario: A limit before and after m.Run()
+
+- **WHEN** a function taking `m *testing.M` makes `context.WithTimeout(context.Background(), time.Minute)` once before
+  `code := m.Run()` and once in the statement immediately following it
+- **THEN** the contract test fails naming the line of the first and not the second
+
+#### Scenario: A cleanup helper called from a test body
+
+- **WHEN** a helper that makes such a limit is deferred by one test and called in the body of another
+- **THEN** the contract test fails naming the line of the limit in the helper
 
 #### Scenario: A bare hour on the test's context
 

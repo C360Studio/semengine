@@ -23,8 +23,8 @@ func TestTransitionReplacesItsPhaseStatement(t *testing.T) {
 	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := ingestClient(t)
-	stop := startGraphIngest(ctx, t, client, metric.NewMetricsRegistry())
-	defer stop()
+	ingest := startGraphIngest(ctx, t, client, metric.NewMetricsRegistry())
+	defer stopGraphIngest(t, ingest)
 
 	mgr := NewManager(client, nil)
 	workflow := gateWorkflow()

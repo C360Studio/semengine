@@ -12,6 +12,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // boundsTestManager builds a StreamsManager over a real JetStream-enabled NATS.
@@ -20,7 +22,7 @@ func boundsTestManager(t *testing.T) (*StreamsManager, jetstream.JetStream, cont
 	client := fixtureClient(t)
 	sm := NewStreamsManager(client, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	t.Cleanup(cancel)
 
 	js, err := client.JetStream()

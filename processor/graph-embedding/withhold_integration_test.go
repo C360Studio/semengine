@@ -356,7 +356,7 @@ func TestNoResponderAfterStop(t *testing.T) {
 		client := fixtureClient(t)
 		h := startAfter(t, client, nil, nil, func(*harness) { noResponders(t, client, "before Start") })
 		awaitAnswer(t, h, "search", `{"query":"gadget"}`, hitCount[graph.SemanticData](0))
-		stopComponent(t, h.c)
+		stopNow(t, h.c)
 		noResponders(t, client, "after Stop")
 	})
 

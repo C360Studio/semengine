@@ -34,7 +34,7 @@ func TestComponentManagerNilContextsPreserveLifecycleState(t *testing.T) {
 		// The refusals used nothing: the manager still admits its one Start.
 		require.NoError(t, cm.Start(t.Context()))
 		require.Equal(t, int64(1), c.starts.Load())
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		require.True(t, cm.startupStopBegun(), "Stop did not mark the stop begun")
 		require.Equal(t, int64(1), c.stops.Load())
 	})
@@ -43,7 +43,7 @@ func TestComponentManagerNilContextsPreserveLifecycleState(t *testing.T) {
 		c := newLifecycleTestComponent("nil-context", nil)
 		cm := newTestComponentManager(t, c.testComponent())
 
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		require.True(t, errs.IsInvalid(cm.Stop(nilCtx)), "Stop(nil) after a Stop was not refused as invalid")
 		require.ErrorIs(t, cm.Start(t.Context()), errs.ErrAlreadyStarted, "a Start after Stop was not refused")
 		require.Zero(t, c.starts.Load(), "a refused Start started the component")
@@ -80,15 +80,15 @@ func TestComponentManagerStopUsesReverseStartOrderAndAggregates(t *testing.T) {
 	require.True(t, order["a"] < order["b"] && order["b"] < order["c"],
 		"the start order is not recorded by name: %v", order)
 
-	err := cm.Stop(stopContext(t))
+	err := cm.Stop(t.Context())
 	require.ErrorIs(t, err, errA)
 	require.ErrorIs(t, err, errC)
 	require.Equal(t, []string{"c", "b", "a"}, log.stopOrder(), "Stop did not use the reverse start order")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, []string{"c", "b", "a", "c", "a"}, log.stopOrder(),
 		"the retry did not stop exactly the failed components, in reverse start order")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Len(t, log.stopOrder(), 5, "a Stop after one that returned nil called a component")
 }

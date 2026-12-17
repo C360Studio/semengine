@@ -207,7 +207,7 @@ func TestComponentStartContextIsTheManagersStartContext(t *testing.T) {
 		require.NotNil(t, recorded, "the manager's Start did not start the component")
 		require.NoError(t, recorded.Err(), "the component's Start context ended when the manager's Start returned")
 
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		require.Equal(t, int64(1), c.stops.Load())
 		require.NoError(t, recorded.Err(), "the manager's Stop ended the component's Start context")
 
@@ -230,7 +230,7 @@ func TestComponentStartContextIsTheManagersStartContext(t *testing.T) {
 		requireComponentStates(t, cm, component.StateStarted, c.name)
 		require.Equal(t, StatusRunning, cm.Status(), "ending the Start context stopped the manager")
 
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		require.Equal(t, int64(1), c.stops.Load())
 		requireComponentStates(t, cm, component.StateStopped, c.name)
 	})
@@ -254,7 +254,7 @@ func TestStopDuringStartWaitsForComponentStarts(t *testing.T) {
 		go func() { started <- cm.Start(t.Context()) }()
 		<-held.startEntered
 
-		stopCtx := stopContext(t)
+		stopCtx := t.Context()
 		stopped := make(chan error, 1)
 		go func() { stopped <- cm.Stop(stopCtx) }()
 		synctest.Wait()
@@ -276,7 +276,7 @@ func TestStopDuringStartWaitsForComponentStarts(t *testing.T) {
 			"Stop did not stop each component once in reverse start order")
 		requireComponentStates(t, cm, component.StateStopped, quick.name, held.name)
 
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		require.Equal(t, []string{"stop-wait-b", "stop-wait-a"}, log.stopOrder(),
 			"a Stop after one that returned nil called a component")
 	})
@@ -303,7 +303,7 @@ func TestStopDuringAFailingStartStopsWhatTheRollbackLeft(t *testing.T) {
 		go func() { started <- cm.Start(t.Context()) }()
 		<-held.startEntered
 
-		stopCtx := stopContext(t)
+		stopCtx := t.Context()
 		stopped := make(chan error, 1)
 		go func() { stopped <- cm.Stop(stopCtx) }()
 		synctest.Wait()
@@ -330,7 +330,7 @@ func TestStopDuringAFailingStartStopsWhatTheRollbackLeft(t *testing.T) {
 		require.Equal(t, int64(2), armed.stops.Load(), "the waiting Stop did not stop what the rollback left")
 		requireComponentStates(t, cm, component.StateStopped, armed.name, held.name)
 
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		require.Len(t, log.stopOrder(), 3, "a Stop after one that returned nil called a component")
 	})
 }
@@ -343,7 +343,7 @@ func TestStopDuringAFailingStartStopsWhatTheRollbackLeft(t *testing.T) {
 // spec: service-lifecycle / The component manager's Start bounds Start
 func TestStopRetriesOnlyComponentsThatDidNotStop(t *testing.T) {
 	errRetryB := errors.New("retry-b Stop failed")
-	first, endFirst := context.WithCancel(stopContext(t))
+	first, endFirst := context.WithCancel(t.Context())
 	defer endFirst()
 
 	a := newLifecycleTestComponent("retry-a", nil)
@@ -374,7 +374,7 @@ func TestStopRetriesOnlyComponentsThatDidNotStop(t *testing.T) {
 	require.Equal(t, int64(1), b.stops.Load())
 	aStopsBeforeRetry := a.stops.Load()
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(1), c.stops.Load(), "the retry called a component whose Stop had returned nil")
 	require.Equal(t, int64(2), b.stops.Load(), "the retry did not stop the component whose Stop failed")
 	require.Equal(t, aStopsBeforeRetry+1, a.stops.Load(),
@@ -385,7 +385,7 @@ func TestStopRetriesOnlyComponentsThatDidNotStop(t *testing.T) {
 		require.NoError(t, statuses[name].LastError, "component %q", name)
 	}
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, []int64{aStopsBeforeRetry + 1, 2, 1}, []int64{a.stops.Load(), b.stops.Load(), c.stops.Load()},
 		"a Stop after one that returned nil called a component")
 }
@@ -400,12 +400,12 @@ func TestComponentManagerCallsComponentStopBeforeRuntimeCancellation(t *testing.
 	cm := newTestComponentManager(t, c.testComponent())
 	require.NoError(t, cm.Start(t.Context()))
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(1), c.stops.Load())
 	require.NoError(t, c.startContextErrAtStop(), "the component's Stop ran after its Start context ended")
 	require.NoError(t, c.startContext().Err(), "the manager's Stop ended the component's Start context")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(1), c.stops.Load(), "a repeated Stop called the component")
 	require.ErrorIs(t, cm.Start(t.Context()), errs.ErrAlreadyStarted)
 	require.Equal(t, int64(1), c.starts.Load(), "a refused Start started the component")
@@ -426,7 +426,7 @@ func TestComponentManagerFailedStartRollsBackSynchronouslyAndDoesNotReplay(t *te
 	require.Equal(t, int64(1), c.stops.Load(), "the rollback had not stopped the component when Start returned")
 	require.NoError(t, c.startContextErrAtStop(), "the rollback's Stop saw the Start context ended")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(1), c.stops.Load(), "Stop ran the succeeded rollback again")
 }
 
@@ -454,13 +454,13 @@ func TestComponentManagerFailedStartCleanupFailureRetainsAuthorityForLaterStop(t
 	require.Equal(t, int64(1), c.starts.Load(), "a refused Start started the component")
 	require.Equal(t, int64(1), c.stops.Load(), "a refused Start stopped the component")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(2), c.stops.Load(), "Stop did not stop what the failed rollback left")
 	statuses := cm.GetComponentStatus()
 	require.Equal(t, component.StateStopped, statuses[c.name].State)
 	require.NoError(t, statuses[c.name].LastError)
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(2), c.stops.Load(), "a Stop after one that returned nil called the component")
 }
 
@@ -484,13 +484,13 @@ func TestComponentManagerRunningStopDeregistersStoreBeforeLiveChildStop(t *testi
 	_, registered := provider.storeRegistry.Streamable(provider.name)
 	require.True(t, registered, "the started provider's store is not registered")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(1), provider.stops.Load())
 	require.NoError(t, provider.startContextErrAtStop(), "the provider's Stop ran after its Start context ended")
 	_, registered = provider.storeRegistry.Streamable(provider.name)
 	require.False(t, registered, "the stopped provider's store is still registered")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(1), provider.stops.Load(), "a Stop after one that returned nil called the provider")
 }
 
@@ -645,12 +645,12 @@ func TestComponentManagerStopTimeoutStillStopsRemainingComponents(t *testing.T) 
 	close(consumerB.releaseWorker)
 	close(consumerC.releaseWorker)
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(2), consumerC.cleanups.Load(), "consumer C retry must finish join")
 	require.Equal(t, int64(2), consumerB.cleanups.Load(), "consumer B retry must finish join")
 	require.Equal(t, int64(1), providerA.cleanups.Load(), "provider A finished cleanup must not re-run on retry")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, int64(1), providerA.cleanups.Load(), "terminal Stop must not re-run provider A cleanup")
 	statuses := cm.GetComponentStatus()
 	for _, name := range []string{providerA.name, consumerB.name, consumerC.name} {

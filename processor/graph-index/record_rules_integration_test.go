@@ -291,7 +291,7 @@ func TestRestartWithoutRecordsListsOnce(t *testing.T) {
 	if got := resolveAlias(t, first, "gamma-1", rev); got != c {
 		t.Fatalf("alias gamma-1 on the first start = %q, want %q", got, c)
 	}
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 	deleteBucket(t, client, graph.BucketGraphIndexRecords)
 
 	second := restart(t, client, `{}`)
@@ -309,7 +309,7 @@ func TestRestartWithoutRecordsListsOnce(t *testing.T) {
 			t.Errorf("%s after recording = %s, want %s", read, after[read], before[read])
 		}
 	}
-	stopComponent(t, second.c)
+	stopNow(t, second.c)
 
 	third := restart(t, client, `{}`)
 	third.awaitIndexed(t, rev)
@@ -333,7 +333,7 @@ func TestRestartAppliesNewAliasPredicate(t *testing.T) {
 	if got := resolveAlias(t, first, "SN-1", rev); got != "" {
 		t.Fatalf("alias SN-1 before %s is an alias predicate = %q, want none", serial, got)
 	}
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 	sequencesBefore := indexSequences(t, client)
 
 	vocabulary.Register(serial, vocabulary.WithAlias(vocabulary.AliasTypeIdentity, 0))
@@ -373,7 +373,7 @@ func TestDamagedRemovalRecordsEmpty(t *testing.T) {
 	if len(ownedRows(t, client, id)) == 0 {
 		t.Fatal("the entity has no rows before it is damaged")
 	}
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 	rev := first.put(t, id, damagedValue)
 
 	for start := 1; start <= 2; start++ {
@@ -392,7 +392,7 @@ func TestDamagedRemovalRecordsEmpty(t *testing.T) {
 				t.Errorf("start 2: %v listings and %v row writes, want none", listings(ops), rowWrites(ops))
 			}
 		}
-		stopComponent(t, h.c)
+		stopNow(t, h.c)
 	}
 }
 
@@ -410,7 +410,7 @@ func TestRestartAppliesDeleteWhileDown(t *testing.T) {
 	if got := resolveAlias(t, first, "gone-1", rev); got != gone {
 		t.Fatalf("alias gone-1 before the delete = %q, want %q", got, gone)
 	}
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 	if err := first.states.Delete(t.Context(), gone); err != nil {
 		t.Fatalf("delete %s: %v", gone, err)
 	}
@@ -437,7 +437,7 @@ func TestRestartAppliesDeleteWhileDown(t *testing.T) {
 	if names := answer[graph.NameData](t, client, "byName", map[string]string{"name": "Gone"}, lastRev).Matches; len(names) != 0 {
 		t.Errorf("byName Gone = %v, want none", names)
 	}
-	stopComponent(t, second.c)
+	stopNow(t, second.c)
 
 	third := restart(t, client, `{}`)
 	third.awaitIndexed(t, lastRev)
@@ -468,7 +468,7 @@ func TestRecordBucketDeletedWhileRunningWithholds(t *testing.T) {
 	}
 	_, err := query(t, client, "alias", withMinRevision(t, map[string]string{"alias": "beta-1"}, rev))
 	requireNotReady(t, "alias", err)
-	stopComponent(t, h.c)
+	stopNow(t, h.c)
 
 	second := restart(t, client, `{}`)
 	second.awaitIndexed(t, rev)

@@ -395,7 +395,7 @@ func TestVersionArbitrationNeverOverwritesPlatformIdentity(t *testing.T) {
 	first := newIdentityManager(t, tc, "acme", "dep")
 	require.NoError(t, first.Start(ctx))
 	minted := first.GetConfig().Get().Platform.ID
-	stopManager(t, first)
+	require.NoError(t, first.Stop(t.Context()))
 
 	// A later boot whose file version is newer takes the PushToKV branch.
 	later, err := NewConfigManager(&Config{
@@ -682,7 +682,7 @@ func TestStartRejectsNilContextWithoutSideEffects(t *testing.T) {
 	startCtx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	require.NoError(t, manager.Start(startCtx), "a Start refused for its nil context must leave the one admitted Start unused")
-	stopManager(t, manager)
+	require.NoError(t, manager.Stop(t.Context()))
 }
 
 // bucketEntries reads every key and value in a bucket, so a test can prove a
@@ -773,6 +773,6 @@ func TestStartedReportsASuccessfulStart(t *testing.T) {
 	require.False(t, started.Started(), "a manager never started reports started")
 	require.NoError(t, started.Start(ctx))
 	require.True(t, started.Started(), "a manager whose Start succeeded does not report started")
-	stopManager(t, started)
+	require.NoError(t, started.Stop(t.Context()))
 	require.True(t, started.Started(), "a manager stopped after a successful Start does not report started")
 }

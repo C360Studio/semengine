@@ -137,7 +137,7 @@ func TestPropComponentManagerStopHistory(t *testing.T) {
 		t.Run(w.branch, func(t *testing.T) {
 			reached := map[string]int{}
 			actions, done := newCMPropHistory(t, t, w.comps, reached)
-			defer done()
+			defer func() { done(stopContext(t)) }()
 			for _, action := range w.actions {
 				actions[action]()
 				actions[""]()
@@ -151,7 +151,7 @@ func TestPropComponentManagerStopHistory(t *testing.T) {
 	explored := map[string]int{}
 	rapid.Check(t, func(rt *rapid.T) {
 		actions, done := newCMPropHistory(t, rt, drawCMPropComponents(rt), explored)
-		defer done()
+		defer func() { done(stopContext(t)) }()
 
 		// A history is an optional Stop before any Start, the first Start, then any sequence of
 		// the four actions. Nothing else can come first: a Stop with an ended context is not
@@ -232,8 +232,8 @@ func drawCMPropComponents(rt *rapid.T) []cmPropComponent {
 // newCMPropHistory composes comps (in name order) on a new manager and returns the actions a
 // history is made of, each checked against the model and failing tb, keyed as rapid's Repeat
 // takes them ("" is the check after every action), and done, which releases what the history
-// left running. reached counts each branch a history reaches.
-func newCMPropHistory(t *testing.T, tb rapid.TB, comps []cmPropComponent, reached map[string]int) (map[string]func(), func()) {
+// left running and stops the manager under the context it is given. reached counts each branch a history reaches.
+func newCMPropHistory(t *testing.T, tb rapid.TB, comps []cmPropComponent, reached map[string]int) (map[string]func(), func(context.Context)) {
 	log := &lifecycleCallLog{}
 	models := map[string]*cmPropModel{}
 	var names, providers, consumers []string
@@ -308,13 +308,13 @@ type cmPropHistory struct {
 	terminal      bool
 }
 
-func (h *cmPropHistory) done() {
+func (h *cmPropHistory) done(stopCtx context.Context) {
 	// Release whatever the history left running: with every failure cleared, a Stop
 	// returns nil whatever came before.
 	for _, m := range h.models {
 		m.script.clear()
 	}
-	if err := h.cm.Stop(stopContext(h.t)); err != nil {
+	if err := h.cm.Stop(stopCtx); err != nil {
 		h.tb.Errorf("final Stop with no armed failure: %v", err)
 	}
 }
@@ -460,7 +460,7 @@ func (h *cmPropHistory) start() {
 func (h *cmPropHistory) stopLive() {
 	mark := len(h.log.stopOrder())
 	visits, fired := h.expectStops(h.nextStopFailures())
-	err := h.cm.Stop(stopContext(h.t))
+	err := h.cm.Stop(h.t.Context())
 	first := !h.startCalled && !h.stopAdmitted
 	h.stopAdmitted = true
 

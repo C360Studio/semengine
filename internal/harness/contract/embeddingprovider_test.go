@@ -93,7 +93,7 @@ func TestGraphEmbeddingImportsNoProviderModule(t *testing.T) {
 
 // llmPlumbingRule is the rule every processor/graph-clustering and tree-wide violation names: tier
 // 0 builds without the LLM plumbing, so it needs no external provider.
-const llmPlumbingRule = "(#32 › tier 0 builds without the LLM plumbing)"
+const llmPlumbingRule = "(tier 0 builds without the LLM plumbing)"
 
 // TestGraphClusteringImportsNoProviderModule holds processor/graph-clustering to graph-embedding's
 // guard: it does not import the module's model package, and it reaches the OpenAI SDK through

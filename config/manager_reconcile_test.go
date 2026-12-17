@@ -49,7 +49,7 @@ func TestHandleUpdate_EngineOwnedRevisionStillNotifies(t *testing.T) {
 
 	up := <-ch
 	require.Equal(t, "components.doc-source-003", up.Path,
-		"engine-owned revision must still notify subscribers (gh#388)")
+		"engine-owned revision must still notify subscribers")
 
 	// The in-memory config must NOT be re-applied from the event — the engine
 	// owns the apply, so the component is absent until the engine applies it.

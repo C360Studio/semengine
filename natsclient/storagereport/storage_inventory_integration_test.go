@@ -56,6 +56,7 @@ func TestIntegration_StorageInventory_EnumeratesTheAccountNotTheClient(t *testin
 	creator, err := natsclient.NewClient(natsURL, natsclient.WithMaxReconnects(0))
 	require.NoError(t, err)
 	require.NoError(t, creator.Connect(ctx))
+	defer closeClient(t, creator)
 	creatorJS, err := creator.JetStream()
 	require.NoError(t, err)
 
@@ -76,7 +77,7 @@ func TestIntegration_StorageInventory_EnumeratesTheAccountNotTheClient(t *testin
 	require.NoError(t, err)
 	_, err = creatorJS.CreateObjectStore(ctx, jetstream.ObjectStoreConfig{Bucket: priorObjBucket})
 	require.NoError(t, err)
-	require.NoError(t, creator.Close(ctx))
+	closeClient(t, creator)
 
 	// --- the collecting process: a fresh client that never touched any of them -
 	registry := metric.NewMetricsRegistry()

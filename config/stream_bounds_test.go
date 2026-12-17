@@ -88,7 +88,7 @@ func TestConfigValidate_OrdinaryStreamMustDeclareBounds(t *testing.T) {
 			wantMissing: []string{"max_age", "max_bytes", "discard"},
 		},
 		{
-			name: "max_age omitted — the field the framework used to default to 7d",
+			name: "max_age omitted — the framework fills in no default",
 			stream: StreamConfig{
 				Subjects: []string{"agent.>"}, MaxBytes: 1024, Discard: StreamDiscardOld,
 			},
@@ -102,7 +102,7 @@ func TestConfigValidate_OrdinaryStreamMustDeclareBounds(t *testing.T) {
 			wantMissing: []string{"max_bytes"},
 		},
 		{
-			name: "discard omitted — the field that used to be hardcoded",
+			name: "discard omitted — the framework fills in no default policy",
 			stream: StreamConfig{
 				Subjects: []string{"agent.>"}, MaxAge: "24h", MaxBytes: 1024,
 			},

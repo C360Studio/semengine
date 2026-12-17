@@ -100,7 +100,7 @@ func TestComponent_HierarchyContainerDeletedIsBornAgain(t *testing.T) {
 	assert.Equal(t, 1, statementCount(container.Triples, "entity.type.class", "hierarchy.container"),
 		"the container exists again")
 	assert.Zero(t, statementCount(container.Triples, vocabulary.HierarchyTypeContains, second),
-		"a birth writes no inverse edge (ruling M, #91 comment 6080973822)")
+		"a birth writes no inverse edge")
 }
 
 // ====================================================================================

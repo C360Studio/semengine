@@ -308,13 +308,12 @@ func TestRemovedNoncanonicalKeyIsNoLongerDamaged(t *testing.T) {
 	}
 }
 
-// TestUnreadableKeyRemovalOutlastsCoalescedWrite: a key longer than the shared KV key validator
-// allows cannot be read back, so its delivered events decide whether it is damaged. With
-// coalescing on, its write must not leave it recorded damaged once its delete or purge has been
-// applied: no later event for the key would clear that record. Its removal completes with no
-// damaged entity, and a reply past a later write through the same lane counts none. Deliver
-// settles such a key before the coalescer, so no write of it is ever in a batch.
-func TestUnreadableKeyRemovalOutlastsCoalescedWrite(t *testing.T) {
+// TestUnreadableKeySkipsTheCoalescer: a key longer than the shared KV key validator allows cannot be
+// read back, so its delivered events decide whether it is damaged. With coalescing on, its write is
+// recorded damaged as it is delivered, not at the end of a window: a write applied later could
+// follow the key's delete and record a key that no longer exists, with no later event to clear it.
+// Its delete or purge then clears the record.
+func TestUnreadableKeySkipsTheCoalescer(t *testing.T) {
 	removals := []struct {
 		name string
 		run  func(ctx context.Context, states jetstream.KeyValue, key string) error
@@ -324,17 +323,28 @@ func TestUnreadableKeyRemovalOutlastsCoalescedWrite(t *testing.T) {
 	}
 	for _, remove := range removals {
 		t.Run(remove.name, func(t *testing.T) {
-			// A short window, so the coalescer's own window ends hand each coalesced write to the
-			// lanes; one lane takes every key, in submit order.
-			h := startIndex(t, fixtureClient(t), `{"coalesce_ms":10,"workers":1}`)
+			// The window is far past go test's deadline, so a write the coalescer takes is never applied.
+			h := startIndex(t, fixtureClient(t), `{"coalesce_ms":3600000}`)
 			bad := strings.Repeat("k", natsclient.MaxKVLiteralKeyBytes+1)
 			a := entityID(1)
 
 			h.put(t, bad, damagedValue)
-			h.awaitIndexed(t, h.put(t, a, entityValue(t, a, stmt{vocabulary.DCTermsTitle, "Alpha"})))
+			h.put(t, a, entityValue(t, a))
+			// Entries are delivered one at a time in order, so a's write being counted means bad's
+			// delivery has returned.
+			await(t, "both writes delivered",
+				func(context.Context) (float64, error) { return updatesDelivered(h.c) },
+				func(n float64) bool { return n >= 2 })
+			if got := h.f.DamagedCount(nil); got != 1 {
+				t.Fatalf("damaged entities once the write was delivered = %d; want 1", got)
+			}
 
 			if err := remove.run(t.Context(), h.states, bad); err != nil {
 				t.Fatalf("%s: %v", remove.name, err)
+			}
+			// a's write waits in the coalescer; its delete completes it, so the floor can pass both.
+			if err := h.states.Delete(t.Context(), a); err != nil {
+				t.Fatalf("delete %s: %v", a, err)
 			}
 			status, err := h.states.Status(t.Context())
 			if err != nil {
@@ -343,15 +353,6 @@ func TestUnreadableKeyRemovalOutlastsCoalescedWrite(t *testing.T) {
 			h.awaitIndexed(t, status.(*jetstream.KeyValueBucketStatus).StreamInfo().State.LastSeq)
 			if got := h.f.DamagedCount(nil); got != 0 {
 				t.Fatalf("damaged entities once the %s completed = %d; want 0", remove.name, got)
-			}
-
-			rev := h.put(t, a, entityValue(t, a, stmt{vocabulary.DCTermsTitle, "Alpha"}))
-			names := countedAnswer[graph.NameData](t, h, "byName", map[string]any{"name": "Alpha"}, rev)
-			requireRelationship(t, "byName Alpha", nameIDs(names.Data.Matches), []string{a})
-			requireDamaged(t, "byName Alpha after the "+remove.name, names, 0)
-			// The key is over a thousand bytes, so only the status is printed.
-			if health := h.c.Health(); !health.Healthy {
-				t.Errorf("Health after the %s is %s with %d errors; want healthy", remove.name, health.Status, health.ErrorCount)
 			}
 		})
 	}

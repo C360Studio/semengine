@@ -217,7 +217,7 @@ func TestAutoCreate_IsAProvisioningSeamAndIsGuarded(t *testing.T) {
 		Storage:  jetstream.MemoryStorage,
 	}
 	require.ErrorIs(t, CheckStreamBounds(underDeclared, "test"), ErrStreamBoundsUndeclared,
-		"the config the auto-create path used to build declares no bounds at all")
+		"a config with no bounds must be refused")
 
 	// And the silent default it falls back to when no AutoCreateConfig is given
 	// declares none either, on purpose.

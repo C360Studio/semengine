@@ -43,7 +43,7 @@ func TestTruncate_CrossLaneEquivalence(t *testing.T) {
 	}
 
 	if inlineText != offloadedText {
-		t.Fatalf("lanes diverged: inline %q vs offloaded %q; identical content must embed identical bytes (#628 FIX 1 / gh#627)",
+		t.Fatalf("lanes diverged: inline %q vs offloaded %q; identical content must embed identical bytes",
 			inlineText, offloadedText)
 	}
 	if utf8.RuneCountInString(inlineText) > capLen {

@@ -67,7 +67,7 @@ func TestDeletedFileComponentStaysDeletedAtNextBoot(t *testing.T) {
 	defer stopManager(t, next)
 
 	components := next.GetConfig().Get().Components
-	require.NotContains(t, components, "a", "a component deleted at run time must stay deleted at the next boot (#17)")
+	require.NotContains(t, components, "a", "a component deleted at run time must stay deleted at the next boot")
 	require.Contains(t, components, "b")
 }
 

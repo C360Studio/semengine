@@ -235,7 +235,7 @@ func TestStoreMetricsRegisterOnInjectedRegistry(t *testing.T) {
 	for name := range families {
 		if strings.HasPrefix(name, "semengine_objectstore_") &&
 			(strings.HasSuffix(name, "object_count") || strings.HasSuffix(name, "storage_bytes") || strings.Contains(name, "cache")) {
-			t.Errorf("registry gathers %s, a series the design drops (D6, D7)", name)
+			t.Errorf("registry gathers %s, want no object count, storage size or cache series", name)
 		}
 	}
 }

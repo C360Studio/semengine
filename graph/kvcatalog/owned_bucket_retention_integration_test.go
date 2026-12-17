@@ -143,7 +143,7 @@ func TestIntegration_EnsureCatalogRetentionClean_IgnoresOrphanedEmbeddingsCache(
 	assert.False(t, rec.warnMentioning(orphanedCache),
 		"the orphaned cache must not be reported by the backstop")
 	assert.NoError(t, CheckGenericWrite(orphanedCache),
-		"EMBEDDINGS_CACHE must no longer be framework-owned (surface deleted)")
+		"EMBEDDINGS_CACHE must not be framework-owned")
 }
 
 // TestIntegration_EnsureCatalogRetentionClean_SkipsAbsentBuckets proves the backstop is

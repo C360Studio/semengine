@@ -59,10 +59,10 @@ The fault still shows: with the server's default `max_pending` (64 MiB) the test
 ## TestLosingTheProviderKeepsWordSearch
 
 Three runs: 35.3 s, 35.3 s, 35.1 s (load 6.8 for the first, 7.4 at the start of the other two). From the test's start,
-in the last two: provider down at 0.3 and 0.1 s, degraded status read at 5.3 and 5.1 s, provider back at 5.3 and 5.1 s, the failed entity
-embedded at 30.2 and 30.1 s, ready status read at 35.2 and 35.1 s. The timers are `repairInterval`
-(`processor/graph-embedding/hop1.go:288`), whose ticker starts with the component, and `readiness.DefaultHeartbeat`
-(`graph/readiness/watcher.go:90`).
+in the last two: provider down at 0.3 and 0.1 s, degraded status read at 5.3 and 5.1 s, provider back at 5.3 and 5.1
+s, the failed entity embedded at 30.2 and 30.1 s, ready status read at 35.2 and 35.1 s. The timers are
+`repairInterval` (`processor/graph-embedding/hop1.go:288`), whose ticker starts with the component, and
+`readiness.DefaultHeartbeat` (`graph/readiness/watcher.go:90`).
 
 ## CI, for scale
 

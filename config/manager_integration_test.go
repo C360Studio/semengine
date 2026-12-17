@@ -64,8 +64,8 @@ func (s *ManagerIntegrationSuite) SetupTest() {
 }
 
 func (s *ManagerIntegrationSuite) TearDownTest() {
-	stopManager(s.T(), s.configManager)
-	s.cancel()
+	defer s.cancel() // after the stop
+	defer stopManager(s.T(), s.configManager)
 }
 
 func (s *ManagerIntegrationSuite) TestJSONOnlyUpdates() {

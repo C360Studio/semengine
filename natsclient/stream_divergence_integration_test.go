@@ -4,7 +4,6 @@ package natsclient
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"testing"
 	"time"
@@ -12,6 +11,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // TestEnsureStream_BindDivergence: binding an existing stream discards the caller's
@@ -33,7 +34,7 @@ func TestEnsureStream_BindDivergence(t *testing.T) {
 		WithLogger(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 	require.NoError(t, err)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	t.Cleanup(cancel)
 	require.NoError(t, client.Connect(ctx))
 	t.Cleanup(func() { closeClient(t, client) })

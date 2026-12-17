@@ -146,6 +146,7 @@ func TestWaitForConnection(t *testing.T) {
 			manager, err := NewClient("nats://unused")
 			assert.NoError(t, err)
 
+			// Own deadline: the bubble's fake clock drives it
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()
 
@@ -163,6 +164,7 @@ func TestWaitForConnection(t *testing.T) {
 			assert.NoError(t, err)
 			manager.setStatus(StatusConnected)
 
+			// Own deadline: the bubble's fake clock drives it
 			ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 			defer cancel()
 
@@ -187,6 +189,7 @@ func TestWaitForConnection(t *testing.T) {
 				manager.setStatus(StatusConnected)
 			}()
 
+			// Own deadline: the bubble's fake clock drives it
 			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 			defer cancel()
 
@@ -554,6 +557,7 @@ func TestConnectionLossTimeout_CloseCancels(t *testing.T) {
 
 		manager.handleDisconnect(nil, errors.New("gone"))
 		// Close before the grace window expires.
+		// Own deadline: the bubble's fake clock drives it
 		closeCtx, cancelClose := context.WithTimeout(context.Background(), closeBudget)
 		defer cancelClose()
 		_ = manager.Close(closeCtx)

@@ -25,6 +25,7 @@ func TestWatcher_WaitForStartup_ImmediateSuccess(t *testing.T) {
 
 		w := NewWatcher("test-resource", checkFn, DefaultConfig())
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -53,6 +54,7 @@ func TestWatcher_WaitForStartup_EventualSuccess(t *testing.T) {
 		cfg.StartupInterval = 10 * time.Millisecond // Fast for testing
 		w := NewWatcher("test-resource", checkFn, cfg)
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -78,6 +80,7 @@ func TestWatcher_WaitForStartup_ExhaustsAttempts(t *testing.T) {
 		cfg.StartupInterval = 10 * time.Millisecond
 		w := NewWatcher("test-resource", checkFn, cfg)
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -103,6 +106,7 @@ func TestWatcher_WaitForStartup_ContextCancellation(t *testing.T) {
 		cfg.StartupInterval = 50 * time.Millisecond
 		w := NewWatcher("test-resource", checkFn, cfg)
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 
@@ -161,6 +165,7 @@ func TestWatcher_BackgroundCheck_ResourceBecomesAvailable(t *testing.T) {
 
 		w := NewWatcher("test-resource", checkFn, cfg)
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -215,6 +220,7 @@ func TestWatcher_BackgroundCheck_ResourceLost(t *testing.T) {
 
 		w := NewWatcher("test-resource", checkFn, cfg)
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -339,6 +345,7 @@ func TestWatcher_ConcurrentAccess(t *testing.T) {
 		cfg.HealthInterval = 10 * time.Millisecond
 		w := NewWatcher("test-resource", checkFn, cfg)
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
@@ -389,6 +396,7 @@ func TestWatcher_HealthCheckDisabled(t *testing.T) {
 		cfg.RecheckInterval = 50 * time.Millisecond
 		w := NewWatcher("test-resource", checkFn, cfg)
 
+		// Own deadline: the bubble's fake clock drives it
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 

@@ -4,14 +4,14 @@ package config
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // TestVerifyJetStreamLimits_ZeroIsNoOp verifies that when neither
@@ -34,7 +34,7 @@ func TestVerifyJetStreamLimits_ZeroIsNoOp(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	err := sm.VerifyJetStreamLimits(ctx, cfg)
 	require.NoError(t, err)
@@ -68,7 +68,7 @@ func TestVerifyJetStreamLimits_UnlimitedServerSkipsWarn(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	err := sm.VerifyJetStreamLimits(ctx, cfg)
 	require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestVerifyJetStreamLimits_NoWarnWhenWithinBudget(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	err := sm.VerifyJetStreamLimits(ctx, cfg)
 	require.NoError(t, err)

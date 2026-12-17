@@ -85,10 +85,9 @@ func ingestClient(t *testing.T) *natsclient.Client {
 
 // startGraphIngest starts a real graph-ingest with its default configuration on client, under
 // the c360.platform1 authority, its payload registry holding only lifecycle.RegisterPayloads
-// and its collectors on metrics. It returns the function that stops it. The caller defers that
-// function, so Stop runs while ctx, Start's authority, is still live and before the client closes,
-// never under an unbounded context after the test's context has ended.
-func startGraphIngest(ctx context.Context, t *testing.T, client *natsclient.Client, metrics *metric.MetricsRegistry) (stop func()) {
+// and its collectors on metrics. The caller defers stopGraphIngest, so Stop runs while ctx, Start's
+// authority, is still live and before the client closes.
+func startGraphIngest(ctx context.Context, t *testing.T, client *natsclient.Client, metrics *metric.MetricsRegistry) *graphingest.Component {
 	t.Helper()
 	configJSON, err := json.Marshal(graphingest.DefaultConfig())
 	require.NoError(t, err)
@@ -105,12 +104,16 @@ func startGraphIngest(ctx context.Context, t *testing.T, client *natsclient.Clie
 	ingest := created.(*graphingest.Component)
 	require.NoError(t, ingest.Initialize())
 	require.NoError(t, ingest.Start(ctx))
-	return func() {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), graphIngestStopBudget)
-		defer cancel()
-		if err := ingest.Stop(stopCtx); err != nil {
-			t.Errorf("graph-ingest Stop: %v", err)
-		}
+	return ingest
+}
+
+// stopGraphIngest is for a deferred teardown: it stops ingest under a bounded context of its own.
+func stopGraphIngest(t *testing.T, ingest *graphingest.Component) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), graphIngestStopBudget)
+	defer cancel()
+	if err := ingest.Stop(ctx); err != nil {
+		t.Errorf("graph-ingest Stop: %v", err)
 	}
 }
 
@@ -148,8 +151,8 @@ func TestHarnessBirthPassesRegisteredTypeGate(t *testing.T) {
 	defer cancel()
 	client := ingestClient(t)
 	metrics := metric.NewMetricsRegistry()
-	stop := startGraphIngest(ctx, t, client, metrics)
-	defer stop()
+	ingest := startGraphIngest(ctx, t, client, metrics)
+	defer stopGraphIngest(t, ingest)
 	require.NoError(t, client.GetConnection().Flush())
 
 	before := unregisteredRejections(t, metrics)

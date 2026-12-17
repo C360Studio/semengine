@@ -1,7 +1,6 @@
 package model
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -136,11 +135,8 @@ func TestNewHTTPClient_ResponseHeaderTimeoutFiresFast(t *testing.T) {
 		ResponseHeaderTimeout: "200ms",
 	})
 
-	// Outer ctx is generous — the ResponseHeaderTimeout should fire first.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	// Only the ResponseHeaderTimeout ends this request: without it the request hangs until go test -timeout.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,8 +148,7 @@ func TestNewHTTPClient_ResponseHeaderTimeoutFiresFast(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error from ResponseHeaderTimeout, got nil")
 	}
-	// Bound proves it was the 200ms header timeout, not the 10s outer ctx —
-	// the failure it guards against is a multi-minute wedge with an in-flight ctx.
+	// The failure this guards against is a multi-minute wedge with an in-flight ctx.
 	if elapsed > 2*time.Second {
 		t.Errorf("request took %v, want < 2s — ResponseHeaderTimeout did not fire", elapsed)
 	}

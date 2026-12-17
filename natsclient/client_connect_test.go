@@ -47,9 +47,7 @@ func TestConnectRejectsCandidateWhenCloseWinsAdmission(t *testing.T) {
 	go func() { connectErr <- client.Connect(t.Context()) }()
 
 	await(t, dialEntered, "Connect's dial")
-	closeCtx, cancelClose := context.WithTimeout(context.Background(), closeBudget)
-	defer cancelClose()
-	require.NoError(t, client.Close(closeCtx))
+	require.NoError(t, client.Close(t.Context()))
 	close(releaseDial)
 	err = awaitErr(t, connectErr, "Connect")
 

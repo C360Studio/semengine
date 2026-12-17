@@ -127,7 +127,7 @@ func TestGraphIndexLifecycleSuite(t *testing.T) {
 		await(t, "the follower's watch on the server",
 			func(ctx context.Context) (int, error) { return watchConsumers(ctx, client) },
 			func(n int) bool { return n == 1 })
-		stopComponent(t, owner.(suiteOwner).c)
+		stopNow(t, owner.(suiteOwner).c)
 		if held := owner.Observe().Unresolved; len(held) != 0 {
 			t.Errorf("held after a nil Stop = %v, want nothing", held)
 		}
@@ -436,7 +436,7 @@ func TestStopWithAStuckHandlerStopsEveryOtherVerb(t *testing.T) {
 	}
 
 	releaseOnce()
-	stopComponent(t, h.c)
+	stopNow(t, h.c)
 }
 
 // TestSecondStartIsRefused: a second Start on a running graph-index returns errs.ErrAlreadyStarted

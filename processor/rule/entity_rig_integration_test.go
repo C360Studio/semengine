@@ -391,10 +391,8 @@ func (r *entityRig) failBucketGets(t *testing.T, bucket, key string, before func
 	})
 	require.NoError(t, err)
 	var once sync.Once
-	restore = func() {
+	undo := func(ctx context.Context) {
 		once.Do(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
 			if err := subscription.Drain(ctx); err != nil {
 				t.Errorf("drain the failing reader: %v", err)
 			}
@@ -403,7 +401,16 @@ func (r *entityRig) failBucketGets(t *testing.T, bucket, key string, before func
 			}
 		})
 	}
-	t.Cleanup(restore)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		undo(ctx)
+	})
+	restore = func() {
+		ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+		defer cancel()
+		undo(ctx)
+	}
 	return restore
 }
 

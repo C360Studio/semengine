@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -127,9 +126,9 @@ func (b *logBuffer) String() string {
 	return b.buf.String()
 }
 
-// startLogged builds and starts a Component from raw whose log goes to the returned buffer, and
-// returns the Stop the caller defers.
-func startLogged(ctx context.Context, t *testing.T, client *natsclient.Client, raw string) (*Component, *logBuffer, func()) {
+// startLogged builds and starts a Component from raw whose log goes to the returned buffer. The
+// caller defers stopComponent.
+func startLogged(ctx context.Context, t *testing.T, client *natsclient.Client, raw string) (*Component, *logBuffer) {
 	t.Helper()
 	reg, err := testRegistry()
 	if err != nil {
@@ -149,14 +148,7 @@ func startLogged(ctx context.Context, t *testing.T, client *natsclient.Client, r
 	if err := c.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	return c, logs, func() {
-		// Teardown, deferred by the caller: it runs before t.Context() is cancelled, so it carries its own bound.
-		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := c.Stop(stopCtx); err != nil {
-			t.Errorf("Stop: %v", err)
-		}
-	}
+	return c, logs
 }
 
 // listBucket lists the objects in bucket through JetStream itself, not through the Store.
@@ -245,8 +237,8 @@ func TestWriteLaneStoresBodyAndEmitsReference(t *testing.T) {
 	if err := client.GetConnection().Flush(); err != nil {
 		t.Fatalf("flush: %v", err)
 	}
-	c, _, stop := startLogged(ctx, t, client, coreConfig)
-	defer stop()
+	c, _ := startLogged(ctx, t, client, coreConfig)
+	defer stopComponent(t, c)
 
 	doc := &document{ID: "acme.test.objectstore.content.document.doc1", Body: "the body text"}
 	if err := client.Publish(ctx, "objectstore.test.core", wire(t, doc)); err != nil {
@@ -292,11 +284,11 @@ func TestStartContextEndKeepsBothLanesWriting(t *testing.T) {
 	createInputStream(ctx, t, js, jetstream.FileStorage)
 	const bucket = "START_CONTEXT_END"
 	startCtx, endStart := context.WithCancel(ctx)
-	c, _, stop := startLogged(startCtx, t, client, `{"bucket_name": "`+bucket+`", "ports": {"inputs": [`+
+	c, _ := startLogged(startCtx, t, client, `{"bucket_name": "`+bucket+`", "ports": {"inputs": [`+
 		`{"name": "write", "config": {"kind": "nats", "subject": "objectstore.test.core"}}, `+
 		`{"name": "`+inputPort+`", "config": {"kind": "jetstream", "stream_name": "`+inputStream+
 		`", "subjects": ["`+inputSubject+`"]}}], "outputs": [`+storedOutput+`]}}`)
-	defer stop()
+	defer stopComponent(t, c)
 	endStart()
 
 	core := &document{ID: "acme.test.objectstore.content.document.core", Body: "stored from core NATS"}
@@ -367,8 +359,8 @@ func TestWriteLaneRefusals(t *testing.T) {
 			if err := client.GetConnection().Flush(); err != nil {
 				t.Fatalf("flush: %v", err)
 			}
-			c, logs, stop := startLogged(ctx, t, client, lane.raw)
-			defer stop()
+			c, logs := startLogged(ctx, t, client, lane.raw)
+			defer stopComponent(t, c)
 
 			for index, tc := range cases {
 				logged := len(logs.String())
@@ -432,12 +424,12 @@ func TestStoredEmitFailureNaksThenRedeliveryStores(t *testing.T) {
 	if _, err := natsfixture.CreateStream(ctx, js, jetstream.FileStorage, storedStream, storedSubject); err != nil {
 		t.Fatalf("CreateStream %s: %v", storedStream, err)
 	}
-	c, logs, stop := startLogged(ctx, t, client, `{"bucket_name": "`+bucket+`", "ports": {"inputs": [`+
+	c, logs := startLogged(ctx, t, client, `{"bucket_name": "`+bucket+`", "ports": {"inputs": [`+
 		`{"name": "`+inputPort+`", "config": {"kind": "jetstream", "stream_name": "`+inputStream+
 		`", "subjects": ["`+inputSubject+`"]}}], "outputs": [`+
 		`{"name": "stored", "config": {"kind": "jetstream", "stream_name": "`+storedStream+
 		`", "subjects": ["`+storedSubject+`"]}}]}}`)
-	defer stop()
+	defer stopComponent(t, c)
 	if err := js.DeleteStream(ctx, storedStream); err != nil {
 		t.Fatalf("DeleteStream %s: %v", storedStream, err)
 	}
@@ -519,12 +511,12 @@ func TestFailedPublishStaysOwedAfterLaterSuccess(t *testing.T) {
 	if _, err := natsfixture.CreateStream(ctx, js, jetstream.FileStorage, storedStream, storedSubject); err != nil {
 		t.Fatalf("CreateStream %s: %v", storedStream, err)
 	}
-	c, _, stop := startLogged(ctx, t, client, `{"bucket_name": "STILL_OWED", "ports": {"inputs": [`+
+	c, _ := startLogged(ctx, t, client, `{"bucket_name": "STILL_OWED", "ports": {"inputs": [`+
 		`{"name": "`+inputPort+`", "config": {"kind": "jetstream", "stream_name": "`+inputStream+
 		`", "subjects": ["`+inputSubject+`"]}}], "outputs": [`+
 		`{"name": "stored", "config": {"kind": "jetstream", "stream_name": "`+storedStream+
 		`", "subjects": ["`+storedSubject+`"]}}]}}`)
-	defer stop()
+	defer stopComponent(t, c)
 	consumer, err := js.Consumer(ctx, inputStream, inputConsumer)
 	if err != nil {
 		t.Fatalf("Consumer: %v", err)

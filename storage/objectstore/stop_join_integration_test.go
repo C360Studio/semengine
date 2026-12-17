@@ -207,8 +207,8 @@ func TestJetStreamInputAckWaitReachesConsumer(t *testing.T) {
 			js := clientJetStream(t, client)
 			createInputStream(ctx, t, js, jetstream.FileStorage)
 			raw := strings.Replace(jetStreamConfig, `"subjects":`, tc.declared+`"subjects":`, 1)
-			_, stop := startComponent(ctx, t, client, raw)
-			defer stop()
+			c := startComponent(ctx, t, client, raw)
+			defer stopComponent(t, c)
 
 			consumer, err := js.Consumer(ctx, inputStream, inputConsumer)
 			if err != nil {

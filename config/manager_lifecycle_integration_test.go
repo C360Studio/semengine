@@ -80,7 +80,7 @@ func TestConfigManager_ShutdownSequence(t *testing.T) {
 	}
 
 	// Stop the manager - this should close all channels
-	stopManager(t, cm)
+	require.NoError(t, cm.Stop(t.Context()))
 
 	// Every reader returns because its channel was closed; this waits for the readers.
 	readersDone := make(chan struct{})
@@ -136,15 +136,13 @@ func TestConfigManager_ConcurrentShutdown(t *testing.T) {
 		stops.Add(1)
 		go func() {
 			defer stops.Done()
-			stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer stopCancel()
-			_ = cm.Stop(stopCtx)
+			_ = cm.Stop(t.Context())
 		}()
 	}
 	stops.Wait()
 
 	// Should handle multiple Stop calls gracefully
-	stopManager(t, cm)
+	require.NoError(t, cm.Stop(t.Context()))
 
 	<-drained
 }
@@ -234,7 +232,7 @@ func TestChannelsRequestedAfterStopAreClosed(t *testing.T) {
 
 	manager := newIdentityManager(t, tc, "acme", "dep")
 	require.NoError(t, manager.Start(ctx))
-	stopManager(t, manager)
+	require.NoError(t, manager.Stop(t.Context()))
 
 	requireClosed(manager.onChange("services.*"))
 	requireClosed(manager.WatchModelRegistry())
@@ -260,7 +258,7 @@ func TestSecondStartIsRefusedAsAlreadyStarted(t *testing.T) {
 	err := manager.Start(ctx)
 	require.ErrorIs(t, err, errs.ErrAlreadyStarted, "a second Start on a running Manager")
 
-	stopManager(t, manager)
+	require.NoError(t, manager.Stop(t.Context()))
 	err = manager.Start(ctx)
 	require.ErrorIs(t, err, errs.ErrAlreadyStarted, "a Start after Stop")
 }
@@ -307,7 +305,7 @@ func TestBlockedKeyFamilyHandlerHoldsStop(t *testing.T) {
 
 	close(release)
 	released = true
-	stopManager(t, manager)
+	require.NoError(t, manager.Stop(t.Context()))
 }
 
 // TestStopWithABackloggedKeyFamilyLeavesNoWatchDelivery: a key family holding more entries than
@@ -334,7 +332,7 @@ func TestStopWithABackloggedKeyFamilyLeavesNoWatchDelivery(t *testing.T) {
 	for i := range 600 {
 		require.NoError(t, seed.Put(ctx, fmt.Sprintf("r%03d", i), []byte(`"r"`)))
 	}
-	stopManager(t, seeder)
+	require.NoError(t, seeder.Stop(t.Context()))
 
 	for cycle := range 10 {
 		entered := make(chan struct{}, 1)

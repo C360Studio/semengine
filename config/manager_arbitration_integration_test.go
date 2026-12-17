@@ -59,7 +59,7 @@ func TestDeletedFileComponentStaysDeletedAtNextBoot(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, first.Start(ctx))
 	require.NoError(t, first.DeleteComponentFromKV(ctx, "a"))
-	stopManager(t, first)
+	require.NoError(t, first.Stop(t.Context()))
 
 	next, err := NewConfigManager(file(), tc, nil)
 	require.NoError(t, err)
@@ -350,7 +350,7 @@ func TestPushEncodingFailureFailsStart(t *testing.T) {
 		first, err := NewConfigManager(arbitrationConfig("1.0.0", []string{"s1"}, []string{"good"}), tc, nil)
 		require.NoError(t, err)
 		require.NoError(t, first.Start(ctx))
-		stopManager(t, first)
+		require.NoError(t, first.Stop(t.Context()))
 		before := bucketEntries(t, ctx, tc, first.bucketName)
 
 		newer, err := NewConfigManager(broken("2.0.0"), tc, nil)

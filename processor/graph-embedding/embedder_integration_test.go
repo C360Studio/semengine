@@ -53,7 +53,7 @@ func TestEmbedderClosedOnStop(t *testing.T) {
 	t.Run("built and never started", func(t *testing.T) {
 		source := &embedderSource{}
 		h := newEmbeddingFrom(t, fixtureClient(t), `{}`, nil, source)
-		stopComponent(t, h.c)
+		stopNow(t, h.c)
 		if built := source.builds(); len(built) != 0 {
 			t.Fatalf("a component never started built %d embedders, want none", len(built))
 		}
@@ -71,8 +71,8 @@ func TestEmbedderClosedOnStop(t *testing.T) {
 		if n := e.closeCount(); n != 0 {
 			t.Fatalf("a running component's embedder closed %d times, want none", n)
 		}
-		stopComponent(t, h.c)
-		stopComponent(t, h.c)
+		stopNow(t, h.c)
+		stopNow(t, h.c)
 		if n := e.closeCount(); n != 1 {
 			t.Fatalf("embedder closed %d times over two Stops, want once", n)
 		}
@@ -107,7 +107,7 @@ func TestEmbedderClosedOnStop(t *testing.T) {
 		if h.c.embedder != e {
 			t.Fatal("a failed Start whose close failed did not keep the embedder for Stop")
 		}
-		stopComponent(t, h.c)
+		stopNow(t, h.c)
 		if n := e.closeCount(); n != 2 || h.c.embedder != nil {
 			t.Fatalf("after Stop the embedder closed %d times and is kept %v, want closed again and released",
 				n, h.c.embedder != nil)

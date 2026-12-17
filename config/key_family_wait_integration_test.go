@@ -64,7 +64,7 @@ func newFamilyWriter(t *testing.T, tc *natsclient.Client) *familyWriter {
 	first := newIdentityManager(t, tc, "acme", "dep")
 	require.NoError(t, first.Start(t.Context()))
 	store := mustStore(t, first)
-	stopManager(t, first)
+	require.NoError(t, first.Stop(t.Context()))
 	js, err := tc.JetStream()
 	require.NoError(t, err)
 	stream, err := js.Stream(t.Context(), natsclient.KVStreamPrefix+first.bucketName)

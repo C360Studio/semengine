@@ -93,8 +93,8 @@ func newStartable(client *natsclient.Client, raw string) (*Component, error) {
 	return c, c.Initialize()
 }
 
-// startComponent builds and starts a Component, and returns it with the Stop the caller defers.
-func startComponent(ctx context.Context, t *testing.T, client *natsclient.Client, raw string) (*Component, func()) {
+// startComponent builds and starts a Component. The caller defers stopComponent.
+func startComponent(ctx context.Context, t *testing.T, client *natsclient.Client, raw string) *Component {
 	t.Helper()
 	c, err := newStartable(client, raw)
 	if err != nil {
@@ -103,13 +103,16 @@ func startComponent(ctx context.Context, t *testing.T, client *natsclient.Client
 	if err := c.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	return c, func() {
-		// Teardown, deferred by the caller: it runs before t.Context() is cancelled, so it carries its own bound.
-		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := c.Stop(stopCtx); err != nil {
-			t.Errorf("Stop: %v", err)
-		}
+	return c
+}
+
+// stopComponent is for a deferred teardown: it runs before t.Context() is cancelled, so it carries its own bound.
+func stopComponent(t *testing.T, c *Component) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := c.Stop(ctx); err != nil {
+		t.Errorf("Stop: %v", err)
 	}
 }
 
@@ -300,8 +303,8 @@ func TestLostJetStreamInputReportsUnhealthy(t *testing.T) {
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	js := clientJetStream(t, client)
 	createInputStream(ctx, t, js, jetstream.FileStorage)
-	c, stop := startComponent(ctx, t, client, jetStreamConfig)
-	defer stop()
+	c := startComponent(ctx, t, client, jetStreamConfig)
+	defer stopComponent(t, c)
 	if health := c.Health(); !health.Healthy {
 		t.Fatalf("Health after Start = %+v, want healthy", health)
 	}
@@ -358,8 +361,8 @@ func TestMemoryInputLostAtBrokerRestartStaysUnhealthy(t *testing.T) {
 	// production. Restart's doc says a caller stops what it built on the URL first; this test
 	// departs from that on purpose, and fails loudly below if Docker remaps the port.
 	client := natsfixture.Open(t, f.URL(), openReconnectingClient)
-	c, stop := startComponent(ctx, t, client, jetStreamConfig)
-	defer stop()
+	c := startComponent(ctx, t, client, jetStreamConfig)
+	defer stopComponent(t, c)
 	loopClosed := c.consumers[0].handle.Closed() // read after Start returned, before Stop
 
 	before := f.URL()

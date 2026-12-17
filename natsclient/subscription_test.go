@@ -6,7 +6,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/require"
@@ -156,9 +155,7 @@ func TestSubscriptionDrainConnectionClosesMidDrain(t *testing.T) {
 	require.ErrorIs(t, sub.Drain(canceled), context.Canceled)
 
 	native.fireClosed()
-	ctx, cancelBounded := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelBounded()
-	require.NoError(t, sub.Drain(ctx))
+	require.NoError(t, sub.Drain(t.Context()))
 	require.Equal(t, int32(1), native.drainCalls.Load())
 }
 
@@ -175,9 +172,7 @@ func TestSubscriptionDrainNativeConnectionClosedWaitsForClosure(t *testing.T) {
 		"ErrConnectionClosed must wait for the closed handler, not return early")
 
 	native.fireClosed()
-	ctx, cancelBounded := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelBounded()
-	require.NoError(t, sub.Drain(ctx))
+	require.NoError(t, sub.Drain(t.Context()))
 	require.Equal(t, int32(1), native.drainCalls.Load())
 }
 

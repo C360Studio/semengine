@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -31,7 +32,7 @@ func driftTestManager(t *testing.T) (*StreamsManager, jetstream.JetStream, conte
 	sm := NewStreamsManager(client,
 		slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	t.Cleanup(cancel)
 
 	js, err := client.JetStream()

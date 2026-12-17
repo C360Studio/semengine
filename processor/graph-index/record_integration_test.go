@@ -189,7 +189,7 @@ func TestWarmRestartSkipsIndexedEntities(t *testing.T) {
 		}
 	}
 	sequencesBefore := indexSequences(t, client)
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 
 	second := restart(t, client, raw)
 	// A lane counts its read and its KV operations before it completes the revision, so the floor

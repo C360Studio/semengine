@@ -219,6 +219,15 @@ func TestHelperProcess(t *testing.T) {
 	})
 }
 
+// stopPart runs one deferred stop of runStack under a budget of its own and joins its error to result.
+func stopPart(ctx context.Context, result *error, what string, fn func(context.Context) error) {
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopBudget)
+	defer cancel()
+	if err := fn(stopCtx); err != nil {
+		*result = errors.Join(*result, fmt.Errorf("%s: %w", what, err))
+	}
+}
+
 // runStack is the composition root: what a product's main does, in order. It boots the composition
 // tierZeroStack from its configuration, creates the ready file, waits for SIGTERM and stops
 // everything it started, each stop under its own budget.
@@ -237,13 +246,6 @@ func runStack(ctx context.Context) (result error) {
 		handler = &holdOnIngested{inner: handler, suffix: ".fleet.ops." + local}
 	}
 	logger := slog.New(handler)
-	stop := func(what string, fn func(context.Context) error) {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopBudget)
-		defer cancel()
-		if err := fn(stopCtx); err != nil {
-			result = errors.Join(result, fmt.Errorf("%s: %w", what, err))
-		}
-	}
 
 	stackComposition := tierZeroStack
 	ingestConfig := os.Getenv(envIngestConfig)
@@ -269,7 +271,7 @@ func runStack(ctx context.Context) (result error) {
 	if err != nil {
 		return fmt.Errorf("NATS client: %w", err)
 	}
-	defer stop("close the NATS client", client.Close)
+	defer stopPart(ctx, &result, "close the NATS client", client.Close)
 	if err := client.Connect(ctx); err != nil {
 		return fmt.Errorf("connect to NATS: %w", err)
 	}
@@ -284,7 +286,7 @@ func runStack(ctx context.Context) (result error) {
 	if err := configManager.Start(ctx); err != nil {
 		return fmt.Errorf("start the config manager: %w", err)
 	}
-	defer stop("stop the config manager", configManager.Stop)
+	defer stopPart(ctx, &result, "stop the config manager", configManager.Stop)
 	effective := configManager.GetConfig().Get()
 
 	if err := config.NewStreamsManager(client, logger).EnsureStreams(ctx, effective); err != nil {
@@ -334,10 +336,10 @@ func runStack(ctx context.Context) (result error) {
 	err = manager.StartAll(ctx)
 	level.Set(slog.LevelInfo)
 	if err != nil {
-		stop("stop the services after a failed start", manager.StopAll)
+		defer stopPart(ctx, &result, "stop the services after a failed start", manager.StopAll)
 		return fmt.Errorf("start the services: %w", err)
 	}
-	defer stop("stop the services", manager.StopAll)
+	defer stopPart(ctx, &result, "stop the services", manager.StopAll)
 
 	// The ready file carries the platform ID config.Manager established: minted from the declared
 	// stem at the first boot and adopted after (ADR-104), it is position 2 of every entity ID.

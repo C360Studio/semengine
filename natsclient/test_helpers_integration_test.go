@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
-	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -125,9 +124,8 @@ func dial(t *testing.T, url string) *nats.Conn {
 	return nc
 }
 
-// failureBound bounds a wait on a channel, callback or observed state that a correct run reaches
-// first. The lane runs under -race; a bound below 10 s is not a failure bound, so every such wait
-// takes this one.
+// failureBound is the limit a KVStore applies to each operation in these tests, raised from its 5 s
+// default because the lane runs under -race, and the margin by which a policy's delay is told apart.
 const failureBound = 10 * time.Second
 
 // stopBound bounds a Stop under a cleanup root, the budget natsfixture.New's cleanup also gives it.
@@ -153,11 +151,7 @@ func closeClient(t *testing.T, c *Client) {
 // request after its responder's subscription, where a sleep would order nothing.
 func flushClient(t *testing.T, c *Client) {
 	t.Helper()
-	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
-	defer cancel()
-	if err := c.GetConnection().FlushWithContext(ctx); err != nil {
-		t.Fatalf("flush: %v", err)
-	}
+	flush(t, c.GetConnection())
 }
 
 func TestIntegration_SharedServerStopFailureExitsNonZero(t *testing.T) {

@@ -70,7 +70,7 @@ func TestWorkerRunLeavesNoWatchDelivery(t *testing.T) {
 		go func() { done <- w.Run(ctx) }()
 		// The stack dump showing the native delivery blocked on its full buffer orders the
 		// cancellation after the backlog, not elapsed time.
-		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context(), cacheWaitBound); err != nil {
+		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context()); err != nil {
 			cancel()
 			t.Fatal(err)
 		}
@@ -78,11 +78,11 @@ func TestWorkerRunLeavesNoWatchDelivery(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("cycle %d: Run returned %v; want context.Canceled", cycle, err)
 		}
-		if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, workerStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), workerStacks); err != nil {
 			t.Fatalf("cycle %d: a goroutine is still in the Worker or its pool after Run returned: %v", cycle, err)
 		}
 		// Run drained the watch until nats.go closed it, which it does after its last delivery returns.
-		if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, natsfixture.NativeDeliveryStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after Run returned: %v", cycle, err)
 		}
 	}
@@ -123,10 +123,10 @@ func TestWorkerRunReportsLostWatch(t *testing.T) {
 	if err == nil || errors.Is(err, context.Canceled) || !errors.Is(err, errWatchLost) {
 		t.Fatalf("Run returned %v; want the lost-watch error", err)
 	}
-	if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, workerStacks); err != nil {
+	if err := natsfixture.AwaitNoStacks(t.Context(), workerStacks); err != nil {
 		t.Fatalf("a goroutine is still in the Worker or its pool after Run returned: %v", err)
 	}
-	if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, natsfixture.NativeDeliveryStacks); err != nil {
+	if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 		t.Fatalf("nats.go's watch delivery is still running after Run returned: %v", err)
 	}
 	if _, err := probe.Await(t.Context(), func(context.Context) (string, error) {

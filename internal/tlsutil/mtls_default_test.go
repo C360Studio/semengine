@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/c360studio/semengine/pkg/security"
 	"github.com/stretchr/testify/require"
@@ -60,7 +59,7 @@ func TestServerMTLSRequiresClientCertificateByDefault(t *testing.T) {
 					Certificates:       certs,
 				}}
 				t.Cleanup(transport.CloseIdleConnections)
-				client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
+				client := &http.Client{Transport: transport}
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
 				require.NoError(t, err)
 				resp, err := client.Do(req)

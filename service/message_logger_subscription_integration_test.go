@@ -261,7 +261,7 @@ func TestMessageLoggerIgnoresPublishesAfterStop(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = control.Unsubscribe() })
 	publishAndFlush(t, client, capturedMessage{Subject: "logger.after-stop", Payload: `{"phase":"stopped"}`})
-	delivered, err := control.NextMsg(stopBound)
+	delivered, err := control.NextMsgWithContext(t.Context())
 	require.NoError(t, err, "the server delivers the later publish to the connection")
 	require.JSONEq(t, `{"phase":"stopped"}`, string(delivered.Data))
 

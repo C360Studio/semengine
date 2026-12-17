@@ -86,7 +86,7 @@ func startGateTestComponent(ctx context.Context, t *testing.T, reg *payloadregis
 
 func gateMutationClient(t *testing.T, nc *natsclient.Client) *graphmutation.Client {
 	t.Helper()
-	client, err := graphmutation.NewClient(nc, 5*time.Second)
+	client, err := graphmutation.NewClient(nc, wireRequestTimeout)
 	require.NoError(t, err)
 	return client
 }

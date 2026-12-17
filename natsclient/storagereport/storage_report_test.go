@@ -818,8 +818,9 @@ func TestStorageInventory_RunPublishesEveryCollection(t *testing.T) {
 		collector, err := NewStorageInventoryCollector(lister.source(), StorageInventoryConfig{
 			OwnerResolver: resolverFrom(nil),
 			Interval:      20 * time.Millisecond,
-			Timeout:       time.Second,
-			Publisher:     publisher,
+			// Own deadline: bubble clock, the fakes answer before it must advance
+			Timeout:   time.Second,
+			Publisher: publisher,
 		})
 		require.NoError(t, err)
 
@@ -864,8 +865,9 @@ func TestStorageInventory_PublicationFailureDoesNotStopCollection(t *testing.T) 
 		collector, err := NewStorageInventoryCollector(lister.source(), StorageInventoryConfig{
 			OwnerResolver: resolverFrom(nil),
 			Interval:      20 * time.Millisecond,
-			Timeout:       time.Second,
-			Publisher:     publisher,
+			// Own deadline: bubble clock, the fakes answer before it must advance
+			Timeout:   time.Second,
+			Publisher: publisher,
 		})
 		require.NoError(t, err)
 
@@ -921,8 +923,9 @@ func TestStorageInventory_FailedCollectionPublishesNothing(t *testing.T) {
 		collector, err := NewStorageInventoryCollector(lister.source(), StorageInventoryConfig{
 			OwnerResolver: resolverFrom(nil),
 			Interval:      20 * time.Millisecond,
-			Timeout:       time.Second,
-			Publisher:     publisher,
+			// Own deadline: bubble clock, the fakes answer before it must advance
+			Timeout:   time.Second,
+			Publisher: publisher,
 		})
 		require.NoError(t, err)
 

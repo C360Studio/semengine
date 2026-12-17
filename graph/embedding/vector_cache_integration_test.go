@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -19,9 +18,6 @@ import (
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/graphview"
 )
-
-// cacheWaitBound bounds each wait on the server or on nats.go's goroutines in these tests.
-const cacheWaitBound = time.Minute
 
 // cacheBucket is the bucket these tests watch; the shared server is reset before each test.
 const cacheBucket = "EMBEDDING_INDEX"
@@ -104,7 +100,7 @@ func (b *backloggedBucket) Watch(ctx context.Context, keys string, opts ...jetst
 		b.blocked <- err
 		return nil, err
 	}
-	b.blocked <- natsfixture.AwaitNativeDeliveryBlocked(ctx, cacheWaitBound)
+	b.blocked <- natsfixture.AwaitNativeDeliveryBlocked(ctx)
 	<-b.release
 	return watcher, nil
 }
@@ -139,13 +135,13 @@ func TestVectorCacheRunLeavesNoWatchDelivery(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("cycle %d: Run returned %v; want context.Canceled", cycle, err)
 		}
-		if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, func() string {
+		if err := natsfixture.AwaitNoStacks(t.Context(), func() string {
 			return stacksIn("embedding.(*VectorCache)")
 		}); err != nil {
 			t.Fatalf("cycle %d: a goroutine is still in a VectorCache method after Run returned: %v", cycle, err)
 		}
 		// Run drained the watch until nats.go closed it, which it does after its last delivery returns.
-		if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, natsfixture.NativeDeliveryStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after Run returned: %v", cycle, err)
 		}
 	}
@@ -179,7 +175,7 @@ func TestVectorCacheRunReportsLostWatch(t *testing.T) {
 	if _, _, err := cache.FindSimilar("", []float32{1, 0}, nil, 1); !errors.Is(err, graphview.ErrNotReady) {
 		t.Fatalf("FindSimilar after the watch was lost = %v; want an error matching ErrNotReady", err)
 	}
-	if err := natsfixture.AwaitNoStacks(t.Context(), cacheWaitBound, natsfixture.NativeDeliveryStacks); err != nil {
+	if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 		t.Fatalf("nats.go's watch delivery is still running after Run returned: %v", err)
 	}
 	if _, err := probe.Await(t.Context(), func(context.Context) (string, error) {

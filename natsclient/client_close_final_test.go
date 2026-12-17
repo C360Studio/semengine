@@ -225,7 +225,7 @@ func TestClientCloseJoinsSubscribeHandlerAfterForcedClose(t *testing.T) {
 			}
 			require.NoError(t, err)
 			nc := c.GetConnection()
-			require.NoError(t, nc.FlushTimeout(lifecycleBound))
+			flush(t, nc)
 			require.NoError(t, nc.Publish(subject, nil))
 			await(t, held.entered, "the handler entering")
 
@@ -397,7 +397,7 @@ func TestClientCloseHonoursItsContextDuringAnotherDrain(t *testing.T) {
 	nc := c.GetConnection()
 	_, err = nc.Subscribe("review.held", func(*nats.Msg) { close(callback); <-release })
 	require.NoError(t, err)
-	require.NoError(t, nc.FlushTimeout(10*time.Second))
+	flush(t, nc)
 	require.NoError(t, nc.Publish("review.held", nil))
 	<-callback
 	// Neither the first Close nor its drain has a deadline that ends while the callback is held:
@@ -605,7 +605,7 @@ func TestClientCloseJoinsConnectionEventHandlers(t *testing.T) {
 	for range 3 {
 		require.NoError(t, nc.Publish("events.slow", []byte("x")))
 	}
-	require.NoError(t, nc.FlushTimeout(lifecycleBound))
+	flush(t, nc)
 	await(t, h.entered, "the error handler entering")
 	require.NoError(t, sub.Unsubscribe())
 
@@ -727,7 +727,7 @@ func buildTableClient(t *testing.T, url, state string) *tableClient {
 		held := newHeldCall(t)
 		_, err := c.Subscribe(t.Context(), "table.held", func(context.Context, *nats.Msg) { held.hold() })
 		require.NoError(t, err)
-		require.NoError(t, dialled.FlushTimeout(lifecycleBound))
+		flush(t, dialled)
 		require.NoError(t, dialled.Publish("table.held", nil))
 		await(t, held.entered, "the held handler entering")
 		draining := dialled.StatusChanged(nats.DRAINING_SUBS)
@@ -803,7 +803,7 @@ func TestClientLifecycleAdapterListsHeldHandler(t *testing.T) {
 	_, err := c.Subscribe(t.Context(), "adapter.held", func(context.Context, *nats.Msg) { held.hold() })
 	require.NoError(t, err)
 	nc := c.GetConnection()
-	require.NoError(t, nc.FlushTimeout(lifecycleBound))
+	flush(t, nc)
 	require.NoError(t, nc.Publish("adapter.held", nil))
 	await(t, held.entered, "the handler entering")
 
@@ -997,7 +997,7 @@ func TestClientCloseReportsDrainTimeout(t *testing.T) {
 			_, err = c.Subscribe(t.Context(), "drain.timeout", func(context.Context, *nats.Msg) { held.hold() })
 			require.NoError(t, err)
 			nc := c.GetConnection()
-			require.NoError(t, nc.FlushTimeout(lifecycleBound))
+			flush(t, nc)
 			require.NoError(t, nc.Publish("drain.timeout", nil))
 			await(t, held.entered, "the handler entering")
 			closedStatus := nc.StatusChanged(nats.CLOSED)

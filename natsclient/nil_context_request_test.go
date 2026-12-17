@@ -20,8 +20,8 @@ func TestExportedNATSNilContextRefuses(t *testing.T) {
 	require.NoError(t, err)
 	_, err = c.SubscribeForRequests(t.Context(), "review.nil", func(context.Context, []byte) ([]byte, error) { return []byte("ok"), nil })
 	require.NoError(t, err)
-	require.NoError(t, c.GetConnection().FlushTimeout(10*time.Second))
-	data, err := c.RequestClassified(t.Context(), "review.nil", nil, 10*time.Second)
+	flush(t, c.GetConnection())
+	data, err := c.RequestClassified(t.Context(), "review.nil", nil, time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, "ok", string(data))
 	for _, tc := range []struct {

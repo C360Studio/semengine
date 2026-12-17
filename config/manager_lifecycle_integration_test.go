@@ -360,7 +360,7 @@ func TestStopWithABackloggedKeyFamilyLeavesNoWatchDelivery(t *testing.T) {
 		<-entered
 		// The stack dump showing the delivery blocked on its full buffer orders Stop after the
 		// backlog, not elapsed time.
-		require.NoError(t, natsfixture.AwaitNativeDeliveryBlocked(ctx, 10*time.Second), "cycle %d", cycle)
+		require.NoError(t, natsfixture.AwaitNativeDeliveryBlocked(ctx), "cycle %d", cycle)
 
 		stopped := make(chan error, 1)
 		go func() { stopped <- manager.Stop(ctx) }()
@@ -370,7 +370,7 @@ func TestStopWithABackloggedKeyFamilyLeavesNoWatchDelivery(t *testing.T) {
 		releaseHandler()
 		// A Stop that never finishes hangs here until go test -timeout.
 		require.NoError(t, <-stopped, "cycle %d: Stop once the handler is released", cycle)
-		if err := natsfixture.AwaitNoStacks(ctx, 10*time.Second, natsfixture.NativeDeliveryStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(ctx, natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after Stop returned: %v", cycle, err)
 		}
 	}
@@ -408,7 +408,7 @@ func TestStopHonoursItsDeadlineWhenAConsumerDeleteIsDenied(t *testing.T) {
 		go func() { server.Shutdown(); server.WaitForShutdown(); close(done) }()
 		<-done
 	})
-	require.True(t, server.ReadyForConnections(5*time.Second))
+	require.True(t, server.ReadyForConnections(time.Hour))
 
 	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()

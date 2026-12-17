@@ -36,8 +36,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// requestTimeout bounds one query request.
-const requestTimeout = 10 * time.Second
+// requestTimeout is out of reach: go test -timeout is the deadline that fails a request nothing answers.
+const requestTimeout = time.Hour
 
 // subjectOf is the subject the verb table in graph declares for graph-index's verb name.
 func subjectOf(t *testing.T, name string) string {
@@ -327,7 +327,7 @@ func TestGraphIndexServesExactlyTheDeclaredVerbs(t *testing.T) {
 
 	other := natsfixture.Open(t, url, openClient) // a connection graph-index does not use
 	for _, subject := range listed {
-		if _, err := other.GetConnection().Request(subject, []byte(`{}`), requestTimeout); errors.Is(err, nats.ErrNoResponders) {
+		if _, err := other.GetConnection().RequestWithContext(t.Context(), subject, []byte(`{}`)); errors.Is(err, nats.ErrNoResponders) {
 			t.Errorf("listed subject %s has no responder", subject)
 		}
 	}
@@ -865,7 +865,7 @@ func TestIntegration_KVRevisionAndIndexedRevisionShareOneSpace(t *testing.T) {
 	}
 	startGraphIngest(t, client)
 	h := startIndex(t, client, `{}`)
-	mutations, err := graphmutation.NewClient(client, 5*time.Second)
+	mutations, err := graphmutation.NewClient(client, requestTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -196,8 +196,9 @@ func newTestCollector(t *testing.T, source StreamListerSource, resolver OwnerRes
 	t.Helper()
 	c, err := NewStorageInventoryCollector(source, StorageInventoryConfig{
 		OwnerResolver: resolver,
-		Timeout:       2 * time.Second,
-		ProducedBy:    "unit-test",
+		// Own deadline: the sources are fakes that answer at once, on the bubble clock where a test runs in one
+		Timeout:    2 * time.Second,
+		ProducedBy: "unit-test",
 	})
 	require.NoError(t, err)
 	return c
@@ -958,6 +959,7 @@ func TestStorageInventory_CollectionIsBoundedByTimeout(t *testing.T) {
 			nextNames: func() *fakeStreamNameLister { return &fakeStreamNameLister{hold: hold} },
 		}
 		c, err := NewStorageInventoryCollector(lister.source(),
+			// Own deadline: bubble clock, the collector's timeout is the behaviour under test
 			StorageInventoryConfig{OwnerResolver: resolverFrom(nil), Timeout: 100 * time.Millisecond})
 		require.NoError(t, err)
 
@@ -1007,6 +1009,7 @@ func TestStorageInventory_LatestNeverWaitsOnCollection(t *testing.T) {
 			},
 		}
 		c, err := NewStorageInventoryCollector(lister.source(), StorageInventoryConfig{
+			// Own deadline: bubble clock, the read must return before the collection times out
 			OwnerResolver: resolverFrom(nil), Timeout: 10 * time.Second, ProducedBy: "unit-test",
 		})
 		require.NoError(t, err)
@@ -1084,7 +1087,8 @@ func TestStorageInventory_RunCollectsOnItsInterval(t *testing.T) {
 		c, err := NewStorageInventoryCollector(lister.source(), StorageInventoryConfig{
 			OwnerResolver: resolverFrom(nil),
 			Interval:      20 * time.Millisecond,
-			Timeout:       time.Second,
+			// Own deadline: bubble clock, the fakes answer before it must advance
+			Timeout: time.Second,
 		})
 		require.NoError(t, err)
 

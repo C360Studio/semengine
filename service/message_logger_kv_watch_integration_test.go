@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -38,9 +37,6 @@ const watchLoggerConfig = `{"monitor_subjects":["watch.logger"]}`
 
 // watchDropWarn is the Warn record the watch writes when its buffer is full.
 const watchDropWarn = "KV watch buffer full, dropping event"
-
-// watchBound is the duration the native-delivery stack helpers poll for.
-const watchBound = 10 * time.Second
 
 // sseEvent is one Server-Sent Event as written on the wire: its event name and its data line.
 type sseEvent struct {
@@ -471,7 +467,7 @@ func TestKVWatchFallingBehindLeavesNoWatchDelivery(t *testing.T) {
 	<-handler.heldRecord()
 	// The reader is held in its drop Warn and reads no more, so the delivery fills its buffer; the
 	// stack dump showing it blocked orders the reader's return after the backlog.
-	if err := natsfixture.AwaitNativeDeliveryBlocked(ctx, watchBound); err != nil {
+	if err := natsfixture.AwaitNativeDeliveryBlocked(ctx); err != nil {
 		t.Fatal(err)
 	}
 	handler.releaseHeld()
@@ -483,7 +479,7 @@ func TestKVWatchFallingBehindLeavesNoWatchDelivery(t *testing.T) {
 	last := events[len(events)-1]
 	require.Equal(t, "error", last.name, "last event %+v", last)
 	// The handler returned after the reader did, and the reader stops the watch before it returns.
-	if err := natsfixture.AwaitNoStacks(ctx, watchBound, natsfixture.NativeDeliveryStacks); err != nil {
+	if err := natsfixture.AwaitNoStacks(ctx, natsfixture.NativeDeliveryStacks); err != nil {
 		t.Fatalf("nats.go's watch delivery is still running after the handler returned: %v", err)
 	}
 }

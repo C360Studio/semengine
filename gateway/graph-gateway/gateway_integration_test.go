@@ -62,8 +62,8 @@ const (
 	// No entity has this ID.
 	absentDrone = "c360.test.gateway.system.drone.999"
 	linkTo      = "test.link.to"
-	// requestTimeout bounds the test's own requests to the stack, which must answer.
-	requestTimeout = time.Minute
+	// requestTimeout is out of reach: go test -timeout is the deadline that fails a request nothing answers.
+	requestTimeout = time.Hour
 )
 
 var testEntityType = message.Type{Domain: "test", Category: "gateway", Version: "v1"}

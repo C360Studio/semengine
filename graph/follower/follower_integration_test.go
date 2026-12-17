@@ -49,8 +49,7 @@ func run(m *testing.M) int {
 	return code
 }
 
-// waitBound is the real-clock failure bound given to natsfixture's stack waits, the requests and the
-// cleanups that take one.
+// waitBound limits a cleanup's work on the server, which runs after the test's context has ended.
 const waitBound = 60 * time.Second
 
 func fixtureClient(t *testing.T) *natsclient.Client {
@@ -286,18 +285,18 @@ func TestFollowerRunReturnsAndLeavesNothing(t *testing.T) {
 		<-entered
 		// The stack dump showing the native delivery blocked on its full buffer orders Run's
 		// cancellation after the backlog, not elapsed time.
-		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context(), waitBound); err != nil {
+		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if err := stop(); err != nil {
 			t.Fatalf("cycle %d: Run returned %v; want nil", cycle, err)
 		}
 		// Run has returned, so every goroutine it started has been joined: none is in a Follower method.
-		if err := natsfixture.AwaitNoStacks(t.Context(), waitBound, followerStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), followerStacks); err != nil {
 			t.Fatalf("cycle %d: a goroutine is still in a Follower method after Run returned: %v", cycle, err)
 		}
 		// Run drained the watch until nats.go closed it, which it does after its last delivery returns.
-		if err := natsfixture.AwaitNoStacks(t.Context(), waitBound, natsfixture.NativeDeliveryStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after Run returned: %v", cycle, err)
 		}
 	}
@@ -953,7 +952,7 @@ func TestServeQueriesServesTheDeclaredVerbs(t *testing.T) {
 			continue
 		}
 		want = append(want, verb.Subject)
-		reply, err := client.RequestClassified(t.Context(), verb.Subject, []byte(`{}`), waitBound)
+		reply, err := client.RequestClassified(t.Context(), verb.Subject, []byte(`{}`), time.Hour)
 		if err != nil || string(reply) != verb.Name {
 			t.Errorf("%s answered %q, %v; want its own handler's %q", verb.Subject, reply, err, verb.Name)
 		}
@@ -1009,7 +1008,7 @@ func TestServeQueriesRefusesAMissingHandler(t *testing.T) {
 	if !strings.Contains(err.Error(), `"`+missing.Name+`"`) || !strings.Contains(err.Error(), missing.Subject) {
 		t.Errorf("refusal %q does not name verb %q and subject %s", err, missing.Name, missing.Subject)
 	}
-	if _, err := client.RequestClassified(t.Context(), declared[0].Subject, []byte(`{}`), waitBound); !natsclient.IsNoResponders(err) {
+	if _, err := client.RequestClassified(t.Context(), declared[0].Subject, []byte(`{}`), time.Hour); !natsclient.IsNoResponders(err) {
 		t.Errorf("request on %s = %v; want no responders", declared[0].Subject, err)
 	}
 }
@@ -1058,7 +1057,7 @@ func TestServeQueriesRefusesAnUndeclaredHandler(t *testing.T) {
 		if verb.Responder != graph.ResponderGraphIndex {
 			continue
 		}
-		if _, err := client.RequestClassified(t.Context(), verb.Subject, []byte(`{}`), waitBound); !natsclient.IsNoResponders(err) {
+		if _, err := client.RequestClassified(t.Context(), verb.Subject, []byte(`{}`), time.Hour); !natsclient.IsNoResponders(err) {
 			t.Errorf("request on %s = %v; want no responders", verb.Subject, err)
 		}
 		break

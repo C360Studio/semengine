@@ -81,7 +81,7 @@ func TestIntegration_RequestClassified_RoundTripPreservesClass(t *testing.T) {
 			// the same connection.
 			flushClient(t, client)
 
-			data, err := client.RequestClassified(ctx, subject, []byte("ping"), failureBound)
+			data, err := client.RequestClassified(ctx, subject, []byte("ping"), time.Hour)
 			if data != nil {
 				t.Errorf("data should be nil on classified error; got %q", data)
 			}
@@ -129,7 +129,7 @@ func TestIntegration_RequestClassified_SuccessPath(t *testing.T) {
 	require.NoError(t, err)
 	flushClient(t, client)
 
-	data, err := client.RequestClassified(ctx, subject, []byte("ping"), failureBound)
+	data, err := client.RequestClassified(ctx, subject, []byte("ping"), time.Hour)
 	require.NoError(t, err)
 	if string(data) != string(want) {
 		t.Fatalf("data = %q, want %q", data, want)
@@ -193,7 +193,7 @@ func TestIntegration_RequestWithRetryClassified_RoundTripPreservesClass(t *testi
 			require.NoError(t, err)
 			flushClient(t, client)
 
-			data, err := client.RequestWithRetryClassified(ctx, subject, []byte("write"), failureBound, cfg)
+			data, err := client.RequestWithRetryClassified(ctx, subject, []byte("write"), time.Hour, cfg)
 			if data != nil {
 				t.Errorf("data should be nil on classified error; got %q", data)
 			}
@@ -237,7 +237,7 @@ func TestIntegration_RequestWithRetryClassified_SuccessPath(t *testing.T) {
 	require.NoError(t, err)
 	flushClient(t, client)
 
-	data, err := client.RequestWithRetryClassified(ctx, subject, []byte("write"), failureBound, retry.DefaultConfig())
+	data, err := client.RequestWithRetryClassified(ctx, subject, []byte("write"), time.Hour, retry.DefaultConfig())
 	require.NoError(t, err)
 	if !bytes.Equal(data, want) {
 		t.Fatalf("data = %q, want %q", data, want)
@@ -259,7 +259,7 @@ func TestIntegration_RequestWithRetryClassified_ErrorReplyIsNotRetried(t *testin
 	flushClient(t, client)
 
 	cfg := retry.Config{MaxAttempts: 3, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond, Multiplier: 1}
-	data, err := client.RequestWithRetryClassified(t.Context(), subject, []byte("write"), failureBound, cfg)
+	data, err := client.RequestWithRetryClassified(t.Context(), subject, []byte("write"), time.Hour, cfg)
 	require.Nil(t, data)
 	require.True(t, errs.IsInvalid(err), "want the handler's invalid error, got %v", err)
 	require.Contains(t, err.Error(), "refused write")
@@ -280,7 +280,7 @@ func TestIntegration_RequestWithHeaders_ErrorReplyKeepsHeaders(t *testing.T) {
 	require.NoError(t, err)
 	flushClient(t, client)
 
-	msg, err := client.RequestWithHeaders(t.Context(), subject, []byte("write"), nil, failureBound)
+	msg, err := client.RequestWithHeaders(t.Context(), subject, []byte("write"), nil, time.Hour)
 	require.NoError(t, err)
 	require.NotNil(t, msg)
 	require.Equal(t, "error", msg.Header.Get("X-Status"))
@@ -329,6 +329,7 @@ func TestIntegration_RequestWithRetryClassified_RetriesThenSucceeds(t *testing.T
 	// than one that retried once too often passing.
 	cfg := retry.Config{MaxAttempts: 3, InitialDelay: 20 * time.Millisecond, MaxDelay: 100 * time.Millisecond, Multiplier: 2}
 
+	// Own deadline: the per-attempt timeout is the behaviour under test; only its end lets the second attempt start
 	data, err := client.RequestWithRetryClassified(ctx, subject, []byte("write"), time.Second, cfg)
 	require.NoError(t, err, "retry+classified should succeed on the second attempt")
 	if !bytes.Equal(data, want) {

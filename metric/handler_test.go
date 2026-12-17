@@ -79,9 +79,7 @@ func newBlockingCollector() *blockingCollector {
 	}
 }
 
-// failureBound bounds a wait, and an operation the test expects to succeed, that a correct server
-// finishes sooner; it is reached only when the server is wrong. It is 10 s at least, because the
-// lanes run under -race -cpu 1.
+// failureBound limits a cleanup's Stop, which runs after the test's context has ended.
 const failureBound = 10 * time.Second
 
 func testServerGET(t *testing.T, address string, client *http.Client) (*http.Response, error) {
@@ -91,7 +89,7 @@ func testServerGET(t *testing.T, address string, client *http.Client) (*http.Res
 		return nil, err
 	}
 	if client == nil {
-		client = &http.Client{Timeout: failureBound}
+		client = &http.Client{}
 	}
 	return client.Do(request)
 }
@@ -165,7 +163,7 @@ func TestServerStartOwnsListenerAndRequiresFreshInstanceForRestart(t *testing.T)
 	require.NoError(t, server.StartWithListener(t.Context(), listener))
 	registerServerCleanup(t, server)
 	require.Equal(t, "http://"+address+"/metrics", server.Address())
-	connection, err := net.DialTimeout("tcp", address, failureBound)
+	connection, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address)
 	require.NoError(t, err, "Start must return only after the listener is owned")
 	require.NoError(t, connection.Close())
 	response, err := testServerGET(t, server.Address(), nil)
@@ -308,7 +306,7 @@ func TestServerStartWithListenerAppliesConfiguredTLSOnce(t *testing.T) {
 	require.Equal(t, "https://"+listener.Addr().String()+"/metrics", server.Address())
 	pool := x509.NewCertPool()
 	require.True(t, pool.AppendCertsFromPEM(certPEM))
-	client := &http.Client{Timeout: failureBound, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}} //nolint:gosec // trusted test CA
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}} //nolint:gosec // trusted test CA
 	response, err := testServerGET(t, server.Address(), client)
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())

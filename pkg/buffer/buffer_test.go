@@ -426,7 +426,7 @@ func TestBlockingPolicyWithTimeout(t *testing.T) {
 		buf := fullBlockBuffer(t)
 		defer buf.Close()
 
-		// Test WriteWithTimeout when buffer is full
+		// Own deadline: bubble clock, the timeout is the behaviour under test, with the buffer full
 		err := buf.WriteWithTimeout(3, 100*time.Millisecond)
 		if err != context.DeadlineExceeded {
 			t.Errorf("Expected context.DeadlineExceeded, got %v", err)

@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/c360studio/semengine/pkg/security"
 	"github.com/stretchr/testify/assert"
@@ -88,7 +87,6 @@ func TestMTLSHandshake_ServerRequiresClientCert(t *testing.T) {
 
 	// Create HTTP client with mTLS
 	httpClient := &http.Client{
-		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: clientTLSConfig,
 		},
@@ -161,7 +159,6 @@ func TestMTLSHandshake_ServerRequiresClientCert_NoClientCert(t *testing.T) {
 
 	// Create HTTP client without mTLS
 	httpClient := &http.Client{
-		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: clientTLSConfig,
 		},
@@ -239,7 +236,6 @@ func TestMTLSHandshake_CNWhitelist_Allowed(t *testing.T) {
 
 	// Create HTTP client
 	httpClient := &http.Client{
-		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: clientTLSConfig,
 		},
@@ -318,7 +314,6 @@ func TestMTLSHandshake_CNWhitelist_Rejected(t *testing.T) {
 
 	// Create HTTP client
 	httpClient := &http.Client{
-		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: clientTLSConfig,
 		},
@@ -400,7 +395,6 @@ func TestMTLSHandshake_OptionalClientCert_WithCert(t *testing.T) {
 	require.NoError(t, err)
 
 	httpClient := &http.Client{
-		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: clientTLSConfig,
 		},
@@ -478,7 +472,6 @@ func TestMTLSHandshake_OptionalClientCert_WithoutCert(t *testing.T) {
 	require.NoError(t, err)
 
 	httpClient := &http.Client{
-		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: clientTLSConfig,
 		},
@@ -534,7 +527,6 @@ func TestBackwardCompatibility_ManualTLS_WithoutMTLS(t *testing.T) {
 
 	// Regular client (no mTLS)
 	httpClient := &http.Client{
-		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
 				InsecureSkipVerify: true,

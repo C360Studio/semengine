@@ -64,13 +64,13 @@ func TestResidentUnregisteredStampIsNotPoison(t *testing.T) {
 	_, inventoried := poisonInventoryEntry(c, id)
 	assert.False(t, inventoried, "a resident unregistered stamp is not poison")
 
-	reader, err := graph.NewExactEntityReader(nc, 5*time.Second)
+	reader, err := graph.NewExactEntityReader(nc, wireRequestTimeout)
 	require.NoError(t, err)
 	exact, err := reader.ReadExactEntity(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, "legacy.gone.v1", exact.Entity.MessageType.Key(), "the stamp reads back unchanged")
 
-	client, err := graphmutation.NewClient(nc, 5*time.Second)
+	client, err := graphmutation.NewClient(nc, wireRequestTimeout)
 	require.NoError(t, err)
 	appended, err := client.Append(ctx, graph.AppendTriplesRequest{Triples: withTestMetadata(message.Triple{
 		Subject: id, Predicate: "test.event.value", Object: "appended", Timestamp: now, Confidence: 1,

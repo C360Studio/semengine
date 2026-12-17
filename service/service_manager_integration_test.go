@@ -13,6 +13,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/message"
 )
@@ -100,7 +101,9 @@ func TestHealthPublisherPublishesEachServiceAtStart(t *testing.T) {
 		FilterSubjects: []string{"health.service.probe"},
 	})
 	require.NoError(t, err)
-	msg, err := consumer.Next(jetstream.FetchMaxWait(clientTimeout))
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+	defer cancel()
+	msg, err := consumer.Next(jetstream.FetchContext(ctx))
 	require.NoError(t, err, "no health message for probe")
 
 	var published map[string]json.RawMessage

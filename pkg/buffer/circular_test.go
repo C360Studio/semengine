@@ -173,6 +173,7 @@ func TestWriteWithTimeoutExpires(t *testing.T) {
 		const timeout = 100 * time.Millisecond
 		buf := fullBlockBuffer(t)
 		result := make(chan error, 1)
+		// Own deadline: bubble clock, the timeout is the behaviour under test
 		go func() { result <- buf.WriteWithTimeout(3, timeout) }()
 
 		<-time.After(timeout - time.Nanosecond)
@@ -199,6 +200,7 @@ func TestWriteWithTimeoutSucceedsWhenSpaceFrees(t *testing.T) {
 		buf := fullBlockBuffer(t)
 		start := time.Now()
 		result := make(chan error, 1)
+		// Own deadline: bubble clock, the write must end before the hour does
 		go func() { result <- buf.WriteWithTimeout(3, time.Hour) }()
 		synctest.Wait() // the writer is waiting for space
 

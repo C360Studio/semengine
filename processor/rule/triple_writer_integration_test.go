@@ -84,7 +84,7 @@ func startGraphStack(t *testing.T, registrations ...func(*payloadregistry.Regist
 
 	writer, err := newTripleWriter(client)
 	require.NoError(t, err)
-	mutations, err := graphmutation.NewClient(client, 10*time.Second)
+	mutations, err := graphmutation.NewClient(client, time.Hour)
 	require.NoError(t, err)
 	reader, err := graph.NewExactEntityReader(client, 0)
 	require.NoError(t, err)

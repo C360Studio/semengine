@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/nats-io/nats.go/jetstream"
@@ -477,9 +478,8 @@ func TestIntegration_ConsumeStreamWithConfig_Nak(t *testing.T) {
 		DeliverPolicy: "all",
 		AckPolicy:     "explicit",
 		MaxDeliver:    3,
-		// Longer than awaitCount's bound, so an AckWait expiry cannot stand in for
-		// the Nak: only the Nak redelivers in time.
-		AckWait: 3 * failureBound,
+		// Past go test -timeout, so an AckWait expiry cannot stand in for the Nak.
+		AckWait: time.Hour,
 	}
 
 	handle, err := client.ConsumeStreamWithConfig(ctx, PortConsumerContext{Component: "integration", Port: "input"}, cfg, func(_ context.Context, msg jetstream.Msg) {

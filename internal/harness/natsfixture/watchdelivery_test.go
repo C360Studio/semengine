@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestAwaitNoStacksPassesOnceTheGoroutineIsGone: a goroutine still in the dump on the first
@@ -19,7 +18,7 @@ func TestAwaitNoStacksPassesOnceTheGoroutineIsGone(t *testing.T) {
 		}
 		return ""
 	}
-	if err := AwaitNoStacks(t.Context(), time.Minute, scan); err != nil {
+	if err := AwaitNoStacks(t.Context(), scan); err != nil {
 		t.Fatalf("AwaitNoStacks = %v; want nil once the scan is empty", err)
 	}
 	if reads != 3 {
@@ -32,9 +31,9 @@ func TestAwaitNoStacksPassesOnceTheGoroutineIsGone(t *testing.T) {
 func TestAwaitNoStacksReportsAGoroutineThatStays(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	reads := 0
-	err := AwaitNoStacks(ctx, time.Minute, func() string {
+	err := AwaitNoStacks(ctx, func() string {
 		if reads++; reads == 2 {
-			cancel() // ends the wait on the event, not on the bound
+			cancel()
 		}
 		return "goroutine 9 [chan send]:"
 	})

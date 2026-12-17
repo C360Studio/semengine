@@ -421,10 +421,10 @@ func TestStopWithAStuckHandlerStopsEveryOtherVerb(t *testing.T) {
 		}
 	}
 	if _, err := probe.Await(t.Context(),
-		func(context.Context) ([]string, error) {
+		func(ctx context.Context) ([]string, error) {
 			var answering []string
 			for _, subject := range verbs {
-				_, err := client.GetConnection().Request(subject, []byte(`{}`), requestTimeout)
+				_, err := client.GetConnection().RequestWithContext(ctx, subject, []byte(`{}`))
 				if !errors.Is(err, nats.ErrNoResponders) {
 					answering = append(answering, subject)
 				}

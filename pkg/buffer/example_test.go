@@ -24,7 +24,7 @@ func ExampleNewCircularBuffer_writeWithTimeout() {
 		return
 	}
 
-	// The buffer holds one item and nothing reads it, so this write times out.
+	// Own deadline: the buffer holds one item and nothing reads it, so this write times out
 	err = buf.WriteWithTimeout("second", 10*time.Millisecond)
 	fmt.Println(errors.Is(err, context.DeadlineExceeded), buf.Size())
 

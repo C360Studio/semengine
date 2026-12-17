@@ -31,9 +31,9 @@ func TestExportedNilContextRefusedOnRequestAndBucketPaths(t *testing.T) {
 		return []byte("ok"), nil
 	})
 	require.NoError(t, err)
-	require.NoError(t, c.GetConnection().FlushTimeout(10*time.Second))
+	flush(t, c.GetConnection())
 	// Positive control: the connected client answers with a real context.
-	data, err := c.RequestClassified(t.Context(), subject, nil, 10*time.Second)
+	data, err := c.RequestClassified(t.Context(), subject, nil, time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, "ok", string(data))
 
@@ -97,7 +97,7 @@ func TestExportedNilContextRefusedOnRequestAndBucketPaths(t *testing.T) {
 
 	// No refused call reached the responder: a request sent after them on the same connection is
 	// delivered after anything they sent, and it is the only one since the positive control.
-	_, err = c.RequestClassified(t.Context(), subject, nil, 10*time.Second)
+	_, err = c.RequestClassified(t.Context(), subject, nil, time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), calls.Load())
 }
@@ -117,7 +117,7 @@ func TestRetryRequestEndedContextNeverDispatches(t *testing.T) {
 		return []byte("handled"), nil
 	})
 	require.NoError(t, err)
-	require.NoError(t, c.GetConnection().FlushTimeout(10*time.Second))
+	flush(t, c.GetConnection())
 
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -126,7 +126,7 @@ func TestRetryRequestEndedContextNeverDispatches(t *testing.T) {
 	require.True(t, errs.IsTransient(err), "RequestWithRetryClassified: %v", err)
 
 	// Sent after the refused call on the same connection, so delivered after anything it sent.
-	data, err := c.RequestWithRetryClassified(t.Context(), subject, nil, 10*time.Second, retry.Config{})
+	data, err := c.RequestWithRetryClassified(t.Context(), subject, nil, time.Hour, retry.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "handled", string(data))
 	require.Equal(t, int64(1), calls.Load(), "only the request with a live context reached the handler")
@@ -146,11 +146,11 @@ func TestRetryRequestNegativeCountMakesOneAttempt(t *testing.T) {
 		return []byte("handled"), nil
 	})
 	require.NoError(t, err)
-	require.NoError(t, c.GetConnection().FlushTimeout(10*time.Second))
+	flush(t, c.GetConnection())
 
 	for _, attempts := range []int{0, -1} {
 		before := calls.Load()
-		data, err := c.RequestWithRetryClassified(t.Context(), subject, nil, 10*time.Second, retry.Config{MaxAttempts: attempts})
+		data, err := c.RequestWithRetryClassified(t.Context(), subject, nil, time.Hour, retry.Config{MaxAttempts: attempts})
 		require.NoError(t, err, "MaxAttempts %d", attempts)
 		require.Equal(t, "handled", string(data), "MaxAttempts %d", attempts)
 		require.Equal(t, before+1, calls.Load(), "MaxAttempts %d: the handler did not run exactly once", attempts)
@@ -171,13 +171,13 @@ func TestRetryRequestRefusedConfigNeverDispatches(t *testing.T) {
 		return []byte("handled"), nil
 	})
 	require.NoError(t, err)
-	require.NoError(t, c.GetConnection().FlushTimeout(10*time.Second))
+	flush(t, c.GetConnection())
 
-	_, err = c.RequestWithRetryClassified(t.Context(), subject, nil, 10*time.Second, retry.Config{InitialDelay: -1})
+	_, err = c.RequestWithRetryClassified(t.Context(), subject, nil, time.Hour, retry.Config{InitialDelay: -1})
 	require.Error(t, err)
 
 	// Sent after the refused call on the same connection, so delivered after anything it sent.
-	data, err := c.RequestWithRetryClassified(t.Context(), subject, nil, 10*time.Second, retry.Config{})
+	data, err := c.RequestWithRetryClassified(t.Context(), subject, nil, time.Hour, retry.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "handled", string(data))
 	require.Equal(t, int64(1), calls.Load(), "only the valid request reached the handler")

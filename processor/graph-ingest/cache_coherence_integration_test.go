@@ -16,10 +16,6 @@ import (
 	"github.com/c360studio/semengine/natsclient"
 )
 
-// coherenceRequestTimeout bounds each request below: docs/testing.md asks a failure
-// bound in a test against a broker for at least ten seconds.
-const coherenceRequestTimeout = 10 * time.Second
-
 // queryEntityViaPrefix reads a single entity back through the cached
 // graph.ingest.query.prefix path (the read path the gated-DAG executor and other
 // whole-set readers use). Returns nil if absent.
@@ -27,7 +23,7 @@ func queryEntityViaPrefix(t *testing.T, ctx context.Context, nc *natsclient.Clie
 	t.Helper()
 	reqData, err := json.Marshal(graph.PrefixQueryRequest{Prefix: id, Limit: 10})
 	require.NoError(t, err)
-	respData, err := nc.RequestClassified(ctx, "graph.ingest.query.prefix", reqData, coherenceRequestTimeout)
+	respData, err := nc.RequestClassified(ctx, "graph.ingest.query.prefix", reqData, wireRequestTimeout)
 	require.NoError(t, err)
 	var resp graph.PrefixQueryResponse
 	require.NoError(t, json.Unmarshal(respData, &resp))
@@ -64,7 +60,7 @@ func TestIntegration_CacheCoherence_AppendVisibleAfterPrefixRead(t *testing.T) {
 	updReq := graph.AppendTriplesRequest{Triples: withTestMetadata(message.Triple{Subject: id, Predicate: "test.coherence.marker", Object: "v1", Timestamp: time.Now(), Confidence: 1.0})}
 	updData, err := json.Marshal(updReq)
 	require.NoError(t, err)
-	_, err = nc.RequestClassified(ctx, "graph.mutation.triple.append", updData, coherenceRequestTimeout)
+	_, err = nc.RequestClassified(ctx, "graph.mutation.triple.append", updData, wireRequestTimeout)
 	require.NoError(t, err)
 
 	// The very next prefix read MUST reflect the new marker (no stale cache).
@@ -76,7 +72,7 @@ func TestIntegration_CacheCoherence_AppendVisibleAfterPrefixRead(t *testing.T) {
 	addReq := graph.AppendTriplesRequest{Triples: withTestMetadata(message.Triple{Subject: id, Predicate: "test.coherence.added", Object: "v2", Timestamp: time.Now(), Confidence: 1.0})}
 	addData, err := json.Marshal(addReq)
 	require.NoError(t, err)
-	_, err = nc.RequestClassified(ctx, "graph.mutation.triple.append", addData, coherenceRequestTimeout)
+	_, err = nc.RequestClassified(ctx, "graph.mutation.triple.append", addData, wireRequestTimeout)
 	require.NoError(t, err)
 
 	got = queryEntityViaPrefix(t, ctx, nc, id)

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +27,9 @@ const (
 	// evidenceBudget bounds reading one server's log and JetStream state. The failed test's own
 	// context has already ended when its cleanups run.
 	evidenceBudget = 30 * time.Second
+	// nameLimit is how much of a test's name a folder keeps before a suffix, so that both fit the
+	// 255 bytes a file name may have.
+	nameLimit = 200
 )
 
 // evidenceStream is one stream as the server reports it, with its consumers.
@@ -69,29 +71,29 @@ func (f *Fixture) keepEvidence(name string, logf func(format string, args ...any
 	logf("natsfixture: server evidence kept in %s", folder)
 }
 
-// writeNewEvidence writes the evidence to <dir>/<package>/<name> and returns that folder. When the
-// folder is already there it writes to <name>-<random number> instead, so an earlier failure's
-// files stay: two test names can give one safeName, and go test -count repeats a name.
+// writeNewEvidence writes the evidence to <dir>/<package>/<name> and returns that folder. When that
+// folder cannot be made it writes to <name>-<random number> instead, the name cut to nameLimit: the
+// folder is already there (two test names can give one safeName, and go test -count repeats a
+// name), so an earlier failure's files stay, or the name is too long for the filesystem.
 func writeNewEvidence(dir, name string, log []byte, logErr error, ev evidence) (string, error) {
 	parent := filepath.Join(dir, safeName(testPackage()))
 	folder := filepath.Join(parent, safeName(name))
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return folder, err
 	}
-	err := os.Mkdir(folder, 0o755)
-	if errors.Is(err, fs.ErrExist) {
-		folder, err = os.MkdirTemp(parent, safeName(name)+"-*")
-	}
-	if err != nil {
-		return folder, err
+	if os.Mkdir(folder, 0o755) != nil {
+		var err error
+		if folder, err = os.MkdirTemp(parent, fmt.Sprintf("%.*s-*", nameLimit, safeName(name))); err != nil {
+			return folder, err
+		}
 	}
 	return folder, writeEvidence(folder, log, logErr, ev)
 }
 
 // ownFolder is where an own server's evidence goes: one folder per test and container, so two
-// fixtures never share one.
+// fixtures never share one, the test's name cut to nameLimit.
 func ownFolder(dir, testName, id string) string {
-	return filepath.Join(dir, safeName(testPackage()), safeName(testName+"-own-"+shortID(id)))
+	return filepath.Join(dir, safeName(testPackage()), safeName(fmt.Sprintf("%.*s-own-%s", nameLimit, testName, shortID(id))))
 }
 
 // writeProvisional writes the container's log and JetStream state, read under ctx bounded by

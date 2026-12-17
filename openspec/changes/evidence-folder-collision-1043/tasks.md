@@ -23,6 +23,10 @@ One PR. Gate: `task verify` on a clean tree.
   `go test -tags integration ./internal/harness/natsfixture/` passes with no change to its test files.
 - [x] 1.3 `docs/test-infrastructure.md` says when a folder carries the suffix and how to find a test's own. Check:
   `task docs:check`.
+- [x] 1.4 Review round 1: the suffix also works for a name that fills or exceeds a file name's 255 bytes. The name
+  before the suffix is cut to 200 characters, in `writeNewEvidence` and in `ownFolder`, which an explicit `Stop` uses.
+  Check: `TestEvidenceOfEarlierFailuresIsKept` writes a 255-byte name twice and a 256-byte name once, and
+  `TestOwnFolderFitsAFileName` covers the other path; both fail without the cut.
 
 ## 2. Review and archive
 

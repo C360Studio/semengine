@@ -47,11 +47,14 @@ func TestEvidenceWithAnUnreachableServer(t *testing.T) {
 }
 
 // nats-fixture › "A failed test leaves its server's evidence", scenario "Two failures whose names give
-// the same folder name": every failure's two files survive, the repeated run's included.
+// the same folder name": every failure's two files survive, the repeated run's included, also when the
+// name fills a file name's 255 bytes, which leaves no room for a suffix, or is longer.
 func TestEvidenceOfEarlierFailuresIsKept(t *testing.T) {
 	root := t.TempDir()
+	full := "TestRead/" + strings.Repeat("x", 246)
 	failures := []struct{ name, content string }{
 		{"TestRead/a/b", "nested"}, {"TestRead/a_b", "sibling"}, {"TestRead/a_b", "sibling again"},
+		{full, "full"}, {full, "full again"}, {full + "x", "too long"},
 	}
 	folders := make([]string, len(failures))
 	for i, f := range failures {
@@ -64,6 +67,9 @@ func TestEvidenceOfEarlierFailuresIsKept(t *testing.T) {
 	// The first keeps the plain name; each is one folder directly below the package's.
 	if got := filepath.Base(folders[0]); got != "TestRead_a_b" {
 		t.Errorf("the first failure's folder is %q, want TestRead_a_b", got)
+	}
+	if got := filepath.Base(folders[3]); got != strings.Replace(full, "/", "_", 1) {
+		t.Errorf("the first folder of a 255-byte name is %q, want the whole name", got)
 	}
 	for i, f := range failures {
 		if rel, err := filepath.Rel(root, folders[i]); err != nil || strings.Count(rel, string(filepath.Separator)) != 1 {
@@ -84,6 +90,15 @@ func TestEvidenceOfEarlierFailuresIsKept(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Errors) != 1 || doc.Errors[0] != f.content {
 			t.Errorf("jetstream.json of %s = %s (%v)", f.content, raw, err)
 		}
+	}
+}
+
+// A test that stops its own server gets a folder name that fits a file name's 255 bytes and still
+// ends in the container ID, however long the test's name.
+func TestOwnFolderFitsAFileName(t *testing.T) {
+	got := filepath.Base(ownFolder("root", strings.Repeat("x", 300), "0123456789abcdef"))
+	if len(got) > 255 || !strings.HasSuffix(got, "-own-0123456789ab") {
+		t.Errorf("ownFolder = %q (%d bytes), want at most 255 ending in the container ID", got, len(got))
 	}
 }
 

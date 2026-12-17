@@ -13,7 +13,7 @@ Track: `quick`. One PR.
   `merge-check.yml:64,107`, `mergegate_test.go`, `.agents/README.md:118`); copy v0.6.7's `coordinator`, `developer`
   and `judge` contracts and `coordinate` skill unedited. Check: `TestAteamPinParity`, `TestAteamTemplatesUnchanged` and
   `TestAgentSetupParity` pass, and `scripts/ateam doctor --check` exits 0.
-- [ ] 1.2 Show the fix on this repository: with the process slowed until the hook reads over 100 ms, `doctor --check`
+- [x] 1.2 Show the fix on this repository: with the process slowed until the hook reads over 100 ms, `doctor --check`
   exits 1 at v0.6.5 and 0 with a warning at v0.6.7. Check: both outputs are on the pull request.
 
 ## 2. Verify

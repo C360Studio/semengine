@@ -616,7 +616,7 @@ func TestRequestPortWildcardMatching(t *testing.T) {
 		}
 	})
 
-	t.Run("exact match request ports still work after wildcard fix", func(t *testing.T) {
+	t.Run("request ports on one exact subject connect", func(t *testing.T) {
 		graph := newFlowGraph()
 
 		// Both ports on the same exact subject (regression test)

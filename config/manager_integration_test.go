@@ -505,7 +505,7 @@ func TestKVSelectionReplacesServicesAndComponents(t *testing.T) {
 	got := manager.GetConfig().Get()
 	require.NotContains(t, got.Services, "file-only")
 	require.Contains(t, got.Services, "kv-only")
-	require.NotContains(t, got.Components, "file-component", "a selected bucket replaces the file's components (#17)")
+	require.NotContains(t, got.Components, "file-component", "a selected bucket replaces the file's components")
 	require.Contains(t, got.Components, "kv-component")
 }
 
@@ -558,7 +558,7 @@ func TestBucketIsNamedByTheDeclaredPair(t *testing.T) {
 	require.Equal(t, "semengine_config_acme_dep", first.bucketName)
 	require.Equal(t, "semengine_config_acme_other", other.bucketName)
 	_, bleed := other.GetConfig().Get().Components["dep-comp"]
-	require.False(t, bleed, "an app must never see another pair's components (gh#459)")
+	require.False(t, bleed, "an app must never see another pair's components")
 	_, err = mustStore(t, other).Get(ctx, "components.dep-comp")
 	require.ErrorIs(t, err, natsclient.ErrKVKeyNotFound, "the other pair's bucket must not hold the first app's keys")
 

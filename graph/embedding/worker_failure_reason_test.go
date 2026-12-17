@@ -237,7 +237,7 @@ func TestConcurrentIdenticalContentCollapsesToOneGenerate(t *testing.T) {
 		wg.Wait()
 
 		if got := genCount.Load(); got != 1 {
-			t.Fatalf("Generate calls = %d, want 1: concurrent byte-identical content must collapse to one call (#630)", got)
+			t.Fatalf("Generate calls = %d, want 1: concurrent byte-identical content must collapse to one call", got)
 		}
 		for i := 0; i < K; i++ {
 			if errsOut[i] != nil {
@@ -287,7 +287,7 @@ func TestOverCapContentDedupsAcrossLanes(t *testing.T) {
 	}
 
 	if inlineText != offloadedText {
-		t.Fatalf("over-cap content truncated differently across lanes:\n inline=%q\n offloaded=%q (#627)", inlineText, offloadedText)
+		t.Fatalf("over-cap content truncated differently across lanes:\n inline=%q\n offloaded=%q", inlineText, offloadedText)
 	}
 	if len(inlineText) >= len(overCap) {
 		t.Fatal("test precondition: content must actually be over-cap and truncated")
@@ -295,6 +295,6 @@ func TestOverCapContentDedupsAcrossLanes(t *testing.T) {
 
 	id := w.embedderIdentity()
 	if DedupKey(id, inlineText) != DedupKey(id, offloadedText) {
-		t.Fatal("identical over-cap content must derive an identical dedup key across lanes (#627)")
+		t.Fatal("identical over-cap content must derive an identical dedup key across lanes")
 	}
 }

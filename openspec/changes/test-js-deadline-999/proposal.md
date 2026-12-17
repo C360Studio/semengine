@@ -1,6 +1,7 @@
 # Proposal: test-js-deadline-999
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:14db39940e24
 
 Track: `quick`. It changes one Requirement ("No own deadlines in tests") in one capability (`harness-boundaries`) and
 adds none. Closes #999. #994 and then #988 follow it.

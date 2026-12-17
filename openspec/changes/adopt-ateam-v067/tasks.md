@@ -18,7 +18,7 @@ Track: `quick`. One PR.
 
 ## 2. Verify
 
-- [ ] 2.1 `task verify` passes on a clean tree at the head.
+- [x] 2.1 `task verify` passes on a clean tree at the head. Passed at `0d98d6a8`, the last commit before this tick.
 
 ## 3. Archive
 

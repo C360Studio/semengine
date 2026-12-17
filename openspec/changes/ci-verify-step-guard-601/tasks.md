@@ -15,10 +15,13 @@ One PR. Gate: `task verify` on a clean tree.
   `integration` one, whose case wants the condition named. Check: all five fail on the guard of `main`.
   Evidence: on the guard of `2cd932e6` all five failed; the first four got no violation, the fifth one that does not
   name the condition.
-- [ ] 1.2 `ciWorkflowViolations` refuses any `if` and any `continue-on-error` on those two steps, naming the job, its
+- [x] 1.2 `ciWorkflowViolations` refuses any `if` and any `continue-on-error` on those two steps, naming the job, its
   run line and the field. `if: failure()` on the integration step is named too, and failure-only steps
   after it stay allowed. Check: the five cases, the existing "failure-only steps after the verify line" fixture and the
   real `ci.yml` pass; removing either condition fails its own cases; `task verify`.
+  Evidence: all pass. With the `if` check off, its three cases fail; with the `continue-on-error` check off, its two
+  fail; when the search for the verify step skips an `if: failure()` verify step again, the fifth case fails.
+  `task verify` passed on a clean tree at `93c7bc44`.
 - [x] 1.3 File an issue for `continue-on-error` on the whole `checks` or `integration` job. Check: its number is in the
   PR body, with no closing keyword.
   Filed as #1055.

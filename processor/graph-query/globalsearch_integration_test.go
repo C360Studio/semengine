@@ -71,17 +71,29 @@ func requireTextSearched(t *testing.T, question string, reply []byte, err error,
 // unless the data holds text: every answer does.
 func decodeGlobal(t *testing.T, raw []byte) (wireEnvelope, graph.GlobalSearchData) {
 	t.Helper()
-	envelope := decodeEnvelope(t, raw)
+	envelope, data, err := readGlobal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return envelope, data
+}
+
+// readGlobal is decodeGlobal for a goroutine other than the test's, which may not end the test.
+func readGlobal(raw []byte) (wireEnvelope, graph.GlobalSearchData, error) {
 	var data graph.GlobalSearchData
+	envelope, err := readEnvelope(raw)
+	if err != nil {
+		return envelope, data, err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(envelope.Data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&data); err != nil {
-		t.Fatalf("decode data %s: %v", envelope.Data, err)
+		return envelope, data, fmt.Errorf("decode data %s: %w", envelope.Data, err)
 	}
 	if data.Text == nil || data.Hints == nil {
-		t.Fatalf("data = %s, want text and hints", envelope.Data)
+		return envelope, data, fmt.Errorf("data = %s, want text and hints", envelope.Data)
 	}
-	return envelope, data
+	return envelope, data, nil
 }
 
 // requireHintList holds that a reply lists exactly want, in order.

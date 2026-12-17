@@ -18,8 +18,8 @@ One PR. Gates: each package's integration tests, then `task verify` on a clean t
 - [x] 1.3 Each changed test is shown able to fail, recorded in `notes/failure-evidence.md`. For the scorecard: a wrong
   ranking, a refused question, and a reply with an unknown field. For the warm restart: the server's default
   `max_pending`, an index that never catches up, and a stream that never reaches the revision.
-- [ ] 1.4 A comment on #1013 gives each test's finding and its time before and after, with the host load. Check: the
-  comment's URL.
+- [x] 1.4 A comment on #1013 gives each test's finding and its time before and after, with the host load. Check: the
+  comment's URL: <https://github.com/C360Studio/semengine/issues/1013#issuecomment-7816485030>
 
 ## 2. Review and archive
 

@@ -211,13 +211,13 @@ func TestConfigRefusesEveryOtherInputShape(t *testing.T) {
 	const contract = `"interface":{"type":"graph.query","version":"v1"}`
 	entity := `{"name":"query_entity","config":{"kind":"nats-request","subject":"graph.query.entity"}}`
 	for name, ports := range map[string]string{
-		"the pin's doc.go, three ports": `{"inputs":[` + entity +
+		"a port per verb": `{"inputs":[` + entity +
 			`,{"name":"query_relationships","config":{"kind":"nats-request","subject":"graph.query.relationships"}}` +
 			`,{"name":"query_path_search","config":{"kind":"nats-request","subject":"graph.query.pathSearch"}}]}`,
-		"the pin's doc.go, one port": `{"inputs":[` + entity + `]}`,
-		"empty ports block":          `{}`,
-		"no inputs":                  `{"inputs":[]}`,
-		"two ports":                  `{"inputs":[` + requiredPort + `,` + requiredPort + `]}`,
+		"one port for one verb": `{"inputs":[` + entity + `]}`,
+		"empty ports block":     `{}`,
+		"no inputs":             `{"inputs":[]}`,
+		"two ports":             `{"inputs":[` + requiredPort + `,` + requiredPort + `]}`,
 		"another name": `{"inputs":[{"name":"queries","required":true,"config":{"kind":"nats-request",` +
 			`"subject":"graph.query.*",` + contract + `}}]}`,
 		"not required": `{"inputs":[{"name":"graph_queries","config":{"kind":"nats-request",` +

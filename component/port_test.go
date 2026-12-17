@@ -1028,7 +1028,7 @@ func TestPortDefinition_UnmarshalJSON_JetStreamConfig(t *testing.T) {
 
 	js, ok := pd.Config.(JetStreamPort)
 	if !ok {
-		t.Fatalf("Config = %T, want JetStreamPort (the bug semspec repro'd)", pd.Config)
+		t.Fatalf("Config = %T, want JetStreamPort", pd.Config)
 	}
 	if js.DeliverPolicy != "all" {
 		t.Errorf("DeliverPolicy = %q, want %q", js.DeliverPolicy, "all")

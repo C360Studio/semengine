@@ -6,7 +6,7 @@ import (
 	"github.com/c360studio/semengine/pkg/security"
 )
 
-func TestReviewerMTLSWithoutTLSDoesNotPanic(t *testing.T) {
+func TestMTLSWithoutTLSDoesNotPanic(t *testing.T) {
 	defer func() {
 		if p := recover(); p != nil {
 			t.Errorf("configuration panicked instead of refusing: %v", p)

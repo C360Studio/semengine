@@ -8,14 +8,14 @@ import (
 	"github.com/c360studio/semengine/payloadregistry"
 )
 
-func TestReviewerGenericJSONPreservesIntegerValue(t *testing.T) {
+func TestGenericJSONPreservesIntegerValue(t *testing.T) {
 	reg := payloadregistry.New()
 	if err := message.RegisterPayloads(reg); err != nil {
 		t.Fatal(err)
 	}
 	for _, number := range []any{int64(9007199254740993), uint64(18446744073709551615), json.Number("9007199254740993")} {
 		payload := message.NewGenericJSON(map[string]any{"value": number})
-		msg := message.NewBaseMessage(payload.Schema(), payload, "review-probe")
+		msg := message.NewBaseMessage(payload.Schema(), payload, "numeric-test")
 		if err := msg.Validate(); err != nil {
 			t.Fatal(err)
 		}

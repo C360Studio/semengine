@@ -394,7 +394,7 @@
     and markdownlint
   proving_tests: >-
     pkg/retry/retry_test.go (synctest-based unit tests, including TestRetry_JitterBounds and
-    TestRetry_ConcurrentWithJitter), pkg/retry/reviewer_retry_probe_test.go
+    TestRetry_ConcurrentWithJitter), pkg/retry/retry_edge_cases_test.go
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -3730,9 +3730,8 @@
     setup-04a-04-graph-roots-graph-query-search); no state the contract accepts is known to reach it, so the mark is
     shown by reading and has no test, and TestContractValidStateAlwaysPlans proves the premise. In
     rule-core-10-entity-input the revision coalescer moved, unchanged in behaviour, to internal/revcoalesce (its own
-    row), shared with the rule processor's debounce; TestUnreadableKeyRemovalOutlastsCoalescedWrite runs the
-    coalescer with a short window, since the coalescer's fields are out of reach from this package; Deliver settles
-    the unreadable key before the coalescer, so no write of it is in a batch
+    row), shared with the rule processor's debounce; Deliver settles a key too long to read back before the
+    coalescer, which TestUnreadableKeySkipsTheCoalescer (damaged_integration_test.go) shows
   proving_tests: >-
     processor/graph-index/config_test.go (TestUnknownConfigKeyIsRefused, TestConfigWorkersZeroMeansOneLane,
     TestConfigWithoutPortsTakesDefaultPorts, TestConfigPresentPortsUsedAsWritten, TestDeclarePortsOwnedBuckets,

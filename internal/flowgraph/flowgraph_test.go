@@ -443,7 +443,7 @@ func TestTimerPortFlowGraph(t *testing.T) {
 			if p.Name == "poll_tick" {
 				found = true
 				assert.Equal(t, "timer:30s", p.ConnectionID,
-					"TimerPort ConnectionID must surface the interval, not the unknown_type fallthrough")
+					"TimerPort ConnectionID must surface the interval")
 			}
 		}
 		assert.True(t, found, "poll_tick port info must be present on the node")

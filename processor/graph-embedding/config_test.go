@@ -170,11 +170,11 @@ func TestConfigMaxTextLen(t *testing.T) {
 // embedded; absent or empty is the nine defaults, resolved at construction; a set list is
 // kept as written.
 func TestConfigTextSuffixes(t *testing.T) {
-	pinDefaults := []string{".title", ".content", ".description", ".summary", ".text", ".name", ".body",
+	wantSuffixes := []string{".title", ".content", ".description", ".summary", ".text", ".name", ".body",
 		".abstract", ".subject"}
 	for _, raw := range []string{`{}`, `{"text_suffixes": []}`} {
-		if c := mustCreate(t, raw); !reflect.DeepEqual(c.config.TextSuffixes, pinDefaults) {
-			t.Fatalf("build(%s) text_suffixes = %q, want %q", raw, c.config.TextSuffixes, pinDefaults)
+		if c := mustCreate(t, raw); !reflect.DeepEqual(c.config.TextSuffixes, wantSuffixes) {
+			t.Fatalf("build(%s) text_suffixes = %q, want %q", raw, c.config.TextSuffixes, wantSuffixes)
 		}
 	}
 	c := mustCreate(t, `{"text_suffixes": [".source_code", ".signature"]}`)

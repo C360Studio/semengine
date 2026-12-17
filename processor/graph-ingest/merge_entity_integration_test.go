@@ -107,7 +107,7 @@ func TestIntegration_MergeEntity_SecondWriteMergesTriples(t *testing.T) {
 	for _, tr := range stored.Triples {
 		predicates[tr.Predicate] = tr.Object
 	}
-	assert.Equal(t, "planning", predicates["mission.state.phase"], "phase triple must survive the second arrival (SemStreams gh#177)")
+	assert.Equal(t, "planning", predicates["mission.state.phase"], "phase triple must survive the second arrival")
 	assert.Equal(t, "launch", predicates["mission.command.requested"], "command triple must be present after the second arrival")
 
 	// Metadata: latest-wins on MessageType. The entity carries no Version; the KV
@@ -144,7 +144,7 @@ func TestIntegration_MergeEntity_SamePredicateReplaces(t *testing.T) {
 			count++
 		}
 	}
-	assert.Equal(t, 1, count, "SemStreams gh#466: same-predicate re-arrivals must not accumulate duplicate triples")
+	assert.Equal(t, 1, count, "same-predicate re-arrivals must not accumulate duplicate triples")
 
 	// Reader sees the newest value: the one statement left is the last arrival's
 	// (an append would serve the STALE first-written value).
@@ -204,7 +204,7 @@ func TestIntegration_StreamIngest_DoesNotClobber(t *testing.T) {
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
 
-	const entityID = "c360.test.handlemsg.gh177.entity.001"
+	const entityID = "c360.test.handlemsg.stream.entity.001"
 	now := time.Now()
 
 	// Step 1: seed the entity through the atomic mutation handler
@@ -249,7 +249,7 @@ func TestIntegration_StreamIngest_DoesNotClobber(t *testing.T) {
 		predicates[tr.Predicate] = tr.Object
 	}
 	assert.Equal(t, "planning", predicates["mission.state.phase"],
-		"seeded phase triple must survive a subsequent jetstream-consumer arrival (SemStreams gh#177)")
+		"seeded phase triple must survive a subsequent jetstream-consumer arrival")
 	assert.Equal(t, "launch", predicates["mission.command.requested"],
 		"new Graphable's triple must also be present")
 }
@@ -330,7 +330,7 @@ func TestIntegration_MergeEntity_HierarchyDoesNotDuplicate(t *testing.T) {
 		}
 	}
 	assert.Equal(t, hierarchyTripleCount, hierarchyAfterSecond,
-		"hierarchy triples must NOT duplicate on subsequent merges (SemStreams gh#177 reviewer concern 5)")
+		"hierarchy triples must NOT duplicate on subsequent merges")
 }
 
 // TestIntegration_StreamIngest_CreateStampsUpdatedAt: an entity the stream lane

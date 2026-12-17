@@ -65,7 +65,7 @@ func TestValidateDataTypeRefusesEveryRetiredLegacySpelling(t *testing.T) {
 	for _, legacy := range retiredLegacySpellings {
 		err := validateDataType(legacy)
 		if err == nil {
-			t.Errorf("validateDataType(%q) accepted a retired legacy spelling; option (d) refuses it", legacy)
+			t.Errorf("validateDataType(%q) accepted a retired legacy spelling; want a refusal", legacy)
 			continue
 		}
 		if !strings.Contains(err.Error(), legacy) {

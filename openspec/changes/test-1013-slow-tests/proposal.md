@@ -1,7 +1,7 @@
 # Proposal: test-1013-slow-tests
 
 Approved-by:
-Judged-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:74ffcd6f5ea4
 
 Track: `quick`: integration test files in two packages; no Requirement added or changed, no production code.
 Closes #1013. Milestone `harness`.

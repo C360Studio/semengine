@@ -23,6 +23,7 @@ import (
 // shutdown shuts p down under an hour's deadline on the bubble clock and requires nil.
 func shutdown(t *testing.T, p *KeyedPool[string]) {
 	t.Helper()
+	// Own deadline: bubble clock, Shutdown returns once accepted work is done
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
 	require.NoError(t, p.Shutdown(ctx))

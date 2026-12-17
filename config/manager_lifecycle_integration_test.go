@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/model"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/types"
@@ -45,7 +46,7 @@ func TestConfigManager_ShutdownSequence(t *testing.T) {
 	require.NoError(t, err)
 
 	// Start the manager
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	err = cm.Start(ctx)
 	require.NoError(t, err)
@@ -113,7 +114,7 @@ func TestConfigManager_ConcurrentShutdown(t *testing.T) {
 	cm, err := NewConfigManager(cfg, natsClient, slog.Default())
 	require.NoError(t, err)
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	err = cm.Start(ctx)
 	require.NoError(t, err)
@@ -155,7 +156,7 @@ func TestConfigManager_ConcurrentShutdown(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestStartContextEndingKeepsDelivering(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	manager := newIdentityManager(t, tc, "acme", "dep")
@@ -183,7 +184,7 @@ func TestStartContextEndingKeepsDelivering(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	cfg := identityTestConfig("acme", "dep")
@@ -228,7 +229,7 @@ func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestChannelsRequestedAfterStopAreClosed(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	manager := newIdentityManager(t, tc, "acme", "dep")
@@ -249,7 +250,7 @@ func TestChannelsRequestedAfterStopAreClosed(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestSecondStartIsRefusedAsAlreadyStarted(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	manager := newIdentityManager(t, tc, "acme", "dep")
@@ -271,7 +272,7 @@ func TestSecondStartIsRefusedAsAlreadyStarted(t *testing.T) {
 // spec: config-manager / Start bounds Start and Stop is the only stop
 func TestBlockedKeyFamilyHandlerHoldsStop(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	entered := make(chan struct{}, 1)
@@ -321,7 +322,7 @@ func TestBlockedKeyFamilyHandlerHoldsStop(t *testing.T) {
 // spec: config-manager / Stop(ctx) stops the Manager
 func TestStopWithABackloggedKeyFamilyLeavesNoWatchDelivery(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	// Fill the family once, through a Manager whose handler does not block.
@@ -411,7 +412,7 @@ func TestStopHonoursItsDeadlineWhenAConsumerDeleteIsDenied(t *testing.T) {
 	})
 	require.True(t, server.ReadyForConnections(5*time.Second))
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client, closeClient, err := openClient(ctx, strings.Replace(server.ClientURL(), "nats://", "nats://edge:edge@", 1))
 	require.NoError(t, err)

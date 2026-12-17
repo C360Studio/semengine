@@ -295,9 +295,7 @@ func TestSecondComponentRefusedAtStart(t *testing.T) {
 // durable consumer is deleted, which ends the consume loop, and Health becomes unhealthy naming the
 // input and the restart that recovers it.
 func TestLostJetStreamInputReportsUnhealthy(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	js := clientJetStream(t, client)
@@ -347,10 +345,7 @@ func TestLostJetStreamInputReportsUnhealthy(t *testing.T) {
 // created again, Health is unhealthy naming the consumer, before and after a message is published
 // to it, while the loop still runs.
 func TestMemoryInputLostAtBrokerRestartStaysUnhealthy(t *testing.T) {
-	// An hour, not t.Context() alone: under a context with no deadline nats.go gives each
-	// JetStream call its own five-second timeout, so a slow broker would fail stream creation.
-	// go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	// Own server: restarts the server mid-test.

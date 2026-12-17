@@ -5,12 +5,12 @@ package graphingest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 )
 
@@ -24,7 +24,7 @@ import (
 // (fnv-1a modulo 8 lanes) puts them in different lanes. In one lane the second would never be
 // acknowledged while the first is held, and the wait below would not end.
 func TestIntegration_Settlement_LaterInputFinishesFirst(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	const (
 		first  = "c360.test.wire.settlement.entity.004"

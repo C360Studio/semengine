@@ -17,6 +17,7 @@ import (
 	"github.com/c360studio/semengine/graph/inference"
 	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/internal/harness/payloadfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/payloadregistry"
@@ -102,7 +103,7 @@ func gateCreateRequest(id string, mt message.Type) graph.CreateEntityRequest {
 // ENTITY_STATES — the reply carries the closed code and the key in detail, the
 // rejection is metered exactly once, and no key is created.
 func TestCreateRejectsUnregisteredMessageType(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, nc, owner := startGateTestComponent(ctx, t, gateTestRegistry(t), false, withAuthority("c360", "test"))
 	defer owner.finish(ctx, t)
@@ -131,7 +132,7 @@ func TestCreateRejectsUnregisteredMessageType(t *testing.T) {
 
 // TestCreateAcceptsRegisteredMessageType: a registered stamp is born unchanged.
 func TestCreateAcceptsRegisteredMessageType(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, nc, owner := startGateTestComponent(ctx, t, gateTestRegistry(t), false, withAuthority("c360", "test"))
 	defer owner.finish(ctx, t)
@@ -151,7 +152,7 @@ func TestCreateAcceptsRegisteredMessageType(t *testing.T) {
 func TestFloorComesFromRegistration(t *testing.T) {
 	reg := gateTestRegistry(t)
 	payloadfixture.RegisterTestType(t, reg, message.Type{Domain: "test", Category: "nofloor", Version: "v1"})
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, nc, owner := startGateTestComponent(ctx, t, reg, false, withAuthority("c360", "test"))
 	defer owner.finish(ctx, t)
@@ -195,7 +196,7 @@ func TestFloorComesFromRegistration(t *testing.T) {
 func TestHierarchyContainerBirthCarriesRegisteredType(t *testing.T) {
 	reg := gateTestRegistry(t)
 	payloadfixture.RegisterTestType(t, reg, message.Type{Domain: "test", Category: "entity", Version: "v1"})
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, _, owner := startGateTestComponent(ctx, t, reg, true)
 	defer owner.finish(ctx, t)

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // TestStopJoinsCallbackAfterConnectionLoss holds graph-ingest-recovery, "Stop returns only after every
@@ -27,7 +28,7 @@ import (
 // ends first returns that error and keeps the inputs; once the callback returns, a later Stop returns
 // nil and holds nothing (lifecycle-suite, retained handles).
 func TestStopJoinsCallbackAfterConnectionLoss(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	// Own server: the test takes the broker away under a running Component.

@@ -201,16 +201,13 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 		"\tc1, cancel1 := context.WithTimeout(context.Background(), 30*time.Second)\n" +
 			"\tc2, cancel2 := context.WithTimeout(context.TODO(), time.Second)\n" +
 			"\tc3, cancel3 := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)\n" +
-			// The hour fallback cannot fire before go test -timeout.
-			"\tc4, cancel4 := context.WithTimeout(t.Context(), time.Hour)\n" +
-			"\tc5, cancel5 := context.WithDeadline(ctx, time.Now().Add(time.Hour))\n" +
-			"\tc7, cancel7 := context.WithTimeoutCause(t.Context(), (time.Hour), errSlow)\n" +
+			// The helper's hour cannot end before go test -timeout.
+			"\tc4, cancel4 := probe.WithoutDefaultTimeout(t.Context())\n" +
+			"\t" + ownDeadlineNote + " a synctest bubble's fake clock\n" +
+			"\tc5, cancel5 := context.WithTimeout(t.Context(), time.Hour)\n" +
 			// Grouping parentheses change nothing.
-			"\tc8, cancel8 := context.WithDeadline(t.Context(), (time.Now().Add)(time.Hour))\n" +
-			"\tc9, cancel9 := context.WithDeadlineCause(t.Context(), (time.Now)().Add(time.Hour), errSlow)\n" +
 			"\tc10, cancel10 := context.WithTimeout((context.Background()), time.Second)\n" +
 			"\tc11, cancel11 := context.WithTimeout((context.WithoutCancel)(t.Context()), time.Second)\n" +
-			"\tc12, cancel12 := (context.WithTimeout)(t.Context(), (time.Hour))\n" +
 			"\t" + ownDeadlineNote + " the deadline is the behaviour under test\n" +
 			"\tc6, cancel6 := context.WithTimeout(t.Context(), time.Millisecond)\n" +
 			"\t" + ownDeadlineNote + " a synctest bubble's fake clock\n" +
@@ -243,6 +240,10 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 		{"parenthesized test context", "\tctx, cancel := context.WithTimeout((t.Context()), time.Second)\n", "context.WithTimeout"},
 		{"hour inside a shorter budget", "\tctx, cancel := context.WithTimeout(t.Context(), min(2*time.Second, time.Hour))\n", "context.WithTimeout"},
 		{"hour only in the cause", "\tctx, cancel := context.WithTimeoutCause(t.Context(), 2*time.Second, fmt.Errorf(\"expected %v\", time.Hour))\n", "context.WithTimeoutCause"},
+		{"bare hour timeout", "\tctx, cancel := context.WithTimeout(t.Context(), time.Hour)\n", "context.WithTimeout"},
+		{"bare hour deadline", "\tctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(time.Hour))\n", "context.WithDeadline"},
+		{"bare hour timeout cause", "\tctx, cancel := context.WithTimeoutCause(t.Context(), time.Hour, errSlow)\n", "context.WithTimeoutCause"},
+		{"bare hour deadline cause", "\tctx, cancel := context.WithDeadlineCause(t.Context(), time.Now().Add(time.Hour), errSlow)\n", "context.WithDeadlineCause"},
 		{"two hours from now", "\tctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(2*time.Hour))\n", "context.WithDeadline"},
 		{"other comment above", "\t// Waits for the worker.\n\tctx, cancel := context.WithTimeout(t.Context(), time.Second)\n", "context.WithTimeout"},
 		{"empty reason", "\t" + ownDeadlineNote + "  \n\trequire.Eventually(t, done, time.Second, time.Millisecond)\n", "Eventually"},
@@ -384,10 +385,10 @@ func ownDeadlineCountViolations(calls map[string][]string, record map[string]int
 
 // ownDeadlineCall names a test's own deadline call, or returns "". It is a context.WithTimeout or
 // context.WithDeadline (or their Cause forms) whose parent is not a cleanup root (context.Background(),
-// context.TODO() or a context.WithoutCancel(...) call) and whose budget is not the hour fallback
-// (isHourFallback), which cannot fire before go test -timeout; or a polling call named in pollCalls on any
-// receiver. Grouping parentheses around a callee or parent change nothing. A parent held in a variable counts as the
-// test's own context: the check does not follow assignments.
+// context.TODO() or a context.WithoutCancel(...) call), whatever its budget; or a polling call named in pollCalls on
+// any receiver. A call that needs a deadline takes probe.WithoutDefaultTimeout, which is none of these. Grouping
+// parentheses around a callee or parent change nothing. A parent held in a variable counts as the test's own context:
+// the check does not follow assignments.
 func ownDeadlineCall(call *ast.CallExpr) string {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
@@ -404,37 +405,7 @@ func ownDeadlineCall(call *ast.CallExpr) string {
 			return ""
 		}
 	}
-	if isHourFallback(sel.Sel.Name, call.Args[1]) {
-		return ""
-	}
 	return "context." + sel.Sel.Name
-}
-
-// isHourFallback reports whether a deadline's budget is one of the two direct hour forms: time.Hour for a timeout,
-// time.Now().Add(time.Hour) for a deadline, grouping parentheses ignored. Any other expression counts, even one
-// that mentions time.Hour, because only these two cannot be shorter than an hour.
-func isHourFallback(fn string, budget ast.Expr) bool {
-	isHour := func(e ast.Expr) bool {
-		s, ok := ast.Unparen(e).(*ast.SelectorExpr)
-		return ok && isIdent(s.X, "time") && s.Sel.Name == "Hour"
-	}
-	if strings.HasPrefix(fn, "WithTimeout") {
-		return isHour(budget)
-	}
-	add, ok := ast.Unparen(budget).(*ast.CallExpr)
-	if !ok || len(add.Args) != 1 || !isHour(add.Args[0]) {
-		return false
-	}
-	addSel, ok := ast.Unparen(add.Fun).(*ast.SelectorExpr)
-	if !ok || addSel.Sel.Name != "Add" {
-		return false
-	}
-	now, ok := ast.Unparen(addSel.X).(*ast.CallExpr)
-	if !ok || len(now.Args) != 0 {
-		return false
-	}
-	nowSel, ok := ast.Unparen(now.Fun).(*ast.SelectorExpr)
-	return ok && isIdent(nowSel.X, "time") && nowSel.Sel.Name == "Now"
 }
 
 func isIdent(e ast.Expr, name string) bool {

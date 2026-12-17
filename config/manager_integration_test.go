@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/types"
 )
@@ -579,7 +580,7 @@ func TestBucketIsNamedByTheDeclaredPair(t *testing.T) {
 // spec: config-manager / Component writes are next-boot desired state
 func TestOtherKeyWriteDoesNotSuppressAnExternalUpdate(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	manager, err := NewConfigManager(identityTestConfig("acme", "revision"), tc, nil)
 	require.NoError(t, err)
@@ -619,7 +620,7 @@ func TestOtherKeyWriteDoesNotSuppressAnExternalUpdate(t *testing.T) {
 // spec: config-manager / Component writes are next-boot desired state
 func TestPutKeepsANewerRevisionTheWatcherApplied(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	manager, err := NewConfigManager(identityTestConfig("acme", "put-revision"), tc, nil)
 	require.NoError(t, err)
@@ -653,7 +654,7 @@ func TestPutKeepsANewerRevisionTheWatcherApplied(t *testing.T) {
 // delete's own, older event is stale.
 func TestDeleteExcludesAWatcherApplyMidTransition(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	manager, err := NewConfigManager(identityTestConfig("acme", "delete-revision"), tc, nil)
 	require.NoError(t, err)

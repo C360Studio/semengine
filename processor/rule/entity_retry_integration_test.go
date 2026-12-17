@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -305,7 +304,7 @@ func TestCleanupOnlyRetry(t *testing.T) {
 	// left before back: until then no delete can land, and after it the processor's retry may
 	// delete the records at any moment. A listing fails while the bucket is moved; a read by key
 	// does not.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	bucket, err := rig.js.KeyValue(ctx, graph.BucketRuleState)
 	require.NoError(t, err)

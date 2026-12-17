@@ -5,7 +5,8 @@ package graphingest
 import (
 	"context"
 	"testing"
-	"time"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // TestGraphIngestHealthAndDataFlowAnswerDuringAndAfterStop proves graph-ingest's side of
@@ -17,7 +18,7 @@ import (
 // is shown able to fail by a mutation in which the shell holds its lock across start and
 // cleanup, under which Health does not return while Stop is held.
 func TestGraphIngestHealthAndDataFlowAnswerDuringAndAfterStop(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	owner, pause := newFixtureInputComponent(t)
 	runCtx, runCancel := context.WithCancel(t.Context())

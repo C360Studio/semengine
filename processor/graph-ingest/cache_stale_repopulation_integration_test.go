@@ -15,6 +15,7 @@ import (
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/internal/cache"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/message"
 )
@@ -62,7 +63,7 @@ func (b *pausingGetBucket) Get(ctx context.Context, key string) (jetstream.KeyVa
 // final read observes rev1 (no marker); with the guard the Set is skipped and the
 // final read observes rev2.
 func TestIntegration_CacheStaleRepopulationRace(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	const id = "stalecache.ops.dom.sys.type.entity1"
 

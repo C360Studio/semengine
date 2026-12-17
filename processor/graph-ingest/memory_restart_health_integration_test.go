@@ -54,7 +54,7 @@ func awaitStreamVisible(ctx context.Context, t *testing.T, client *natsclient.Cl
 // Health stays unhealthy and names the backlog observation, before and after a message is
 // published to it.
 func TestIntegration_MemoryStreamLostAtBrokerRestartStaysUnhealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	// Own server: restarts the server mid-test.

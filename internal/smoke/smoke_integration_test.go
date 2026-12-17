@@ -24,6 +24,7 @@ import (
 	"github.com/c360studio/semengine/graph/readiness"
 	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/fusion"
@@ -1152,9 +1153,7 @@ func TestSmoke_KillMidIngestKeepsAcknowledgedWrites(t *testing.T) {
 func restartBrokerKeepingURL(t *testing.T, broker *natsfixture.Fixture) {
 	t.Helper()
 	before := broker.URL()
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := broker.Restart(ctx); err != nil {
 		t.Fatalf("restart the NATS server: %v", err)
@@ -1172,9 +1171,7 @@ func restartBrokerKeepingURL(t *testing.T, broker *natsfixture.Fixture) {
 func TestSmoke_BrokerRestartBetweenRuns(t *testing.T) {
 	// Own server: restarts the NATS server between the two boots, which the shared one must not.
 	broker := natsfixture.New(t)
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
 		t.Fatalf("start the NATS server: %v", err)
@@ -1234,9 +1231,7 @@ func TestSmoke_BrokerRestartBetweenRuns(t *testing.T) {
 func TestSmoke_BrokerRestartUnderRunningStack(t *testing.T) {
 	// Own server: restarts the NATS server under the running stack, which the shared one must not.
 	broker := natsfixture.New(t)
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
 		t.Fatalf("start the NATS server: %v", err)
@@ -1323,9 +1318,7 @@ func notDegraded(t *testing.T, s stack) []string {
 func TestSmoke_BrokerOutageUnderRunningStack(t *testing.T) {
 	// Own server: holds the NATS server down under the running stack, which the shared one must not.
 	broker := natsfixture.New(t)
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
 		t.Fatalf("start the NATS server: %v", err)
@@ -1369,9 +1362,7 @@ func TestSmoke_BrokerOutageUnderRunningStack(t *testing.T) {
 		}
 		return nil
 	}
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	rctx, rcancel := context.WithTimeout(t.Context(), time.Hour)
+	rctx, rcancel := probe.WithoutDefaultTimeout(t.Context())
 	defer rcancel()
 	if err := broker.RestartAfter(rctx, held); err != nil {
 		t.Fatalf("restart the NATS server after the held outage: %v", err)

@@ -6,9 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -26,7 +26,7 @@ import (
 // the entity list is UNCHANGED for a fully-hydrated batch, so a consumer that only reads
 // `entities` is not broken by the `missing` list.
 func TestIntegration_BatchQuery_ReportsMissingIDs(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -118,7 +118,7 @@ func TestIntegration_BatchQuery_ReportsMissingIDs(t *testing.T) {
 // it not-found would assert something unobserved, which is the exact move the missing
 // list exists to stop.
 func TestIntegration_BatchQuery_EmptyIDIsAccountedFor(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)

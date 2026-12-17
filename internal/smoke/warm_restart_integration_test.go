@@ -15,6 +15,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // The large store TestSmoke_WarmRestartOverALargeStore restarts over: cargoEntities entities, each
@@ -179,9 +180,7 @@ func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
 	progress("started")
 	// Own server: runs with the max_pending docs/boot.md requires; the shared one keeps the defaults.
 	broker := natsfixture.New(t, natsfixture.WithMaxPending(requiredMaxPending))
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := broker.Start(ctx); err != nil {
 		t.Fatalf("start the NATS server: %v", err)

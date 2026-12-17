@@ -43,7 +43,7 @@ func entityStatesConsumerCount(ctx context.Context, natsClient *natsclient.Clien
 }
 
 func TestIntegration_NoGuardConsumerOnEntityStatesAfterStart(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 
 	natsClient := newFixtureClient(t, entityStream)
@@ -101,7 +101,7 @@ func TestIntegration_NoGuardConsumerOnEntityStatesAfterStart(t *testing.T) {
 // while ingest boots and unaffected entities keep serving; delete + recreate
 // recovers Health without a restart (spec scenarios on the real wire).
 func TestIntegration_BootSweepInventoriesResidentPoisonRealNATS(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 
 	natsClient := newFixtureClient(t, entityStream)

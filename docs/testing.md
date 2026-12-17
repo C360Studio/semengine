@@ -146,7 +146,8 @@ The packages under `internal/harness/` are test-only; a contract test refuses an
   then exits.
 - `probe` lets a test observe what a component did instead of guessing from timing. `Callback` exposes entered and
   joined channels and a `Release` method for a blocked callback; `ObservedContext` signals when code first checks
-  `ctx.Done()`; `Await` polls under your context and, on timeout, reports the last value and last error it saw.
+  `ctx.Done()`; `Await` polls under your context and, on timeout, reports the last value and last error it saw;
+  `WithoutDefaultTimeout` gives the context for a call that needs a deadline ("Which form a wait takes" below).
 - `lifecycletest` is a minimum set of checks for anything with `Start(ctx)` and `Stop(ctx)`: nil contexts refused,
   cancelled start refused, stop before start safe, repeated stop is a no-op, a failed start holds nothing, and so on.
   `Run(t, factory, mustFail, promise)` runs them as subtests; "Services and the lifecycle suite" below says how to
@@ -575,9 +576,9 @@ including those.
   `// Own deadline: <reason>` escape and the same reasons. It counts a context deadline (or its `Cause` form) whose
   parent is anything but `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, the roots a
   cleanup uses because the test's context is already cancelled when cleanup runs; a parent held in a variable counts
-  as the test's own, since the check does not follow assignments. A deadline whose budget is exactly `time.Hour` (a
-  timeout) or `time.Now().Add(time.Hour)` (a deadline) is not counted: it cannot fire before `go test -timeout`. Any
-  other budget counts, even one that mentions `time.Hour`, such as `min(2*time.Second, time.Hour)`. It counts a call
+  as the test's own, since the check does not follow assignments. The budget does not matter: an hour counts like a
+  second. A call that needs a context with a deadline takes `probe.WithoutDefaultTimeout(t.Context())`, which the check
+  does not count: its deadline is an hour away, so it cannot fire before `go test -timeout`. The check counts a call
   named `Eventually`, `Eventuallyf`, `EventuallyWithT`, `EventuallyWithTf`, `Never` or `Neverf` on any receiver. The
   tree held about 370 such calls when the check arrived, so each package's count is recorded in
   `internal/harness/contract/owndeadline_record_test.go`.
@@ -633,7 +634,7 @@ test checks; the other cases are for everything else.
 | The wait | The form it takes | Example |
 | --- | --- | --- |
 | Work that must finish | `t.Context()`, with no limit | `probe.Await(t.Context(), ...)`; a plain channel receive |
-| A call that adds its own short limit to a context without one, or refuses such a context; here, a direct JetStream call or a flush with a context | `context.WithTimeout(t.Context(), time.Hour)` | a call made directly on a `jetstream` handle; `nc.FlushWithContext` |
+| A call that adds its own short limit to a context without one, or refuses such a context; here, a direct JetStream call, a flush with a context or a restart of the NATS fixture | `probe.WithoutDefaultTimeout(t.Context())` | a call made directly on a `jetstream` handle; `nc.FlushWithContext`; `f.Restart` |
 | A call that takes a duration | its context form where it has one, otherwise `time.Hour` | `sub.NextMsgWithContext(t.Context())`; the request timeout in `internal/smoke`, an hour |
 | Cleanup, in `t.Cleanup` or a `defer` | a short limit: `context.WithTimeout(context.Background(), budget)` | stopping a component when the test ends |
 | The limit is what the test checks, or a `synctest` fake clock drives it | the limit stays, with `// Own deadline: <reason>` on the line above | `Close` must return when its context ends |

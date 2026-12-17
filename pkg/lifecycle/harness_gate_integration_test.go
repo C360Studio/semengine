@@ -17,6 +17,7 @@ import (
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
 	"github.com/c360studio/semengine/internal/harness/payloadfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
@@ -143,9 +144,7 @@ func unregisteredRejections(t *testing.T, metrics *metric.MetricsRegistry) float
 // message_type_unregistered rejection counter does not move. A
 // HarnessMessageType() that RegisterPayloads does not register fails here.
 func TestHarnessBirthPassesRegisteredTypeGate(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := ingestClient(t)
 	metrics := metric.NewMetricsRegistry()

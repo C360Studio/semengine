@@ -6,7 +6,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
@@ -55,7 +54,7 @@ func healthNamesBacklog(h component.HealthStatus, consumer string) bool {
 // unhealthy and names the backlog observation. It asserts unhealthy only: nothing rebinds
 // the consumer.
 func TestIntegration_HealthReadsLostConsumer(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	_, c, owner := startIngestForReadiness(ctx, t)
@@ -105,7 +104,7 @@ func healthNamesRestart(h component.HealthStatus, consumer string) bool {
 // until the process restarts: once the stream is created again, and once a consumer is
 // created again under graph-ingest's durable name.
 func TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	_, c, owner := startIngestForReadiness(ctx, t)
@@ -149,7 +148,7 @@ func TestIntegration_LoopEndedByStreamRecreatedStaysUnhealthy(t *testing.T) {
 // configuration is found by the next tick's lookup, but nothing consumes from it, so
 // Health stays unhealthy.
 func TestIntegration_HealthStaysStuckAfterConsumerRecreated(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	_, c, owner := startIngestForReadiness(ctx, t)
@@ -188,7 +187,7 @@ func TestIntegration_HealthStaysStuckAfterConsumerRecreated(t *testing.T) {
 // unhealthy; once the client is connected again a fresh tick reads healthy, and a
 // message published after the restore is applied.
 func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	owner, client, relay := newRelayedComponent(t)
@@ -208,7 +207,7 @@ func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
 	cutUntilReconnecting(t, relay, client)
 	// The cut tick runs under a context with no deadline. nats.go then bounds the lookup
 	// with its own API timeout, so the lookup fails while this context is live and the
-	// fault is stored; under the test's hour-bounded context the lookup would wait for a
+	// fault is stored; under ctx, which has a deadline, the lookup would wait for a
 	// reply the cut connection cannot bring.
 	c.refreshReadinessStatus(t.Context())
 	health := c.Health()
@@ -235,7 +234,7 @@ func TestIntegration_HealthClearsAfterConnectionInterruption(t *testing.T) {
 // counted and reported as ErrorCount, and never lowers Healthy. An undecodable message is
 // published; graph-ingest terminates it and counts it.
 func TestIntegration_HealthIgnoresErrorCount(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client, c, owner := startIngestForReadiness(ctx, t)

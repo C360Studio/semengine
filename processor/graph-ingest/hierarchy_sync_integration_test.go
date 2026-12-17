@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/vocabulary"
 	"github.com/stretchr/testify/assert"
@@ -77,7 +78,7 @@ func TestComponent_SynchronousHierarchy_IncludedBeforeWrite(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 			defer cancelOperation()
 			comp := createTestComponentWithHierarchyConfig(t, true)
 			owner := newGraphIngestTestOwner(comp)
@@ -163,7 +164,7 @@ func TestComponent_SynchronousHierarchy_SingleWrite(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 			defer cancelOperation()
 			comp := createTestComponentWithHierarchyConfig(t, true)
 			owner := newGraphIngestTestOwner(comp)
@@ -247,7 +248,7 @@ func TestComponent_SynchronousHierarchy_ContainerCreation(t *testing.T) {
 		},
 	}
 
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 
 	defer cancelOperation()
 
@@ -310,7 +311,7 @@ func TestComponent_SynchronousHierarchy_ContainerCreation(t *testing.T) {
 }
 
 func TestComponent_SynchronousHierarchy_MultipleEntitiesSameType(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	comp := createTestComponentWithHierarchyConfig(t, true)
 	owner := newGraphIngestTestOwner(comp)
@@ -457,7 +458,7 @@ func TestComponent_SynchronousHierarchy_NoWatcherLifecycle(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 			defer cancelOperation()
 			comp := createTestComponentWithHierarchyConfig(t, true)
 			owner := newGraphIngestTestOwner(comp)
@@ -474,7 +475,7 @@ func TestComponent_SynchronousHierarchy_NoWatcherLifecycle(t *testing.T) {
 func TestComponent_SynchronousHierarchy_DisabledConfig(t *testing.T) {
 	t.Run("no_hierarchy_triples_when_disabled", func(t *testing.T) {
 		// When enable_hierarchy: false, no hierarchy triples should be added
-		ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+		ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 		defer cancelOperation()
 		comp := createTestComponentWithHierarchyConfig(t, false)
 		owner := newGraphIngestTestOwner(comp)
@@ -565,7 +566,7 @@ func TestComponent_SynchronousHierarchy_InvalidEntityID(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 			defer cancelOperation()
 			comp := createTestComponentWithHierarchyConfig(t, true)
 			owner := newGraphIngestTestOwner(comp)
@@ -627,7 +628,7 @@ func TestComponent_SynchronousHierarchy_InvalidEntityID(t *testing.T) {
 
 func TestComponent_SynchronousHierarchy_ContextCancellation(t *testing.T) {
 	t.Run("respects_cancelled_context", func(t *testing.T) {
-		ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+		ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 		defer cancelOperation()
 		comp := createTestComponentWithHierarchyConfig(t, true)
 		owner := newGraphIngestTestOwner(comp)
@@ -679,7 +680,7 @@ func TestComponent_SynchronousHierarchy_ContextCancellation(t *testing.T) {
 // hierarchy.type.sibling statement once all three are born, so no birth wrote one on
 // itself or on an entity born before it. The predicate stays registered in vocabulary.
 func TestComponent_SynchronousHierarchy_NoSiblingEdges(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	comp := createTestComponentWithHierarchyConfig(t, true)
 	owner := newGraphIngestTestOwner(comp)

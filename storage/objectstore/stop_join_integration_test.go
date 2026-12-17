@@ -18,6 +18,7 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/payloadregistry"
 )
@@ -75,9 +76,7 @@ func TestStopJoinsHandlerAfterConnectionLoss(t *testing.T) {
 		{"core", coreConfig, "objectstore.test.core", false},
 	} {
 		t.Run(lane.name, func(t *testing.T) {
-			// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-			// five-second timeout. go test -timeout ends the test long before the hour does.
-			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 			defer cancel()
 
 			// Own server: the test takes the broker away under a running Component.
@@ -202,9 +201,7 @@ func TestJetStreamInputAckWaitReachesConsumer(t *testing.T) {
 		{"unset", "", 30 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-			// five-second timeout. go test -timeout ends the test long before the hour does.
-			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 			defer cancel()
 			client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 			js := clientJetStream(t, client)

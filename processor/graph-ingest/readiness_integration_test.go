@@ -146,7 +146,7 @@ func publishEntity(ctx context.Context, t *testing.T, client *natsclient.Client,
 // component, real consumers, a real GRAPH_STATUS bucket. It asserts the envelope reaches Ready
 // with bootstrap complete on an idle stack.
 func TestIntegration_ReadinessEnvelope_PublishedAndCatchesUp(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client, c, owner := startIngestForReadiness(ctx, t)
@@ -175,7 +175,7 @@ func TestIntegration_ReadinessEnvelope_PublishedAndCatchesUp(t *testing.T) {
 // the envelope must NOT read caught-up. total_entities > 0 plus green health is exactly what
 // reads as settled while ingest is mid-flight, so the envelope must tell them apart.
 func TestIntegration_ReadinessEnvelope_BacklogIsNotReady(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)
@@ -254,7 +254,7 @@ func TestIntegration_ReadinessEnvelope_BacklogIsNotReady(t *testing.T) {
 // is a mutation-only flow's. (An ABSENT input list cannot be used: Config.Validate
 // requires at least one input port.)
 func TestIntegration_ReadinessEnvelope_NoStreamingPortIsHonestlyCaughtUp(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client := newFixtureClient(t)
@@ -315,7 +315,7 @@ func itoa(n int) string {
 // IT DELIBERATELY DOES NOT ASSERT ON THE ACK FLOOR: nothing here reads it, and it would
 // pass for the wrong reason under MaxDeliver exhaustion.
 func TestIntegration_ReadyImpliesTheWritesAreDurable(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)
@@ -376,7 +376,7 @@ func TestIntegration_ReadyImpliesTheWritesAreDurable(t *testing.T) {
 // tryReadEnvelope must report not-observed, and readEnvelope must still fail hard,
 // because absent is a legitimate answer only to a poller.
 func TestIntegration_ReadinessEnvelope_AbsentKeyIsNotAFailure(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client, comp, owner := startIngestForReadiness(ctx, t)
@@ -418,7 +418,7 @@ func TestIntegration_ReadinessEnvelope_AbsentKeyIsNotAFailure(t *testing.T) {
 // ingested", so every envelope while it is held has work outstanding; that envelope must
 // still say bootstrap_complete, with ready false and lag above zero.
 func TestIntegration_ReadinessEnvelope_BootstrapCompleteWithBacklog(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)

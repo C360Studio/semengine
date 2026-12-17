@@ -7,13 +7,13 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/vocabulary"
@@ -49,7 +49,7 @@ func TestComponent_HierarchyInference_ConfigDefaults(t *testing.T) {
 // record of existing containers would answer for the deleted one, and the
 // container would not be created again.
 func TestComponent_HierarchyContainerDeletedIsBornAgain(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	comp := createTestComponentWithHierarchyConfig(t, true)
 	owner := newGraphIngestTestOwner(comp)

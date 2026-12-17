@@ -95,6 +95,7 @@ func TestRollbackFailedStartDetachesCancellationPreservesValuesAndBoundsWork(t *
 // Requirement: lifecycle-suite/Failed-start rollback helper
 func TestRollbackFailedStartDeadlineIsFiveSecondsAfterTheCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		// Own deadline: bubble clock, the parent's later deadline is the input under test
 		parent, cancel := context.WithDeadline(t.Context(), time.Now().Add(time.Hour))
 		defer cancel()
 		called := time.Now()

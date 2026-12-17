@@ -17,6 +17,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // These tests need Docker: `go test -tags integration ./internal/harness/natsfixture/`.
@@ -330,9 +332,7 @@ func TestS1_8Isolation(t *testing.T) {
 // restart restarts the fixture under a bounded context and fails the test on error.
 func restart(t *testing.T, f *Fixture) {
 	t.Helper()
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := f.Restart(ctx); err != nil {
 		t.Fatalf("Restart: %v", err)
@@ -426,9 +426,7 @@ func TestRestartURLDials(t *testing.T) {
 		t.Fatalf("dial %s after restart: %v", f.URL(), err)
 	}
 	defer nc.Close()
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	flushCtx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := nc.FlushWithContext(flushCtx); err != nil {
 		t.Fatalf("round trip on the new binding: %v", err)
@@ -537,9 +535,7 @@ func TestRestartRefusedOnceStopHasBegun(t *testing.T) {
 	if rem := f.remaining(); !slices.Equal(rem, []string{"container " + shortID(id)}) {
 		t.Fatalf("after the failed Stop the fixture holds %v, want only the container", rem)
 	}
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := f.Restart(ctx); !errors.Is(err, errNotStarted) {
 		t.Fatalf("Restart after Stop began = %v, want the not-started refusal", err)

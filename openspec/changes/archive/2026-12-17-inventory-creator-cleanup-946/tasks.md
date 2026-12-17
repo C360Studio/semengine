@@ -20,6 +20,8 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive inventory-creator-cleanup-946` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  Done: codex APPROVE at `6e964cfb`,
+  <https://github.com/C360Studio/semengine/pull/1054#issuecomment-7807455882>.
+- [x] 2.2 Archive: `openspec archive inventory-creator-cleanup-946` in one documents-only commit. Check:
   `task spec:check`.

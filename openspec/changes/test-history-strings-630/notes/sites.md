@@ -224,6 +224,8 @@ Test functions, 10:
 - `vocabulary/export/export_test.go`
   - 316, 359, 372, 373: `review235` becomes `earlyprefix`
 
+One comment follows a renamed file: `natsclient/nil_context_siblings_test.go:18` names `nil_context_request_test.go`.
+
 ## How the places were found
 
 Every string literal, identifier and file name in the tracked `_test.go` files was read with Go's parser and matched

@@ -1,0 +1,24 @@
+# Tasks: test-duration-arguments-988
+
+One pull request. Each code task ends with `task verify` on a clean tree.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The places and the check
+
+- [ ] 1.1 `isFailingCall` and `isRapidCheck` see a call in parentheses. Check: a new case in each sensitivity test fails
+  before the change and passes after it.
+- [ ] 1.2 `AwaitNoStacks` and `AwaitNativeDeliveryBlocked` take no duration, and their 30 callers follow. Check:
+  `TestAwaitNoStacksReportsAGoroutineThatStays` still reports the stacks when the caller's context ends.
+- [ ] 1.3 Every other place outside `natsclient` takes the form of its case. Before a limit goes, the awaited call is
+  read for a shorter limit of its own. Check: `notes/places.md` gives each place's case, `notes/1.3.md` the limits found.
+- [ ] 1.4 `natsclient`, in a commit of its own, the same way; `within` loses its unused duration.
+- [ ] 1.5 `docs/testing.md` says the check cannot see a duration argument, and why. Check: `task docs:check`.
+
+## 2. Review and archive
+
+- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
+- [ ] 2.2 Archive in one documents-only commit. Check: `task spec:check`.

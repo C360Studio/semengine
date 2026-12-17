@@ -554,6 +554,14 @@ jobs:
 			[]string{"job integration", "task verify -- integration", "condition false"}},
 		{"integration verify step allowed to fail", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        continue-on-error: true\n",
 			[]string{"job integration", "task verify -- integration", "continue-on-error: true"}},
+		{"checks verify step has a null if", "      - run: task verify -- checks\n", "      - run: task verify -- checks\n        if: null\n",
+			[]string{"job checks", "task verify -- checks", "condition null"}},
+		{"checks verify step has a null continue-on-error", "      - run: task verify -- checks\n", "      - run: task verify -- checks\n        continue-on-error: null\n",
+			[]string{"job checks", "task verify -- checks", "continue-on-error: null"}},
+		{"integration verify step has a null if", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        if: null\n",
+			[]string{"job integration", "task verify -- integration", "condition null"}},
+		{"integration verify step has a null continue-on-error", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        continue-on-error: null\n",
+			[]string{"job integration", "task verify -- integration", "continue-on-error: null"}},
 		{"integration verify step runs only on failure", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        if: failure()\n",
 			[]string{"job integration", "task verify -- integration", "condition failure()"}},
 		{"integration needs checks", "  integration:\n", "  integration:\n    needs: checks\n",
@@ -588,6 +596,10 @@ jobs:
 			[]string{"job required", "condition"}},
 		{"step allowed to fail", "      - name: Require every needed job to succeed\n", "      - name: Require every needed job to succeed\n        continue-on-error: true\n",
 			[]string{"job required", "continue-on-error"}},
+		{"step has a null condition", "      - name: Require every needed job to succeed\n", "      - name: Require every needed job to succeed\n        if: null\n",
+			[]string{"job required", "condition null"}},
+		{"step has a null continue-on-error", "      - name: Require every needed job to succeed\n", "      - name: Require every needed job to succeed\n        continue-on-error: null\n",
+			[]string{"job required", "continue-on-error: null"}},
 		{"step passes an empty list", `if [ -z "$RESULTS" ]; then echo "no needed jobs reported"; exit 1; fi`, "",
 			[]string{"job required", "exits 0", "no results"}},
 		{"step reads an expression the test cannot evaluate", "${{ join(needs.*.result, ' ') }}", "${{ toJSON(needs) }}",
@@ -750,11 +762,13 @@ type ciDefaults struct {
 	} `yaml:"run"`
 }
 
+// ciStep is one step of a job. If and ContinueOnError are nodes because a null decoded into any
+// looks like an absent key: IsZero is true only when the step does not have the key.
 type ciStep struct {
 	Name            string         `yaml:"name"`
 	ID              string         `yaml:"id"`
-	If              any            `yaml:"if"`
-	ContinueOnError any            `yaml:"continue-on-error"`
+	If              yaml.Node      `yaml:"if"`
+	ContinueOnError yaml.Node      `yaml:"continue-on-error"`
 	Uses            string         `yaml:"uses"`
 	With            map[string]any `yaml:"with"`
 	Shell           string         `yaml:"shell"`
@@ -763,11 +777,8 @@ type ciStep struct {
 }
 
 // onFailureOnly reports whether a step's if runs it only when an earlier step failed.
-func onFailureOnly(cond any) bool {
-	if cond == nil {
-		return false
-	}
-	c := strings.TrimSpace(fmt.Sprint(cond))
+func onFailureOnly(cond yaml.Node) bool {
+	c := strings.TrimSpace(cond.Value)
 	return c == "failure()" || c == "${{ failure() }}"
 }
 
@@ -834,11 +845,11 @@ func ciWorkflowViolations(t *testing.T, data []byte) []string {
 			violations = append(violations, fmt.Sprintf("ci.yml: job %s does not end with `%s`; the merge-gate spec requires %s", want.job, want.run, rule))
 			continue
 		}
-		if cond := v.Steps[last].If; cond != nil {
-			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` under the condition %v; the merge-gate spec requires the step to always run", want.job, want.run, cond))
+		if cond := v.Steps[last].If; !cond.IsZero() {
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` under the condition %v; the merge-gate spec requires the step to always run", want.job, want.run, cond.Value))
 		}
-		if coe := v.Steps[last].ContinueOnError; coe != nil {
-			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` with continue-on-error: %v; the merge-gate spec requires the step's failure to fail the job", want.job, want.run, coe))
+		if coe := v.Steps[last].ContinueOnError; !coe.IsZero() {
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` with continue-on-error: %v; the merge-gate spec requires the step's failure to fail the job", want.job, want.run, coe.Value))
 		}
 	}
 	for _, job := range []string{"checks", "integration"} {
@@ -1169,10 +1180,10 @@ func requiredStepViolations(t *testing.T, req ciJob, needs []string) []string {
 	for i, st := range req.Steps {
 		where := fmt.Sprintf("ci.yml: job required, step %d (%s)", i+1, st.Name)
 		switch {
-		case st.If != nil:
-			out = append(out, fmt.Sprintf("%s has the condition %v; the merge-gate spec requires the step to run on every result", where, st.If))
-		case st.ContinueOnError != nil:
-			out = append(out, fmt.Sprintf("%s sets continue-on-error: %v; the merge-gate spec requires the step's failure to fail Required", where, st.ContinueOnError))
+		case !st.If.IsZero():
+			out = append(out, fmt.Sprintf("%s has the condition %v; the merge-gate spec requires the step to run on every result", where, st.If.Value))
+		case !st.ContinueOnError.IsZero():
+			out = append(out, fmt.Sprintf("%s sets continue-on-error: %v; the merge-gate spec requires the step's failure to fail Required", where, st.ContinueOnError.Value))
 		case st.Uses != "" || st.Run == "":
 			out = append(out, fmt.Sprintf("%s is not a run step (uses %q); the test runs the step's script as the workflow writes it", where, st.Uses))
 			runnable = false

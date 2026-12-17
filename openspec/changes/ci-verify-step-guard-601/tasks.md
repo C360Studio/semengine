@@ -28,6 +28,11 @@ One PR. Gate: `task verify` on a clean tree.
 - [ ] 1.4 If #1051 lands first, merge `origin/main` before asking for review and keep both edits to
   `mergegate_test.go`. Check: `task verify` on the combined head; not needed
   when this change lands first.
+- [x] 1.5 Review round 1: an explicit null (`if: null`, `continue-on-error: null`) is refused too, on both verify steps
+  and on the step of the `required` job, which reads the same two fields. Check: six planted workflows, failing before
+  the fix.
+  Evidence: before the fix all six got no violation; now all pass. Letting a null through again in either check fails
+  only its own null cases.
 
 ## 2. Review and archive
 

@@ -33,5 +33,6 @@ final forms and the shorter limits looked for). The `task verify` result is in t
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL.
+  <https://github.com/C360Studio/semengine/pull/1063#issuecomment-7817230537>
+- [x] 2.2 Archive in one documents-only commit. Check: `task spec:check`.

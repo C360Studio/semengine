@@ -1,6 +1,7 @@
 # Proposal: ci-verify-step-guard-601
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:ee868ec3b503
 
 Track: `quick`: changes one existing requirement of one capability (`merge-gate`) and adds none.
 Closes #601.

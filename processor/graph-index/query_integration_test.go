@@ -327,7 +327,7 @@ func TestGraphIndexServesExactlyTheDeclaredVerbs(t *testing.T) {
 
 	other := natsfixture.Open(t, url, openClient) // a connection graph-index does not use
 	for _, subject := range listed {
-		if _, err := other.GetConnection().Request(subject, []byte(`{}`), requestTimeout); errors.Is(err, nats.ErrNoResponders) {
+		if _, err := other.GetConnection().RequestWithContext(t.Context(), subject, []byte(`{}`)); errors.Is(err, nats.ErrNoResponders) {
 			t.Errorf("listed subject %s has no responder", subject)
 		}
 	}

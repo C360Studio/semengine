@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -277,7 +278,7 @@ func TestSubscribeRegistrationAnswersAnotherConnection(t *testing.T) {
 				subject := fmt.Sprintf("t1.%s.%d", call.name, i)
 				sub, err := call.subscribe(subject)
 				require.NoError(t, err)
-				reply, err := requester.Request(subject, nil, lifecycleBound)
+				reply, err := requester.RequestWithContext(t.Context(), subject, nil)
 				switch {
 				case errors.Is(err, nats.ErrNoResponders):
 					misses++
@@ -588,8 +589,10 @@ func TestServerRefusalCountedBeforeLog(t *testing.T) {
 				require.NoError(t, c.Publish(t.Context(), row.subject, nil))
 				// A flush sends the PING the server withholds, so the refusal is written after the
 				// server has the PUB, as a real server answers.
+				ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+				defer cancel()
 				flushed := make(chan error, 1)
-				go func() { flushed <- c.GetConnection().FlushTimeout(lifecycleBound) }()
+				go func() { flushed <- c.GetConnection().FlushWithContext(ctx) }()
 				await(t, server.pinged, "the server reading the flush's PING")
 				server.write(row.errLine + "\r\n")
 				server.answerPings()

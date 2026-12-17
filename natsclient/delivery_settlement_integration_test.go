@@ -223,11 +223,13 @@ func TestIntegrationSemanticRetryProducesDurableRedelivery(t *testing.T) {
 	require.NoError(t, err)
 	stream, err := js.Stream(ctx, "DELIVERY_ATTEMPT")
 	require.NoError(t, err)
+	// Past go test -timeout, so an AckWait expiry cannot stand in for the Nak.
+	const ackWait = time.Hour
 	consumer, err := stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
 		Name:          "delivery-attempt",
 		FilterSubject: "delivery.attempt",
 		AckPolicy:     jetstream.AckExplicitPolicy,
-		AckWait:       2 * time.Second,
+		AckWait:       ackWait,
 	})
 	require.NoError(t, err)
 	require.NoError(t, testClient.Client.PublishToStream(ctx, "delivery.attempt", []byte("redeliver")))
@@ -235,7 +237,7 @@ func TestIntegrationSemanticRetryProducesDurableRedelivery(t *testing.T) {
 	var invocations atomic.Int32
 	retryCause := errors.New("retry once")
 	policy, err := ValidateHeartbeatDeliveryPolicy(ctx,
-		StreamConsumerConfig{AckWait: 2 * time.Second}, 500*time.Millisecond, ImmediateDeliveryRetry(),
+		StreamConsumerConfig{AckWait: ackWait}, 500*time.Millisecond, ImmediateDeliveryRetry(),
 		func(context.Context, []byte) (DeliveryDecision, error) {
 			if invocations.Add(1) == 1 {
 				return DeliveryDecisionRetry, retryCause
@@ -268,7 +270,9 @@ func TestIntegrationSemanticRetryProducesDurableRedelivery(t *testing.T) {
 
 func fetchOneDelivery(t *testing.T, consumer jetstream.Consumer) jetstream.Msg {
 	t.Helper()
-	batch, err := consumer.Fetch(1, jetstream.FetchMaxWait(time.Hour))
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+	defer cancel()
+	batch, err := consumer.Fetch(1, jetstream.FetchContext(ctx))
 	require.NoError(t, err)
 	msg := <-batch.Messages()
 	require.NotNil(t, msg)

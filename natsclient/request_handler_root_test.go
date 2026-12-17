@@ -39,7 +39,7 @@ func TestRequestHandlerContextOutlivesSetupContext(t *testing.T) {
 	require.NoError(t, err)
 	cancelSetup()
 
-	_, err = c.GetConnection().Request(subject, nil, lifecycleBound)
+	_, err = c.GetConnection().RequestWithContext(t.Context(), subject, nil)
 	require.NoError(t, err, "request after the setup context ended")
 	require.NoError(t, awaitValue(t, seen, "the handler running"),
 		"the handler's context ended with the setup context")

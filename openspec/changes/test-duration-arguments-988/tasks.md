@@ -18,6 +18,10 @@ One pull request. Each code task ends with `task verify` on a clean tree.
   read for a shorter limit of its own. Check: `notes/places.md` gives each place's case, `notes/1.3.md` the limits found.
 - [x] 1.4 `natsclient`, in a commit of its own, the same way; `within` loses its unused duration.
 - [x] 1.5 `docs/testing.md` says the check cannot see a duration argument, and why. Check: `task docs:check`.
+- [x] 1.6 Review round 1: eight NATS waits take the context form they have, and the test of a semantic retry's Nak no
+  longer passes on `AckWait`. Check: a search of every test file for `Request`, `FlushTimeout` and `FetchMaxWait` finds
+  only the two short polling fetches; `notes/1.3.md`. Record:
+  <https://github.com/C360Studio/semengine/pull/1065#issuecomment-7819486105>
 
 ## 2. Review and archive
 

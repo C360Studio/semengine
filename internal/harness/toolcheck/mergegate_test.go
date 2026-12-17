@@ -532,7 +532,8 @@ jobs:
 		{"integration limit changed", "timeout-minutes: 40", "timeout-minutes: 15",
 			[]string{"job integration", "15", "40 minutes"}},
 		// "CI runs verify as two parallel jobs": a job loses its group, both run one group, a step
-		// follows the run line, or either job needs the other.
+		// follows the run line, a verify step can be skipped or its failure ignored, or either job needs
+		// the other.
 		{"integration runs verify with no group", "      - run: task verify -- integration\n", "      - run: task verify\n",
 			[]string{"job integration", "task verify -- integration"}},
 		{"both jobs run the checks group", "      - run: task verify -- integration\n", "      - run: task verify -- checks\n",
@@ -545,6 +546,16 @@ jobs:
 		{"integration runs an always step after its verify line", "      - run: task verify -- integration\n",
 			"      - run: task verify -- integration\n      - if: always()\n        run: echo done\n",
 			[]string{"job integration", "task verify -- integration", "if: failure()"}},
+		{"checks verify step skipped", "      - run: task verify -- checks\n", "      - run: task verify -- checks\n        if: false\n",
+			[]string{"job checks", "task verify -- checks", "condition false"}},
+		{"checks verify step allowed to fail", "      - run: task verify -- checks\n", "      - run: task verify -- checks\n        continue-on-error: true\n",
+			[]string{"job checks", "task verify -- checks", "continue-on-error: true"}},
+		{"integration verify step skipped", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        if: false\n",
+			[]string{"job integration", "task verify -- integration", "condition false"}},
+		{"integration verify step allowed to fail", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        continue-on-error: true\n",
+			[]string{"job integration", "task verify -- integration", "continue-on-error: true"}},
+		{"integration verify step runs only on failure", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        if: failure()\n",
+			[]string{"job integration", "task verify -- integration", "condition failure()"}},
 		{"integration needs checks", "  integration:\n", "  integration:\n    needs: checks\n",
 			[]string{"job integration", "needs checks", "run in parallel"}},
 		{"checks needs integration", "  checks:\n", "  checks:\n    needs: [integration]\n",
@@ -812,7 +823,7 @@ func ciWorkflowViolations(t *testing.T, data []byte) []string {
 			violations = append(violations, fmt.Sprintf("ci.yml: job %s needs %v; the merge-gate spec requires checks and integration to need no job, so they run in parallel", want.job, v.Needs))
 		}
 		last := len(v.Steps) - 1
-		for want.failureAfter && last >= 0 && onFailureOnly(v.Steps[last].If) {
+		for want.failureAfter && last >= 0 && v.Steps[last].Run != want.run && onFailureOnly(v.Steps[last].If) {
 			last--
 		}
 		if last < 0 || v.Steps[last].Run != want.run {
@@ -821,6 +832,13 @@ func ciWorkflowViolations(t *testing.T, data []byte) []string {
 				rule += ", followed only by `if: failure()` steps"
 			}
 			violations = append(violations, fmt.Sprintf("ci.yml: job %s does not end with `%s`; the merge-gate spec requires %s", want.job, want.run, rule))
+			continue
+		}
+		if cond := v.Steps[last].If; cond != nil {
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` under the condition %v; the merge-gate spec requires the step to always run", want.job, want.run, cond))
+		}
+		if coe := v.Steps[last].ContinueOnError; coe != nil {
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` with continue-on-error: %v; the merge-gate spec requires the step's failure to fail the job", want.job, want.run, coe))
 		}
 	}
 	for _, job := range []string{"checks", "integration"} {

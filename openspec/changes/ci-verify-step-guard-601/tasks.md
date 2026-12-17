@@ -4,19 +4,24 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+- [x] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:ee868ec3b503`:
+  <https://github.com/C360Studio/semengine/pull/1052#issuecomment-7806712276>
 
 ## 1. The change
 
-- [ ] 1.1 `TestCIWorkflowPinnedSensitivity` gains five planted workflows, written first: `if: false` and
+- [x] 1.1 `TestCIWorkflowPinnedSensitivity` gains five planted workflows, written first: `if: false` and
   `continue-on-error: true` on the verify step of `checks` and of `integration`, and `if: failure()` on the
   `integration` one, whose case wants the condition named. Check: all five fail on the guard of `main`.
+  Evidence: on the guard of `2cd932e6` all five failed; the first four got no violation, the fifth one that does not
+  name the condition.
 - [ ] 1.2 `ciWorkflowViolations` refuses any `if` and any `continue-on-error` on those two steps, naming the job, its
   run line and the field. `if: failure()` on the integration step is named too, and failure-only steps
   after it stay allowed. Check: the five cases, the existing "failure-only steps after the verify line" fixture and the
   real `ci.yml` pass; removing either condition fails its own cases; `task verify`.
-- [ ] 1.3 File an issue for `continue-on-error` on the whole `checks` or `integration` job. Check: its number is in the
+- [x] 1.3 File an issue for `continue-on-error` on the whole `checks` or `integration` job. Check: its number is in the
   PR body, with no closing keyword.
+  Filed as #1055.
 - [ ] 1.4 If #1051 lands first, merge `origin/main` before asking for review and keep both edits to
   `mergegate_test.go`. Check: `task verify` on the combined head; not needed
   when this change lands first.

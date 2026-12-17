@@ -179,19 +179,28 @@ type wireEnvelope struct {
 
 func decodeEnvelope(t *testing.T, raw []byte) wireEnvelope {
 	t.Helper()
+	envelope, err := readEnvelope(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return envelope
+}
+
+// readEnvelope is decodeEnvelope for a goroutine other than the test's, which may not end the test.
+func readEnvelope(raw []byte) (wireEnvelope, error) {
 	var envelope wireEnvelope
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&envelope); err != nil {
-		t.Fatalf("decode envelope %q: %v", raw, err)
+		return envelope, fmt.Errorf("decode envelope %q: %w", raw, err)
 	}
 	if envelope.Producer != "graph-query" {
-		t.Errorf("producer = %q, want graph-query, in %q", envelope.Producer, raw)
+		return envelope, fmt.Errorf("producer = %q, want graph-query, in %q", envelope.Producer, raw)
 	}
 	if envelope.Timestamp.IsZero() {
-		t.Errorf("no timestamp in %q", raw)
+		return envelope, fmt.Errorf("no timestamp in %q", raw)
 	}
-	return envelope
+	return envelope, nil
 }
 
 // requireRefusal fails unless err is a refusal of this class and code. A literal code, as callers

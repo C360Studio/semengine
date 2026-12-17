@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/entitytext"
 	"github.com/c360studio/semengine/graph/lexical"
@@ -39,6 +41,9 @@ const (
 	// The full hundred, not ten: matches put in a wrong order inside the first hundred then move the
 	// answer out of the first ten, which R@10 sees.
 	scorecardLimit = graph.MaxSimilarityLimit
+	// scorecardAskers is how many questions are asked at once. Most of the test's time is the
+	// race detector's cost on the replies; more than four at once was measured to be no faster.
+	scorecardAskers = 4
 )
 
 // scorecardDir is the word index's frozen corpus and questions, shared so both scorecards ask the
@@ -225,6 +230,9 @@ func requireBar(t *testing.T, got, ref *tally, floor float64) {
 	}
 }
 
+// questionRanks is where one question's answer ranked, 0 when it was not found.
+type questionRanks struct{ globalRef, global, localRef, local int }
+
 // matchRank is id's 1-based place among matches, or 0 when it is not there.
 func matchRank(matches []graph.TextSearchMatch, id string) int {
 	return slices.IndexFunc(matches, func(m graph.TextSearchMatch) bool { return m.ID == id }) + 1
@@ -268,40 +276,74 @@ func TestSearchScorecard(t *testing.T) {
 	stack.awaitSearchable(t, last)
 	reference := newBM25(words)
 
+	// ask gives q's answer's rank in each verb's reply and in each reference. It runs on goroutines
+	// of its own, so it returns a failure instead of ending the test.
+	ask := func(q scorecardQuestion) (r questionRanks, err error) {
+		target, ok := place[q.ID]
+		if !ok {
+			return r, fmt.Errorf("answer %s of %q is not in the corpus", q.ID, q.Query)
+		}
+		scores := reference.scores(lexical.Tokens(q.Query))
+		r.globalRef = referenceRank(scores, ids, target, func(int) bool { return true })
+		r.localRef = referenceRank(scores, ids, target, func(d int) bool { return groups[d] == groups[target] })
+
+		request, err := json.Marshal(graph.GlobalSearchRequest{Query: q.Query, Limit: scorecardLimit})
+		if err != nil {
+			return r, err
+		}
+		raw, err := stack.askGlobal(t, string(request))
+		if err != nil {
+			return r, fmt.Errorf("globalSearch %q: %w", q.Query, err)
+		}
+		_, globalData, err := readGlobal(raw)
+		if err != nil {
+			return r, fmt.Errorf("globalSearch %q: %w", q.Query, err)
+		}
+		r.global = matchRank(globalData.Text.Matches, q.ID)
+
+		request, err = json.Marshal(graph.LocalSearchRequest{EntityID: q.ID, Query: q.Query, Limit: scorecardLimit})
+		if err != nil {
+			return r, err
+		}
+		raw, err = search(t, stack.client, string(request))
+		if err != nil {
+			return r, fmt.Errorf("localSearch %q from %s: %w", q.Query, q.ID, err)
+		}
+		_, localData, err := readLocal(raw)
+		if err != nil {
+			return r, fmt.Errorf("localSearch %q from %s: %w", q.Query, q.ID, err)
+		}
+		if localData.CommunityID != groups[target] {
+			return r, fmt.Errorf("localSearch %q from %s: community %q, want %q", q.Query, q.ID, localData.CommunityID, groups[target])
+		}
+		r.local = matchRank(localData.Matches, q.ID)
+		return r, nil
+	}
+
+	// The questions only read, and both indexes already hold the whole corpus, so the order they are
+	// asked in changes no answer.
+	ranks := make([]questionRanks, len(questions))
+	var asking errgroup.Group
+	asking.SetLimit(scorecardAskers)
+	for i, q := range questions {
+		asking.Go(func() (err error) {
+			ranks[i], err = ask(q)
+			return err
+		})
+	}
+	if err := asking.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
 	globalRef := &tally{name: "global, plain BM25"}
 	global := &tally{name: "global, globalSearch"}
 	localRef := &tally{name: "local, plain BM25 in group"}
 	local := &tally{name: "local, localSearch"}
-	for _, q := range questions {
-		target, ok := place[q.ID]
-		if !ok {
-			t.Fatalf("answer %s of %q is not in the corpus", q.ID, q.Query)
-		}
-		scores := reference.scores(lexical.Tokens(q.Query))
-		globalRef.add(referenceRank(scores, ids, target, func(int) bool { return true }))
-		localRef.add(referenceRank(scores, ids, target, func(d int) bool { return groups[d] == groups[target] }))
-
-		request, err := json.Marshal(graph.GlobalSearchRequest{Query: q.Query, Limit: scorecardLimit})
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := stack.askGlobal(t, string(request))
-		if err != nil {
-			t.Fatalf("globalSearch %q: %v", q.Query, err)
-		}
-		_, globalData := decodeGlobal(t, raw)
-		global.add(matchRank(globalData.Text.Matches, q.ID))
-
-		request, err = json.Marshal(graph.LocalSearchRequest{EntityID: q.ID, Query: q.Query, Limit: scorecardLimit})
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err = search(t, stack.client, string(request))
-		_, localData := searchSuccess(t, raw, err)
-		if localData.CommunityID != groups[target] {
-			t.Fatalf("localSearch %q from %s: community %q, want %q", q.Query, q.ID, localData.CommunityID, groups[target])
-		}
-		local.add(matchRank(localData.Matches, q.ID))
+	for _, r := range ranks {
+		globalRef.add(r.globalRef)
+		global.add(r.global)
+		localRef.add(r.localRef)
+		local.add(r.local)
 	}
 
 	for _, s := range []*tally{globalRef, global, localRef, local} {

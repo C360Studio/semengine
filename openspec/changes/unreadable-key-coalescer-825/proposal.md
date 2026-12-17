@@ -14,8 +14,8 @@ exists as damaged, and no later event would clear it. `deliver` therefore settle
 
 `TestUnreadableKeyRemovalOutlastsCoalescedWrite` (`processor/graph-index/damaged_integration_test.go:317`) is named for
 that rule but cannot fail when it is broken. The empty held batch that #825 describes is already gone, removed before
-pull request #824 merged. What is left waits for the key's write to be applied before it removes the key, so the write and the
-removal never compete.
+pull request #824 merged. What is left waits for the key's write to be applied before it removes the key, so the write
+and the removal never compete.
 
 Confirmed on `main` at `2cd932e6`: with the key's write routed through the coalescer, this test and
 `TestRemovedNoncanonicalKeyIsNoLongerDamaged`, the one beside it, both pass, three runs each with `-race`.

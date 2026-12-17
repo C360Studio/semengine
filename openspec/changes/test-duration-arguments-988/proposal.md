@@ -1,6 +1,7 @@
 # Proposal: test-duration-arguments-988
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:80c6c9a80f1f
 
 Track: `quick`. It changes one Requirement ("No own deadlines in tests") in one capability (`harness-boundaries`) and
 adds none. Closes #988.

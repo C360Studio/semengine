@@ -280,6 +280,10 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 		{"method deferred", "\tdefer x.stop(t)\n", false},
 		{"helper deferred and called in a test body", "\tdefer stop(t)\n\tstop(t)\n", true},
 		{"helper deferred and kept in a variable", "\tdefer stop(t)\n\tf := stop\n", true},
+		{"generic helper deferred", "\tdefer stop[int](t)\n", false},
+		{"generic helper passed to a cleanup", "\tt.Cleanup(stop[string, int])\n", false},
+		{"generic helper deferred and called in a test body", "\tdefer stop[int](t)\n\tstop[int](t)\n", true},
+		{"helper only in a deferred call's index", "\tdefer stops[stop(t)]()\n", true},
 		{"helper only in a deferred call's argument", "\tdefer run(stop)\n", true},
 		{"helper nobody uses", "\tt.Log()\n", true},
 	} {
@@ -298,15 +302,22 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 
 	// The fixture's stop right after m.Run() is a cleanup; the same limit before it, or later, is not.
 	limit := "context.WithTimeout(context.Background(), time.Minute)\n"
+	shadowed := "\t{\n\t\tm := exec.Command(\"fixture\")\n\t\terr := m.Run()\n\t\ta, ca := " + limit + "\t}\n"
 	for _, tc := range []struct{ name, body, want string }{
+		{"limit after a shadowing m's Run", shadowed + "\tcode := m.Run()\n\tb, cb := " + limit, "x/x_test.go:7"},
+		{"limit after m.Run() in a case", "\tswitch {\n\tcase true:\n\t\ta, ca := " + limit + "\t\tcode := m.Run()\n\t\tb, cb := " + limit + "\t}\n", "x/x_test.go:6"},
+		{"limit after m.Run() in a select arm", "\tselect {\n\tdefault:\n\t\ta, ca := " + limit + "\t\tcode := m.Run()\n\t\tb, cb := " + limit + "\t}\n", "x/x_test.go:6"},
+		{"limit after another type's m.Run()", "\tfunc(m *exec.Cmd) {\n\t\terr := m.Run()\n\t\ta, ca := " + limit + "\t}(cmd)\n", "x/x_test.go:6"},
 		{"limit before and after m.Run()", "\ta, ca := " + limit + "\tcode := m.Run()\n\tb, cb := " + limit, "x/x_test.go:4"},
 		{"limit two statements after m.Run()", "\tcode := m.Run()\n\tlog()\n\tb, cb := " + limit, "x/x_test.go:6"},
 		{"limit after another value's Run", "\tcode := n.Run()\n\tb, cb := " + limit, "x/x_test.go:5"},
 		{"limit after m.Run() inside another call", "\tcode := check(m.Run())\n\tb, cb := " + limit, "x/x_test.go:5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root, files := writeTree(t, map[string]string{"x/x_test.go": "package x\n\nfunc run(m *testing.M) int {\n" + tc.body + "}\n"})
-			requireViolation(t, ownDeadlineViolations(t, root, files, nil), "x: 1 deadline call(s)", "Calls: "+tc.want+" context.WithTimeout")
+			for _, fn := range []string{"func run(m *testing.M) int {", "var run = func(m *testing.M) int {"} {
+				root, files := writeTree(t, map[string]string{"x/x_test.go": "package x\n\n" + fn + "\n" + tc.body + "}\n"})
+				requireViolation(t, ownDeadlineViolations(t, root, files, nil), "x: 1 deadline call(s)", "Calls: "+tc.want+" context.WithTimeout")
+			}
 		})
 	}
 
@@ -370,7 +381,8 @@ func ownDeadlineViolations(t *testing.T, root string, files []string, record map
 			continue
 		}
 		tests++
-		file, err := parser.ParseFile(fset, filepath.Join(root, filepath.FromSlash(name)), nil, parser.SkipObjectResolution)
+		// Names are resolved within the file: assignsRun asks which m a Run is called on.
+		file, err := parser.ParseFile(fset, filepath.Join(root, filepath.FromSlash(name)), nil, 0)
 		if err != nil {
 			violations = append(violations, fmt.Sprintf("%s: parse: %v", name, err))
 			continue
@@ -500,8 +512,8 @@ func (u *helperUses) add(file *ast.File) {
 
 // cleanupLimits returns the deadline calls of file that bound a cleanup: the parent is a cleanup root and the call is
 // in a cleanup function, in a declared function that the package's test files use only as or in a cleanup, or in the
-// statement right after `code := m.Run()` for a *testing.M parameter m. Names are compared, not types, so another
-// use of the same name counts as a use in a test body.
+// statement right after `code := m.Run()` for a *testing.M parameter m. Helpers are compared by name, not type, so
+// another use of the same name counts as a use in a test body.
 func cleanupLimits(file *ast.File, uses *helperUses) map[*ast.CallExpr]bool {
 	limits := map[*ast.CallExpr]bool{}
 	mark := func(n ast.Node) {
@@ -513,45 +525,48 @@ func cleanupLimits(file *ast.File, uses *helperUses) map[*ast.CallExpr]bool {
 		})
 	}
 	inspectCleanup(file, func(n ast.Node, _ ast.Node, inCleanup bool) {
-		if call, ok := n.(*ast.CallExpr); ok && inCleanup && onCleanupRoot(call) {
-			limits[call] = true
+		var stmts []ast.Stmt
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if inCleanup && onCleanupRoot(n) {
+				limits[n] = true
+			}
+		case *ast.FuncDecl:
+			if n.Body != nil && uses.cleanup[n.Name.Name] && !uses.body[n.Name.Name] {
+				mark(n.Body)
+			}
+		case *ast.BlockStmt:
+			stmts = n.List
+		case *ast.CaseClause:
+			stmts = n.Body
+		case *ast.CommClause:
+			stmts = n.Body
+		}
+		for i := 1; i < len(stmts); i++ {
+			if assignsRun(stmts[i-1]) {
+				mark(stmts[i])
+			}
 		}
 	})
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		if uses.cleanup[fn.Name.Name] && !uses.body[fn.Name.Name] {
-			mark(fn.Body)
-		}
-		for _, m := range testingMParams(fn) {
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				if block, ok := n.(*ast.BlockStmt); ok {
-					for i, stmt := range block.List[:max(0, len(block.List)-1)] {
-						if assignsRun(stmt, m) {
-							mark(block.List[i+1])
-						}
-					}
-				}
-				return true
-			})
-		}
-	}
 	return limits
 }
 
 // inspectCleanup calls visit for every node of file with its parent, and whether the node runs as cleanup: it is in a
 // function literal passed to a Cleanup method or run by defer, or it names the function that is passed or deferred.
-// The arguments of a deferred call, and any other argument of Cleanup, are evaluated where they are written.
+// The arguments of a deferred call, an index, and any other argument of Cleanup are evaluated where they are written.
 func inspectCleanup(file *ast.File, visit func(n, parent ast.Node, inCleanup bool)) {
 	runsAtEnd := map[ast.Node]bool{}
-	function := func(e ast.Expr) {
+	var function func(ast.Expr)
+	function = func(e ast.Expr) {
 		switch e := ast.Unparen(e).(type) {
 		case *ast.FuncLit, *ast.Ident:
 			runsAtEnd[e] = true
 		case *ast.SelectorExpr:
 			runsAtEnd[e.Sel] = true
+		case *ast.IndexExpr: // stop[int]
+			function(e.X)
+		case *ast.IndexListExpr: // stop[string, int]
+			function(e.X)
 		}
 	}
 	var stack []ast.Node
@@ -585,35 +600,35 @@ func inspectCleanup(file *ast.File, visit func(n, parent ast.Node, inCleanup boo
 	})
 }
 
-// testingMParams names the parameters of fn whose type is *testing.M.
-func testingMParams(fn *ast.FuncDecl) []string {
-	var names []string
-	for _, field := range fn.Type.Params.List {
-		star, ok := field.Type.(*ast.StarExpr)
-		if !ok {
-			continue
-		}
-		if sel, ok := star.X.(*ast.SelectorExpr); ok && isIdent(sel.X, "testing") && sel.Sel.Name == "M" {
-			for _, name := range field.Names {
-				names = append(names, name.Name)
-			}
-		}
-	}
-	return names
-}
-
-// assignsRun reports whether stmt assigns m.Run() directly, as `code := m.Run()` does.
-func assignsRun(stmt ast.Stmt, m string) bool {
+// assignsRun reports whether stmt assigns m.Run() directly, as `code := m.Run()` does, where m is a *testing.M
+// parameter of a function or function literal, and not another value that shadows its name.
+func assignsRun(stmt ast.Stmt) bool {
 	assign, ok := stmt.(*ast.AssignStmt)
 	if !ok || len(assign.Rhs) != 1 {
 		return false
 	}
 	call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
-	if !ok {
+	if !ok || len(call.Args) != 0 {
 		return false
 	}
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	return ok && isIdent(sel.X, m) && sel.Sel.Name == "Run"
+	if !ok || sel.Sel.Name != "Run" {
+		return false
+	}
+	m, ok := ast.Unparen(sel.X).(*ast.Ident)
+	if !ok || m.Obj == nil {
+		return false
+	}
+	param, ok := m.Obj.Decl.(*ast.Field)
+	if !ok {
+		return false
+	}
+	star, ok := param.Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	typ, ok := star.X.(*ast.SelectorExpr)
+	return ok && isIdent(typ.X, "testing") && typ.Sel.Name == "M"
 }
 
 func isIdent(e ast.Expr, name string) bool {

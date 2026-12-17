@@ -23,6 +23,10 @@ One pull request. Each code task ends with `task verify` on a clean tree.
   what the check sees. `docs/testing.md` also adds the stop right after `m.Run()` to the cleanup row, and names the
   eight hour-long stops (seven packages' helpers and graph-ingest's fixture) as its exceptions, with the reason.
   Check: `task docs:check`, `task ateam:doctor`.
+- [x] 1.5 Review round 1: the check resolves `m` to the `*testing.M` parameter it names, in function literals too, and
+  recognises a cleanup helper called with explicit type arguments. Check: the sensitivity test's cases for both;
+  `notes/1.1-mutations.md`. Record:
+  <https://github.com/C360Studio/semengine/pull/1063#issuecomment-7816311446>
 
 Evidence: `notes/1.1.md` (the places), `notes/1.1-mutations.md` (the check shown able to fail) and `notes/1.2.md` (the
 final forms and the shorter limits looked for). The `task verify` result is in the pull request description.

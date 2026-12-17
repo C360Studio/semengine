@@ -1,6 +1,7 @@
 # Proposal: unreadable-key-coalescer-825
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:52efc9a3e143
 
 Track: `quick`: one integration test and the ledger sentence that names it; no spec Requirement, capability or
 production code change. Closes #825.

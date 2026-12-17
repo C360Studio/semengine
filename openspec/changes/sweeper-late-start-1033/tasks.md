@@ -4,7 +4,9 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+- [x] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`. Judged by codex
+  (gpt-6.3-astra, high) at `sha256:e987ecdd971b`:
+  <https://github.com/C360Studio/semengine/pull/1056#issuecomment-7806855175>
 
 ## 1. The change
 

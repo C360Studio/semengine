@@ -30,6 +30,8 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive evidence-folder-collision-1043` in one commit that touches only `openspec/`.
-  Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  APPROVE at `918cec1c` by codex (gpt-6.3-astra, medium):
+  <https://github.com/C360Studio/semengine/pull/1053#issuecomment-7809532594>
+- [x] 2.2 Archive: `openspec archive evidence-folder-collision-1043` in one commit that touches only `openspec/` and,
+  for the review's wording note, `docs/test-infrastructure.md`. Check: `task spec:check`.

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/c360studio/semengine/internal/harness/probe"
 )
@@ -31,11 +30,9 @@ func NativeDeliveryStacks() string {
 	return strings.Join(found, "\n\n")
 }
 
-// AwaitNativeDeliveryBlocked waits, up to bound, for nats.go's watch delivery to be blocked
-// sending into its full updates buffer.
-func AwaitNativeDeliveryBlocked(ctx context.Context, bound time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, bound)
-	defer cancel()
+// AwaitNativeDeliveryBlocked waits for nats.go's watch delivery to be blocked sending into its full
+// updates buffer. It returns an error when ctx ends first.
+func AwaitNativeDeliveryBlocked(ctx context.Context) error {
 	if _, err := probe.Await(ctx, func(context.Context) (bool, error) {
 		return strings.Contains(NativeDeliveryStacks(), "[chan send]"), nil
 	}, func(blocked bool) bool { return blocked }); err != nil {
@@ -44,14 +41,13 @@ func AwaitNativeDeliveryBlocked(ctx context.Context, bound time.Duration) error 
 	return nil
 }
 
-// AwaitNoStacks waits, up to bound, for scan to return "", and returns an error carrying the last
-// stacks it saw when it does not. A goroutine that has told its joiner it is done (a deferred
+// AwaitNoStacks waits for scan to return "", and returns an error carrying the last stacks it saw
+// when ctx ends first. A goroutine that has told its joiner it is done (a deferred
 // WaitGroup.Done, a deferred channel close) is still in the dump until it exits, so a single read
 // taken just after the join can see one that has already finished (#490). A goroutine that is
-// really left behind is still there when the bound ends.
-func AwaitNoStacks(ctx context.Context, bound time.Duration, scan func() string) error {
-	ctx, cancel := context.WithTimeout(ctx, bound)
-	defer cancel()
+// really left behind holds a test that passes t.Context() until go test -timeout, which prints every
+// goroutine's stack.
+func AwaitNoStacks(ctx context.Context, scan func() string) error {
 	if stacks, err := probe.Await(ctx, func(context.Context) (string, error) {
 		return scan(), nil
 	}, func(stacks string) bool { return stacks == "" }); err != nil {

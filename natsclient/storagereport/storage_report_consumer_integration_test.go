@@ -35,7 +35,7 @@ func (s *backloggedWatchStore) WatchAll(ctx context.Context, opts ...jetstream.W
 		s.blocked <- err
 		return nil, err
 	}
-	s.blocked <- natsfixture.AwaitNativeDeliveryBlocked(ctx, failureBound)
+	s.blocked <- natsfixture.AwaitNativeDeliveryBlocked(ctx)
 	<-ctx.Done()
 	return watcher, nil
 }
@@ -78,7 +78,7 @@ func TestIntegration_ReportConsumer_RunLeavesNoWatchDelivery(t *testing.T) {
 		}
 		cancel()
 		<-done
-		if err := natsfixture.AwaitNoStacks(t.Context(), failureBound, natsfixture.NativeDeliveryStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after Run returned: %v", cycle, err)
 		}
 	}

@@ -115,7 +115,7 @@ func startGraphIngestOnFixture(t *testing.T) (*natsclient.Client, *recordingHand
 // error replies included, means one answered; nats.ErrNoResponders means none is there.
 func hasResponder(t *testing.T, nc *nats.Conn, subject string) bool {
 	t.Helper()
-	_, err := nc.Request(subject, []byte(`{}`), 10*time.Second)
+	_, err := nc.Request(subject, []byte(`{}`), wireRequestTimeout)
 	if errors.Is(err, nats.ErrNoResponders) {
 		return false
 	}

@@ -388,10 +388,6 @@ func TestIntegration_WatchEvents_DeliversUpsertAndDelete(t *testing.T) {
 	requireNextParticipant(t, watchCh, marker)
 }
 
-// watchBound bounds each wait in the backlogged-watch tests; a healthy run finishes each in well
-// under a second.
-const watchBound = 10 * time.Second
-
 // putWatchBacklog stores 600 entities the fixture workflow's pattern matches, above nats.go's
 // 256-entry watch updates buffer (nats.go v1.55.0, jetstream/kv.go WatchFiltered), so a watch whose
 // reader stops backs its delivery up behind the full buffer.
@@ -435,7 +431,7 @@ func TestIntegration_WatchEventsCallbackErrorLeavesNoWatchDelivery(t *testing.T)
 	<-entered
 	// The stack dump showing the delivery blocked on its full buffer orders the callback's error
 	// after the backlog, not elapsed time.
-	if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context(), watchBound); err != nil {
+	if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -444,7 +440,7 @@ func TestIntegration_WatchEventsCallbackErrorLeavesNoWatchDelivery(t *testing.T)
 	}
 	// WatchEvents drained the watch until nats.go closed it, which it does after its last delivery
 	// returns.
-	if err := natsfixture.AwaitNoStacks(t.Context(), watchBound, natsfixture.NativeDeliveryStacks); err != nil {
+	if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 		t.Fatalf("nats.go's watch delivery is still running after WatchEvents returned: %v", err)
 	}
 }
@@ -476,7 +472,7 @@ func TestIntegration_WatchEventsContextEndLeavesNoWatchDelivery(t *testing.T) {
 		<-entered
 		// The stack dump showing the delivery blocked on its full buffer orders the cancel after
 		// the backlog, not elapsed time.
-		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context(), watchBound); err != nil {
+		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context()); err != nil {
 			cancel()
 			t.Fatalf("cycle %d: %v", cycle, err)
 		}
@@ -484,7 +480,7 @@ func TestIntegration_WatchEventsContextEndLeavesNoWatchDelivery(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("cycle %d: WatchEvents returned %v; want context.Canceled", cycle, err)
 		}
-		if err := natsfixture.AwaitNoStacks(t.Context(), watchBound, natsfixture.NativeDeliveryStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after WatchEvents returned: %v", cycle, err)
 		}
 	}
@@ -533,7 +529,7 @@ func TestListLeavesNoListerAfterAReadError(t *testing.T) {
 	require.Empty(t, got)
 	// List has returned; a lister or delivery it left behind is still in the dump when the bound
 	// ends.
-	if err := natsfixture.AwaitNoStacks(t.Context(), watchBound, listingStacks); err != nil {
+	if err := natsfixture.AwaitNoStacks(t.Context(), listingStacks); err != nil {
 		t.Fatalf("nats.go's key lister or watch delivery is still running after List returned: %v", err)
 	}
 }

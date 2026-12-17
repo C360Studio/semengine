@@ -106,8 +106,8 @@ func scanTestText(t *testing.T, root string, files []string, alsoScan func(strin
 // method. The same comment admits a deadline call (ownDeadlineCall): each package's unmarked calls
 // must equal its count in ownDeadlineRecord, so none is added and a removal lowers the record.
 // cleanupLimits says which deadlines bound a cleanup and are not counted. A
-// time.After kept in a variable, a deadline made outside a test file, and a helper taking a
-// duration bound are outside it. A file that does not parse is a violation. The arm texts in the
+// time.After kept in a variable, a deadline made outside a test file, and a duration passed to the
+// call that waits are outside it. A file that does not parse is a violation. The arm texts in the
 // fixtures are assembled so this file contains none.
 var (
 	ownDeadlineArm  = "case <-time." + "After("
@@ -176,6 +176,7 @@ func TestNoOwnDeadlineInTestsSensitivity(t *testing.T) {
 		{"other comment above", "\tselect {\n\t// Waits for done.\n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Fatalf(\"slow\")\n\t}\n", "x/x_test.go:6"},
 		{"bare fatal", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Fatal()\n\t}\n", "x/x_test.go:5"},
 		{"brace in a multiline raw string before the failing call", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Log(`state:\n}\n`)\n\t\tt.Fatal(\"slow\")\n\t}\n", "x/x_test.go:5"},
+		{"grouped failing callee", "\tselect {\n\t" + ownDeadlineArm + "time.Second):\n\t\t(t.Fatal)(\"slow\")\n\t}\n", "x/x_test.go:5"},
 		{"empty reason", "\tselect {\n\t" + ownDeadlineNote + "   \n\t" + ownDeadlineArm + "time.Second):\n\t\tt.Error(\"slow\")\n\t}\n", "x/x_test.go:6"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -695,7 +696,7 @@ func failsTest(body []ast.Stmt) bool {
 // isFailingCall reports whether call is a failing method on any receiver (a bare Error()
 // excepted), a require. or assert. function, or a Require() method.
 func isFailingCall(call *ast.CallExpr) bool {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
@@ -770,6 +771,8 @@ func TestNoReachCheckAfterGeneratedRunSensitivity(t *testing.T) {
 		{"check inside a subtest", test("\tt.Run(\"p\", func(t *testing.T) {\n\t\t" + rapidCheckCall + "t, prop)\n\t\tt.FailNow()\n\t})\n"), "x/x_test.go:6"},
 		{"failing call in the parent after a run in a subtest", test("\tt.Run(\"p\", func(t *testing.T) {\n\t\t" + rapidCheckCall +
 			"t, prop)\n\t})\n\tt.Fatal(\"never reached\")\n"), "x/x_test.go:7"},
+		{"grouped check callee", test("\t(" + strings.TrimSuffix(rapidCheckCall, "(") + ")(t, prop)\n\tt.Fatal(\"x\")\n"), "x/x_test.go:5"},
+		{"grouped failing callee", test("\t" + rapidCheckCall + "t, prop)\n\t(t.Fatal)(\"x\")\n"), "x/x_test.go:5"},
 		{"between two runs", test("\t" + rapidCheckCall + "t, prop)\n\ttb.Fatalf(\"x\")\n\t" + rapidCheckCall + "t, prop)\n"), "x/x_test.go:5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -885,7 +888,7 @@ func reachChecks(body *ast.BlockStmt, notes map[int]bool, fset *token.FileSet) [
 }
 
 func isRapidCheck(call *ast.CallExpr) bool {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Check" {
 		return false
 	}

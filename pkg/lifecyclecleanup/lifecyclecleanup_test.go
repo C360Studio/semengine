@@ -116,6 +116,7 @@ func TestRollbackFailedStartDeadlineIsFiveSecondsAfterTheCall(t *testing.T) {
 // Requirement: lifecycle-suite/Failed-start rollback helper; Scenario: Rollback outlives the budget
 func TestRollbackFailedStartJoinsCallbackAndExpiryErrors(t *testing.T) {
 	callbackErr := errors.New("rollback failed")
+	// Own deadline: the budget running out is the behaviour under test
 	err := rollbackFailedStart(t.Context(), time.Nanosecond, func(ctx context.Context) error {
 		<-ctx.Done()
 		return callbackErr

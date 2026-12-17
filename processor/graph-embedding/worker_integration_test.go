@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
@@ -138,10 +137,6 @@ func stacksIn(frame string) string {
 // followerFrame is in every stack of the follower's goroutines.
 const followerFrame = "follower.(*Follower)"
 
-// stackBound is the real-clock failure bound on a goroutine leaving the stack dump after it told
-// its joiner it was done (natsfixture.AwaitNoStacks).
-const stackBound = time.Minute
-
 // TestStopJoinsWorker: Start runs the Worker (hop 2) under the run context, and Stop returns
 // only after its Run has (ADR-113). The Worker is held inside a body read that waits,
 // after Stop ends the run context, for the test to let it go. Stop has not returned once the
@@ -163,7 +158,7 @@ func TestStopJoinsWorker(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() { stopped <- h.c.Stop(t.Context()) }()
 	<-store.cancelled // Stop ended the run context; the Worker is still inside Open
-	if err := natsfixture.AwaitNoStacks(t.Context(), stackBound, func() string { return stacksIn(followerFrame) }); err != nil {
+	if err := natsfixture.AwaitNoStacks(t.Context(), func() string { return stacksIn(followerFrame) }); err != nil {
 		t.Fatalf("the follower's goroutines are still running during Stop: %v", err)
 	}
 	select {

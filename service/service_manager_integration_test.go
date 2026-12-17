@@ -100,7 +100,7 @@ func TestHealthPublisherPublishesEachServiceAtStart(t *testing.T) {
 		FilterSubjects: []string{"health.service.probe"},
 	})
 	require.NoError(t, err)
-	msg, err := consumer.Next(jetstream.FetchMaxWait(clientTimeout))
+	msg, err := consumer.Next(jetstream.FetchMaxWait(time.Hour))
 	require.NoError(t, err, "no health message for probe")
 
 	var published map[string]json.RawMessage

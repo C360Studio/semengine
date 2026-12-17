@@ -252,7 +252,7 @@ func TestFailedCleanupKeepsHandlesForLaterStop(t *testing.T) {
 				return err
 			}
 			go func() {
-				reply, err := client.RequestClassified(context.WithoutCancel(ctx), busy.verb.Subject, request, 2*time.Minute)
+				reply, err := client.RequestClassified(context.WithoutCancel(ctx), busy.verb.Subject, request, requestTimeout)
 				replied <- outcome{reply, err}
 				close(replied) // so the wait below ends even if the arm under this took the value
 			}()
@@ -286,7 +286,7 @@ func TestFailedCleanupKeepsHandlesForLaterStop(t *testing.T) {
 	// One connection carries the unsubscribes and these requests, in that order (the probe is this
 	// assertion), so the idle verbs are already unserved although the busy one could not be released.
 	for _, f := range idle {
-		if reply, err := client.RequestClassified(t.Context(), f.verb.Subject, []byte(`{}`), time.Minute); !errors.Is(err, nats.ErrNoResponders) {
+		if reply, err := client.RequestClassified(t.Context(), f.verb.Subject, []byte(`{}`), requestTimeout); !errors.Is(err, nats.ErrNoResponders) {
 			t.Fatalf("request to idle %s after the failed cleanup = %q, %v, want no responders", f.verb.Subject, reply, err)
 		}
 	}

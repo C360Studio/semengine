@@ -43,11 +43,6 @@ func run(m *testing.M) int {
 	return code
 }
 
-// waitBound bounds each wait on the server or on Run in these tests. The longest is the lost watch
-// after a delete: nats.go closed the update channel about 20 s after the delete at v1.54.0 (not
-// promised), so the bound leaves room under load.
-const waitBound = 60 * time.Second
-
 // viewBucket is the bucket these tests watch; the shared server is reset before each test.
 const viewBucket = "GRAPHVIEW_IT"
 
@@ -88,14 +83,10 @@ func putIT(t *testing.T, kv jetstream.KeyValue, key, value string) {
 	require.NoError(t, err)
 }
 
-// errRunHung says Run had not returned within waitBound.
-var errRunHung = errors.New("run did not return within the wait bound")
-
 // startRun runs view.Run on its own goroutine under a context whose cancel it returns, with a
-// function that waits, up to waitBound, for Run to return and returns its error, or errRunHung
-// when the bound runs out. Only Run's own result is kept: a wait that ran out does not stop a
-// later wait from seeing Run return. A cleanup cancels the context and waits afresh, so no test
-// leaves a Run behind when it fails early; t.Context has ended by then too (testing.T.Context).
+// function that waits for Run to return and returns its error. A cleanup cancels the context and
+// waits again, so no test leaves a Run behind when it fails early; a Run that never returns holds
+// the test until go test -timeout.
 func startRun[T any](t *testing.T, view *View[T]) (wait func() error, stop context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -106,18 +97,12 @@ func startRun[T any](t *testing.T, view *View[T]) (wait func() error, stop conte
 		close(done)
 	}()
 	wait = func() error {
-		select {
-		case <-done:
-			return runErr
-		case <-time.After(waitBound):
-			return errRunHung
-		}
+		<-done
+		return runErr
 	}
 	t.Cleanup(func() {
 		cancel()
-		if errors.Is(wait(), errRunHung) {
-			t.Error("Run did not return after its context ended")
-		}
+		<-done
 	})
 	return wait, cancel
 }
@@ -274,7 +259,7 @@ func TestRunLeavesNoWatchDelivery(t *testing.T) {
 		<-entered
 		// The stack dump showing the native delivery blocked on its full buffer orders the
 		// cancellation after the backlog, not elapsed time.
-		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context(), waitBound); err != nil {
+		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		stop()
@@ -284,12 +269,12 @@ func TestRunLeavesNoWatchDelivery(t *testing.T) {
 		}
 		// Run has returned, so every goroutine it started has been joined.
 		for _, frame := range []string{"graphview.(*View[", "graphview.(*Subscription["} {
-			if err := natsfixture.AwaitNoStacks(t.Context(), waitBound, func() string { return stacksIn(frame) }); err != nil {
+			if err := natsfixture.AwaitNoStacks(t.Context(), func() string { return stacksIn(frame) }); err != nil {
 				t.Fatalf("cycle %d: a goroutine is still in %s after Run returned: %v", cycle, frame, err)
 			}
 		}
 		// Run drained the watch until nats.go closed it, which it does after its last delivery returns.
-		if err := natsfixture.AwaitNoStacks(t.Context(), waitBound, natsfixture.NativeDeliveryStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's watch delivery is still running after Run returned: %v", cycle, err)
 		}
 	}
@@ -335,7 +320,7 @@ func TestRunReportsLostWatch(t *testing.T) {
 	_, _, err = view.Get("alpha")
 	require.ErrorIs(t, err, ErrWatcherLost)
 	require.ErrorIs(t, err, ErrNotReady)
-	if err := natsfixture.AwaitNoStacks(t.Context(), waitBound, natsfixture.NativeDeliveryStacks); err != nil {
+	if err := natsfixture.AwaitNoStacks(t.Context(), natsfixture.NativeDeliveryStacks); err != nil {
 		t.Fatalf("nats.go's watch delivery is still running after Run returned: %v", err)
 	}
 }

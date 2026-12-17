@@ -589,9 +589,11 @@ including those.
   package has more unmarked calls than its count, so add none; and it fails when a package has fewer, so a change that
   removes or marks one lowers the count in the same change (a package at zero has no entry). The check cannot see a
   `time.After` stored in a variable, a deadline inside a cleanup function that bounds work that must finish, a
-  deadline made in a file that is not a test file (a harness helper), a helper that takes a duration bound, or a
-  change that removes one call and adds another in the same package, which leaves the count unchanged, so a reviewer
-  checks those.
+  deadline made in a file that is not a test file (a harness helper), a duration passed to the call that waits (such as
+  `nc.FlushTimeout(d)`), or a change that removes one call and adds another in the same package, which leaves the count
+  unchanged, so a reviewer checks those. A duration argument stays with review because its Go type does not say what it
+  is for: `FlushTimeout(d)` limits a wait, `MaxAge: d` sets an age, and both take a `time.Duration`. Only a list of
+  function names could tell them apart, and it would miss each new function.
 - Run with `-race`. `task test:unit` and `task test:integration` both do.
 - Pass contexts in. Derive test contexts from `t.Context()`; "Which form a wait takes" below says when one gets a limit.
   Helpers take the caller's context rather than making their own.

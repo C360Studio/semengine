@@ -43,10 +43,9 @@ const fixtureClientTimeout = 15 * time.Second
 // buckets and consumers through JetStream calls. KV reads and writes keep natsclient's own 5 s per
 // operation, the component's limit, so a broker slower than that fails these tests as it would fail ingest.
 
-// wireRequestTimeout bounds one request a test sends the component over the broker:
-// docs/testing.md ("Porting a test from SemStreams") asks a real-clock failure bound of a
-// broker wait to be at least ten seconds.
-const wireRequestTimeout = 10 * time.Second
+// wireRequestTimeout limits one request a test sends the component over the broker. It is out of reach:
+// go test -timeout is the deadline that fails a request nothing answers.
+const wireRequestTimeout = time.Hour
 
 // openFixtureClient opens a natsclient.Client with no reconnects and no health monitor. It
 // is the open function this package gives natsfixture.Open, which bounds it and closes it

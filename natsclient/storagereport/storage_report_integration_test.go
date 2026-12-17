@@ -35,7 +35,7 @@ func (s *reclaimBacklogStore) WatchFiltered(ctx context.Context, keys []string, 
 		s.blockedErr = err
 		return nil, err
 	}
-	s.blockedErr = natsfixture.AwaitNativeDeliveryBlocked(ctx, failureBound)
+	s.blockedErr = natsfixture.AwaitNativeDeliveryBlocked(ctx)
 	s.cancel()
 	return watcher, nil
 }
@@ -94,7 +94,7 @@ func TestPublishStoppedMidReclaimLeavesNoDelivery(t *testing.T) {
 		if result.Deleted != 0 {
 			t.Fatalf("cycle %d: Publish deleted %d rows from a listing cut short, want 0", cycle, result.Deleted)
 		}
-		if err := natsfixture.AwaitNoStacks(t.Context(), failureBound, reclaimListingStacks); err != nil {
+		if err := natsfixture.AwaitNoStacks(t.Context(), reclaimListingStacks); err != nil {
 			t.Fatalf("cycle %d: nats.go's key lister or watch delivery is still running after Publish returned: %v", cycle, err)
 		}
 	}

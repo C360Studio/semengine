@@ -21,8 +21,8 @@ import (
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
-// requestTimeout outlasts every wait these tests expect; a caller hitting it fails loudly.
-const requestTimeout = time.Minute
+// requestTimeout is out of reach: go test -timeout is the deadline that fails a request nothing answers.
+const requestTimeout = time.Hour
 
 // forward is one row of the forward table: a verb graph-query serves, the row that answers it, and
 // a request it accepts.
@@ -332,9 +332,10 @@ func TestHandlerBudgetEndsAForward(t *testing.T) {
 			return nil, nil
 		})
 
-		// Own deadline: the deadline is the behaviour under test. Far above the budget and below
-		// query_timeout_ms, so a forward the budget did not end leaves this caller with a transport
-		// timeout, which carries no class, rather than holding until the stub is released.
+		// Far above the budget and below query_timeout_ms, so a forward the budget did not end leaves
+		// this caller with a transport timeout, which carries no class, rather than holding until the
+		// stub is released.
+		// Own deadline: the limit is what fails a forward the budget did not end
 		const callerTimeout = 10 * time.Second
 		began := time.Now()
 		reply, err := client.RequestClassified(t.Context(), f.verb.Subject, f.request, callerTimeout)
@@ -530,8 +531,9 @@ func TestQueryTimeoutIsRead(t *testing.T) {
 			return nil, nil
 		})
 	}
-	// The caller's timeout is itself the behaviour under test: below the 15 s default, so a forward
-	// that did not read the configuration fails here rather than answering in time.
+	// Below the 15 s default, so a forward that did not read the configuration fails here rather than
+	// answering in time.
+	// Own deadline: the limit is what fails a forward that did not read the configuration
 	const callerTimeout = 10 * time.Second
 	for _, f := range declaredRows(t) {
 		began := time.Now()

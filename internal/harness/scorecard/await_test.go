@@ -24,6 +24,7 @@ func TestAwaitAnswerRetriesUntilReady(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		replies := []error{notReady, behind, nil, nil}
 		asked := 0
+		// Own deadline: bubble clock, the awaited answer comes before the budget ends
 		got, err := awaitAnswer(t.Context(), time.Minute, func(context.Context) (int, error) {
 			err := replies[asked]
 			asked++
@@ -41,6 +42,7 @@ func TestAwaitAnswerStopsOnOtherErrors(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, failure := range []error{internal, errors.New("connection closed")} {
 			asked := 0
+			// Own deadline: bubble clock, another error ends the wait before the budget does
 			_, err := awaitAnswer(t.Context(), time.Minute, func(context.Context) (int, error) {
 				asked++
 				return 0, failure
@@ -56,6 +58,7 @@ func TestAwaitAnswerStopsOnOtherErrors(t *testing.T) {
 func TestAwaitAnswerEndsAtItsBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
+		// Own deadline: bubble clock, the budget running out is the behaviour under test
 		_, err := awaitAnswer(t.Context(), time.Minute, func(context.Context) (int, error) {
 			return 7, notReady
 		}, func(int) bool { return false })

@@ -26,9 +26,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requestBound bounds each request and the cleanup Stop, so a server that never answers fails
-// the test instead of hanging it.
-const requestBound = 10 * time.Second
+// stopBound limits the cleanup Stop, which runs after the test's context has ended.
+const stopBound = 10 * time.Second
 
 // product is the smallest component a product built on SemEngine writes against the
 // security-config contract: its factory takes the security configuration from the
@@ -77,7 +76,7 @@ func startProduct(t *testing.T, p *product) error {
 		return err
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), requestBound)
+		ctx, cancel := context.WithTimeout(context.Background(), stopBound)
 		defer cancel()
 		require.NoError(t, p.server.Stop(ctx))
 	})
@@ -154,7 +153,7 @@ func get(t *testing.T, id identity, address string, certs ...tls.Certificate) (*
 	t.Cleanup(transport.CloseIdleConnections)
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address, nil)
 	require.NoError(t, err)
-	return (&http.Client{Timeout: requestBound, Transport: transport}).Do(request)
+	return (&http.Client{Transport: transport}).Do(request)
 }
 
 // TestProductServesTLSFromDependenciesSecurity drives the security-config contract the way a

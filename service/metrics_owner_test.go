@@ -11,7 +11,6 @@ import (
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
@@ -76,7 +75,7 @@ func listenerReleased(addr string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := net.DialTimeout("tcp", target, time.Second)
+	conn, err := net.Dial("tcp", target)
 	if err == nil {
 		_ = conn.Close()
 		return fmt.Errorf("the listener at %s still accepts connections on %s", addr, target)

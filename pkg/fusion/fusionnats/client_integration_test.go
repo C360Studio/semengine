@@ -56,7 +56,8 @@ func run(m *testing.M) int {
 }
 
 const (
-	requestTimeout = time.Minute
+	// requestTimeout is out of reach: go test -timeout is the deadline that fails a request nothing answers.
+	requestTimeout = time.Hour
 
 	// Entity IDs under the authority graph-ingest runs with below (c360, test).
 	alpha  = "c360.test.fusion.alpha.doc.001"

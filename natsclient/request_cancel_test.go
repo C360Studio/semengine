@@ -64,7 +64,7 @@ func TestRequestCancelledInFlightRecordsNoFailure(t *testing.T) {
 			})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sub.Unsubscribe()) })
-			require.NoError(t, c.GetConnection().FlushTimeout(10*time.Second))
+			flush(t, c.GetConnection())
 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

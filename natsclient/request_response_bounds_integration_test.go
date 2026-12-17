@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
@@ -126,7 +127,7 @@ func TestIntegration_SubscribeForRequestsPublishesBeforeClassifyingResponseLimit
 			require.NoError(t, err)
 			require.NoError(t, client.GetConnection().Flush())
 
-			data, requestErr := client.RequestClassified(ctx, subject, []byte("request"), failureBound)
+			data, requestErr := client.RequestClassified(ctx, subject, []byte("request"), time.Hour)
 			if !test.wantRefusal {
 				require.NoError(t, requestErr)
 				assert.Equal(t, response, data)

@@ -24,9 +24,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// lifecycleBound caps every wait in these tests that a correct client ends sooner; it is reached
-// only when the client is wrong.
-const lifecycleBound = 10 * time.Second
+// lifecycleBound is for a call that takes only a duration, and for a bubble's fake clock. It is out of
+// reach on a real clock: go test -timeout is the deadline that fails a wait nothing ends.
+const lifecycleBound = time.Hour
 
 // clientOwner adapts Client to the lifecycle suite. Unresolved lists what a started
 // Client retains: the nats.Conn, the JetStream handle, the subscriptions on that connection, the
@@ -460,7 +460,7 @@ func TestClientCloseUnderShortDeadlineClosesConnection(t *testing.T) {
 			_, err = c.Subscribe(t.Context(), "close.short", func(context.Context, *nats.Msg) { held.hold() })
 			require.NoError(t, err)
 			nc := c.GetConnection()
-			require.NoError(t, nc.FlushTimeout(lifecycleBound))
+			flush(t, nc)
 			require.NoError(t, nc.Publish("close.short", nil))
 			await(t, held.entered, "the handler entering")
 			draining := nc.StatusChanged(nats.DRAINING_SUBS)

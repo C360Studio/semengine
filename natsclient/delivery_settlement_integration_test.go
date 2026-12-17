@@ -268,7 +268,7 @@ func TestIntegrationSemanticRetryProducesDurableRedelivery(t *testing.T) {
 
 func fetchOneDelivery(t *testing.T, consumer jetstream.Consumer) jetstream.Msg {
 	t.Helper()
-	batch, err := consumer.Fetch(1, jetstream.FetchMaxWait(failureBound))
+	batch, err := consumer.Fetch(1, jetstream.FetchMaxWait(time.Hour))
 	require.NoError(t, err)
 	msg := <-batch.Messages()
 	require.NotNil(t, msg)

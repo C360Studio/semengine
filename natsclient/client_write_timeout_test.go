@@ -28,11 +28,13 @@ func TestWriteTimeoutAndPingIntervalOptions(t *testing.T) {
 		client, proxy := newHeldClient(t, WithWriteTimeout(optionStep), WithPingInterval(optionStep))
 		echo := startEchoResponder(t, "nats://"+proxy.server)
 		conn := client.GetConnection()
+		start := time.Now()
 		published := holdPublish(t, client, proxy)
 
-		// The test's own wait, well under nats.go's one-minute default.
-		err := within(t, published, lifecycleBound, "the held publish")
+		err := within(t, published, "the held publish")
 		require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+		// A client that ignored the option would end the write too, at nats.go's one-minute default.
+		require.Less(t, time.Since(start), nats.DefaultFlusherTimeout, "the write ended at the option's timeout")
 
 		proxy.resume()
 		// A request lost across the reconnect ends at the request's default timeout, and the poll

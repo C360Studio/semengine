@@ -4,6 +4,10 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"github.com/nats-io/nats.go"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // This file holds the unit tests' shared helpers; the broker fixture is
@@ -37,4 +41,14 @@ func refusedNATSURL(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return url
+}
+
+// flush returns once the server has answered a PING on nc, so it has read everything nc sent before.
+func flush(t *testing.T, nc *nats.Conn) {
+	t.Helper()
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+	defer cancel()
+	if err := nc.FlushWithContext(ctx); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
 }

@@ -495,9 +495,7 @@ func assertMalformedControlsHaveNoServerSideEffect(
 			t.Fatalf("malformed filter accepted: length=%d", len(filter))
 		}
 	}
-	if err := conn.FlushTimeout(failureBound); err != nil {
-		t.Fatalf("flush malformed controls: %v", err)
-	}
+	flush(t, conn)
 	if lines := recorder.operationLines(); len(lines) != 0 {
 		t.Fatalf("malformed prevalidation emitted NATS operations: %v", lines)
 	}
@@ -717,9 +715,7 @@ func observeWire(
 	if err := operation(); err != nil {
 		t.Fatalf("%s: %v", path, err)
 	}
-	if err := conn.FlushTimeout(failureBound); err != nil {
-		t.Fatalf("%s flush: %v", path, err)
-	}
+	flush(t, conn)
 	lines := recorder.operationLines()
 	if len(lines) == 0 {
 		t.Fatalf("%s emitted no captured NATS operation", path)

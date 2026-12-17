@@ -43,7 +43,7 @@ func TestIntegration_Request(t *testing.T) {
 	flushClient(t, client)
 
 	// Send request
-	response, err := client.RequestClassified(ctx, subject, []byte("ping"), failureBound)
+	response, err := client.RequestClassified(ctx, subject, []byte("ping"), time.Hour)
 	require.NoError(t, err)
 	assert.Equal(t, expectedResponse, response)
 }
@@ -64,7 +64,7 @@ func TestIntegration_Request_Timeout(t *testing.T) {
 
 	// Send request to non-existent subject (no responder). natsclient returns
 	// nats.go's no-responders error unwrapped.
-	_, err = client.RequestClassified(ctx, "nonexistent.subject", []byte("test"), 100*time.Millisecond)
+	_, err = client.RequestClassified(ctx, "nonexistent.subject", []byte("test"), time.Hour)
 	require.ErrorIs(t, err, nats.ErrNoResponders)
 }
 
@@ -117,7 +117,7 @@ func TestIntegration_RequestWithHeaders(t *testing.T) {
 	headers := map[string]string{
 		"X-Custom": "test-value",
 	}
-	response, err := client.RequestWithHeaders(ctx, subject, []byte("data"), headers, failureBound)
+	response, err := client.RequestWithHeaders(ctx, subject, []byte("data"), headers, time.Hour)
 	require.NoError(t, err)
 	assert.Equal(t, []byte("headers-response"), response.Data)
 }
@@ -217,7 +217,7 @@ func TestIntegration_SubscribeForRequests(t *testing.T) {
 	flushClient(t, client)
 
 	// Send a request
-	response, err := client.RequestClassified(ctx, subject, []byte("request"), failureBound)
+	response, err := client.RequestClassified(ctx, subject, []byte("request"), time.Hour)
 	require.NoError(t, err)
 	assert.Equal(t, []byte("response"), response)
 
@@ -265,7 +265,7 @@ func TestIntegration_SubscribeForRequests_HandlerTimeoutConfigurable(t *testing.
 	flushClient(t, client)
 
 	sent := time.Now()
-	resp, err := client.RequestClassified(ctx, subject, []byte("x"), failureBound)
+	resp, err := client.RequestClassified(ctx, subject, []byte("x"), time.Hour)
 	replied := time.Now()
 	require.NoError(t, err)
 	require.Equal(t, "ok", string(resp))
@@ -306,7 +306,7 @@ func TestIntegration_SubscribeForRequests_Error(t *testing.T) {
 
 	// ADR-060: a handler error is the {message} envelope + X-Status header;
 	// RequestClassified surfaces it as a classified error carrying the message.
-	_, err = client.RequestClassified(ctx, subject, []byte("request"), failureBound)
+	_, err = client.RequestClassified(ctx, subject, []byte("request"), time.Hour)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), assert.AnError.Error())
 }
@@ -352,7 +352,7 @@ func TestIntegration_RequestWithRetryClassified_NoResponder(t *testing.T) {
 		ctx,
 		"nonexistent.subject",
 		[]byte("request"),
-		100*time.Millisecond,
+		time.Hour,
 		cfg,
 	)
 

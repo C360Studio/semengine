@@ -31,10 +31,10 @@ func TestCloseEndsAHeldWrite(t *testing.T) {
 	defer cancel()
 	// A Close that waited for the write would not pass late: the hour write
 	// timeout makes that wait unreachable, so such a Close hangs.
-	err := within(t, startClose(ctx, client), lifecycleBound, "Close")
+	err := within(t, startClose(ctx, client), "Close")
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.Error(t, within(t, published, lifecycleBound, "the held publish"), "the held publish succeeded")
+	require.Error(t, within(t, published, "the held publish"), "the held publish succeeded")
 	requireClosed(t, conn)
 }
 
@@ -71,14 +71,14 @@ func TestCloseIsNotHeldByAHeldSubscribe(t *testing.T) {
 	// Own deadline: the deadline is the behaviour under test; Close must cut the held socket when its context ends
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	err := within(t, startClose(ctx, client), lifecycleBound, "Close")
+	err := within(t, startClose(ctx, client), "Close")
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	// Held until Close cuts the socket, the Subscribe fails after Close has
 	// begun, whichever step fails it: the connection check, nats.go's subscribe
 	// or the round trip.
-	require.ErrorIs(t, within(t, subscribed, lifecycleBound, "the held Subscribe"), nats.ErrConnectionClosed)
-	require.Error(t, within(t, published, lifecycleBound, "the held publish"), "the held publish succeeded")
+	require.ErrorIs(t, within(t, subscribed, "the held Subscribe"), nats.ErrConnectionClosed)
+	require.Error(t, within(t, published, "the held publish"), "the held publish succeeded")
 	requireClosed(t, conn)
 }
 
@@ -95,7 +95,7 @@ func TestCloseEndsAReconnectDial(t *testing.T) {
 	// dialer's Cancel, so a Close that waits for the dial instead of cutting it
 	// hangs (without the cut, nats.go's 5 s dial timeout bounded Close: measured
 	// at nats.go v1.54.0, recorded in ADR-112).
-	err := within(t, startClose(ctx, client), 3*time.Second, "Close")
+	err := within(t, startClose(ctx, client), "Close")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
@@ -117,16 +117,16 @@ func TestSubscribeEndedByCloseIsConnectionClosed(t *testing.T) {
 	// Own deadline: the deadline is the behaviour under test; Close must cut the held socket when its context ends
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	require.ErrorIs(t, within(t, startClose(ctx, client), lifecycleBound, "Close"), context.DeadlineExceeded)
+	require.ErrorIs(t, within(t, startClose(ctx, client), "Close"), context.DeadlineExceeded)
 
-	err := within(t, subscribed, lifecycleBound, "the held Subscribe")
+	err := within(t, subscribed, "the held Subscribe")
 	require.ErrorIs(t, err, nats.ErrConnectionClosed)
 	require.NotErrorIs(t, err, ErrNotConnected)
 
 	// The refused Subscribe is no longer owned work, so a later Close under a
 	// live context sees the join end and returns nil (transport-client, "Close
 	// under an ended context").
-	require.NoError(t, within(t, startClose(t.Context(), client), lifecycleBound, "the second Close"))
+	require.NoError(t, within(t, startClose(t.Context(), client), "the second Close"))
 }
 
 // awaitSubscribeAdmitted waits until a Subscribe is counted as client-owned
@@ -188,7 +188,7 @@ func newReconnectDialClient(t *testing.T) *Client {
 	cid, err := client.GetConnection().GetClientID()
 	require.NoError(t, err)
 	require.NoError(t, server.DisconnectClientByID(cid))
-	within(t, entered, lifecycleBound, "the reconnect dial")
+	within(t, entered, "the reconnect dial")
 	return client
 }
 
@@ -251,8 +251,8 @@ func startClose(ctx context.Context, client *Client) <-chan error {
 }
 
 // within returns the value ch delivers; go test -timeout bounds the wait. The
-// duration and label name the expectation at the call site.
-func within[T any](t *testing.T, ch <-chan T, _ time.Duration, _ string) T {
+// label names the expectation at the call site.
+func within[T any](t *testing.T, ch <-chan T, _ string) T {
 	t.Helper()
 	return <-ch
 }

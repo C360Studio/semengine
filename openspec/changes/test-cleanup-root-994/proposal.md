@@ -1,6 +1,7 @@
 # Proposal: test-cleanup-root-994
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:c37495cd5d1c
 
 Track: `quick`. It changes one Requirement ("No own deadlines in tests") in one capability (`harness-boundaries`) and
 adds none. Closes #994.

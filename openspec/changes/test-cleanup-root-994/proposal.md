@@ -42,11 +42,11 @@ Eleven of the 15 shared helpers stop or close something, and test bodies call th
 Approving accepts the recommended option of each decision unless you name another.
 
 - **The check follows a helper's name.** Recommended: rule 2 above. It leaves 125 cleanup calls such as
-  `defer closeClient(t, c)` as they are, and a later call from a test body fails the check. Other option: literals only, as #994 words it, with a
-  comment on each helper; nothing would then stop a body call.
+  `defer closeClient(t, c)` as they are, and a later call from a test body fails the check. Other
+  option: literals only, as #994 words it, with a comment on each helper; nothing would then stop a body call.
 - **Cleanup also means after `m.Run()` in `TestMain`.** Recommended: row 4 of the table says so. Other option: the same
   comment 26 times.
-- **An hour-long cleanup limit stays where it is today.** Six packages' `stopComponent` and `stopOutput` helpers use
+- **An hour-long cleanup limit stays where it is today.** The `stopComponent` or `stopOutput` of seven packages uses
   one on purpose, so `go test -timeout` reports a stuck stop. Recommended: leave them, and give graph-ingest's fixture
   stop the hour too, because its own tests require a limit there. Other option: choose a short limit for each.
 - **One pull request.** Recommended: most of it changes one argument per line, `service` gets its own commit, and #1060

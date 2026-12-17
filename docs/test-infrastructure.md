@@ -236,6 +236,9 @@ The folders come from two places:
   itself, `Stop` writes the folder just before removing the server, so it is there even if the package later times
   out; the test's cleanup deletes it if the test passed. The fixture writes them whenever
   `SEMENGINE_NATS_EVIDENCE_DIR` names a folder; set it to keep them from a local run too.
+  When `<test>` is already there, the folder is `<test>-<random number>`: two test names can spell the same folder
+  (`TestRead/a/b` and `TestRead/a_b`), and a test can be run twice. Each failed test's output names its own folder
+  (`server evidence kept in ...`). Nothing is overwritten, so clear a local folder yourself.
 - `leftover/<package> pid <n>-<container id>/` (spelled with `_` for spaces and slashes): a package that reached its
   `go test -timeout` panicked without running any cleanup, so its servers were still running when the job's next step,
   `go run ./internal/harness/natsfixture/natsevidence <folder>`, read every labelled container. That is the server's

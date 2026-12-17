@@ -33,6 +33,10 @@ One PR. Gate: `task verify` on a clean tree.
   the fix.
   Evidence: before the fix all six got no violation; now all pass. Letting a null through again in either check fails
   only its own null cases.
+- [x] 1.6 Review round 2: a YAML alias (`if: *failed`) is read from its target, not by its anchor's name, in the five
+  places that read the two fields: the search for failure-only steps and the four messages. Check: two failure-only
+  steps that share a condition stay allowed; four planted workflows want the aliased value in the message.
+  Evidence: all five failed before the fix and pass now. Undoing the fix in one place fails only that place's fixture.
 
 ## 2. Review and archive
 

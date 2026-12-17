@@ -514,6 +514,10 @@ jobs:
 	requireNoViolations(t, "failure-only steps after the verify line", workflowsViolations(t, plant(t, "ci.yml",
 		"      - run: task verify -- integration\n",
 		"      - run: task verify -- integration\n      - if: failure()\n        run: echo collect\n      - if: ${{ failure() }}\n        run: echo upload\n")))
+	// They may share that condition through a YAML alias.
+	requireNoViolations(t, "failure-only steps that share their condition", workflowsViolations(t, plant(t, "ci.yml",
+		"      - run: task verify -- integration\n",
+		"      - run: task verify -- integration\n      - if: &failed failure()\n        run: echo collect\n      - if: *failed\n        run: echo upload\n")))
 
 	type plantCase struct {
 		name, old, repl string
@@ -562,6 +566,10 @@ jobs:
 			[]string{"job integration", "task verify -- integration", "condition null"}},
 		{"integration verify step has a null continue-on-error", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        continue-on-error: null\n",
 			[]string{"job integration", "task verify -- integration", "continue-on-error: null"}},
+		{"checks verify step takes its if from an alias", "      - run: task verify -- checks\n", "      - run: task verify -- checks\n        with: {v: &shared false}\n        if: *shared\n",
+			[]string{"job checks", "task verify -- checks", "condition false"}},
+		{"integration verify step takes its continue-on-error from an alias", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        with: {v: &shared true}\n        continue-on-error: *shared\n",
+			[]string{"job integration", "task verify -- integration", "continue-on-error: true"}},
 		{"integration verify step runs only on failure", "      - run: task verify -- integration\n", "      - run: task verify -- integration\n        if: failure()\n",
 			[]string{"job integration", "task verify -- integration", "condition failure()"}},
 		{"integration needs checks", "  integration:\n", "  integration:\n    needs: checks\n",
@@ -600,6 +608,10 @@ jobs:
 			[]string{"job required", "condition null"}},
 		{"step has a null continue-on-error", "      - name: Require every needed job to succeed\n", "      - name: Require every needed job to succeed\n        continue-on-error: null\n",
 			[]string{"job required", "continue-on-error: null"}},
+		{"step takes its condition from an alias", "      - name: Require every needed job to succeed\n", "      - name: Require every needed job to succeed\n        with: {v: &shared false}\n        if: *shared\n",
+			[]string{"job required", "condition false"}},
+		{"step takes its continue-on-error from an alias", "      - name: Require every needed job to succeed\n", "      - name: Require every needed job to succeed\n        with: {v: &shared true}\n        continue-on-error: *shared\n",
+			[]string{"job required", "continue-on-error: true"}},
 		{"step passes an empty list", `if [ -z "$RESULTS" ]; then echo "no needed jobs reported"; exit 1; fi`, "",
 			[]string{"job required", "exits 0", "no results"}},
 		{"step reads an expression the test cannot evaluate", "${{ join(needs.*.result, ' ') }}", "${{ toJSON(needs) }}",
@@ -776,9 +788,18 @@ type ciStep struct {
 	Run             string         `yaml:"run"`
 }
 
+// nodeText returns a scalar field as the workflow writes it. An alias node's own Value is its
+// anchor's name, so an alias is read from its target.
+func nodeText(n yaml.Node) string {
+	if n.Alias != nil {
+		return n.Alias.Value
+	}
+	return n.Value
+}
+
 // onFailureOnly reports whether a step's if runs it only when an earlier step failed.
 func onFailureOnly(cond yaml.Node) bool {
-	c := strings.TrimSpace(cond.Value)
+	c := strings.TrimSpace(nodeText(cond))
 	return c == "failure()" || c == "${{ failure() }}"
 }
 
@@ -846,10 +867,10 @@ func ciWorkflowViolations(t *testing.T, data []byte) []string {
 			continue
 		}
 		if cond := v.Steps[last].If; !cond.IsZero() {
-			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` under the condition %v; the merge-gate spec requires the step to always run", want.job, want.run, cond.Value))
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` under the condition %v; the merge-gate spec requires the step to always run", want.job, want.run, nodeText(cond)))
 		}
 		if coe := v.Steps[last].ContinueOnError; !coe.IsZero() {
-			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` with continue-on-error: %v; the merge-gate spec requires the step's failure to fail the job", want.job, want.run, coe.Value))
+			violations = append(violations, fmt.Sprintf("ci.yml: job %s runs `%s` with continue-on-error: %v; the merge-gate spec requires the step's failure to fail the job", want.job, want.run, nodeText(coe)))
 		}
 	}
 	for _, job := range []string{"checks", "integration"} {
@@ -1181,9 +1202,9 @@ func requiredStepViolations(t *testing.T, req ciJob, needs []string) []string {
 		where := fmt.Sprintf("ci.yml: job required, step %d (%s)", i+1, st.Name)
 		switch {
 		case !st.If.IsZero():
-			out = append(out, fmt.Sprintf("%s has the condition %v; the merge-gate spec requires the step to run on every result", where, st.If.Value))
+			out = append(out, fmt.Sprintf("%s has the condition %v; the merge-gate spec requires the step to run on every result", where, nodeText(st.If)))
 		case !st.ContinueOnError.IsZero():
-			out = append(out, fmt.Sprintf("%s sets continue-on-error: %v; the merge-gate spec requires the step's failure to fail Required", where, st.ContinueOnError.Value))
+			out = append(out, fmt.Sprintf("%s sets continue-on-error: %v; the merge-gate spec requires the step's failure to fail Required", where, nodeText(st.ContinueOnError)))
 		case st.Uses != "" || st.Run == "":
 			out = append(out, fmt.Sprintf("%s is not a run step (uses %q); the test runs the step's script as the workflow writes it", where, st.Uses))
 			runnable = false

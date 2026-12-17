@@ -51,7 +51,7 @@ func TestIntegration_BatchQuery_ReportsMissingIDs(t *testing.T) {
 		body, err := json.Marshal(map[string]any{"ids": ids})
 		require.NoError(t, err)
 		raw, err := c.handleQueryBatchNATS(ctx, body)
-		require.NoError(t, err, "a not-found ID must not fail the call — partiality is not the bug")
+		require.NoError(t, err, "a not-found ID must not fail the call")
 		var resp graph.EntityBatchResponse
 		require.NoError(t, json.Unmarshal(raw, &resp))
 		return resp

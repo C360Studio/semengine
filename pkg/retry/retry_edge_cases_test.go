@@ -9,7 +9,7 @@ import (
 	"github.com/c360studio/semengine/pkg/retry"
 )
 
-func TestReviewerRetryNilContextRefusedBeforeOperation(t *testing.T) {
+func TestRetryNilContextRefusedBeforeOperation(t *testing.T) {
 	calls := 0
 	defer func() {
 		if p := recover(); p != nil {
@@ -22,7 +22,7 @@ func TestReviewerRetryNilContextRefusedBeforeOperation(t *testing.T) {
 	}
 }
 
-func TestReviewerRetryJitterTinyDelayDoesNotPanic(t *testing.T) {
+func TestRetryJitterTinyDelayDoesNotPanic(t *testing.T) {
 	defer func() {
 		if p := recover(); p != nil {
 			t.Errorf("accepted positive jitter delay panicked: %v", p)
@@ -34,7 +34,7 @@ func TestReviewerRetryJitterTinyDelayDoesNotPanic(t *testing.T) {
 	}
 }
 
-func TestReviewerRetryEndedContextDoesNotRunOperation(t *testing.T) {
+func TestRetryEndedContextDoesNotRunOperation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	calls := 0

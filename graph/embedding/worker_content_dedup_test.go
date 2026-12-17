@@ -201,7 +201,7 @@ func TestOffloadedLaneDedupsOnIdenticalBytes(t *testing.T) {
 
 	if got := gen.count(); got != 1 {
 		t.Fatalf("Generate calls = %d, want 1: an offloaded and an inline entity with "+
-			"identical resolved bytes must dedup on one hop-2 key (#623 offloaded-lane dedup)", got)
+			"identical resolved bytes must dedup on one hop-2 key", got)
 	}
 }
 
@@ -241,13 +241,13 @@ func TestOverwritingStableStorageKeyRegenerates(t *testing.T) {
 
 	// A: first sight of body one. Empty identity text keeps these records body-only.
 	if err := pendingRef(ctx, s, "acme.ops.a.b.c.1", "", "", ref(), 1); err != nil {
-		t.Fatalf("SavePending A: %v", err)
+		t.Fatalf("SavePendingGuarded A: %v", err)
 	}
 	waitForTerminal(t, done, "acme.ops.a.b.c.1")
 
 	// B: same key, same body — must dedup.
 	if err := pendingRef(ctx, s, "acme.ops.a.b.c.2", "", "", ref(), 2); err != nil {
-		t.Fatalf("SavePending B: %v", err)
+		t.Fatalf("SavePendingGuarded B: %v", err)
 	}
 	waitForTerminal(t, done, "acme.ops.a.b.c.2")
 
@@ -256,7 +256,7 @@ func TestOverwritingStableStorageKeyRegenerates(t *testing.T) {
 
 	// C: same key, new body — must regenerate, never serve body one's vector.
 	if err := pendingRef(ctx, s, "acme.ops.a.b.c.3", "", "", ref(), 3); err != nil {
-		t.Fatalf("SavePending C: %v", err)
+		t.Fatalf("SavePendingGuarded C: %v", err)
 	}
 	waitForTerminal(t, done, "acme.ops.a.b.c.3")
 
@@ -312,11 +312,11 @@ func TestDedupKeyIsOverTruncatedEmbeddedBytes(t *testing.T) {
 	// Non-empty, DIFFERING hashes over the untruncated text — a hop-1 value hop-2
 	// must ignore.
 	if err := pendingText(ctx, s, "acme.ops.a.b.c.x", "hash-of-untruncated-X", textX, 1); err != nil {
-		t.Fatalf("SavePending X: %v", err)
+		t.Fatalf("SavePendingGuarded X: %v", err)
 	}
 	waitForTerminal(t, done, "acme.ops.a.b.c.x")
 	if err := pendingText(ctx, s, "acme.ops.a.b.c.y", "hash-of-untruncated-Y", textY, 2); err != nil {
-		t.Fatalf("SavePending Y: %v", err)
+		t.Fatalf("SavePendingGuarded Y: %v", err)
 	}
 	waitForTerminal(t, done, "acme.ops.a.b.c.y")
 
@@ -324,7 +324,7 @@ func TestDedupKeyIsOverTruncatedEmbeddedBytes(t *testing.T) {
 
 	if got := gen.count(); got != 1 {
 		t.Fatalf("Generate calls = %d, want 1: two texts identical within the cap must dedup on "+
-			"the truncated bytes, and hop-2 must ignore the hop-1 ContentHash (#623/#602)", got)
+			"the truncated bytes, and hop-2 must ignore the hop-1 ContentHash", got)
 	}
 }
 
@@ -363,7 +363,7 @@ func TestDedupSkippedIsCounted(t *testing.T) {
 	snap := m.snapshot()
 	if snap.dedupSkipped == 0 {
 		t.Fatalf("dedup_skipped_total not incremented for an entity embedded without a resolvable dedup key; "+
-			"the avoided-reuse cost must be counted, not inferred (#623). reasons=%v", snap.skipReasons)
+			"the avoided-reuse cost must be counted, not inferred. reasons=%v", snap.skipReasons)
 	}
 }
 

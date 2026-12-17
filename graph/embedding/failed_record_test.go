@@ -19,7 +19,7 @@ func seedFailedRecord(t *testing.T, s *Storage, entityID, sourceText, reason str
 	t.Helper()
 	ctx := t.Context()
 	if err := pendingText(ctx, s, entityID, "", sourceText, sourceRevision); err != nil {
-		t.Fatalf("seed SavePending: %v", err)
+		t.Fatalf("seed SavePendingGuarded: %v", err)
 	}
 	if err := s.SaveFailed(ctx, entityID, "seed failure", reason, sourceRevision); err != nil {
 		t.Fatalf("seed SaveFailed: %v", err)
@@ -49,7 +49,7 @@ func TestHandleKVEntry_SaveFailedPersistenceMissIsNonTerminal(t *testing.T) {
 		const entityID = "acme.ops.robotics.gcs.drone.persistmiss"
 		const rev = uint64(5)
 		if err := pendingText(ctx, s, entityID, "", "text to embed", rev); err != nil {
-			t.Fatalf("SavePending: %v", err)
+			t.Fatalf("SavePendingGuarded: %v", err)
 		}
 
 		// The embedder fails generation, forcing markFailed → SaveFailed → CAS exhausted.
@@ -66,7 +66,7 @@ func TestHandleKVEntry_SaveFailedPersistenceMissIsNonTerminal(t *testing.T) {
 
 		require.Equal(t, rev, srcRev)
 		require.False(t, terminal,
-			"a SaveFailed persistence miss must be non-terminal so the watermark does not advance and re-delivery retries (#613 F2)")
+			"a SaveFailed persistence miss must be non-terminal so the watermark does not advance and re-delivery retries")
 
 		rec, err := s.GetEmbedding(ctx, entityID)
 		require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestHandleKVEntry_FailedRecordReprocessGatedByPhase(t *testing.T) {
 		_, _, terminal, outcome, _ := w.handleKVEntry(ctx, entry, true /*snapshot*/, 0)
 		require.True(t, terminal)
 		require.Equal(t, OutcomeGenerated, outcome)
-		require.Equal(t, 1, gen.count(), "a failed record delivered in the restart snapshot must be re-embedded (#613 F3/D4)")
+		require.Equal(t, 1, gen.count(), "a failed record delivered in the restart snapshot must be re-embedded")
 
 		rec, err := s.GetEmbedding(ctx, entityID)
 		require.NoError(t, err)
@@ -127,7 +127,7 @@ func TestHandleKVEntry_FailedRecordReprocessGatedByPhase(t *testing.T) {
 		rec, err := s.GetEmbedding(ctx, entityID)
 		require.NoError(t, err)
 		require.Equal(t, StatusFailed, rec.Status,
-			"still failed; recovery rides the hop-1 re-SavePending backstop, not a live re-embed loop")
+			"still failed; recovery rides the hop-1 write of a new pending record, not a live re-embed loop")
 	})
 }
 
@@ -164,7 +164,7 @@ func TestFailedRecordRecoveredByHop1RepublishBackstop(t *testing.T) {
 	require.True(t, terminal2)
 	require.Equal(t, OutcomeGenerated, outcome2)
 	require.Equal(t, 1, gen.count(),
-		"hop-1's re-SavePending recovers a failed record even when snapshot reprocessing was skipped (#613 F3 backstop)")
+		"hop-1's write of a new pending record recovers a failed record even when snapshot reprocessing was skipped")
 
 	rec, err := s.GetEmbedding(ctx, entityID)
 	require.NoError(t, err)
@@ -314,7 +314,7 @@ func TestFailedSnapshotRecordReprocessed_MultiWorker(t *testing.T) {
 	rec, err := s.GetEmbedding(ctx, entityID)
 	require.NoError(t, err)
 	require.Equal(t, StatusGenerated, rec.Status,
-		"a failed record in the restart snapshot must be reprocessed with >1 worker (#613 F3)")
+		"a failed record in the restart snapshot must be reprocessed with >1 worker")
 	require.Equal(t, 1, gen.count())
 }
 
@@ -375,7 +375,7 @@ func TestColdStartIdenticalContentCollapsesToOneGenerate(t *testing.T) {
 		wg.Wait()
 
 		if got := genCount.Load(); got != 1 {
-			t.Fatalf("Generate calls = %d, want 1: cold-start identical content (unresolved width) must still collapse to one call via the in-process singleflight key (#630)", got)
+			t.Fatalf("Generate calls = %d, want 1: cold-start identical content (unresolved width) must still collapse to one call via the in-process singleflight key", got)
 		}
 		for i := 0; i < K; i++ {
 			require.NoError(t, errsOut[i])

@@ -144,8 +144,8 @@ func TestConfigRefusesOutputs(t *testing.T) {
 	mutations := component.PortDefinition{Name: "graph_mutations", Config: component.NATSRequestPort{Subject: "graph.mutation.>"}}
 	communities := component.PortDefinition{Name: "communities", Config: component.KVWritePort{Bucket: graph.BucketCommunityIndex}}
 	for name, outputs := range map[string][]component.PortDefinition{
-		"the pin's defaults": {mutations, communities},
-		"COMMUNITY_INDEX":    {communities},
+		"a graph.mutation port and COMMUNITY_INDEX": {mutations, communities},
+		"COMMUNITY_INDEX": {communities},
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := defaultConfigWith(t, "ports", map[string]any{

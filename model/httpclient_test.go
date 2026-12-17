@@ -28,11 +28,11 @@ func TestNewHTTPClient_ZeroOptionsAppliesFrameworkDefaults(t *testing.T) {
 		t.Fatalf("Transport type = %T, want *http.Transport", c.Transport)
 	}
 	if tr.IdleConnTimeout != FrameworkDefaultIdleConnTimeout {
-		t.Errorf("IdleConnTimeout = %v, want FrameworkDefaultIdleConnTimeout (%v) — beta.43 tightened from 90s",
+		t.Errorf("IdleConnTimeout = %v, want FrameworkDefaultIdleConnTimeout (%v)",
 			tr.IdleConnTimeout, FrameworkDefaultIdleConnTimeout)
 	}
 	if tr.MaxIdleConnsPerHost != FrameworkDefaultMaxIdleConnsPerHost {
-		t.Errorf("MaxIdleConnsPerHost = %d, want FrameworkDefaultMaxIdleConnsPerHost (%d) — beta.43 tightened from 2",
+		t.Errorf("MaxIdleConnsPerHost = %d, want FrameworkDefaultMaxIdleConnsPerHost (%d)",
 			tr.MaxIdleConnsPerHost, FrameworkDefaultMaxIdleConnsPerHost)
 	}
 	if tr.ResponseHeaderTimeout != 0 {

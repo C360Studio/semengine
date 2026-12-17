@@ -57,7 +57,7 @@ func TestBucketNameIsLegalForEveryValidPair(t *testing.T) {
 			t.Fatalf("%q is %d bytes; NATS accepts at most 252", name, len(name))
 		}
 		if want := "semengine_config_" + org + "_" + stem; name != want {
-			t.Fatalf("BucketName(%q, %q) = %q, want the ruled format %q", org, stem, name, want)
+			t.Fatalf("BucketName(%q, %q) = %q, want %q", org, stem, name, want)
 		}
 	})
 }
@@ -106,7 +106,7 @@ func FuzzBucketName(f *testing.F) {
 			t.Fatalf("BucketName(%q, %q) = %q is not a legal NATS bucket name", org, stem, name)
 		}
 		if name != "semengine_config_"+org+"_"+stem {
-			t.Fatalf("BucketName(%q, %q) = %q is not the ruled format", org, stem, name)
+			t.Fatalf("BucketName(%q, %q) = %q is not semengine_config_<org>_<stem>", org, stem, name)
 		}
 	})
 }

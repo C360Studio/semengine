@@ -22,7 +22,7 @@ func TestIsValidPredicate(t *testing.T) {
 		{"underscore violates lower-kebab contract", "agent.agentic-loop.step_count", false},
 		// A 3-part predicate whose final segment is literally "value" is VALID —
 		// it must NOT be mistaken for a suffix.
-		{"3-part ending in value (gh#519 collision)", "sensorml.capability.value", true},
+		{"3-part ending in value", "sensorml.capability.value", true},
 		{"empty string", "", false},
 		{"1-part", "predicate", false},
 		{"2-part (the bad-fixture pattern)", "agent.role", false},

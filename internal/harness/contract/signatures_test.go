@@ -420,7 +420,7 @@ var authorityFixture = map[string]string{
 
 import "example.com/dep"
 
-// Codex's control: a defined struct, reported as before.
+// A defined struct: its member is reported.
 type Direct struct{ FederationOrigin string }
 
 type Metadata = struct{ FederationOrigin string }

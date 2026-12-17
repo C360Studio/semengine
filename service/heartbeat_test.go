@@ -312,7 +312,7 @@ func TestHeartbeatRecordsComponentHealth(t *testing.T) {
 		records := recorder.recorded()
 		require.Len(t, records, 1, "one record at Start, read from Dependencies.Logger")
 		record := records[0]
-		assert.Equal(t, slog.LevelInfo, record.level, "the heartbeat is written at Info (owner, Q1)")
+		assert.Equal(t, slog.LevelInfo, record.level, "the heartbeat is written at Info")
 		assert.Equal(t, "2", record.attrs["components_healthy"])
 		assert.Equal(t, "3", record.attrs["components_total"])
 		assert.Equal(t, "0s", record.attrs["uptime"], "the base service's uptime, rounded to the second")

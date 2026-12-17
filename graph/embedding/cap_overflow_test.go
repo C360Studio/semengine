@@ -31,7 +31,7 @@ func TestFetchTextFromStorage_PathologicalCapDoesNotReturnEmpty(t *testing.T) {
 		t.Fatalf("fetchTextFromStorage: %v", err)
 	}
 	if got == "" {
-		t.Fatal("pathological cap returned EMPTY for non-empty content: the read bound overflowed negative and hop 2 would delete the pending embedding (#628 FIX 2)")
+		t.Fatal("pathological cap returned EMPTY for non-empty content: the read bound overflowed negative and hop 2 would delete the pending embedding")
 	}
 	if got != body {
 		t.Fatalf("got %q, want the full body %q", got, body)

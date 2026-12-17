@@ -16,10 +16,10 @@ func TestKeywordExclusions(t *testing.T) {
 	similarity := map[string]any{"use_embeddings": true}
 	runAggregationCases(t, []aggregationCase{
 		// Four cases with no operation hint.
-		{"R28 negated count", "Do not count sensors; list their names", nil},
-		{"R29 negated similarity", "Show pump-42 records, not devices similar to it", nil},
-		{"R30 quoted average", `Find documents containing the phrase "average temperature"`, nil},
-		{"R31 count or average", "Maybe count devices or average pressure; I have not decided", nil},
+		{"negated count", "Do not count sensors; list their names", nil},
+		{"negated similarity", "Show pump-42 records, not devices similar to it", nil},
+		{"quoted average", `Find documents containing the phrase "average temperature"`, nil},
+		{"count or average", "Maybe count devices or average pressure; I have not decided", nil},
 
 		// Each of the seven operations is excluded on its own, by every negating word.
 		{"count after never", "never count the sensors", nil},
@@ -70,7 +70,7 @@ func TestKeywordExclusions(t *testing.T) {
 		{"likely is no similarity", "Show sensors likely to fail", nil},
 
 		// A partial path intent is kept and no node is invented.
-		{"R32 partial path intent", "Show connections from that device", map[string]any{"path_intent": true}},
+		{"partial path intent", "Show connections from that device", map[string]any{"path_intent": true}},
 	})
 }
 

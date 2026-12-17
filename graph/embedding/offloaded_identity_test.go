@@ -131,7 +131,7 @@ func TestGetSourceText_OffloadedCapCutReported(t *testing.T) {
 	// getSourceText produces text; it does NOT count the offloaded-identity pair (the
 	// successful-persistence path does). Assert it stays silent here.
 	if snap.identityIncluded != 0 || snap.identityAbsent != 0 {
-		t.Fatalf("getSourceText must not touch the identity counters: included=%d absent=%d, want both 0 (#635 F3)",
+		t.Fatalf("getSourceText must not touch the identity counters: included=%d absent=%d, want both 0",
 			snap.identityIncluded, snap.identityAbsent)
 	}
 }
@@ -193,7 +193,7 @@ func TestGetSourceText_EmptyBodyIdentityOnly(t *testing.T) {
 	// getSourceText does not count the identity pair (the persistence path does) — this
 	// test asserts only the bytes it produces.
 	if snap := m.snapshot(); snap.identityIncluded != 0 || snap.identityAbsent != 0 {
-		t.Fatalf("getSourceText must not touch the identity counters: included=%d absent=%d, want both 0 (#635 F3)",
+		t.Fatalf("getSourceText must not touch the identity counters: included=%d absent=%d, want both 0",
 			snap.identityIncluded, snap.identityAbsent)
 	}
 
@@ -206,7 +206,7 @@ func TestGetSourceText_EmptyBodyIdentityOnly(t *testing.T) {
 		t.Fatalf("inline getSourceText: %v", err)
 	}
 	if DedupKey(id, got) != DedupKey(id, inlineText) {
-		t.Fatalf("empty-body offloaded identity must key identically to the inline identity (#627 stays moot)")
+		t.Fatalf("empty-body offloaded identity must key identically to the inline identity")
 	}
 }
 
@@ -279,7 +279,7 @@ func TestOffloadedIdentityMetric_CountsStoredVectorsOnly(t *testing.T) {
 			return pendingRef(ctx, s, "acme.ops.a.b.c.fail", "", "Title Here", offloadedRef(), 1)
 		})
 		if snap.identityIncluded != 0 || snap.identityAbsent != 0 {
-			t.Fatalf("failed embed: included=%d absent=%d, want both 0 — no vector was stored (#635 F3)", snap.identityIncluded, snap.identityAbsent)
+			t.Fatalf("failed embed: included=%d absent=%d, want both 0 — no vector was stored", snap.identityIncluded, snap.identityAbsent)
 		}
 		if snap.failed != 1 {
 			t.Fatalf("failed = %d, want 1: the failure path must have run for this assertion to be meaningful", snap.failed)
@@ -371,7 +371,7 @@ func TestOffloadedIdentityMetric_DedupServedPathCountsBoth(t *testing.T) {
 		}
 		if got := served.identityIncluded - fresh.identityIncluded; got != 1 {
 			t.Fatalf("identityIncluded delta on the dedup-served entity = %d, want 1: the offloaded-identity counter must fire on the "+
-				"dedup-served terminal path too, together with IncDedupHits (#628 subset-metric lesson)", got)
+				"dedup-served terminal path too, together with IncDedupHits", got)
 		}
 		if served.identityAbsent != 0 {
 			t.Fatalf("identityAbsent = %d, want 0: both entities carried identity", served.identityAbsent)
@@ -388,7 +388,7 @@ func TestOffloadedIdentityMetric_DedupServedPathCountsBoth(t *testing.T) {
 		}
 		if got := served.identityAbsent - fresh.identityAbsent; got != 1 {
 			t.Fatalf("identityAbsent delta on the dedup-served entity = %d, want 1: the body-only offloaded counter must fire on the "+
-				"dedup-served terminal path too, together with IncDedupHits (#628 subset-metric lesson)", got)
+				"dedup-served terminal path too, together with IncDedupHits", got)
 		}
 		if served.identityIncluded != 0 {
 			t.Fatalf("identityIncluded = %d, want 0: neither entity carried identity", served.identityIncluded)

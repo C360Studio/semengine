@@ -104,7 +104,7 @@ func TestPoisonRepairRecoveryWithoutRestart(t *testing.T) {
 	_, kept = storedEntry(bucket, id)
 	assert.False(t, kept, "the delete must remove the key")
 	_, inventoried = poisonInventoryEntry(c, id)
-	assert.False(t, inventoried, "delete must clear the inventory entry (D3a)")
+	assert.False(t, inventoried, "delete must clear the inventory entry")
 	assert.Equal(t, float64(0), testutil.ToFloat64(c.poisonedEntities))
 	health = c.Health()
 	assert.True(t, health.Healthy, "Health must recover without restart: %+v", health)
@@ -248,7 +248,7 @@ func TestPoisonInventoryIsObservabilityOnly(t *testing.T) {
 			Triples:     withTestMetadata(message.Triple{Subject: id, Predicate: "test.state.value", Object: "merged", Timestamp: time.Now(), Confidence: 1.0}),
 		}, false), "writes never consult the inventory")
 		_, inventoried := poisonInventoryEntry(c, id)
-		assert.False(t, inventoried, "the committed write clears the stale entry (D3b)")
+		assert.False(t, inventoried, "the committed write clears the stale entry")
 	})
 }
 

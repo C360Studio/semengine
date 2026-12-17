@@ -74,7 +74,7 @@ func TestNode_BodyReason(t *testing.T) {
 		return &fakeGraph{seeds: map[string][]string{"q": seeds}, entities: byID}
 	}
 
-	t.Run("an absent stored object reports reason not_found (the #600 case)", func(t *testing.T) {
+	t.Run("an absent stored object reports reason not_found", func(t *testing.T) {
 		// Ref PRESENT on the entity, but the store resolves it to no object — the
 		// storage layer signals this with the backend-agnostic not-found sentinel,
 		// which ResolveBody wraps with %w. The engine must errors.Is it → not_found.

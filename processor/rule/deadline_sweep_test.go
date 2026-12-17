@@ -392,10 +392,11 @@ func TestDeadlineSweeperStop(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			captureSweepLogs(t)
 			f := newSweepFakes()
-			p := sweptPack(t, f, entityRule("on-entities", true))
+			p := sweptPack(t, f, sweepRule("linger"))
 			synctest.Wait()
 			p.run.endInput()
 			require.NoError(t, p.run.joinSweeper(t.Context()))
+			f = newSweepFakes() // the pack's own start listed on the old ones
 			p.run.startSweeper(t.Context(), f.deps(p.run), []string{"linger"})
 			require.NoError(t, p.run.joinSweeper(t.Context()), "the sweeper starts stopped")
 			assert.Zero(t, f.lists["linger"])

@@ -110,10 +110,10 @@ func TestPanickingEntryStaysPending(t *testing.T) {
 	// Seeded after Run starts so the watch receives them in this exact
 	// order: the poison entry is processed first.
 	if err := pendingText(ctx, s, poisonID, "", "POISON", 1); err != nil {
-		t.Fatalf("SavePending(poison): %v", err)
+		t.Fatalf("SavePendingGuarded(poison): %v", err)
 	}
 	if err := pendingText(ctx, s, healthyID, "", "healthy text", 2); err != nil {
-		t.Fatalf("SavePending(healthy): %v", err)
+		t.Fatalf("SavePendingGuarded(healthy): %v", err)
 	}
 
 	// Property 1. The healthy entity must still reach a terminal outcome. With the
@@ -218,7 +218,7 @@ func TestWorkerTombstoneDuringGenerationIsNotAPanic(t *testing.T) {
 	stop := runWorker(t, w)
 
 	if err := pendingText(ctx, s, entityID, "", "some text", 7); err != nil {
-		t.Fatalf("SavePending: %v", err)
+		t.Fatalf("SavePendingGuarded: %v", err)
 	}
 
 	waitForTerminal(t, done, entityID)

@@ -15,7 +15,7 @@ import (
 	"github.com/c360studio/semengine/pkg/retry"
 )
 
-// The siblings of the entry points in reviewer_nil_context_probe_test.go: every
+// The siblings of the entry points in nil_context_request_test.go: every
 // exported, context-taking method on the request/reply path and the KV bucket acquisition path
 // refuses a nil context with an invalid-data error, on a connected client, without panicking.
 func TestExportedNilContextRefusedOnRequestAndBucketPaths(t *testing.T) {

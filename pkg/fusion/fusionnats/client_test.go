@@ -821,10 +821,10 @@ func TestNeighborsReadsPredicate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []fusion.Edge{{Predicate: "code.calls.fn", Target: "a.b.c.d.e.x"}}, edges.Edges)
 
-	pinWire := enveloped(t, []map[string]string{{
+	edgeTypeWire := enveloped(t, []map[string]string{{
 		"from_entity_id": "a.b.c.d.e.seed", "to_entity_id": "a.b.c.d.e.x", "edge_type": "code.calls.fn",
 	}})
-	edges, err = newClient(t, &fakeRequester{resp: pinWire}).Neighbors(t.Context(), "a.b.c.d.e.seed", []string{"code.calls.fn"}, fusion.Outgoing)
+	edges, err = newClient(t, &fakeRequester{resp: edgeTypeWire}).Neighbors(t.Context(), "a.b.c.d.e.seed", []string{"code.calls.fn"}, fusion.Outgoing)
 	require.NoError(t, err)
 	assert.Empty(t, edges.Edges, "edge_type is not the tree's key")
 }

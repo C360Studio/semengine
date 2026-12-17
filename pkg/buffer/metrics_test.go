@@ -77,7 +77,7 @@ func TestMetricsOnInjectedRegistry(t *testing.T) {
 
 		_, err = NewCircularBuffer[int](2, WithMetrics[int](registry, "squatted"))
 		require.Error(t, err, "a refused collector must fail the constructor")
-		assert.True(t, cerrs.IsTransient(err), "classified Transient (design O7): %v", err)
+		assert.True(t, cerrs.IsTransient(err), "classified Transient: %v", err)
 	})
 }
 

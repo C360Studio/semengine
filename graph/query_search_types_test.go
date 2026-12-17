@@ -85,10 +85,10 @@ func TestSearchRequestTypesWire(t *testing.T) {
 	}
 
 	for _, key := range []string{"startTime", "endTime"} {
-		pin := `{"` + key + `":"2026-11-07T10:00:00Z","limit":100}`
-		err := decodeStrictly(pin, &TemporalRangeRequest{})
+		body := `{"` + key + `":"2026-11-07T10:00:00Z","limit":100}`
+		err := decodeStrictly(body, &TemporalRangeRequest{})
 		if err == nil || !strings.Contains(err.Error(), `"`+key+`"`) {
-			t.Errorf("strict decode of the pin's %s = %v, want a refusal naming it", pin, err)
+			t.Errorf("strict decode of %s = %v, want a refusal naming it", body, err)
 		}
 	}
 }

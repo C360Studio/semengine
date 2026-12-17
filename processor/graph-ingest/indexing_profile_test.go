@@ -355,7 +355,7 @@ func TestIndexingProfile_RegistryFloor_RegisteredTypeNoMetric(t *testing.T) {
 
 	es := storedEntity(t, comp, id)
 	assert.Equal(t, []string{vocabulary.IndexingProfileTrace}, profileValues(es),
-		"a type with a registered floor must take it (trace), not the old always-control")
+		"a type with a registered floor must take it (trace), not control")
 	assert.InDelta(t, before, testutil.ToFloat64(counter), 0.0001,
 		"a registered floor is NOT a gap → the default metric must NOT fire")
 }

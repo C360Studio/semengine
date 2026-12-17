@@ -656,6 +656,27 @@ test checks; the other cases are for everything else.
 A clean-up that applies this table to many tests follows "Clean-up of many places" in `.agents/protocol.md`. A wait
 that fits no case is a question on the pull request, and the answer becomes a row here.
 
+## Names and failure messages
+
+A failing test prints its name, its subtest's name and its message. Write them for a developer who was not there when
+the test was written: say what must hold, in plain words. Issue, pull request, review and design references belong in
+the commit message and the pull request.
+
+| The text | What it becomes | Example |
+| --- | --- | --- |
+| A message that gives its reason and adds a reference: an issue, pull request, ruling, finding or design decision | the same message without the reference | "must be re-embedded (#613 F3/D4)" becomes "must be re-embedded" |
+| A message or row name that tells what the code or a past version used to do, or names code that is gone | what must hold now | "discard omitted — the field that used to be hardcoded" becomes "discard omitted — the framework fills in no default policy" |
+| A table row or subtest named by a label from a design, or by where its input came from | a name for its input | "R14 the number of" becomes "the number of"; "the pin's timeout" becomes "a timeout" |
+| A test file, saved fuzz input or test function named after a review or pull request | a name for the behaviour | `pr628_followups_test.go` becomes `cap_overflow_test.go` |
+| A variable or sample value that carries a reference | a name for what it holds | `pinDefaults` becomes `wantSuffixes` |
+
+These stay:
+
+- an ADR number, with its decision label, where the ADR is the reason;
+- "retired", "removed" and "legacy" where the test checks that an old name is refused or absent;
+- product and consumer names in sample data;
+- references in a harness test whose subject is the SemStreams pin, the admission ledger, issues or milestones.
+
 ## Services and the lifecycle suite
 
 A service here is a type the engine starts, supervises and stops, whose `Start` can fail: `metric.Server` and

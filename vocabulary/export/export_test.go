@@ -313,7 +313,7 @@ func TestRegisterPackWithExportPrefixRegistrar(t *testing.T) {
 	t.Cleanup(func() {
 		defaultPrefixesMu.Lock()
 		delete(defaultPrefixes, "diekm")
-		delete(defaultPrefixes, "review235")
+		delete(defaultPrefixes, "earlyprefix")
 		defaultPrefixesMu.Unlock()
 	})
 
@@ -356,7 +356,7 @@ func TestRegisterPackWithExportPrefixRegistrar(t *testing.T) {
 	conflictingPack := vocabulary.PackSpec{
 		Name: "conflicting-pack",
 		Prefixes: []vocabulary.PrefixSpec{
-			{Prefix: "review235", Namespace: "https://example.org/first/"},
+			{Prefix: "earlyprefix", Namespace: "https://example.org/first/"},
 			{Prefix: "rdf", Namespace: "https://example.org/conflict/"},
 		},
 		Predicates: []vocabulary.PredicateSpec{
@@ -369,8 +369,8 @@ func TestRegisterPackWithExportPrefixRegistrar(t *testing.T) {
 	if got := vocabulary.GetPredicateMetadata("review.pack.first"); got != nil {
 		t.Fatalf("expected predicate from rejected pack to remain unregistered, got %+v", got)
 	}
-	if err := Register("review235", "https://example.org/second/"); err != nil {
-		t.Fatalf("expected review235 prefix to be unbound after rejected pack, got error: %v", err)
+	if err := Register("earlyprefix", "https://example.org/second/"); err != nil {
+		t.Fatalf("expected earlyprefix prefix to be unbound after rejected pack, got error: %v", err)
 	}
 
 	// Malformed namespace IRI (such as trailing '>') in a pack is rejected before mutating state.

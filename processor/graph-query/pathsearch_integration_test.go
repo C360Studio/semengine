@@ -130,9 +130,9 @@ func TestPathSearchRefusesBadRequests(t *testing.T) {
 		{"bytes after the request", valid("") + ` {}`, "after the request"},
 		{"an array", `[]`, "cannot unmarshal array"},
 		{"an unknown key", valid(`,"predicate":["test.link.to"]`), `unknown field "predicate"`},
-		{"the pin's timeout", valid(`,"timeout":"5s"`), `unknown field "timeout"`},
-		{"the pin's include_siblings", valid(`,"include_siblings":true`), `unknown field "include_siblings"`},
-		{"the pin's max_paths", valid(`,"max_paths":3`), `unknown field "max_paths"`},
+		{"a timeout", valid(`,"timeout":"5s"`), `unknown field "timeout"`},
+		{"an include_siblings", valid(`,"include_siblings":true`), `unknown field "include_siblings"`},
+		{"a max_paths", valid(`,"max_paths":3`), `unknown field "max_paths"`},
 		{"no start", `{"direction":"outgoing","max_depth":2}`, "start_entity"},
 		{"a start of five parts", `{"start_entity":"c360.test.query.system.drone","direction":"outgoing","max_depth":2}`, "start_entity"},
 		{"a start with a wildcard", `{"start_entity":"c360.test.query.system.drone.*","direction":"outgoing","max_depth":2}`, "start_entity"},
@@ -148,7 +148,7 @@ func TestPathSearchRefusesBadRequests(t *testing.T) {
 		{"max_depth not a whole number", fmt.Sprintf(`{"start_entity":%q,"direction":"outgoing","max_depth":1.5}`, drone1), "max_depth"},
 		{"a negative max_nodes", valid(`,"max_nodes":-1`), "max_nodes -1 is outside 0 to 500"},
 		{"max_nodes above the bound", valid(`,"max_nodes":501`), "max_nodes 501 is outside 0 to 500"},
-		{"the pin's two billion", valid(`,"max_nodes":2000000000`), "max_nodes 2000000000 is outside 0 to 500"},
+		{"a max_nodes of two billion", valid(`,"max_nodes":2000000000`), "max_nodes 2000000000 is outside 0 to 500"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reply, err := askPathSearch(t, client, tc.request)

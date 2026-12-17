@@ -69,7 +69,7 @@ func TestEnsureStreams_DeclaredDiscardPolicyIsTheOneApplied(t *testing.T) {
 
 	fresh := liveStreamConfig(t, js, ctx, "DISCARDNEW")
 	assert.Equal(t, jetstream.DiscardNew, fresh.Discard,
-		"the declared policy must be the applied policy — this is what DiscardOld used to override")
+		"the declared policy must be the applied policy, not DiscardOld")
 	assert.Equal(t, 2*time.Hour, fresh.MaxAge)
 	assert.Equal(t, int64(2*1024*1024), fresh.MaxBytes)
 }

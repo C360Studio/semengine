@@ -394,7 +394,7 @@
     and markdownlint
   proving_tests: >-
     pkg/retry/retry_test.go (synctest-based unit tests, including TestRetry_JitterBounds and
-    TestRetry_ConcurrentWithJitter), pkg/retry/reviewer_retry_probe_test.go
+    TestRetry_ConcurrentWithJitter), pkg/retry/retry_edge_cases_test.go
   owner: setup-04a-01-floor developer
   disposition: adapt
 

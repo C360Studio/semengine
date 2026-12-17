@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v067
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-17) sha256:fa5e23cddedd
 
 Track: `quick`. One capability changes, `harness-boundaries` (the pin, and what a slow hook does to the doctor
 check). No Requirement is added. Closes #803. Bucket `harness`.

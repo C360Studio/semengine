@@ -4,8 +4,8 @@ Track: `quick`. One PR.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`).
-  Hold: OPEN-Q proposal awaits owner approval
+- [x] 0.1 The owner approves the proposal (`Approved-by:`). Approved as proposed in the coordinator conversation on
+  2026-12-17, at `sha256:fa5e23cddedd`.
 
 ## 1. Pin and templates
 

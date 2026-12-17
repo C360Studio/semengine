@@ -23,5 +23,7 @@ One PR. Gates: each package's integration tests, then `task verify` on a clean t
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive test-1013-slow-tests` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `63c05c46` by codex (gpt-6.3-astra, medium):
+  <https://github.com/C360Studio/semengine/pull/1064#issuecomment-7818114009>
+- [x] 2.2 Archive: `openspec archive test-1013-slow-tests` in one documents-only commit. Check: `task spec:check`.

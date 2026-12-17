@@ -53,7 +53,7 @@ func TestIntegration_StructuralGate_Append_WireContract(t *testing.T) {
 
 		assert.Equal(t, natsclient.HeaderStatusError, msg.Header.Get(natsclient.HeaderStatus),
 			"X-Status must be error — a raw-Request caller that ignores headers would otherwise "+
-				"json.Unmarshal the error body into a zero-valued response (the silent-success bug)")
+				"json.Unmarshal the error body into a zero-valued response and read it as success")
 		assert.Equal(t, natsclient.ErrorClassInvalid, msg.Header.Get(natsclient.HeaderErrorClass),
 			"structural rejection is invalid-class (do-not-retry)")
 		assert.Equal(t, graph.ErrorCodeInvalidRequest, msg.Header.Get(natsclient.HeaderErrorCode))

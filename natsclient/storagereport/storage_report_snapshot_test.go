@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestReviewerStorageReportAccountDelete(t *testing.T) {
+func TestStorageReportAccountDelete(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := &fakeWatchStore{}
 		consumer := runConsumer(t, store, nil)
@@ -25,7 +25,7 @@ func TestReviewerStorageReportAccountDelete(t *testing.T) {
 	})
 }
 
-func TestReviewerStorageReportResyncDropsAbsentRows(t *testing.T) {
+func TestStorageReportResyncDropsAbsentRows(t *testing.T) {
 	store := &fakeWatchStore{}
 	first := newFakeKeyWatcher()
 	first.put("GONE", reportRow("GONE", TierFile, PressureNormal))
@@ -46,7 +46,7 @@ func TestReviewerStorageReportResyncDropsAbsentRows(t *testing.T) {
 	require.Empty(t, consumer.Snapshot().Resources, "complete new snapshot must retract rows absent from the bucket")
 }
 
-func TestReviewerStorageReportSnapshotAccountIsCopy(t *testing.T) {
+func TestStorageReportSnapshotAccountIsCopy(t *testing.T) {
 	store := &fakeWatchStore{}
 	consumer, err := NewConsumer(store, ConsumerConfig{})
 	require.NoError(t, err)

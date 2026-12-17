@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestReviewerExportedNATSNilContextRefuses(t *testing.T) {
+func TestExportedNATSNilContextRefuses(t *testing.T) {
 	c, err := NewClient(embeddedJetStreamURL(t))
 	require.NoError(t, err)
 	require.NoError(t, c.Connect(t.Context()))

@@ -1144,7 +1144,7 @@ func TestResolveEndpointWithConfig_KeepalivePlumbing(t *testing.T) {
 	// And the full EndpointConfig carries the keepalive fields the LLM
 	// client builder needs. These were the bug.
 	if !ep.DisableKeepAlives {
-		t.Errorf("DisableKeepAlives = false, want true (semspec smoke-#10 regression)")
+		t.Errorf("DisableKeepAlives = false, want true")
 	}
 	if ep.IdleConnTimeout != "10s" {
 		t.Errorf("IdleConnTimeout = %q, want 10s", ep.IdleConnTimeout)
@@ -1155,7 +1155,7 @@ func TestResolveEndpointWithConfig_KeepalivePlumbing(t *testing.T) {
 	// query_prefix rides the identical resolve seam; guard it against the same
 	// silent strip.
 	if ep.QueryPrefix != "Represent this sentence for searching relevant passages: " {
-		t.Errorf("QueryPrefix = %q, want the arctic query prefix (gh#438 plumbing)", ep.QueryPrefix)
+		t.Errorf("QueryPrefix = %q, want the arctic query prefix", ep.QueryPrefix)
 	}
 }
 
@@ -1259,7 +1259,7 @@ func TestResolveCapabilityTimeout(t *testing.T) {
 				Defaults: DefaultsConfig{Model: "e"},
 			},
 			want:    300 * time.Second,
-			comment: "the bug: capability.timeout=300s must reach the wire when endpoint omits its own",
+			comment: "capability.timeout=300s must reach the wire when endpoint omits its own",
 		},
 		{
 			name: "default_when_both_empty",

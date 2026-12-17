@@ -47,8 +47,8 @@ func runAggregationCases(t *testing.T, cases []aggregationCase) {
 // skipping an optional "of" and "the"; fields are the caller's words.
 func TestAggregationFieldBinding(t *testing.T) {
 	runAggregationCases(t, []aggregationCase{
-		{"R17 mean of a field", "Compute the arithmetic mean of pressure", agg(AggregationAvg, "pressure")},
-		{"R21 total of a field", "Return the combined total of humidity readings", agg(AggregationSum, "humidity")},
+		{"mean of a field", "Compute the arithmetic mean of pressure", agg(AggregationAvg, "pressure")},
+		{"total of a field", "Return the combined total of humidity readings", agg(AggregationSum, "humidity")},
 		{"of and the skipped", "Compute the mean of the pressure", agg(AggregationAvg, "pressure")},
 		{"no of: the next word", "average temperature of sensors", agg(AggregationAvg, "temperature")},
 		{"caller field after of", "Give the maximum of flow_rate", agg(AggregationMax, "flow_rate")},
@@ -68,11 +68,11 @@ func TestAggregationFieldBinding(t *testing.T) {
 // nothing.
 func TestOrdinaryAggregationPhrases(t *testing.T) {
 	runAggregationCases(t, []aggregationCase{
-		{"R14 the number of", "Return the number of sensors", agg(AggregationCount, "")},
-		{"R23 smallest value", "Give the smallest temperature value", agg(AggregationMin, "temperature")},
-		{"R24 lowest reading", "Return the lowest pressure reading", agg(AggregationMin, "pressure")},
-		{"R26 largest value", "Give the largest humidity value", agg(AggregationMax, "humidity")},
-		{"R27 highest reading", "Return the highest temperature reading", agg(AggregationMax, "temperature")},
+		{"the number of", "Return the number of sensors", agg(AggregationCount, "")},
+		{"smallest value", "Give the smallest temperature value", agg(AggregationMin, "temperature")},
+		{"lowest reading", "Return the lowest pressure reading", agg(AggregationMin, "pressure")},
+		{"largest value", "Give the largest humidity value", agg(AggregationMax, "humidity")},
+		{"highest reading", "Return the highest temperature reading", agg(AggregationMax, "temperature")},
 		{"greatest, plural noun", "Give the greatest flow values", agg(AggregationMax, "flow")},
 		{"lowest measurements", "Return the lowest voltage measurements", agg(AggregationMin, "voltage")},
 		{"highest level", "Report the highest tank level", agg(AggregationMax, "tank")},

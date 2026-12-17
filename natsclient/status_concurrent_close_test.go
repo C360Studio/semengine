@@ -8,7 +8,7 @@ import (
 )
 
 // Run with -race. Public status polling should be safe during public Close.
-func TestReviewerGetStatusConcurrentClose(t *testing.T) {
+func TestGetStatusConcurrentClose(t *testing.T) {
 	c := newHourDrainClient(t, embeddedServerURL(t))
 	require.NoError(t, c.Connect(t.Context()))
 	closeInCleanup(t, c)

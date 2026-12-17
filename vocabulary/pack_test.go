@@ -224,7 +224,7 @@ func TestRegisterPackAndAtomicOnFailure(t *testing.T) {
 	lateConflictPack := PackSpec{
 		Name: "late-prefix-conflict",
 		Prefixes: []PrefixSpec{
-			{Prefix: "review235", Namespace: "https://example.org/first/"},
+			{Prefix: "earlyprefix", Namespace: "https://example.org/first/"},
 			{Prefix: "diekm", Namespace: "https://example.org/conflict/"},
 		},
 		Predicates: []PredicateSpec{
@@ -232,7 +232,7 @@ func TestRegisterPackAndAtomicOnFailure(t *testing.T) {
 		},
 	}
 	require.Error(t, RegisterPack(lateConflictPack, WithPrefixRegistrar(recordPrefixes)))
-	assert.NotContains(t, registeredPrefixes, "review235", "earlier prefix in rejected batch must not remain installed")
+	assert.NotContains(t, registeredPrefixes, "earlyprefix", "earlier prefix in rejected batch must not remain installed")
 	assert.Nil(t, GetPredicateMetadata("review.pack.first"))
 
 	// Malformed Turtle PN_PREFIX labels are rejected before any state changes.

@@ -1,6 +1,7 @@
 # Proposal: test-history-strings-630
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:922bf20aa749
 
 Track: `quick`: names and message text in tests, plus one docs table; no spec Requirement or production code change.
 Closes #630.

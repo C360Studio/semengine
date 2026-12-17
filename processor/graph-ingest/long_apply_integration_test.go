@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 )
@@ -52,7 +53,7 @@ func startLongApplyIngest(ctx context.Context, t *testing.T, client *natsclient.
 // graph-ingest's consumer must then show one delivery, none redelivered, and one acknowledgement pending. Once
 // released, the input is acknowledged after one delivery and the graph is as one application left it.
 func TestIntegration_Settlement_LongApplyIsNotRedelivered(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	const (
 		entityID = "c360.test.wire.settlement.entity.003"

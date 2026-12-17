@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -183,9 +184,7 @@ func TestIntegration_GraphViewOverRealBucket(t *testing.T) {
 	// Live phase: create, update, delete, all through the real bucket.
 	putIT(t, kv, "gamma", `{"name":"g1"}`)
 	putIT(t, kv, "alpha", `{"name":"a2"}`)
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	deleteCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	deleteCtx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	require.NoError(t, kv.Delete(deleteCtx, "beta"))
 

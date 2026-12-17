@@ -274,7 +274,7 @@ func requirePublishedStatementOnce(t *testing.T, entity graph.EntityState) {
 // process and starts a second on the same stream and buckets, which is delivered the input again and acknowledges it.
 // The graph is then as one application left it.
 func TestIntegration_Settlement_ProcessKilledBetweenApplyAndAck(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	const (
 		entityID = "c360.test.wire.settlement.entity.001"

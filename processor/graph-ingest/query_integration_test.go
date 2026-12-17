@@ -3,13 +3,13 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/types"
 	"github.com/stretchr/testify/assert"
@@ -19,7 +19,7 @@ import (
 // TestIntegration_QueryHandlers tests query handlers with real NATS JetStream.
 // Only the production-wire (NATS-suffixed) handlers are exercised here.
 func TestIntegration_QueryHandlers(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 
 	natsClient := newFixtureClient(t, entityStream)

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -111,9 +112,7 @@ func TestWaitConsumerHandlersWaitsForRunningHandler(t *testing.T) {
 }
 
 func TestWaitConsumerHandlersAfterConnectionLoss(t *testing.T) {
-	// An hour, not the test's context alone: Restart needs a bounded context, and a JetStream call
-	// on one with no deadline gets nats.go's 5 s default. An hour cannot end before go test -timeout.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	// Own server: the test takes the broker away under a running handler.
 	f := natsfixture.New(t)

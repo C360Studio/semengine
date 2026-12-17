@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 )
@@ -46,7 +47,7 @@ func queryEntityViaPrefix(t *testing.T, ctx context.Context, nc *natsclient.Clie
 // read a unit's claim marker as absent right after committing it and
 // re-dispatch on every pass.
 func TestIntegration_CacheCoherence_AppendVisibleAfterPrefixRead(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, nc, owner := startPrefixTestComponent(ctx, t, withAuthority("coh", "ops"))
 	defer owner.finish(ctx, t)

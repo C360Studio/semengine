@@ -39,11 +39,9 @@ func run(m *testing.M) int {
 // fixtureClientTimeout is the fixture client's request timeout.
 const fixtureClientTimeout = 15 * time.Second
 
-// Tests whose work reaches JetStream take context.WithTimeout(t.Context(), time.Hour), not
-// t.Context() alone: nats.go gives a JetStream call on a context with no deadline 5 s of its
-// own, and Start acquires its buckets and consumers through such calls. An hour cannot end
-// before go test -timeout. KV reads and writes keep natsclient's own 5 s per operation, the
-// component's limit, so a broker slower than that fails these tests as it would fail ingest.
+// Tests whose work reaches JetStream take probe.WithoutDefaultTimeout(t.Context()): Start acquires its
+// buckets and consumers through JetStream calls. KV reads and writes keep natsclient's own 5 s per
+// operation, the component's limit, so a broker slower than that fails these tests as it would fail ingest.
 
 // wireRequestTimeout bounds one request a test sends the component over the broker:
 // docs/testing.md ("Porting a test from SemStreams") asks a real-clock failure bound of a

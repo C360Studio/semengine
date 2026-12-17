@@ -18,6 +18,7 @@ import (
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/internal/cache"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/vocabulary"
@@ -60,7 +61,7 @@ func batchQuery(ctx context.Context, t *testing.T, c *Component, ids ...string) 
 // for a write that stood. The next batch query must return the appended statement, not the entry
 // cached before the write.
 func TestIntegration_UnconfirmedAppendInvalidatesCache(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	t.Cleanup(vocabulary.SnapshotRegistry())
 	vocabulary.Register("test.identity.name")
@@ -109,7 +110,7 @@ func TestIntegration_UnconfirmedAppendInvalidatesCache(t *testing.T) {
 // longer hold E, read through DebugStatus, and Health must be healthy: the failed delete adds
 // to the error count, which Health reports and does not read.
 func TestIntegration_UnconfirmedDeleteClearsPoison(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 
 	c, bucket, entityStates := newUnconfirmedWriteComponent(ctx, t)

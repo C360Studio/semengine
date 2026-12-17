@@ -3,7 +3,6 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"sync"
 	"sync/atomic"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,7 +19,7 @@ import (
 // TestIntegration_ConcurrentCanonicalAppend verifies the canonical append lane
 // preserves every distinct tuple under real JetStream CAS contention.
 func TestIntegration_ConcurrentCanonicalAppend(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	natsClient := newFixtureClient(t, entityStream)
 	configJSON, err := json.Marshal(DefaultConfig())

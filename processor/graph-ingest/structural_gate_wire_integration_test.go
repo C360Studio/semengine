@@ -3,7 +3,6 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -34,7 +34,7 @@ import (
 //	X-Error-Code:  invalid_request
 //	body:          {"message": "...<offending predicate>..."}
 func TestIntegration_StructuralGate_Append_WireContract(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -89,7 +89,7 @@ func TestIntegration_StructuralGate_Append_WireContract(t *testing.T) {
 // generic invalid_request code — still a classified invalid error naming the
 // predicate, still nothing persisted.
 func TestIntegration_StructuralGate_Create_WireContract(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)

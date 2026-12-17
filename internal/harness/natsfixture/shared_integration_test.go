@@ -10,12 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // nats-fixture › "Shared server per package", scenario "A process that never resets starts
@@ -334,9 +335,7 @@ func TestSharedServerAndReset(t *testing.T) {
 		if _, err := leaked.SubscribeSync("leaked.by.test"); err != nil {
 			t.Fatal(err)
 		}
-		// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-		// five-second timeout. go test -timeout ends the test long before the hour does.
-		flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		flushCtx, cancel := probe.WithoutDefaultTimeout(t.Context())
 		defer cancel()
 		if err := leaked.FlushWithContext(flushCtx); err != nil {
 			t.Fatal(err)
@@ -368,9 +367,7 @@ func TestSharedServerAndReset(t *testing.T) {
 		if _, err := leaked.SubscribeSync("leaked.by.test"); err != nil {
 			t.Fatal(err)
 		}
-		// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-		// five-second timeout. go test -timeout ends the test long before the hour does.
-		flushCtx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		flushCtx, cancel := probe.WithoutDefaultTimeout(t.Context())
 		defer cancel()
 		if err := leaked.FlushWithContext(flushCtx); err != nil {
 			t.Fatal(err)

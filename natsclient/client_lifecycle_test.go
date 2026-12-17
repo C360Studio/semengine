@@ -332,6 +332,7 @@ func TestClientCloseJoinsConnectionLossCallback(t *testing.T) {
 		cancel()
 		require.ErrorIs(t, c.Close(ended), context.Canceled, "Close under an ended context while the callback runs")
 
+		// Own deadline: bubble clock, Close returns once the callback does
 		live, cancelLive := context.WithTimeout(t.Context(), time.Hour)
 		defer cancelLive()
 		second := make(chan error, 1)
@@ -376,6 +377,7 @@ func TestClientCloseDropsLateDisconnect(t *testing.T) {
 		c.handleDisconnect(nil, errors.New("first loss"))
 		cb.awaitEntered(t)
 
+		// Own deadline: bubble clock, Close returns once the callback does
 		live, cancelLive := context.WithTimeout(t.Context(), time.Hour)
 		defer cancelLive()
 		closed := make(chan error, 1)
@@ -598,6 +600,7 @@ func TestClientConcurrentClosesEachHonourTheirContext(t *testing.T) {
 
 		ctxA, cancelA := context.WithCancel(t.Context())
 		defer cancelA()
+		// Own deadline: bubble clock, Close returns once the callback does
 		ctxB, cancelB := context.WithTimeout(t.Context(), time.Hour)
 		defer cancelB()
 		a, b := make(chan error, 1), make(chan error, 1)
@@ -662,6 +665,7 @@ func TestClientCloseFromInsideCallbackReportsContext(t *testing.T) {
 		case <-time.After(time.Minute):
 			t.Fatal("Close from inside the callback did not return")
 		}
+		// Own deadline: bubble clock, Close returns once the callback does
 		live, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		require.NoError(t, c.Close(live), "Close after the callback returned")

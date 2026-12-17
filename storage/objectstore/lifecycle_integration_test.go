@@ -7,11 +7,11 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // stubSubscription is a core-NATS subscription whose Drain behaves as natsclient's does when
@@ -41,9 +41,7 @@ func (s *stubSubscription) Drain(ctx context.Context) error {
 // through natsclient's WaitConsumerHandlers, which knows only handles its client returned, so a
 // stub consume loop would be refused.
 func TestFailedCleanupRetainsInputsForLaterStop(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	createInputStream(ctx, t, clientJetStream(t, client), jetstream.MemoryStorage)

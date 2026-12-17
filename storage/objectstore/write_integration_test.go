@@ -235,9 +235,7 @@ func decodeStored(t *testing.T, data []byte) *StoredMessage {
 // triples and a reference, stamped objectstore, that opens to the body through the Store the
 // Component provides (object-store spec, "A document on the write input").
 func TestWriteLaneStoresBodyAndEmitsReference(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	stored, err := client.GetConnection().SubscribeSync("storage.objectstore.stored")
@@ -287,9 +285,7 @@ func TestWriteLaneStoresBodyAndEmitsReference(t *testing.T) {
 // (object-store spec, "Both lanes after the Start context ended"): neither lane writes under a
 // child of the Start context.
 func TestStartContextEndKeepsBothLanesWriting(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	js := clientJetStream(t, client)
@@ -356,9 +352,7 @@ func TestWriteLaneRefusals(t *testing.T) {
 		{"jetstream", jetStreamConfig, "COMPONENT_JS", true},
 	} {
 		t.Run(lane.name, func(t *testing.T) {
-			// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-			// five-second timeout. go test -timeout ends the test long before the hour does.
-			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 			defer cancel()
 			client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 			js := clientJetStream(t, client)
@@ -425,9 +419,7 @@ func TestWriteLaneRefusals(t *testing.T) {
 // and publishes its reference: one acknowledged delivery, two objects, exactly one referenced
 // (object-store spec, "The reference cannot be published").
 func TestStoredEmitFailureNaksThenRedeliveryStores(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	js := clientJetStream(t, client)
@@ -515,9 +507,7 @@ func TestStoredEmitFailureNaksThenRedeliveryStores(t *testing.T) {
 // server still holds it as pending, delivers it again, and its reference is published
 // (object-store spec, "A later message succeeds while an earlier one waits for its retry").
 func TestFailedPublishStaysOwedAfterLaterSuccess(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := natsfixture.Open(t, SharedServer.Reset(t), openSharedClient)
 	js := clientJetStream(t, client)

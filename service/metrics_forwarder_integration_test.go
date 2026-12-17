@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/metric"
 )
 
@@ -60,8 +61,7 @@ func awaitForwardedSample(
 	t *testing.T, stream jetstream.Stream, subject, what string, until func(forwardedSample) bool,
 ) forwardedSample {
 	t.Helper()
-	// The hour keeps JetStream's 5 s default for a context with no deadline off the consumer's creation.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	consumer, err := stream.OrderedConsumer(ctx, jetstream.OrderedConsumerConfig{FilterSubjects: []string{subject}})
 	require.NoError(t, err)

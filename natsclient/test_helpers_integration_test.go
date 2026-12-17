@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -152,8 +153,7 @@ func closeClient(t *testing.T, c *Client) {
 // request after its responder's subscription, where a sleep would order nothing.
 func flushClient(t *testing.T, c *Client) {
 	t.Helper()
-	// An hour, not the test's context alone: FlushWithContext refuses a context with no deadline.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	if err := c.GetConnection().FlushWithContext(ctx); err != nil {
 		t.Fatalf("flush: %v", err)

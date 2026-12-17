@@ -41,9 +41,7 @@ func TestIntegration_PublishToStreamWithMsgID_Dedup(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// An hour, not the test's context alone: a JetStream call on a context with no deadline gets
-	// nats.go's 5 s default. An hour cannot end before go test -timeout.
-	proofCtx, cancelProof := context.WithTimeout(t.Context(), time.Hour)
+	proofCtx, cancelProof := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelProof()
 	msgCount := func() uint64 {
 		info, ierr := stream.Info(proofCtx)
@@ -95,9 +93,7 @@ func TestIntegration_PublishToStreamWithMsgID_StoresAgainAfterWindow(t *testing.
 	})
 	require.NoError(t, err)
 
-	// An hour, not the test's context alone: a JetStream call on a context with no deadline gets
-	// nats.go's 5 s default. An hour cannot end before go test -timeout.
-	expiryCtx, cancelExpiry := context.WithTimeout(t.Context(), time.Hour)
+	expiryCtx, cancelExpiry := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelExpiry()
 	require.NoError(t, client.PublishToStreamWithMsgID(expiryCtx, "msgidexpiry.test", []byte("first"), "evt-1"))
 	stored, err := probe.Await(expiryCtx, func(ctx context.Context) (uint64, error) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -153,7 +154,7 @@ func TestKeyFamilyDeliversSnapshotThenChanges(t *testing.T) {
 // spec: config-manager / A registered key family is delivered to its owner
 func TestOpaqueKeyFamilyValueSurvivesRestart(t *testing.T) {
 	tc := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	family, err := NewKeyFamily("rules", func(KeyFamilyEntry) {})

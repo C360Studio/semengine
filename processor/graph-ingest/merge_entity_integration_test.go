@@ -11,22 +11,18 @@
 // vanishes." TestIntegration_StreamIngest_DoesNotClobber pins that exact
 // case.
 //
-// The tests that bound their operations take an hour from the test's
-// context, not the test's context alone: nats.go gives a JetStream call on a
-// context with no deadline 5 s of its own, and Start acquires its buckets
-// through such calls. An hour cannot end before go test -timeout. KV reads and
-// writes keep natsclient's own 5 s per operation, the component's limit, so a
-// broker slower than that fails these tests as it would fail ingest.
+// KV reads and writes keep natsclient's own 5 s per operation, the component's
+// limit, so a broker slower than that fails these tests as it would fail ingest.
 
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,7 +42,7 @@ func newSeedEntity(id string, triples ...message.Triple) *graph.EntityState {
 // fresh-entity case: mergeEntityOnLane on an absent ID writes the entity
 // verbatim, like CreateEntity but without the upsert footgun.
 func TestIntegration_MergeEntity_FirstWriteCreatesAtomically(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -75,7 +71,7 @@ func TestIntegration_MergeEntity_FirstWriteCreatesAtomically(t *testing.T) {
 // TestIntegration_MergeEntity_SamePredicateReplaces for the same-predicate
 // de-duplication.
 func TestIntegration_MergeEntity_SecondWriteMergesTriples(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -122,7 +118,7 @@ func TestIntegration_MergeEntity_SecondWriteMergesTriples(t *testing.T) {
 // predicate) must REPLACE, not accumulate. A boid publishing position snapshots would
 // otherwise grow flock.position.x without bound.
 func TestIntegration_MergeEntity_SamePredicateReplaces(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -158,7 +154,7 @@ func TestIntegration_MergeEntity_SamePredicateReplaces(t *testing.T) {
 // flock.relation.neighbor set replaces the prior set (not a union). Producers own
 // publishing the complete set per arrival.
 func TestIntegration_MergeEntity_MultiValuedPredicateFullSetReplace(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -199,7 +195,7 @@ func TestIntegration_MergeEntity_MultiValuedPredicateFullSetReplace(t *testing.T
 // helper. A wire that called a replacing write would pass the helper's test
 // and still clobber the seeded triple.
 func TestIntegration_StreamIngest_DoesNotClobber(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -265,7 +261,7 @@ func TestIntegration_StreamIngest_DoesNotClobber(t *testing.T) {
 // mergeEntityOnLane twice with the same entity ID; assert hierarchy
 // triples appear exactly once in the final merged state.
 func TestIntegration_MergeEntity_HierarchyDoesNotDuplicate(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	natsClient := newFixtureClient(t, entityStream)
 

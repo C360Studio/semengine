@@ -72,6 +72,7 @@ func TestCoalescingSetShutdownLeavesNothingRunning(t *testing.T) {
 		assert.Equal(t, []string{"entity-1"}, <-delivered)
 
 		requireJoined(t, func() error {
+			// Own deadline: bubble clock, Shutdown returns once the goroutine ends
 			stopCtx, cancel := context.WithTimeout(context.Background(), time.Hour)
 			defer cancel()
 			return set.Shutdown(stopCtx)

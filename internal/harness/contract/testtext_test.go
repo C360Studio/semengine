@@ -104,7 +104,8 @@ func scanTestText(t *testing.T, root string, files []string, alsoScan func(strin
 // FailNow on any receiver, with or without arguments, except a bare Error(), the method of an error
 // value (so t.Error() with no argument is missed); or any require. or assert. call, or a Require()
 // method. The same comment admits a deadline call (ownDeadlineCall): each package's unmarked calls
-// must equal its count in ownDeadlineRecord, so none is added and a removal lowers the record. A
+// must equal its count in ownDeadlineRecord, so none is added and a removal lowers the record.
+// cleanupLimits says which deadlines bound a cleanup and are not counted. A
 // time.After kept in a variable, a deadline made outside a test file, and a helper taking a
 // duration bound are outside it. A file that does not parse is a violation. The arm texts in the
 // fixtures are assembled so this file contains none.
@@ -198,16 +199,19 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 	}
 	clean := test(
 		// Cleanup roots: t.Context() is already cancelled when cleanup runs.
-		"\tc1, cancel1 := context.WithTimeout(context.Background(), 30*time.Second)\n" +
-			"\tc2, cancel2 := context.WithTimeout(context.TODO(), time.Second)\n" +
-			"\tc3, cancel3 := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)\n" +
+		"\tt.Cleanup(func() {\n" +
+			"\t\tc1, cancel1 := context.WithTimeout(context.Background(), 30*time.Second)\n" +
+			"\t\tc2, cancel2 := context.WithTimeout(context.TODO(), time.Second)\n" +
+			"\t\tc3, cancel3 := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)\n" +
+			// Grouping parentheses change nothing.
+			"\t\tc10, cancel10 := context.WithTimeout((context.Background()), time.Second)\n" +
+			"\t\tc11, cancel11 := context.WithTimeout((context.WithoutCancel)(t.Context()), time.Second)\n" +
+			"\t})\n" +
+			"\tdefer func() {\n\t\tc12, cancel12 := context.WithTimeout(context.Background(), time.Second)\n\t}()\n" +
 			// The helper's hour cannot end before go test -timeout.
 			"\tc4, cancel4 := probe.WithoutDefaultTimeout(t.Context())\n" +
 			"\t" + ownDeadlineNote + " a synctest bubble's fake clock\n" +
 			"\tc5, cancel5 := context.WithTimeout(t.Context(), time.Hour)\n" +
-			// Grouping parentheses change nothing.
-			"\tc10, cancel10 := context.WithTimeout((context.Background()), time.Second)\n" +
-			"\tc11, cancel11 := context.WithTimeout((context.WithoutCancel)(t.Context()), time.Second)\n" +
 			"\t" + ownDeadlineNote + " the deadline is the behaviour under test\n" +
 			"\tc6, cancel6 := context.WithTimeout(t.Context(), time.Millisecond)\n" +
 			"\t" + ownDeadlineNote + " a synctest bubble's fake clock\n" +
@@ -245,6 +249,12 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 		{"bare hour timeout cause", "\tctx, cancel := context.WithTimeoutCause(t.Context(), time.Hour, errSlow)\n", "context.WithTimeoutCause"},
 		{"bare hour deadline cause", "\tctx, cancel := context.WithDeadlineCause(t.Context(), time.Now().Add(time.Hour), errSlow)\n", "context.WithDeadlineCause"},
 		{"two hours from now", "\tctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(2*time.Hour))\n", "context.WithDeadline"},
+		{"cleanup root in a test body", "\tctx, cancel := context.WithTimeout(context.Background(), time.Second)\n", "context.WithTimeout"},
+		{"hour on a cleanup root in a test body", "\tctx, cancel := context.WithTimeout(context.Background(), time.Hour)\n", "context.WithTimeout"},
+		{"detached test context in a test body", "\tctx, cancel := context.WithDeadline(context.WithoutCancel(t.Context()), at)\n", "context.WithDeadline"},
+		{"cleanup root in a deferred call's argument", "\tdefer stop(context.WithTimeout(context.Background(), time.Second))\n", "context.WithTimeout"},
+		{"cleanup root in the argument that makes a cleanup", "\tt.Cleanup(stopper(context.WithTimeout(context.Background(), time.Second)))\n", "context.WithTimeout"},
+		{"test context in a cleanup", "\tt.Cleanup(func() { _, _ = context.WithTimeout(t.Context(), time.Second) })\n", "context.WithTimeout"},
 		{"other comment above", "\t// Waits for the worker.\n\tctx, cancel := context.WithTimeout(t.Context(), time.Second)\n", "context.WithTimeout"},
 		{"empty reason", "\t" + ownDeadlineNote + "  \n\trequire.Eventually(t, done, time.Second, time.Millisecond)\n", "Eventually"},
 	} {
@@ -255,6 +265,48 @@ func TestNoOwnDeadlineCallsSensitivity(t *testing.T) {
 				want = "x/x_test.go:5 "
 			}
 			requireViolation(t, ownDeadlineViolations(t, root, files, nil), "x: 1 deadline call(s)", "allows 0", want+tc.spelling)
+		})
+	}
+
+	// A helper in another file of the package that makes a limit on a cleanup root, at x/h_test.go:4.
+	helper := "package x\n\nfunc stop(t *testing.T) {\n\tctx, cancel := context.WithTimeout(context.Background(), time.Second)\n}\n"
+	for _, tc := range []struct {
+		name, body string
+		counted    bool
+	}{
+		{"helper deferred", "\tdefer stop(t)\n", false},
+		{"helper called in a cleanup", "\tt.Cleanup(func() { stop(t) })\n", false},
+		{"helper passed to a cleanup", "\tt.Cleanup(stop)\n", false},
+		{"method deferred", "\tdefer x.stop(t)\n", false},
+		{"helper deferred and called in a test body", "\tdefer stop(t)\n\tstop(t)\n", true},
+		{"helper deferred and kept in a variable", "\tdefer stop(t)\n\tf := stop\n", true},
+		{"helper only in a deferred call's argument", "\tdefer run(stop)\n", true},
+		{"helper nobody uses", "\tt.Log()\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tree := test(tc.body)
+			tree["x/h_test.go"] = helper
+			root, files := writeTree(t, tree)
+			violations := ownDeadlineViolations(t, root, files, nil)
+			if !tc.counted {
+				requireNoViolations(t, tc.name, violations)
+				return
+			}
+			requireViolation(t, violations, "x: 1 deadline call(s)", "x/h_test.go:4 context.WithTimeout")
+		})
+	}
+
+	// The fixture's stop right after m.Run() is a cleanup; the same limit before it, or later, is not.
+	limit := "context.WithTimeout(context.Background(), time.Minute)\n"
+	for _, tc := range []struct{ name, body, want string }{
+		{"limit before and after m.Run()", "\ta, ca := " + limit + "\tcode := m.Run()\n\tb, cb := " + limit, "x/x_test.go:4"},
+		{"limit two statements after m.Run()", "\tcode := m.Run()\n\tlog()\n\tb, cb := " + limit, "x/x_test.go:6"},
+		{"limit after another value's Run", "\tcode := n.Run()\n\tb, cb := " + limit, "x/x_test.go:5"},
+		{"limit after m.Run() inside another call", "\tcode := check(m.Run())\n\tb, cb := " + limit, "x/x_test.go:5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, files := writeTree(t, map[string]string{"x/x_test.go": "package x\n\nfunc run(m *testing.M) int {\n" + tc.body + "}\n"})
+			requireViolation(t, ownDeadlineViolations(t, root, files, nil), "x: 1 deadline call(s)", "Calls: "+tc.want+" context.WithTimeout")
 		})
 	}
 
@@ -311,6 +363,8 @@ func ownDeadlineViolations(t *testing.T, root string, files []string, record map
 	calls := map[string][]string{}
 	tests := 0
 	fset := token.NewFileSet()
+	parsed := map[string]*ast.File{}
+	uses := map[string]*helperUses{} // per package directory
 	for _, name := range files {
 		if !strings.HasSuffix(name, "_test.go") {
 			continue
@@ -321,6 +375,15 @@ func ownDeadlineViolations(t *testing.T, root string, files []string, record map
 			violations = append(violations, fmt.Sprintf("%s: parse: %v", name, err))
 			continue
 		}
+		parsed[name] = file
+		pkg := path.Dir(name)
+		if uses[pkg] == nil {
+			uses[pkg] = &helperUses{cleanup: map[string]bool{}, body: map[string]bool{}}
+		}
+		uses[pkg].add(file)
+	}
+	for _, name := range slices.Sorted(maps.Keys(parsed)) {
+		file, cleanup := parsed[name], cleanupLimits(parsed[name], uses[path.Dir(name)])
 		lines := readLines(t, root, name)
 		// marked takes a physical line (PositionFor with adjusted false): a //line directive must neither move the
 		// reason lookup to another line nor the report away from the call.
@@ -342,7 +405,7 @@ func ownDeadlineViolations(t *testing.T, root string, files []string, record map
 						"wait on the ordering event and let go test -timeout bound it", name, line, ownDeadlineNote))
 				}
 			case *ast.CallExpr:
-				if what := ownDeadlineCall(n); what != "" {
+				if what := ownDeadlineCall(n); what != "" && !cleanup[n] {
 					if line := fset.PositionFor(n.Pos(), false).Line; !marked(line) {
 						pkg := path.Dir(name)
 						calls[pkg] = append(calls[pkg], fmt.Sprintf("%s:%d %s", name, line, what))
@@ -383,12 +446,10 @@ func ownDeadlineCountViolations(calls map[string][]string, record map[string]int
 	return violations
 }
 
-// ownDeadlineCall names a test's own deadline call, or returns "". It is a context.WithTimeout or
-// context.WithDeadline (or their Cause forms) whose parent is not a cleanup root (context.Background(),
-// context.TODO() or a context.WithoutCancel(...) call), whatever its budget; or a polling call named in pollCalls on
-// any receiver. A call that needs a deadline takes probe.WithoutDefaultTimeout, which is none of these. Grouping
-// parentheses around a callee or parent change nothing. A parent held in a variable counts as the test's own context:
-// the check does not follow assignments.
+// ownDeadlineCall names a deadline call, or returns "". It is a context.WithTimeout or
+// context.WithDeadline (or their Cause forms), whatever its parent and budget; or a polling call named in pollCalls
+// on any receiver. A call that needs a deadline takes probe.WithoutDefaultTimeout, which is none of these. Grouping
+// parentheses around a callee change nothing. cleanupLimits says which of these calls are a cleanup's.
 func ownDeadlineCall(call *ast.CallExpr) string {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
@@ -400,12 +461,159 @@ func ownDeadlineCall(call *ast.CallExpr) string {
 	if !contextDeadlines[sel.Sel.Name] || !isIdent(sel.X, "context") || len(call.Args) < 2 {
 		return ""
 	}
-	if parent, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr); ok {
-		if fun, ok := ast.Unparen(parent.Fun).(*ast.SelectorExpr); ok && isIdent(fun.X, "context") && cleanupRoots[fun.Sel.Name] {
-			return ""
+	return "context." + sel.Sel.Name
+}
+
+// onCleanupRoot reports whether a context deadline's parent is written as context.Background(), context.TODO() or a
+// context.WithoutCancel(...) call. A parent held in a variable is not: the check does not follow assignments.
+func onCleanupRoot(call *ast.CallExpr) bool {
+	if name := ownDeadlineCall(call); !strings.HasPrefix(name, "context.") {
+		return false
+	}
+	parent, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	fun, ok := ast.Unparen(parent.Fun).(*ast.SelectorExpr)
+	return ok && isIdent(fun.X, "context") && cleanupRoots[fun.Sel.Name]
+}
+
+// helperUses records where one package's test files use each name: in a cleanup, or anywhere else.
+type helperUses struct{ cleanup, body map[string]bool }
+
+func (u *helperUses) add(file *ast.File) {
+	inspectCleanup(file, func(n ast.Node, parent ast.Node, inCleanup bool) {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return
+		}
+		if decl, ok := parent.(*ast.FuncDecl); ok && decl.Name == id {
+			return // the declaration itself
+		}
+		if inCleanup {
+			u.cleanup[id.Name] = true
+		} else {
+			u.body[id.Name] = true
+		}
+	})
+}
+
+// cleanupLimits returns the deadline calls of file that bound a cleanup: the parent is a cleanup root and the call is
+// in a cleanup function, in a declared function that the package's test files use only as or in a cleanup, or in the
+// statement right after `code := m.Run()` for a *testing.M parameter m. Names are compared, not types, so another
+// use of the same name counts as a use in a test body.
+func cleanupLimits(file *ast.File, uses *helperUses) map[*ast.CallExpr]bool {
+	limits := map[*ast.CallExpr]bool{}
+	mark := func(n ast.Node) {
+		ast.Inspect(n, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok && onCleanupRoot(call) {
+				limits[call] = true
+			}
+			return true
+		})
+	}
+	inspectCleanup(file, func(n ast.Node, _ ast.Node, inCleanup bool) {
+		if call, ok := n.(*ast.CallExpr); ok && inCleanup && onCleanupRoot(call) {
+			limits[call] = true
+		}
+	})
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		if uses.cleanup[fn.Name.Name] && !uses.body[fn.Name.Name] {
+			mark(fn.Body)
+		}
+		for _, m := range testingMParams(fn) {
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if block, ok := n.(*ast.BlockStmt); ok {
+					for i, stmt := range block.List[:max(0, len(block.List)-1)] {
+						if assignsRun(stmt, m) {
+							mark(block.List[i+1])
+						}
+					}
+				}
+				return true
+			})
 		}
 	}
-	return "context." + sel.Sel.Name
+	return limits
+}
+
+// inspectCleanup calls visit for every node of file with its parent, and whether the node runs as cleanup: it is in a
+// function literal passed to a Cleanup method or run by defer, or it names the function that is passed or deferred.
+// The arguments of a deferred call, and any other argument of Cleanup, are evaluated where they are written.
+func inspectCleanup(file *ast.File, visit func(n, parent ast.Node, inCleanup bool)) {
+	runsAtEnd := map[ast.Node]bool{}
+	function := func(e ast.Expr) {
+		switch e := ast.Unparen(e).(type) {
+		case *ast.FuncLit, *ast.Ident:
+			runsAtEnd[e] = true
+		case *ast.SelectorExpr:
+			runsAtEnd[e.Sel] = true
+		}
+	}
+	var stack []ast.Node
+	cleanups := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil {
+			if runsAtEnd[stack[len(stack)-1]] {
+				cleanups--
+			}
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		switch n := n.(type) {
+		case *ast.DeferStmt:
+			function(n.Call.Fun)
+		case *ast.CallExpr:
+			if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok && sel.Sel.Name == "Cleanup" && len(n.Args) == 1 {
+				function(n.Args[0])
+			}
+		}
+		if runsAtEnd[n] {
+			cleanups++
+		}
+		var parent ast.Node
+		if len(stack) > 0 {
+			parent = stack[len(stack)-1]
+		}
+		visit(n, parent, cleanups > 0)
+		stack = append(stack, n)
+		return true
+	})
+}
+
+// testingMParams names the parameters of fn whose type is *testing.M.
+func testingMParams(fn *ast.FuncDecl) []string {
+	var names []string
+	for _, field := range fn.Type.Params.List {
+		star, ok := field.Type.(*ast.StarExpr)
+		if !ok {
+			continue
+		}
+		if sel, ok := star.X.(*ast.SelectorExpr); ok && isIdent(sel.X, "testing") && sel.Sel.Name == "M" {
+			for _, name := range field.Names {
+				names = append(names, name.Name)
+			}
+		}
+	}
+	return names
+}
+
+// assignsRun reports whether stmt assigns m.Run() directly, as `code := m.Run()` does.
+func assignsRun(stmt ast.Stmt, m string) bool {
+	assign, ok := stmt.(*ast.AssignStmt)
+	if !ok || len(assign.Rhs) != 1 {
+		return false
+	}
+	call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	return ok && isIdent(sel.X, m) && sel.Sel.Name == "Run"
 }
 
 func isIdent(e ast.Expr, name string) bool {

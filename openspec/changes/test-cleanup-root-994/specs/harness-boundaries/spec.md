@@ -26,10 +26,11 @@ when it scanned no test file.
 
 - **WHEN** the call's parent is `context.Background()`, `context.TODO()` or a `context.WithoutCancel(...)` call, and the
   call is inside a function literal passed to a `Cleanup` method or run by `defer`, inside a declared function whose name
-  the package's test files use at least once and only there (called, deferred or passed to `Cleanup`), or inside a
-  declared function with a `*testing.M` parameter
+  the package's test files use at least once and only there (called, deferred or passed to `Cleanup`), or, in a function
+  with a `*testing.M` parameter, in the statement immediately following the direct assignment of that parameter's
+  `Run()` result, in the same block
 - **THEN** it is a cleanup limit and not a deadline call; an argument of a deferred call is evaluated in the test body,
-  so a limit made there is a deadline call
+  so a limit made there is a deadline call; a `*testing.M` parameter alone grants no exemption
 
 #### Scenario: The hour fallback
 
@@ -90,6 +91,12 @@ when it scanned no test file.
 - **WHEN** a test file in a package with no recorded count gains `context.WithTimeout(context.Background(), time.Second)`
   in a test's body
 - **THEN** the contract test fails naming the package, the file and line, and the call
+
+#### Scenario: A limit before and after m.Run()
+
+- **WHEN** a function taking `m *testing.M` makes `context.WithTimeout(context.Background(), time.Minute)` once before
+  `code := m.Run()` and once in the statement immediately following it
+- **THEN** the contract test fails naming the line of the first and not the second
 
 #### Scenario: A cleanup helper called from a test body
 

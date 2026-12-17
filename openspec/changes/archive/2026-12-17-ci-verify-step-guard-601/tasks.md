@@ -25,9 +25,10 @@ One PR. Gate: `task verify` on a clean tree.
 - [x] 1.3 File an issue for `continue-on-error` on the whole `checks` or `integration` job. Check: its number is in the
   PR body, with no closing keyword.
   Filed as #1055.
-- [ ] 1.4 If #1051 lands first, merge `origin/main` before asking for review and keep both edits to
+- [x] 1.4 If #1051 lands first, merge `origin/main` before asking for review and keep both edits to
   `mergegate_test.go`. Check: `task verify` on the combined head; not needed
   when this change lands first.
+  Not needed: the coordinator placed this change before #1051, which had not merged at the archive.
 - [x] 1.5 Review round 1: an explicit null (`if: null`, `continue-on-error: null`) is refused too, on both verify steps
   and on the step of the `required` job, which reads the same two fields. Check: six planted workflows, failing before
   the fix.
@@ -40,5 +41,7 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive ci-verify-step-guard-601` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+  Done: codex (gpt-6.3-astra, medium) APPROVE at `1d38afda`,
+  <https://github.com/C360Studio/semengine/pull/1052#issuecomment-7809119971>.
+- [x] 2.2 Archive: `openspec archive ci-verify-step-guard-601` in one documents-only commit. Check: `task spec:check`.

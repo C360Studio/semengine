@@ -27,5 +27,6 @@ the helper too. The `task verify` result at the reviewed head is in the pull req
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. APPROVE at `704758ec` by codex
+  (gpt-6.3-astra, medium): <https://github.com/C360Studio/semengine/pull/1060#issuecomment-7813808307>
+- [x] 2.2 Archive in one documents-only commit. Check: `task spec:check`.

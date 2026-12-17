@@ -25,5 +25,6 @@ One pull request. Each code task ends with `task verify` on a clean tree.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL.
+  <https://github.com/C360Studio/semengine/pull/1065#issuecomment-7820676402>
+- [x] 2.2 Archive in one documents-only commit. Check: `task spec:check`.

@@ -1198,15 +1198,17 @@ when it scanned no test file.
 - **WHEN** the arm's body calls `Fatal`, `Fatalf`, `Error`, `Errorf`, `FailNow` or `Fail` on any receiver (`t`, `tb`,
   `b`, a testify suite), with or without arguments except a bare `Error()` (the error-string method on an `error`
   value), or a `require.` or `assert.` function, or a `Require()` method, anywhere in the arm's body up to the next
-  `case`, `default` or the select's closing brace, including after a multiline string literal
+  `case`, `default` or the select's closing brace, including after a multiline string literal, and whether or not the
+  called name is in grouping parentheses, as in `(t.Fatal)("slow")`
 - **THEN** the arm is a violation; a body that only ends the select (a negative check: nothing arrived) is not
 
 #### Scenario: Shapes outside the check
 
 - **WHEN** a test stores `time.After(...)` in a variable and receives from that, bounds work that must finish
-  inside a cleanup function, uses a deadline made in a file that is not a test file, or calls a helper that takes a
-  duration bound
-- **THEN** the check does not see it, and those shapes stay review work
+  inside a cleanup function, uses a deadline made in a file that is not a test file, or passes a duration to the call
+  that waits, such as `nc.FlushTimeout(d)`
+- **THEN** the check does not see it, and those shapes stay review work; a duration argument has the same type whether
+  it limits a wait or sets an age or an interval, so only a list of function names could tell them apart
 
 #### Scenario: A test fails on its own deadline
 

@@ -692,11 +692,10 @@ func (o observer) statusRevision(t *testing.T, key string) uint64 {
 
 // awaitIndexed is the rest of the wait order, after the acknowledgement or a mutation's reply: the
 // ENTITY_STATES revision, read now; graph-ingest's envelope, once this child has written one, not
-// degraded; then the envelope of each index the composition runs (graph-index,
+// degraded; then, where the websocket output is configured, a client it accepts streamed through
+// that revision (awaitStreamed); then the envelope of each index the composition runs (graph-index,
 // graph-clustering, graph-lexical, graph-index-spatial and graph-index-temporal) at or above that
-// revision; then,
-// where the websocket output is configured, a client it accepts streamed through that revision
-// (awaitStreamed). It returns the revision.
+// revision. It returns the revision.
 func (o observer) awaitIndexed(t *testing.T, s stack) uint64 {
 	t.Helper()
 	revision := o.entityRevision(t)
@@ -723,13 +722,15 @@ func (o observer) awaitIndexed(t *testing.T, s stack) uint64 {
 	if ingest.State == graph.IndexStateDegraded {
 		t.Fatalf("%s/%s reads %+v, want not degraded", graph.BucketGraphStatus, readiness.KeyGraphIngest, ingest)
 	}
+	// Streamed first: after a restart the client reads the whole store while the indexes are still
+	// replaying it, so the two waits overlap.
+	if slices.Contains(s.composition.components, websocketComponent) {
+		awaitStreamed(t, s, revision)
+	}
 	for _, key := range s.composition.indexKeys {
 		await(t, s, fmt.Sprintf("%s/%s at revision %d", graph.BucketGraphStatus, key, revision),
 			func(ctx context.Context) (graph.IndexStatusResponse, error) { return o.readStatus(ctx, key) },
 			func(status graph.IndexStatusResponse) bool { return status.IndexedRevision >= revision })
-	}
-	if slices.Contains(s.composition.components, websocketComponent) {
-		awaitStreamed(t, s, revision)
 	}
 	return revision
 }

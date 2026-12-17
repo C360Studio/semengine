@@ -64,6 +64,20 @@ s, the failed entity embedded at 30.2 and 30.1 s, ready status read at 35.2 and 
 `repairInterval` (`processor/graph-embedding/hop1.go:288`), whose ticker starts with the component, and
 `readiness.DefaultHeartbeat` (`graph/readiness/watcher.go:90`).
 
+## After the change
+
+Run with `go test -race -tags=integration -count=1` on the changed tests, load 2 to 5, another session's `task verify`
+running during the smoke run.
+
+| Test | Before | After |
+| --- | --- | --- |
+| `TestSearchScorecard` | 105.0 s | 39.4 s, 39.2 s |
+| `TestSmoke_WarmRestartOverALargeStore` | 81.0 to 89.3 s | 70.8 s |
+
+Both scorecard runs logged the four score lines above, unchanged. All of `internal/smoke` passed in 185.5 s with the
+new wait order. The two tests that restart or stop the server under a running stack then passed five more times each,
+at 32.5 to 32.7 s and 27.4 to 27.5 s, and no run logged a lost websocket view.
+
 ## CI, for scale
 
 The `Integration` job on `main`, three runs on 2026-12-17: `processor/graph-query` 224, 235 and 242 s,

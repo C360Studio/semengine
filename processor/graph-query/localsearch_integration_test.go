@@ -294,12 +294,25 @@ func searchSuccess(t *testing.T, raw []byte, err error) (wireEnvelope, graph.Loc
 	if err != nil {
 		t.Fatalf("localSearch refused: %v", err)
 	}
-	envelope := decodeEnvelope(t, raw)
-	var data graph.LocalSearchData
-	if err := json.Unmarshal(envelope.Data, &data); err != nil {
-		t.Fatalf("decode data %s: %v", envelope.Data, err)
+	envelope, data, err := readLocal(raw)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return envelope, data
+}
+
+// readLocal decodes a localSearch success, for a goroutine other than the test's, which may not end
+// the test.
+func readLocal(raw []byte) (wireEnvelope, graph.LocalSearchData, error) {
+	var data graph.LocalSearchData
+	envelope, err := readEnvelope(raw)
+	if err != nil {
+		return envelope, data, err
+	}
+	if err := json.Unmarshal(envelope.Data, &data); err != nil {
+		return envelope, data, fmt.Errorf("decode data %s: %w", envelope.Data, err)
+	}
+	return envelope, data, nil
 }
 
 // lexicalReply is a word search success as graph-lexical sends it, at revision.

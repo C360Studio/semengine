@@ -9,14 +9,18 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 1. The change
 
-- [ ] 1.1 `TestCIWorkflowPinnedSensitivity` gains four planted workflows, written first: `if: false` and
-  `continue-on-error: true` on the verify step of `checks` and of `integration`. Check: all four fail on the guard of
-  `main`.
+- [ ] 1.1 `TestCIWorkflowPinnedSensitivity` gains five planted workflows, written first: `if: false` and
+  `continue-on-error: true` on the verify step of `checks` and of `integration`, and `if: failure()` on the
+  `integration` one, whose case wants the condition named. Check: all five fail on the guard of `main`.
 - [ ] 1.2 `ciWorkflowViolations` refuses any `if` and any `continue-on-error` on those two steps, naming the job, its
-  run line and the field. Check: the four cases and the real `ci.yml` pass; removing either condition fails its two
-  cases; `task verify`.
+  run line and the field. `if: failure()` on the integration step is named too, and failure-only steps
+  after it stay allowed. Check: the five cases, the existing "failure-only steps after the verify line" fixture and the
+  real `ci.yml` pass; removing either condition fails its own cases; `task verify`.
 - [ ] 1.3 File an issue for `continue-on-error` on the whole `checks` or `integration` job. Check: its number is in the
   PR body, with no closing keyword.
+- [ ] 1.4 If #1051 lands first, merge `origin/main` before asking for review and keep both edits to
+  `mergegate_test.go`. Check: `task verify` on the combined head; not needed
+  when this change lands first.
 
 ## 2. Review and archive
 

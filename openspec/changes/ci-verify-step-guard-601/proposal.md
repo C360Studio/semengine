@@ -20,7 +20,10 @@ neither field today, so no run is being passed falsely.
 
 - The test fails when the verify step of `checks` or `integration` has any `if` or any `continue-on-error`, naming the
   job, the step's run line and the field. The step of the `required` job is already held to the same rule.
-- Four planted workflows, one for each field on each step, show that the test can fail.
+- Five planted workflows show that the test can fail: one for each field on each step, and `if: failure()` on the
+  integration step. `main` already refuses that last one, but reports only that the job does not end with its run line,
+  because the test skips failure-only steps when it looks for it. It will name the condition. Failure-only steps after
+  the integration step stay allowed.
 - The `merge-gate` spec states the rule under "CI runs verify as two parallel jobs".
 
 ## Decisions you are making by approving
@@ -40,5 +43,6 @@ Approving accepts the recommended option of each decision unless you name anothe
 `internal/harness/toolcheck/mergegate_test.go` and the `merge-gate` spec. No workflow, script, `Taskfile.yml`,
 production code or agent instruction file changes.
 
-Open pull requests: #1051 (#803) will change `Taskfile.yml`, `ci.yml` and `merge-check.yml`, and #926 changes `ci.yml`.
-Neither changes a file this one does; they can merge in any order.
+Open pull requests: #1051 (#803) updates the ateam pin in `internal/harness/toolcheck/mergegate_test.go`, where this
+change adds verify-step cases and checks. Either can land first. The second merges `origin/main`, keeps both edits, and
+gets a review record on the combined head. #926 changes `ci.yml`, which this change only reads.

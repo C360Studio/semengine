@@ -49,7 +49,7 @@ func TestServiceManager_StopAll_Idempotency(t *testing.T) {
 		clean := &stopSpyService{MockService: MockService{name: "clean", status: StatusRunning, healthy: true}}
 		manager := startedManagerWith(t, already, clean)
 
-		require.NoError(t, manager.StopAll(stopContext(t)), "an already-stopped service must not fail StopAll")
+		require.NoError(t, manager.StopAll(t.Context()), "an already-stopped service must not fail StopAll")
 		require.EqualValues(t, 1, already.stopCalls.Load(), "already-stopped service is still visited")
 		require.EqualValues(t, 1, clean.stopCalls.Load(), "clean service is stopped")
 	})
@@ -63,13 +63,13 @@ func TestServiceManager_StopAll_Idempotency(t *testing.T) {
 		// Reverse registration order stops "failing" before "other".
 		manager := startedManagerWith(t, other, failing)
 
-		err := manager.StopAll(stopContext(t))
+		err := manager.StopAll(t.Context())
 		require.Error(t, err, "a genuine stop error must be surfaced")
 		require.Contains(t, err.Error(), "failing")
 		require.EqualValues(t, 1, other.stopCalls.Load(), "remaining services are stopped despite one failure")
 
 		failing.stopErr = nil
-		require.NoError(t, manager.StopAll(stopContext(t)))
+		require.NoError(t, manager.StopAll(t.Context()))
 	})
 
 	t.Run("fully clean shutdown returns nil", func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestServiceManager_StopAll_Idempotency(t *testing.T) {
 		}
 		manager := startedManagerWith(t, a, b)
 
-		require.NoError(t, manager.StopAll(stopContext(t)))
+		require.NoError(t, manager.StopAll(t.Context()))
 	})
 }
 
@@ -97,11 +97,11 @@ func TestStopAllCountsAlreadyStoppedAsStopped(t *testing.T) {
 	clean := &stopSpyService{MockService: MockService{name: "clean", status: StatusRunning, healthy: true}}
 	manager := startedManagerWith(t, already, clean)
 
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	require.EqualValues(t, 1, already.stopCalls.Load())
 	require.EqualValues(t, 1, clean.stopCalls.Load())
 
-	require.NoError(t, manager.StopAll(stopContext(t)), "a StopAll after a nil StopAll returns nil")
+	require.NoError(t, manager.StopAll(t.Context()), "a StopAll after a nil StopAll returns nil")
 	require.EqualValues(t, 1, already.stopCalls.Load(), "a StopAll after a nil StopAll calls nothing")
 	require.EqualValues(t, 1, clean.stopCalls.Load(), "a StopAll after a nil StopAll calls nothing")
 	_, found := manager.GetService("clean")

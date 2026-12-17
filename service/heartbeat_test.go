@@ -275,7 +275,7 @@ func TestHeartbeatFailedStopIsRetried(t *testing.T) {
 
 	handler.releaseHeld()
 	require.NoError(t, <-secondResult, "the second Stop finishes the join the first left")
-	require.NoError(t, hb.Stop(stopContext(t)), "a Stop after one that returned nil returns nil")
+	require.NoError(t, hb.Stop(t.Context()), "a Stop after one that returned nil returns nil")
 	assert.Empty(t, observeOneLoop(hb.Status(), hb.loopDone).Unresolved,
 		"a stopped heartbeat holds no loop and no base status")
 }

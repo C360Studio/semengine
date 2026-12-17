@@ -116,17 +116,18 @@ func configBootProcessChild(t *testing.T, role string, passed int) int {
 	return passed
 }
 
+// roleStopContext is the fresh bounded context each deferred stop gets, so a role whose ctx ended still tears down.
+func roleStopContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+}
+
 func runConfigBootProcessRole(ctx context.Context, url, role string) (result error) {
-	// Each stop gets a fresh bounded context, so a role whose ctx ended still tears down.
-	stopCtx := func() (context.Context, context.CancelFunc) {
-		return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	}
 	client, closeClient, err := openClient(ctx, url)
 	if err != nil {
 		return fmt.Errorf("connect NATS client: %w", err)
 	}
 	defer func() {
-		closeCtx, cancel := stopCtx()
+		closeCtx, cancel := roleStopContext(ctx)
 		defer cancel()
 		result = errors.Join(result, closeClient(closeCtx))
 	}()
@@ -140,7 +141,7 @@ func runConfigBootProcessRole(ctx context.Context, url, role string) (result err
 		return fmt.Errorf("start Config Manager: %w", err)
 	}
 	defer func() {
-		closeCtx, cancel := stopCtx()
+		closeCtx, cancel := roleStopContext(ctx)
 		defer cancel()
 		result = errors.Join(result, configManager.Stop(closeCtx))
 	}()
@@ -185,7 +186,7 @@ func runConfigBootProcessRole(ctx context.Context, url, role string) (result err
 		return fmt.Errorf("start ComponentManager: %w", err)
 	}
 	defer func() {
-		closeCtx, cancel := stopCtx()
+		closeCtx, cancel := roleStopContext(ctx)
 		defer cancel()
 		result = errors.Join(result, componentManager.Stop(closeCtx))
 	}()

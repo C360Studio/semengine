@@ -348,7 +348,7 @@ func TestConcreteMetricsLifecycleRetainsRegistrationAndReverseStopOrder(t *testi
 	releaseStartLater()
 	require.NoError(t, start.wait(t))
 
-	stopCtx := stopContext(t)
+	stopCtx := t.Context()
 	stopDone := make(chan error, 1)
 	go func() { stopDone <- manager.StopAll(stopCtx) }()
 	<-later.stopEntered // later service Stop entry

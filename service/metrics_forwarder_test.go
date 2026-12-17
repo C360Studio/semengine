@@ -191,7 +191,7 @@ func TestMetricsForwarderReportsItsStatus(t *testing.T) {
 	require.Equal(t, 0.0, requireGauge(t, registry, "semengine_service_status", labels), "built")
 	require.NoError(t, mf.Start(t.Context()))
 	require.Equal(t, 2.0, requireGauge(t, registry, "semengine_service_status", labels), "started")
-	require.NoError(t, mf.Stop(stopContext(t)))
+	require.NoError(t, mf.Stop(t.Context()))
 	require.Equal(t, 0.0, requireGauge(t, registry, "semengine_service_status", labels), "stopped")
 }
 
@@ -240,7 +240,7 @@ func TestMetricsForwarderFailedStopIsRetried(t *testing.T) {
 
 	handler.releaseHeld()
 	require.NoError(t, <-secondResult, "the second Stop finishes the join the first left")
-	require.NoError(t, mf.Stop(stopContext(t)), "a Stop after one that returned nil returns nil")
+	require.NoError(t, mf.Stop(t.Context()), "a Stop after one that returned nil returns nil")
 	owner := &metricsForwarderOwner{mf: mf}
 	assert.Empty(t, owner.Observe().Unresolved, "a stopped forwarder holds no loop and no base status")
 }
@@ -265,7 +265,7 @@ func TestMetricsForwarderCadence(t *testing.T) {
 		stopForwarderAtCleanup(t, mf)
 		<-time.After(350 * time.Millisecond) // the bubble's clock: rounds at 0, 100, 200 and 300 ms
 		synctest.Wait()
-		require.NoError(t, mf.Stop(stopContext(t)))
+		require.NoError(t, mf.Stop(t.Context()))
 
 		assert.Equal(t, 4, countOf(publishFailures(handler), forwarderProbeSubject),
 			"one round at Start plus one per 100ms tick in 350ms")
@@ -306,7 +306,7 @@ func TestMetricsForwarderIncludeFlagsReachThePublisher(t *testing.T) {
 				require.NoError(t, mf.Start(t.Context()))
 				stopForwarderAtCleanup(t, mf)
 				synctest.Wait() // the first round has run; the loop waits on its ticker
-				require.NoError(t, mf.Stop(stopContext(t)))
+				require.NoError(t, mf.Stop(t.Context()))
 
 				attempted := publishFailures(handler)
 				assert.Equal(t, 1, countOf(attempted, forwarderProbeSubject), "the probe counter is always published")
@@ -334,7 +334,7 @@ func TestMetricsForwarderPublishFailureIsCounted(t *testing.T) {
 		stopForwarderAtCleanup(t, mf)
 		<-time.After(150 * time.Millisecond) // the bubble's clock: rounds at 0 and 100 ms
 		synctest.Wait()
-		require.NoError(t, mf.Stop(stopContext(t)))
+		require.NoError(t, mf.Stop(t.Context()))
 
 		attempted := publishFailures(handler)
 		require.Equal(t, 2, countOf(attempted, forwarderProbeSubject),
@@ -380,7 +380,7 @@ func TestMetricsForwarderGatherFailureIsCounted(t *testing.T) {
 		stopForwarderAtCleanup(t, mf)
 		<-time.After(150 * time.Millisecond) // the bubble's clock: rounds at 0 and 100 ms
 		synctest.Wait()
-		require.NoError(t, mf.Stop(stopContext(t)))
+		require.NoError(t, mf.Stop(t.Context()))
 		require.True(t, registry.PrometheusRegistry().Unregister(failing))
 
 		assert.Equal(t, 2, countRecords(handler, forwarderGatherFailedLog), "each round's failed gather is logged")

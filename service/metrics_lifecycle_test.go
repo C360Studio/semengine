@@ -28,7 +28,7 @@ func TestMetricsStartReportsServerBindFailureBeforeReturning(t *testing.T) {
 	require.ErrorContains(t, err, "address already in use")
 	require.Nil(t, m.server, "a failed bind left the service holding a server")
 	require.Equal(t, StatusStopped, m.Status())
-	require.NoError(t, m.Stop(stopContext(t)))
+	require.NoError(t, m.Stop(t.Context()))
 }
 
 // TestMetricsStopWithEndedContextFencesServerClaim: any non-nil Stop (including an ended context)

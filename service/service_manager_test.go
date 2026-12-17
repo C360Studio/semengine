@@ -314,12 +314,12 @@ func TestStartAllRollsBackFailedChildStartWithDetachedBoundedContext(t *testing.
 				_, retained := manager.GetService("later")
 				require.True(t, retained)
 				require.ErrorIs(t, manager.StartAll(t.Context()), errs.ErrAlreadyStarted)
-				require.NoError(t, manager.StopAll(stopContext(t)))
+				require.NoError(t, manager.StopAll(t.Context()))
 				require.EqualValues(t, 2, laterStopCalls.Load())
 				require.EqualValues(t, 2, earlierStopCalls.Load())
 			} else {
 				require.NotErrorIs(t, err, rollbackErr)
-				require.NoError(t, manager.StopAll(stopContext(t)))
+				require.NoError(t, manager.StopAll(t.Context()))
 				require.EqualValues(t, 1, laterStopCalls.Load())
 				require.EqualValues(t, 1, earlierStopCalls.Load())
 			}
@@ -353,7 +353,7 @@ func TestStartAllMainBindFailureStartsNoService(t *testing.T) {
 	require.Contains(t, err.Error(), "bind HTTP listener")
 	require.Zero(t, starts.Load(), "shared listener bind failure must start no child")
 	require.Zero(t, stops.Load(), "no acquired child requires rollback")
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 }
 
 // TestStartAllRollsBackMainAndPublisherAfterPublisherStartFailure: the last service's Start ends
@@ -391,7 +391,7 @@ func TestStartAllRollsBackMainAndPublisherAfterPublisherStartFailure(t *testing.
 	manager.mu.RUnlock()
 	require.Nil(t, listener, "the rollback left the main listener bound")
 	require.False(t, publisherRunning(manager), "the rollback left the health publisher running")
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 }
 
 // TestStopAllRetainsServiceAuthorityAfterFailure: a service's Stop fails; StopAll returns an error
@@ -406,18 +406,18 @@ func TestStopAllRetainsServiceAuthorityAfterFailure(t *testing.T) {
 	}
 	manager := startedManagerWith(t, failing)
 
-	err := manager.StopAll(stopContext(t))
+	err := manager.StopAll(t.Context())
 	require.ErrorIs(t, err, wantErr)
 	require.Contains(t, err.Error(), "failing")
 	_, retained := manager.GetService("failing")
 	require.True(t, retained)
 	require.EqualValues(t, 1, failing.stopCalls.Load())
 
-	require.ErrorIs(t, manager.StopAll(stopContext(t)), wantErr)
+	require.ErrorIs(t, manager.StopAll(t.Context()), wantErr)
 	require.EqualValues(t, 2, failing.stopCalls.Load(), "the next StopAll calls the failing Stop again")
 
 	failing.stopErr = nil
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	require.EqualValues(t, 3, failing.stopCalls.Load())
 }
 
@@ -516,7 +516,7 @@ func TestStopAllWithAnEndedContextBeginsTeardownAndReportsContextError(t *testin
 	require.EqualValues(t, 1, spy.stopCalls.Load(), "StopAll with an ended context must initiate service Stop")
 	requireListenerReleased(t, strings.TrimPrefix(url, "http://"))
 
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	require.False(t, publisherRunning(manager))
 }
 
@@ -568,7 +568,7 @@ func TestStopAllWaitsForInFlightRequests(t *testing.T) {
 			<-blocking.entered
 
 			stopResult := make(chan error, 1)
-			go func() { stopResult <- manager.StopAll(stopContext(t)) }()
+			go func() { stopResult <- manager.StopAll(t.Context()) }()
 			select {
 			case err := <-stopResult:
 				t.Fatalf("StopAll returned while a request was in flight: %v", err)
@@ -618,6 +618,7 @@ func TestStopAllCutsOpenConnectionsAtItsDeadline(t *testing.T) {
 	request := getAsync(t.Context(), url+"/block")
 	<-entered
 
+	// Own deadline: StopAll cutting open connections when its context ends is the behaviour under test
 	deadline, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 100*time.Millisecond)
 	defer cancel()
 	require.ErrorIs(t, manager.StopAll(deadline), context.DeadlineExceeded)
@@ -626,7 +627,7 @@ func TestStopAllCutsOpenConnectionsAtItsDeadline(t *testing.T) {
 	require.Error(t, (<-request).err, "the cut connection answered")
 
 	second := make(chan error, 1)
-	go func() { second <- manager.StopAll(stopContext(t)) }()
+	go func() { second <- manager.StopAll(t.Context()) }()
 	select {
 	case err := <-second:
 		t.Fatalf("a second StopAll returned while the handler still runs: %v", err)
@@ -693,7 +694,7 @@ func TestStartAllRollbackWaitsForAnInFlightRequest(t *testing.T) {
 	require.NoError(t, answer.err)
 	require.Equal(t, http.StatusOK, answer.status)
 	require.Contains(t, answer.body, `"status":"failed"`)
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 }
 
 // TestReadinessRequiresCommitAndClearsBeforeChildStop: /readyz answers NOT READY while a service's
@@ -742,7 +743,7 @@ func TestReadinessRequiresCommitAndClearsBeforeChildStop(t *testing.T) {
 	requireReadyz(url, http.StatusOK, "READY")
 
 	stopResult := make(chan error, 1)
-	go func() { stopResult <- manager.StopAll(stopContext(t)) }()
+	go func() { stopResult <- manager.StopAll(t.Context()) }()
 	<-stopEntered
 	requireReadyz(url, http.StatusServiceUnavailable, "NOT READY")
 
@@ -815,7 +816,7 @@ func TestHealthPublishFailureIsCounted(t *testing.T) {
 	require.NoError(t, manager.RegisterInstance("probe", &MockService{name: "probe", status: StatusRunning, healthy: true}))
 
 	require.NoError(t, manager.StartAll(t.Context()))
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 
 	count := requireGauge(t, deps.MetricsRegistry, "semengine_errors_total",
 		map[string]string{"service": "service-manager", "type": "health_publish"})
@@ -997,7 +998,7 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"main-listener", "health-publisher", "metrics-server", "child-health-loop"},
 			owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a StopAll that returned nil left a handle")
 	})
 }
@@ -1036,7 +1037,7 @@ func TestManagerServesTheClaimedMetricsServerAroundItsServices(t *testing.T) {
 	require.True(t, metrics.IsHealthy(), "the metrics service is not healthy while its server serves")
 	require.NoError(t, scrape(t.Context(), metricsAddr))
 
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	require.NoError(t, <-stopScrape, "the claimed metrics server stopped before the last service")
 	requireListenerReleased(t, metricsAddr)
 	require.False(t, metrics.IsHealthy(), "the metrics service is healthy after its server stopped")

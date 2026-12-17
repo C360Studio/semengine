@@ -95,7 +95,7 @@ func TestMaxDeliveryObserverPassesTheLifecycleSuite(t *testing.T) {
 	factory := func() lifecycletest.Owner { return newOwner() }
 	mustFail := func() lifecycletest.Owner {
 		closed := newUnconnectedClient(t)
-		require.NoError(t, closed.Close(stopContext(t)))
+		require.NoError(t, closed.Close(t.Context()))
 		return newMaxDeliveryObserverOwner(t, closed)
 	}
 	lifecycletest.Run(t, factory, mustFail, lifecycletest.Promise{})
@@ -106,13 +106,13 @@ func TestMaxDeliveryObserverPassesTheLifecycleSuite(t *testing.T) {
 		owner := newOwner()
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"base-status=running", "consumer subscription"}, owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left a handle")
 	})
 
 	t.Run("StartAfterStopIsRefused", func(t *testing.T) {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.ErrorIs(t, owner.Start(t.Context()), errs.ErrAlreadyStarted)
 		require.Empty(t, owner.Observe().Unresolved)
 	})
@@ -158,7 +158,7 @@ func TestDefaultCompositionCountsAParkedMessage(t *testing.T) {
 	require.True(t, ok, "no exhaustion count for PARKED_DEFAULT/parked-default")
 	assert.Equal(t, 1.0, count)
 
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	requireObserverDurable(t, client)
 }
 

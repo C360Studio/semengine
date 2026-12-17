@@ -52,7 +52,7 @@ func TestComponentHealthPublishFailureIsCounted(t *testing.T) {
 		require.Equal(t, 4.0, requireGauge(t, metrics, "semengine_errors_total", healthPublishErrors),
 			"the publisher did not go on after a failed publish: no second round 5 s after Start")
 
-		require.NoError(t, cm.Stop(stopContext(t)))
+		require.NoError(t, cm.Stop(t.Context()))
 		<-time.After(5 * time.Second)
 		synctest.Wait()
 		require.Equal(t, 4.0, requireGauge(t, metrics, "semengine_errors_total", healthPublishErrors),
@@ -73,7 +73,6 @@ func TestComponentManagerStopWaitsForInProgressHealthCallback(t *testing.T) {
 		cm := composeComponentManager(t, discardLogger, metric.NewMetricsRegistry(),
 			testComponent{name: "health-held", instance: held})
 
-		stopCtx := stopContext(t)
 		stopReturned := make(chan struct{})
 		var stopErr error
 		stopLaunched := false
@@ -83,7 +82,7 @@ func TestComponentManagerStopWaitsForInProgressHealthCallback(t *testing.T) {
 			if stopLaunched {
 				<-stopReturned
 			}
-			require.NoError(t, cm.Stop(stopCtx))
+			require.NoError(t, cm.Stop(stopContext(t)))
 		})
 
 		require.NoError(t, cm.Start(t.Context()))
@@ -91,7 +90,7 @@ func TestComponentManagerStopWaitsForInProgressHealthCallback(t *testing.T) {
 
 		stopLaunched = true
 		go func() {
-			stopErr = cm.Stop(stopCtx)
+			stopErr = cm.Stop(t.Context())
 			close(stopReturned)
 		}()
 		synctest.Wait()

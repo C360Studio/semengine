@@ -14,11 +14,11 @@ import (
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
-// stopBound is the fresh finite context a test's Stop or Shutdown gets.
+// stopBound bounds a cleanup's Stop or Shutdown.
 const stopBound = 10 * time.Second
 
-// stopContext returns a fresh context bounded by stopBound that does not end with the test's
-// context, so it serves a Stop in the test body and in a cleanup alike.
+// stopContext returns a cleanup's context: it is bounded by stopBound and does not end with the test's
+// context. A Stop in a test body takes t.Context().
 func stopContext(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), stopBound)
@@ -48,21 +48,21 @@ func TestBaseServiceStartRejectsCanceledContext(t *testing.T) {
 	err := s.Start(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Equal(t, StatusStopped, s.Status())
-	require.NoError(t, s.Stop(stopContext(t)))
+	require.NoError(t, s.Stop(t.Context()))
 }
 
 func TestBaseServiceCompletedStopRejectsSameInstanceRestart(t *testing.T) {
 	s := NewBaseServiceWithOptions("terminal")
 	require.NoError(t, s.Start(t.Context()))
-	require.NoError(t, s.Stop(stopContext(t)))
-	require.NoError(t, s.Stop(stopContext(t)))
+	require.NoError(t, s.Stop(t.Context()))
+	require.NoError(t, s.Stop(t.Context()))
 	require.ErrorIs(t, s.Start(t.Context()), errs.ErrAlreadyStarted)
 }
 
 func TestBaseServiceStopBeforeStartRejectsSameInstanceStart(t *testing.T) {
 	s := NewBaseServiceWithOptions("stopped-before-start")
-	require.NoError(t, s.Stop(stopContext(t)))
-	require.NoError(t, s.Stop(stopContext(t)))
+	require.NoError(t, s.Stop(t.Context()))
+	require.NoError(t, s.Stop(t.Context()))
 	require.ErrorIs(t, s.Start(t.Context()), errs.ErrAlreadyStarted)
 }
 
@@ -90,7 +90,7 @@ func TestStartContextEndingKeepsHealthChecksRunning(t *testing.T) {
 		require.Equal(t, int64(3), calls.Load(), "two more checks run in the 60 s after the Start context ended")
 		require.True(t, s.IsHealthy())
 
-		require.NoError(t, s.Stop(stopContext(t)))
+		require.NoError(t, s.Stop(t.Context()))
 		require.Equal(t, StatusStopped, s.Status())
 		require.False(t, s.IsHealthy())
 	})
@@ -120,7 +120,7 @@ func TestStopWithAnEndedContextBeginsCleanupAndReportsContextError(t *testing.T)
 		synctest.Wait()
 		require.Equal(t, int64(1), calls.Load(), "health checks must stop once Stop initiated cleanup")
 
-		require.NoError(t, s.Stop(stopContext(t)))
+		require.NoError(t, s.Stop(t.Context()))
 		require.Equal(t, StatusStopped, s.Status())
 	})
 }
@@ -187,7 +187,7 @@ func TestRepeatedStopWaitsForABlockedHealthCheck(t *testing.T) {
 				require.Equal(t, StatusStopping, s.Status())
 
 				secondStop := make(chan error, 1)
-				go func() { secondStop <- s.Stop(stopContext(t)) }()
+				go func() { secondStop <- s.Stop(t.Context()) }()
 				synctest.Wait()
 				require.Empty(t, secondStop, "a later Stop returned without waiting for the blocked check")
 
@@ -251,7 +251,7 @@ func TestBaseServicePassesTheLifecycleSuite(t *testing.T) {
 	}
 	mustFail := func() lifecycletest.Owner {
 		s := NewBaseServiceWithOptions("suite-must-fail")
-		require.NoError(t, s.Stop(stopContext(t)))
+		require.NoError(t, s.Stop(t.Context()))
 		return &baseServiceOwner{s: s}
 	}
 	lifecycletest.Run(t, factory, mustFail, lifecycletest.Promise{})
@@ -262,7 +262,7 @@ func TestBaseServicePassesTheLifecycleSuite(t *testing.T) {
 		owner := &baseServiceOwner{s: NewBaseServiceWithOptions("suite-started")}
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"health-loop"}, owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left the health loop running")
 	})
 }

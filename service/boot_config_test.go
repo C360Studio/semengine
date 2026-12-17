@@ -149,7 +149,7 @@ func TestMetricsTakesSecurityFromBootConfig(t *testing.T) {
 		metrics := built.(*Metrics)
 		metrics.testListener = boundMetricsListener(t)
 		err = metrics.Start(t.Context())
-		require.NoError(t, metrics.Stop(stopContext(t)))
+		require.NoError(t, metrics.Stop(t.Context()))
 		return err
 	}
 	t.Run("set", func(t *testing.T) { require.ErrorContains(t, start(t, true), "min_version") })

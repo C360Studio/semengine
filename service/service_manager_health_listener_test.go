@@ -94,7 +94,7 @@ func TestStartHealthListener_ZeroIsNoOp(t *testing.T) {
 	require.NoError(t, manager.startHealthListener(t.Context(), 0, refusingListen(&called)))
 	require.False(t, called, "port 0 acquired a listener")
 	require.NoError(t, manager.StartHealthListener(t.Context(), 0))
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 }
 
 // TestStartHealthListenerReportsBindFailureSynchronously: StartHealthListener on the port of a
@@ -104,7 +104,7 @@ func TestStartHealthListenerReportsBindFailureSynchronously(t *testing.T) {
 	err := manager.StartHealthListener(t.Context(), heldPort(t))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "bind")
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 }
 
 // TestHealthListenerCannotRebindAfterCompletedStop: after StopAll stopped the health listener, a
@@ -114,7 +114,7 @@ func TestStartHealthListenerReportsBindFailureSynchronously(t *testing.T) {
 func TestHealthListenerCannotRebindAfterCompletedStop(t *testing.T) {
 	manager := createTestServiceManager(ManagerConfig{}, createTestServiceDependencies())
 	startHealthOnBoundListener(t.Context(), t, manager)
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 
 	called := false
 	require.Error(t, manager.startHealthListener(t.Context(), 1, refusingListen(&called)))
@@ -145,7 +145,7 @@ func TestStopAll_TearsDownHealthListener(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, status)
 
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	requireListenerReleased(t, addr)
 	require.ErrorIs(t, manager.StartAll(t.Context()), errs.ErrAlreadyStarted)
 }

@@ -203,7 +203,7 @@ func TestServiceManager_ServiceLifecycle(t *testing.T) {
 	assert.True(t, service.IsHealthy(), "Service should be healthy")
 
 	// Stop service
-	err = service.Stop(stopContext(t))
+	err = service.Stop(t.Context())
 	require.NoError(t, err)
 	assert.True(t, mockSvc.IsStopped(), "Service should be stopped")
 	assert.False(t, service.IsHealthy(), "Service should not be healthy after stop")
@@ -274,7 +274,7 @@ func TestServiceManager_StopAllCleanup(t *testing.T) {
 		assert.True(t, service.IsHealthy(), "service %s is not healthy after StartAll", service.Name())
 	}
 
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	for _, service := range services {
 		assert.True(t, service.IsStopped(), "service %s was not stopped", service.Name())
 		assert.False(t, service.IsHealthy(), "service %s is healthy after StopAll", service.Name())
@@ -307,7 +307,7 @@ func TestServiceManager_ReverseOrderShutdown(t *testing.T) {
 	}
 
 	require.NoError(t, manager.StartAll(t.Context()))
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Equal(t, []string{"fourth", "third", "second", "first"}, shutdownOrder,
@@ -357,7 +357,7 @@ func TestServiceManager_ConcurrentStartStop(t *testing.T) {
 		assert.False(t, service.IsStopped(), "ending StartAll's context stopped %s", service.Name())
 	}
 
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	for _, service := range services {
 		assert.True(t, service.IsStopped(), "StopAll did not stop %s", service.Name())
 		_, found := manager.GetService(service.Name())

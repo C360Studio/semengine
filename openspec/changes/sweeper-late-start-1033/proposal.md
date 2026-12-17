@@ -1,6 +1,7 @@
 # Proposal: sweeper-late-start-1033
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:e987ecdd971b
 
 Track: `quick`: two lines in one unit test; no spec Requirement, capability or production code change.
 Closes #1033.

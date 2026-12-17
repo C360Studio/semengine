@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -37,7 +37,9 @@ func (o *graphIngestTestOwner) stop(operationCtx context.Context) error {
 		// require it, and it does no harm.
 		defer o.cancelStart()
 	}
-	stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(operationCtx), 5*time.Second)
+	// Test bodies and cleanups both stop through here, and the owner's tests require Stop to get a fresh context with a
+	// deadline, so it gets one that cannot end before go test -timeout.
+	stopCtx, cancelStop := probe.WithoutDefaultTimeout(context.WithoutCancel(operationCtx))
 	defer cancelStop()
 	stopErr := o.component.Stop(stopCtx)
 	if err := stopCtx.Err(); err != nil {

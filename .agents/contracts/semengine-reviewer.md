@@ -408,10 +408,10 @@ predicate values a model writes is not carried: this module carries no agent act
   `probe.Await` on that value; where that wait is not the line just before the assertion and no comment names the
   event, that is a finding too. No test sets its own deadline for work that must finish; `go test -timeout` is the one
   deadline. A `case <-time.After(...)` arm that fails the test, with no `// Own deadline: <reason>` above it or a
-  reason that does not hold, is a finding, as is the same shape spelled so the check cannot see it (a
-  `time.After` in a variable, a duration passed to the call that waits, a deadline on a cleanup root in a test body); a
-  context narrowed because the deadline is the behaviour under test is not (`docs/testing.md`, "Concurrency and cleanup"
-  and its table "Which form a wait takes"; #392, #500).
+  reason that does not hold, is a finding, as is the same shape spelled so the check cannot see it (a `time.After` in
+  a variable, a duration passed to the call that waits, a deadline inside a cleanup on work that must finish); a
+  context narrowed because the deadline is the behaviour under test is not (`docs/testing.md`, "Concurrency and
+  cleanup" and its table "Which form a wait takes"; #392, #500).
 - A new **exported** parse/decode/validate surface without a fuzz target and seed corpus is a finding; check the
   harness asserts an invariant, not a table of expected outputs replayed through `f.Add`. Seed replay reported as
   fuzz exploration is a finding.

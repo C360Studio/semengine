@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/c360studio/semengine/component"
 )
@@ -79,7 +78,7 @@ func (s *sensor) stuck() string {
 }
 
 func ExampleLifecycle() {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	s := &sensor{}

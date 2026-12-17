@@ -111,6 +111,7 @@ func TestCoalescingSetShutdownUnderABlockedCallback(t *testing.T) {
 		set.Add("entity-1")
 		<-started
 
+		// Own deadline: Shutdown returning its context's error while the callback blocks is the behaviour under test
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		err := set.Shutdown(ctx)

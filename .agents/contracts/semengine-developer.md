@@ -426,13 +426,13 @@ The reasoning behind these rules, and the mutation procedure step by step, is in
 - An assertion on state another goroutine writes first waits on the event that orders the read after the write: a
   channel receive, a callback, a call that returns only after the write, `sync.WaitGroup.Wait`, `synctest.Wait`, or
   `probe.Await` on that value. Where that wait is not the line just before the assertion, a comment names the event.
-  Elapsed wall clock alone, or a log line that can print before the write, orders nothing. A test sets no deadline of its
-  own for work that must finish: `go test -timeout` is the one deadline. A `case <-time.After(...)` arm that fails the
-  test needs `// Own deadline: <reason>` on the line above (`synctest` fake clock, a deadline that is the behaviour
-  under test, or a tool-package timer arm that is the only code killing a helper process a `go test -timeout` panic
-  would leave running), and so does any `context.WithTimeout` on your own wait;
-  `TestNoOwnDeadlineInTests` refuses the rest. Take the form of each wait from the table in `docs/testing.md`,
-  "Which form a wait takes".
+  Elapsed wall clock alone, or a log line that can print before the write, orders nothing. A test sets no deadline of
+  its own for work that must finish: `go test -timeout` is the one deadline. A `case <-time.After(...)` arm that fails
+  the test needs `// Own deadline: <reason>` on the line above (`synctest` fake clock, a deadline that is the
+  behaviour under test, or a tool-package timer arm that is the only code killing a helper process a
+  `go test -timeout` panic would leave running), and so does any `context.WithTimeout` on your own wait, on
+  `context.Background()` too; only a cleanup's limit needs none. `TestNoOwnDeadlineInTests` refuses the rest. Take the
+  form of each wait from the table in `docs/testing.md`, "Which form a wait takes".
 - Run gates through the Task entrypoint: focused tests during iteration, then `task verify` before an implementation
   push; `scripts/verify.sh` lists the gates it runs, including `task test:integration:changed` (the integration tests
   the change can reach; a push to `main` runs them all) and `task cover:check`.

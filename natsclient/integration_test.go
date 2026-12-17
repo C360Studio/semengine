@@ -141,7 +141,7 @@ func TestIntegration_AcknowledgedIsNotDurableOnMemoryStream(t *testing.T) {
 		require.NoError(t, err, "%s before the restart", name)
 		require.Equal(t, want, string(msg.Data), "%s before the restart", name)
 	}
-	closeClient(t, publisher) // the fixture contract: stop what is built on the old URL first
+	require.NoError(t, publisher.Close(t.Context())) // the fixture contract: stop what is built on the old URL first
 
 	restartCtx, cancel := probe.WithoutDefaultTimeout(ctx)
 	require.NoError(t, f.Restart(restartCtx))

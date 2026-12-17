@@ -4,11 +4,9 @@ package config
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,9 +32,7 @@ func TestVerifyJetStreamLimits_ZeroIsNoOp(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := sm.VerifyJetStreamLimits(ctx, cfg)
+	err := sm.VerifyJetStreamLimits(t.Context(), cfg)
 	require.NoError(t, err)
 
 	// No log line should mention "exceeds server limit" — nothing to
@@ -68,12 +64,11 @@ func TestVerifyJetStreamLimits_UnlimitedServerSkipsWarn(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := sm.VerifyJetStreamLimits(ctx, cfg)
+	err := sm.VerifyJetStreamLimits(t.Context(), cfg)
 	require.NoError(t, err)
 
 	logs := buf.String()
+	requireLimitsRead(t, logs)
 	// On an unlimited server, neither limit predicate fires. Both must
 	// take the -1-skip branch (otherwise the absurd PiB values would
 	// trigger Warns).
@@ -100,11 +95,17 @@ func TestVerifyJetStreamLimits_NoWarnWhenWithinBudget(t *testing.T) {
 		},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := sm.VerifyJetStreamLimits(ctx, cfg)
+	err := sm.VerifyJetStreamLimits(t.Context(), cfg)
 	require.NoError(t, err)
 
+	requireLimitsRead(t, buf.String())
 	assert.NotContains(t, buf.String(), "exceeds server limit",
 		"trivial 1-byte limit should never trip the gap warning")
+}
+
+// requireLimitsRead fails the test when VerifyJetStreamLimits gave up reading the server's limits, for example
+// because its own 5 s limit ended: it then returns nil and warns about nothing, whatever the limits are.
+func requireLimitsRead(t *testing.T, logs string) {
+	t.Helper()
+	require.NotContains(t, logs, "skipping limit verification", "the server's limits were never compared")
 }

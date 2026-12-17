@@ -512,7 +512,7 @@ func TestStopWaitsForTick(t *testing.T) {
 	}
 
 	unhold() // releases the held tick, and holds no later one
-	stopComponent(t, c)
+	stopNow(t, c)
 	if held := (suiteOwner{c}).Observe().Unresolved; len(held) != 0 {
 		t.Fatalf("held after a nil Stop = %v, want nothing", held)
 	}

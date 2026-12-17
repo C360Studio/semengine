@@ -120,7 +120,7 @@ func TestStopLifecycleComponent_DeregistersBeforeProviderStop(t *testing.T) {
 	if _, ok := cm.storeRegistry.Streamable("objectstore"); !ok {
 		t.Fatal("the provider's store was not registered after Start")
 	}
-	if err := cm.Stop(stopContext(t)); err != nil {
+	if err := cm.Stop(t.Context()); err != nil {
 		t.Fatalf("stop component manager: %v", err)
 	}
 	if !observed.stopped {

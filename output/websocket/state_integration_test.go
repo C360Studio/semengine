@@ -604,7 +604,7 @@ func stalledAppliedState(t *testing.T) {
 		append(keys, entityID(99))...)
 
 	// Stop joins the view, so every fan-out hook call has returned.
-	stopOutput(t, o.c)
+	stopNow(t, o.c)
 	warnings := o.logs.warnings(reasonClientBehind)
 	if len(warnings) != 1 {
 		t.Fatalf("client_behind warnings = %v; want one, the later merges within the minute counted only", warnings)

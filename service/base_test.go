@@ -44,7 +44,7 @@ func TestService_Lifecycle(t *testing.T) {
 	assert.Equal(t, StatusRunning, service.Status())
 	assert.Equal(t, float64(StatusRunning), serviceStatusGauge(registry, "test-service"))
 
-	err = service.Stop(stopContext(t))
+	err = service.Stop(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, StatusStopped, service.Status())
 	assert.Equal(t, float64(StatusStopped), serviceStatusGauge(registry, "test-service"))
@@ -57,7 +57,7 @@ func TestService_GracefulShutdown(t *testing.T) {
 	err := service.Start(t.Context())
 	require.NoError(t, err)
 
-	err = service.Stop(stopContext(t))
+	err = service.Stop(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, StatusStopped, service.Status())
 }
@@ -92,7 +92,7 @@ func TestService_CustomHealthCheck(t *testing.T) {
 		assert.True(t, service.Health().Healthy)
 		assert.Equal(t, int64(1), service.GetStatus().HealthChecks)
 
-		require.NoError(t, service.Stop(stopContext(t)))
+		require.NoError(t, service.Stop(t.Context()))
 	})
 }
 
@@ -124,7 +124,7 @@ func TestFailingHealthCheckMakesTheServiceUnhealthy(t *testing.T) {
 		assert.True(t, service.IsHealthy(), "a passing check after a failed one makes the service healthy")
 		assert.True(t, service.Health().Healthy)
 
-		require.NoError(t, service.Stop(stopContext(t)))
+		require.NoError(t, service.Stop(t.Context()))
 	})
 }
 
@@ -136,7 +136,7 @@ func TestService_FreshInstanceRestart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusRunning, service.Status())
 
-	err = service.Stop(stopContext(t))
+	err = service.Stop(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, StatusStopped, service.Status())
 
@@ -149,7 +149,7 @@ func TestService_FreshInstanceRestart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusRunning, restarted.Status())
 
-	err = restarted.Stop(stopContext(t))
+	err = restarted.Stop(t.Context())
 	require.NoError(t, err)
 }
 
@@ -170,7 +170,7 @@ func TestService_StatusTransitions(t *testing.T) {
 		{
 			name:         "running to stopped",
 			initial:      StatusRunning,
-			action:       func(s *BaseService, t *testing.T) error { return s.Stop(stopContext(t)) },
+			action:       func(s *BaseService, t *testing.T) error { return s.Stop(t.Context()) },
 			expectedNext: StatusStopped,
 		},
 	}
@@ -189,7 +189,7 @@ func TestService_StatusTransitions(t *testing.T) {
 			assert.Equal(t, tt.expectedNext, service.Status())
 
 			// Cleanup
-			require.NoError(t, service.Stop(stopContext(t)))
+			require.NoError(t, service.Stop(t.Context()))
 		})
 	}
 }

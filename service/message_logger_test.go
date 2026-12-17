@@ -530,6 +530,6 @@ func TestMessageLoggerStopWithEndedContextInitiatesTeardown(t *testing.T) {
 	<-realRetryDone
 	close(heldRetryDone)
 	ml.closeWatchStream(stream)
-	require.NoError(t, ml.Stop(stopContext(t)))
+	require.NoError(t, ml.Stop(t.Context()))
 	require.Equal(t, StatusStopped, ml.Status())
 }

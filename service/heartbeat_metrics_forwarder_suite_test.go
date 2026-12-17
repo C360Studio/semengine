@@ -94,7 +94,7 @@ func runOneLoopSuite(t *testing.T, newOwner lifecycletest.Factory) {
 	t.Helper()
 	mustFail := func() lifecycletest.Owner {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		return owner
 	}
 	lifecycletest.Run(t, newOwner, mustFail, lifecycletest.Promise{})
@@ -105,7 +105,7 @@ func runOneLoopSuite(t *testing.T, newOwner lifecycletest.Factory) {
 		owner := newOwner()
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"base-status=running", "loop"}, owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left a handle")
 	})
 
@@ -113,7 +113,7 @@ func runOneLoopSuite(t *testing.T, newOwner lifecycletest.Factory) {
 	// holds nothing. The suite's FailedStartHoldsNothing accepts any refusal.
 	t.Run("StartAfterStopIsRefused", func(t *testing.T) {
 		owner := newOwner()
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.ErrorIs(t, owner.Start(t.Context()), errs.ErrAlreadyStarted)
 		require.Empty(t, owner.Observe().Unresolved)
 	})

@@ -3,12 +3,10 @@
 package config
 
 import (
-	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -16,6 +14,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -50,7 +49,7 @@ func TestEnsureStreams_BackingStreamRefusal_IssuesNoNATSCall(t *testing.T) {
 	client := fixtureClient(t)
 	sm := NewStreamsManager(client, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	js, err := client.JetStream()

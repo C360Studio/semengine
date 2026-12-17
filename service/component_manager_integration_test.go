@@ -3,7 +3,6 @@
 package service
 
 import (
-	"context"
 	"maps"
 	"slices"
 	"testing"
@@ -67,9 +66,7 @@ func TestComponentManagerWithRealNATS(t *testing.T) {
 	assert.NoError(t, err, "GetFlowPaths")
 	assert.NotNil(t, paths, "flow paths")
 
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), stopBound)
-	defer cancel()
-	require.NoError(t, manager.Stop(ctx), "Stop")
+	require.NoError(t, manager.Stop(t.Context()), "Stop")
 	require.Equal(t, StatusStopped, manager.Status(), "status after Stop")
 }
 

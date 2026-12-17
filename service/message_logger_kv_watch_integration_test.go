@@ -300,7 +300,7 @@ func TestKVWatchAfterStopIs503(t *testing.T) {
 	_, err := client.CreateKeyValueBucket(t.Context(), jetstream.KeyValueConfig{Bucket: bucket})
 	require.NoError(t, err)
 	ml, srv := serveWatchLogger(t, client)
-	require.NoError(t, ml.Stop(stopContext(t)))
+	require.NoError(t, ml.Stop(t.Context()))
 
 	resp := openWatch(t, srv.URL, bucket, "")
 	body, err := io.ReadAll(resp.Body)
@@ -310,9 +310,9 @@ func TestKVWatchAfterStopIs503(t *testing.T) {
 }
 
 // TestMessageLoggerStopEndsOpenWatchStreams: with one watch open, Stop
-// under a 10 s bound returns nil, the stream's body ends, and the logger holds no open stream.
-// Under a Stop that leaves streams open, either Stop returns its context's error or the body read
-// hangs until go test -timeout, since the request runs under the test's context.
+// returns nil, the stream's body ends, and the logger holds no open stream. Under a Stop that leaves
+// streams open, either Stop or the body read hangs until go test -timeout, since both run under the
+// test's context.
 //
 // spec: service-lifecycle / The message logger's Start bounds Start and Stop is the only stop
 func TestMessageLoggerStopEndsOpenWatchStreams(t *testing.T) {
@@ -331,7 +331,7 @@ func TestMessageLoggerStopEndsOpenWatchStreams(t *testing.T) {
 	require.Equal(t, "initial_sync_complete", data.Operation, "event %+v", event)
 	require.Contains(t, owner.Observe().Unresolved, "watch-streams=1")
 
-	require.NoError(t, ml.Stop(stopContext(t)))
+	require.NoError(t, ml.Stop(t.Context()))
 	_, err = io.ReadAll(r)
 	require.NoError(t, err, "the watch stream was still open after Stop returned")
 	assert.Empty(t, owner.Observe().Unresolved)

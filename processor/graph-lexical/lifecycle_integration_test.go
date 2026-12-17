@@ -105,7 +105,7 @@ func TestGraphLexicalLifecycleSuite(t *testing.T) {
 		await(t, "the follower's watch on the server",
 			func(ctx context.Context) (int, error) { return watchConsumers(ctx, client) },
 			func(n int) bool { return n == 1 })
-		stopComponent(t, owner.(suiteOwner).c)
+		stopNow(t, owner.(suiteOwner).c)
 		if held := owner.Observe().Unresolved; len(held) != 0 {
 			t.Errorf("held after a nil Stop = %v, want nothing", held)
 		}
@@ -138,7 +138,7 @@ func TestStopWithEndedContextEndsTheRunAndRetries(t *testing.T) {
 		t.Fatalf("Stop(ended) released its handles; a later Stop has nothing to join")
 	}
 
-	stopComponent(t, c)
+	stopNow(t, c)
 	if held := (suiteOwner{c}).Observe().Unresolved; len(held) != 0 {
 		t.Fatalf("held after a live Stop = %v, want nothing", held)
 	}

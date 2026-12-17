@@ -73,7 +73,7 @@ func TestStopAllRetryAfterFailedPassTreatsAlreadyStoppedAsClean(t *testing.T) {
 	// Registration order is load-bearing: StopAll visits in reverse, svcB then svcA.
 	manager := startedManagerWith(t, svcA, svcB)
 
-	err := manager.StopAll(stopContext(t))
+	err := manager.StopAll(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "svcA") {
 		t.Fatalf("first pass returned %v, want svcA's failure named", err)
 	}
@@ -84,7 +84,7 @@ func TestStopAllRetryAfterFailedPassTreatsAlreadyStoppedAsClean(t *testing.T) {
 	}
 
 	visits = visits[:0]
-	if err := manager.StopAll(stopContext(t)); err != nil {
+	if err := manager.StopAll(t.Context()); err != nil {
 		t.Fatalf("retry returned %v, want nil: errs.ErrAlreadyStopped counts as stopped", err)
 	}
 	if want := []string{"svcB", "svcA"}; !slices.Equal(visits, want) {

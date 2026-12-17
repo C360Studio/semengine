@@ -200,7 +200,7 @@ func TestMetricsStopRejectsConcurrentStop(t *testing.T) {
 
 	stops := make(chan error, 2)
 	for range 2 {
-		go func() { stops <- m.Stop(stopContext(t)) }()
+		go func() { stops <- m.Stop(t.Context()) }()
 	}
 	// The Stop that entered first waits for the scrape, which waits for unblock, so the first
 	// result is the refused one.
@@ -211,7 +211,7 @@ func TestMetricsStopRejectsConcurrentStop(t *testing.T) {
 	collector.unblock()
 	require.NoError(t, <-stops)
 	require.NoError(t, <-scraped, "the scrape in flight when Stop began was not served")
-	require.NoError(t, m.Stop(stopContext(t)), "a Stop after one that returned nil")
+	require.NoError(t, m.Stop(t.Context()), "a Stop after one that returned nil")
 	requireListenerReleased(t, addr)
 }
 
@@ -225,13 +225,13 @@ func TestMetricsRollsBackItsServerWhenBaseServiceStartFails(t *testing.T) {
 	addr := m.testListener.Addr().String()
 	// A BaseService stopped before its Start refuses that Start
 	// (TestBaseServiceStopBeforeStartRejectsSameInstanceStart).
-	require.NoError(t, m.BaseService.Stop(stopContext(t)))
+	require.NoError(t, m.BaseService.Stop(t.Context()))
 
 	err := m.Start(t.Context())
 	require.ErrorIs(t, err, errs.ErrAlreadyStarted)
 	require.Nil(t, m.server, "a failed Start kept its server")
 	requireListenerReleased(t, addr)
-	require.NoError(t, m.Stop(stopContext(t)))
+	require.NoError(t, m.Stop(t.Context()))
 }
 
 // TestMetricsLifecycleContextAndStopBeforeStartAreImmutable: a Start refused for a nil or ended
@@ -252,13 +252,13 @@ func TestMetricsLifecycleContextAndStopBeforeStartAreImmutable(t *testing.T) {
 		require.Error(t, m.Stop(nilCtx))
 
 		require.NoError(t, m.Start(t.Context()), "a refused call used the instance")
-		require.NoError(t, m.Stop(stopContext(t)))
+		require.NoError(t, m.Stop(t.Context()))
 	})
 	t.Run("stop before start", func(t *testing.T) {
 		m := newListenerMetrics(t, metric.NewMetricsRegistry())
-		require.NoError(t, m.Stop(stopContext(t)))
+		require.NoError(t, m.Stop(t.Context()))
 		require.ErrorIs(t, m.Start(t.Context()), errs.ErrAlreadyStarted)
-		require.NoError(t, m.Stop(stopContext(t)))
+		require.NoError(t, m.Stop(t.Context()))
 	})
 }
 
@@ -279,7 +279,7 @@ func TestMetricsRefusesAClaimAfterStart(t *testing.T) {
 	})
 	t.Run("after Stop", func(t *testing.T) {
 		m := newListenerMetrics(t, metric.NewMetricsRegistry())
-		require.NoError(t, m.Stop(stopContext(t)))
+		require.NoError(t, m.Stop(t.Context()))
 
 		server, err := m.claimManagerServer()
 		require.ErrorIs(t, err, errs.ErrAlreadyStarted)
@@ -350,7 +350,7 @@ func TestMetricsPassesTheLifecycleSuite(t *testing.T) {
 		owner := &metricsOwner{m: newListenerMetrics(t, metric.NewMetricsRegistry())}
 		require.NoError(t, owner.Start(t.Context()))
 		require.Equal(t, []string{"metrics-server", "health-loop"}, owner.Observe().Unresolved)
-		require.NoError(t, owner.Stop(stopContext(t)))
+		require.NoError(t, owner.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left a handle")
 	})
 }

@@ -152,7 +152,7 @@ func TestComponentListIsFixedAtConstruction(t *testing.T) {
 	require.Equal(t, constructed, stateStartOrders(t, cm), "after a callback wrote its copies")
 	require.Equal(t, names, stateListedNames(t, mux), "after a callback wrote its copies")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.Equal(t, constructed, stateStartOrders(t, cm), "after Stop")
 	require.Equal(t, names, stateListedNames(t, mux), "after Stop")
 
@@ -169,7 +169,7 @@ func TestComponentListIsFixedAtConstruction(t *testing.T) {
 	require.ErrorIs(t, failed.Start(t.Context()), errFailedStart)
 	require.Equal(t, failedConstructed, stateStartOrders(t, failed), "after a failed Start")
 	require.Equal(t, []string{"list-x", "list-y"}, stateListedNames(t, failedMux), "after a failed Start")
-	require.NoError(t, failed.Stop(stopContext(t)))
+	require.NoError(t, failed.Stop(t.Context()))
 }
 
 // TestComponentReadsReturnWhileAComponentStartIsBlocked: while one component's Start is held open
@@ -213,7 +213,7 @@ func TestComponentReadsReturnWhileAComponentStartIsBlocked(t *testing.T) {
 	release()
 	require.NoError(t, <-started)
 	requireComponentStates(t, cm, component.StateStarted, provider.name, held.name)
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 }
 
 // TestComponentReadsReturnWhileAComponentStopIsBlocked: while one component's Stop is held open by
@@ -245,7 +245,7 @@ func TestComponentReadsReturnWhileAComponentStopIsBlocked(t *testing.T) {
 
 	release := sync.OnceFunc(func() { close(releaseStop) })
 	defer release()
-	stopCtx := stopContext(t)
+	stopCtx := t.Context()
 	stopped := make(chan error, 1)
 	go func() { stopped <- cm.Stop(stopCtx) }()
 	<-stopEntered
@@ -284,7 +284,7 @@ func TestComponentHealthAfterStopAsksEachComponent(t *testing.T) {
 	cm := newTestComponentManager(t, a.testComponent(), b.testComponent())
 	mux := stateMux(cm)
 	require.NoError(t, cm.Start(t.Context()))
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 
 	stoppedHealth := component.HealthStatus{Healthy: false, Status: "stopped"}
 	callsA, callsB := a.healthCalls.Load(), b.healthCalls.Load()
@@ -344,7 +344,7 @@ func TestComponentManagerHealthNamesAComponentLeftFailedByARollback(t *testing.T
 	require.ErrorContains(t, health, `component "rollback-health" failed`)
 	require.ErrorIs(t, health, status.LastError, "the check does not carry the component's last error")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	requireComponentStates(t, cm, component.StateStopped, c.name)
 	require.NoError(t, cm.healthCheck(), "the check still reports the component a later Stop stopped")
 }
@@ -366,7 +366,7 @@ func TestComponentManagerHealthNamesEveryFailedComponent(t *testing.T) {
 	require.NoError(t, cm.Start(t.Context()))
 	require.NoError(t, cm.healthCheck())
 
-	stopErr := cm.Stop(stopContext(t))
+	stopErr := cm.Stop(t.Context())
 	require.ErrorIs(t, stopErr, errA)
 	require.ErrorIs(t, stopErr, errC)
 
@@ -382,7 +382,7 @@ func TestComponentManagerHealthNamesEveryFailedComponent(t *testing.T) {
 	require.Less(t, first, second, "the check does not name the failed components in name order: %s", message)
 	require.NotContains(t, message, `"failed-b"`, "the check names a component that stopped")
 
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	require.NoError(t, cm.healthCheck(), "a retried Stop that succeeded did not clear the check")
 }
 
@@ -446,11 +446,11 @@ func TestComponentReadsRaceStartAndStop(t *testing.T) {
 	}
 
 	require.NoError(t, cm.Start(t.Context()))
-	require.ErrorIs(t, cm.Stop(stopContext(t)), errRaceStop)
+	require.ErrorIs(t, cm.Stop(t.Context()), errRaceStop)
 	failedStopReturned.Store(true)
 	<-checkedBetween
 	retryBegun.Store(true)
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	endReaders()
 	readers.Wait()
 

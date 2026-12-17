@@ -187,7 +187,7 @@ func TestComponentManagerStopAfterProviderFailureDoesNotWaitForUnlaunchedSupervi
 	}))
 
 	require.Error(t, cm.Start(t.Context()))
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 }
 
 func TestComponentManagerStart_DuplicateProviderFailsWithoutStartingConsumers(t *testing.T) {
@@ -365,6 +365,6 @@ func TestComponentManagerStopsInReverseStartOrderByPhaseThenName(t *testing.T) {
 	cm := newTestComponentManager(t, composed...)
 
 	require.NoError(t, cm.Start(t.Context()))
-	require.NoError(t, cm.Stop(stopContext(t)))
+	require.NoError(t, cm.Stop(t.Context()))
 	assert.Equal(t, []string{"reader-c", "reader-b", "reader-a", "store-beta", "store-alpha"}, log.recorded())
 }

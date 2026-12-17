@@ -3,7 +3,6 @@
 package config
 
 import (
-	"context"
 	"io"
 	"log/slog"
 	"testing"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // TestCreateStream_DuplicatesWindow verifies the duplicate-detection window
@@ -22,7 +23,7 @@ func TestCreateStream_DuplicatesWindow(t *testing.T) {
 	client := fixtureClient(t)
 	sm := NewStreamsManager(client, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	js, err := client.JetStream()
@@ -77,7 +78,7 @@ func TestCreateStream_DuplicatesWindow_ClampedToMaxAge(t *testing.T) {
 	client := fixtureClient(t)
 	sm := NewStreamsManager(client, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	require.NoError(t, sm.createStream(ctx, streamDeclaration{
@@ -110,7 +111,7 @@ func TestCreateStream_DuplicatesWindow_InvalidFallsBackToDefault(t *testing.T) {
 	client := fixtureClient(t)
 	sm := NewStreamsManager(client, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	require.NoError(t, sm.createStream(ctx, streamDeclaration{

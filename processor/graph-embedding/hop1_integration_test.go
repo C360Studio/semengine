@@ -172,11 +172,20 @@ func startEmbeddingBy(t *testing.T, client *natsclient.Client, raw string, store
 // stopBound is out of reach: go test -timeout is the deadline that fails a Stop that never returns.
 const stopBound = time.Hour
 
+// stopComponent is for cleanup, where the test's context has ended or is about to; a test body calls stopNow.
 func stopComponent(t *testing.T, c *Component) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), stopBound)
 	defer cancel()
 	if err := c.Stop(ctx); err != nil {
+		t.Errorf("Stop: %v", err)
+	}
+}
+
+// stopNow stops c in a test body, under the test's context. It fails the test unless Stop returns nil.
+func stopNow(t *testing.T, c *Component) {
+	t.Helper()
+	if err := c.Stop(t.Context()); err != nil {
 		t.Errorf("Stop: %v", err)
 	}
 }
@@ -359,7 +368,7 @@ func TestRestartCompletesGeneratedRevision(t *testing.T) {
 	a, b := entityID(1), entityID(2)
 	rev := first.put(t, a, entityValue(t, a, nil, "doc.meta.title", "first document"))
 	first.awaitGenerated(t, a, rev)
-	stopComponent(t, first.c)
+	stopNow(t, first.c)
 
 	second := startEmbedding(t, client, `{}`, store.stores(t))
 	revB := second.put(t, b, entityValue(t, b, bodyRef("b"), "doc.meta.title", "second document"))
@@ -535,7 +544,7 @@ func TestGraphEmbeddingLifecycleSuite(t *testing.T) {
 		if held := owner.Observe().Unresolved; !slices.Equal(held, want) {
 			t.Errorf("held while started = %v, want %v", held, want)
 		}
-		stopComponent(t, owner.(suiteOwner).c)
+		stopNow(t, owner.(suiteOwner).c)
 		if held := owner.Observe().Unresolved; len(held) != 0 {
 			t.Errorf("held after a nil Stop = %v, want nothing", held)
 		}
@@ -656,7 +665,7 @@ func TestStopWithEndedContextInitiatesTeardownAndRetries(t *testing.T) {
 		<-done
 	}
 
-	stopComponent(t, h.c)
+	stopNow(t, h.c)
 	if h.c.subscriptions != nil || h.c.coalescer != nil || h.c.runCancel != nil {
 		t.Fatalf("handles still retained after retry Stop: subs=%v coalescer=%v", h.c.subscriptions, h.c.coalescer)
 	}

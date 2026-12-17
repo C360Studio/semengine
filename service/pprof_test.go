@@ -79,7 +79,7 @@ func TestMaybeStartPProfDisabledStartsNothing(t *testing.T) {
 		rec := &recordingHandler{}
 		server := MaybeStartPProf(tt.debug, tt.port, slog.New(rec))
 		require.Nil(t, server, "debug=%v port=%d", tt.debug, tt.port)
-		require.NoError(t, server.Shutdown(stopContext(t)))
+		require.NoError(t, server.Shutdown(t.Context()))
 		require.Empty(t, rec.records, "a disabled pprof server logged")
 	}
 }
@@ -186,7 +186,7 @@ func TestPProfShutdownWaitsForAnInFlightRequest(t *testing.T) {
 	got := <-replied
 	require.NoError(t, got.err)
 	require.Equal(t, "done", got.body, "the in-flight request was cut off")
-	require.NoError(t, server.Shutdown(stopContext(t)))
+	require.NoError(t, server.Shutdown(t.Context()))
 }
 
 // TestPProfServesTheIndexAndLeavesNothingRunning serves the pprof index through startPProf inside

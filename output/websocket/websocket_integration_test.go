@@ -170,11 +170,20 @@ func started(t *testing.T, o instance) instance {
 // test.
 const stopBound = time.Hour
 
+// stopOutput is for cleanup, where the test's context has ended or is about to; a test body calls stopNow.
 func stopOutput(t *testing.T, c *output) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), stopBound)
 	defer cancel()
 	if err := c.Stop(ctx); err != nil {
+		t.Errorf("Stop: %v", err)
+	}
+}
+
+// stopNow stops c in a test body, under the test's context. It fails the test unless Stop returns nil.
+func stopNow(t *testing.T, c *output) {
+	t.Helper()
+	if err := c.Stop(t.Context()); err != nil {
 		t.Errorf("Stop: %v", err)
 	}
 }
@@ -404,7 +413,7 @@ func TestStartContextEndingStopsNothing(t *testing.T) {
 		t.Fatalf("payload = %s, want the message published after Start's context ended", got.Payload)
 	}
 
-	stopOutput(t, o.c)
+	stopNow(t, o.c)
 	requireClosedByStop(t, ws)
 	requireDialRefused(t, o.listener)
 	if held := (suiteOwner{o.c}).Observe().Unresolved; len(held) != 0 {
@@ -460,7 +469,7 @@ func TestSubjectFanOut(t *testing.T) {
 
 	// Stop drains the subscription, so both messages have been handled once it returns; each client
 	// then reads Stop's close frame, with nothing sent for the message that is not JSON.
-	stopOutput(t, o.c)
+	stopNow(t, o.c)
 	for _, ws := range clients {
 		requireClosedByStop(t, ws)
 	}
@@ -537,7 +546,7 @@ func stalledSubject(t *testing.T) {
 	if err := stalled.Close(); err != nil {
 		t.Fatalf("close the stalled client: %v", err)
 	}
-	stopOutput(t, o.c)
+	stopNow(t, o.c)
 	if n := value(t, o, "messages_dropped_total", "reason", reasonClientQueueFull); n < 2 {
 		t.Fatalf("client_queue_full dropped = %v; want at least 2", n)
 	}
@@ -711,7 +720,7 @@ func TestStopWithEndedContextClosesClientsAndCancelsSupervisorThenRetries(t *tes
 
 		requireClosedByStop(t, ws)
 
-		stopOutput(t, o.c)
+		stopNow(t, o.c)
 		if held := (suiteOwner{o.c}).Observe().Unresolved; len(held) != 0 {
 			t.Fatalf("after retry Stop the output holds %v; want nothing", held)
 		}
@@ -737,7 +746,7 @@ func TestStopWithEndedContextClosesClientsAndCancelsSupervisorThenRetries(t *tes
 		<-supervised // Stop(expired) cancelled the applied-state view supervisor
 		requireClosedByStop(t, ws)
 
-		stopOutput(t, o.c)
+		stopNow(t, o.c)
 		if held := (suiteOwner{o.c}).Observe().Unresolved; len(held) != 0 {
 			t.Fatalf("after retry Stop the output holds %v; want nothing", held)
 		}

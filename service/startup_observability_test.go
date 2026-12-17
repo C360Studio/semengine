@@ -362,7 +362,7 @@ func TestStartAllBindsSharedAndMetricsBeforeBlockedService(t *testing.T) {
 	require.EqualValues(t, 1, later.starts.Load(), "later service did not start after the release")
 	require.Equal(t, StatusRunning, later.Status())
 	requireAnswer(t, url+"/openapi.json", http.StatusOK, "")
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 }
 
 // addrPausingListener stands in for the metrics service's testListener. metric.Server reads a
@@ -471,7 +471,7 @@ func TestStopAllReversesRegistrationOrder(t *testing.T) {
 		}))
 	}
 	require.NoError(t, manager.StartAll(t.Context()))
-	require.NoError(t, manager.StopAll(stopContext(t)))
+	require.NoError(t, manager.StopAll(t.Context()))
 	mu.Lock()
 	defer mu.Unlock()
 	require.Equal(t, []string{"metrics", "later", "component-manager"}, stopped)

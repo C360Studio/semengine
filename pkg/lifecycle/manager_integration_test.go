@@ -513,8 +513,8 @@ func listingStacks() string {
 func TestListLeavesNoListerAfterAReadError(t *testing.T) {
 	client := ingestClient(t)
 	// List reads each entity through graph-ingest's exact-read verb, so graph-ingest runs first.
-	stop := startGraphIngest(t.Context(), t, client, metric.NewMetricsRegistry())
-	defer stop()
+	ingest := startGraphIngest(t.Context(), t, client, metric.NewMetricsRegistry())
+	defer stopGraphIngest(t, ingest)
 	mgr := NewManager(client, nil)
 	require.NoError(t, mgr.Register(gateWorkflow()))
 

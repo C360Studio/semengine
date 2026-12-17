@@ -1,6 +1,7 @@
 # Proposal: inventory-creator-cleanup-946
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:f8c81da99d72
 
 Track: `quick`: two lines in one integration test; no spec Requirement, capability or production code change.
 Closes #946.

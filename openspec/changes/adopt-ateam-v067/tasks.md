@@ -9,7 +9,7 @@ Track: `quick`. One PR.
 
 ## 1. Pin and templates
 
-- [ ] 1.1 Pin `v0.6.7` at every pin site (`Taskfile.yml:13`, `.agents/ateam.json:3`, `ci.yml:63,107`,
+- [x] 1.1 Pin `v0.6.7` at every pin site (`Taskfile.yml:13`, `.agents/ateam.json:3`, `ci.yml:63,107`,
   `merge-check.yml:64,107`, `mergegate_test.go`, `.agents/README.md:118`); copy v0.6.7's `coordinator`, `developer`
   and `judge` contracts and `coordinate` skill unedited. Check: `TestAteamPinParity`, `TestAteamTemplatesUnchanged` and
   `TestAgentSetupParity` pass, and `scripts/ateam doctor --check` exits 0.

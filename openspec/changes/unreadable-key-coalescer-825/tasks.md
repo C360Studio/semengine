@@ -4,11 +4,11 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+- [x] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
 
 ## 1. The change
 
-- [ ] 1.1 In `processor/graph-index/damaged_integration_test.go`, replace
+- [x] 1.1 In `processor/graph-index/damaged_integration_test.go`, replace
   `TestUnreadableKeyRemovalOutlastsCoalescedWrite` with `TestUnreadableKeySkipsTheCoalescer`, and correct the sentence
   naming it in `docs/admission-ledger.yaml`. Check: the new test fails with the unreadable key's write routed through
   the coalescer, and with its delete recorded as damage, with both outputs on the pull request; `task verify` passes.

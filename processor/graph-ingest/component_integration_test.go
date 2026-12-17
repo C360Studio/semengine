@@ -42,7 +42,7 @@ func startableComponent(t *testing.T) *Component {
 
 func TestComponent_Health_Running(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	owner := newGraphIngestTestOwner(comp)
 	defer owner.finish(ctx, t)
@@ -63,7 +63,7 @@ func TestComponent_Health_Running(t *testing.T) {
 
 func TestComponent_Start_Success(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	owner := newGraphIngestTestOwner(comp)
 	defer owner.finish(ctx, t)
@@ -76,7 +76,7 @@ func TestComponent_Start_Success(t *testing.T) {
 
 func TestComponent_Start_AlreadyStarted(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	owner := newGraphIngestTestOwner(comp)
 	defer owner.finish(ctx, t)
@@ -128,7 +128,7 @@ func TestComponent_Stop_Timeout(t *testing.T) {
 // through the test's own JetStream handle.
 func TestComponent_StartContextEndStopsNothing(t *testing.T) {
 	comp := startableComponent(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	startCtx, cancelStart := context.WithCancel(ctx)
 	defer cancelStart()

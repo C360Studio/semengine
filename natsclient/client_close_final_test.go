@@ -342,6 +342,7 @@ func TestClientRefusedConsumerKeepsOwnershipUntilHandlersReturn(t *testing.T) {
 					t.Error("local consumer claim was released before native Closed")
 				}
 				later := make(chan error, 1)
+				// Own deadline: bubble clock, Close returns once the handler does
 				live, cancelLive := context.WithTimeout(t.Context(), time.Hour)
 				defer cancelLive()
 				go func() { later <- c.Close(live) }()
@@ -552,6 +553,7 @@ func TestClientCloseJoinsConsumerHandlerWhenClosedReportsEarly(t *testing.T) {
 			require.ErrorIs(t, c.Close(endedContext(t)), context.Canceled)
 			endNative() // native Closed() reports the end while the handler runs
 			synctest.Wait()
+			// Own deadline: bubble clock, Close returns once the handler does
 			live, cancel := context.WithTimeout(t.Context(), time.Hour)
 			defer cancel()
 			later := closeAsync(live, c)
@@ -923,6 +925,7 @@ func TestClientRefusedConsumerSetupContextEndsWhileHandlerRuns(t *testing.T) {
 				require.ErrorIs(t, r.err, context.Canceled)
 				require.Equal(t, 1, claimCount(c), "the claim was released while the handler runs")
 
+				// Own deadline: bubble clock, Close returns once the handler does
 				live, cancel := context.WithTimeout(t.Context(), time.Hour)
 				defer cancel()
 				later := closeAsync(live, c)

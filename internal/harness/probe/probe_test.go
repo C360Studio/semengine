@@ -286,3 +286,42 @@ func TestAwaitObservesUnderCallerContext(t *testing.T) {
 		t.Fatalf("observation did not receive the caller's context: %v", err)
 	}
 }
+
+// The context must have a deadline, or the calls it is for refuse it or add their own, and that deadline must be later
+// than the longest go test -timeout the repository sets (ten minutes, for integration tests).
+func TestWithoutDefaultTimeoutOutlastsTheTestTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := WithoutDefaultTimeout(t.Context())
+		defer cancel()
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Fatal("the context has no deadline")
+		}
+		if left := time.Until(deadline); left <= 10*time.Minute {
+			t.Fatalf("the deadline is %v away, want more than ten minutes", left)
+		}
+		if err := ctx.Err(); err != nil {
+			t.Fatalf("a fresh context has ended: %v", err)
+		}
+	})
+}
+
+func TestWithoutDefaultTimeoutEndsWithItsParentAndItsCancel(t *testing.T) {
+	parent, cancelParent := context.WithCancel(t.Context())
+	defer cancelParent()
+	cancelled, cancel := WithoutDefaultTimeout(parent)
+	child, cancelChild := WithoutDefaultTimeout(parent)
+	defer cancelChild()
+
+	cancel()
+	if err := cancelled.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("after its cancel the context's error is %v, want context.Canceled", err)
+	}
+	if err := child.Err(); err != nil {
+		t.Fatalf("another context of the same parent ended with it: %v", err)
+	}
+	cancelParent()
+	if err := child.Err(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("after its parent ended the context's error is %v, want context.Canceled", err)
+	}
+}

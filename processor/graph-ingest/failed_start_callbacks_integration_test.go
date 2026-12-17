@@ -10,16 +10,15 @@ package graphingest
 // the rollback is Nak'd (TestInputLaneNaksAfterFailedStartRollback).
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -134,7 +133,7 @@ func TestRequestBeforeStartCompletesIsRefused(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 			defer cancel()
 			client := newFixtureClient(t, entityStream)
 			pause := newPauseOnRecord(tc.record)

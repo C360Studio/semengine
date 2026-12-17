@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // The message logger's KV query route against a real NATS server. Every request goes through the
@@ -72,7 +72,7 @@ func entryKeys(result kvRouteResult) []string {
 // spec: operator-surface / The message logger's routes are served under /message-logger
 func TestKVQueryReadsExistingBucketsWithoutCreating(t *testing.T) {
 	client := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	frameworkKV, err := kvcatalog.EnsureCatalogBucket(ctx, client, graph.BucketGraphStatus)
@@ -122,7 +122,7 @@ func TestKVQueryReadsExistingBucketsWithoutCreating(t *testing.T) {
 // spec: operator-surface / The message logger's routes are served under /message-logger
 func TestKVQueryMissingBucketIs404AndCreatesNothing(t *testing.T) {
 	client := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	const missingBucket = "MESSAGE_LOGGER_MISSING_FIXTURE"
@@ -152,7 +152,7 @@ func TestKVQueryMissingBucketIs404AndCreatesNothing(t *testing.T) {
 // spec: operator-surface / The message logger's routes are served under /message-logger
 func TestKVQueryEmptyBucketReturnsNoEntries(t *testing.T) {
 	client := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	const emptyBucket = "MESSAGE_LOGGER_EMPTY_FIXTURE"
@@ -181,7 +181,7 @@ func TestKVQueryEmptyBucketReturnsNoEntries(t *testing.T) {
 // spec: operator-surface / The message logger's routes are served under /message-logger
 func TestKVQueryFailedRecordRoundTrips(t *testing.T) {
 	client := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	kv, err := kvcatalog.EnsureCatalogBucket(ctx, client, graph.BucketEmbeddingIndex)
@@ -231,7 +231,7 @@ func TestKVQueryLookupFailureIs500(t *testing.T) {
 // spec: operator-surface / The message logger's routes are served under /message-logger
 func TestKVQuerySortsKeysBeforeLimit(t *testing.T) {
 	client := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	const bucket = "MESSAGE_LOGGER_SORT_FIXTURE"
@@ -263,7 +263,7 @@ func TestKVQuerySortsKeysBeforeLimit(t *testing.T) {
 // spec: operator-surface / The message logger's routes are served under /message-logger
 func TestKVQueryPreservesJSONValues(t *testing.T) {
 	client := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	const bucket = "MESSAGE_LOGGER_NUMBER_FIXTURE"
@@ -295,7 +295,7 @@ func TestKVQueryPreservesJSONValues(t *testing.T) {
 // spec: operator-surface / The message logger's routes are served under /message-logger
 func TestKVQueryPatternMatchesBeforeLimit(t *testing.T) {
 	client := fixtureClient(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	const bucket = "MESSAGE_LOGGER_PATTERN_FIXTURE"

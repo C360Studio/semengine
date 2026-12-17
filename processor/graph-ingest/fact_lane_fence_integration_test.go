@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +23,7 @@ import (
 // TestIntegration_FactLane_InvalidPayloadIsTerminated publishes a payload its own
 // Validate refuses: the lane refuses it before any identity method runs.
 func TestIntegration_FactLane_InvalidPayloadIsTerminated(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, natsClient, owner := startFenceWireComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -37,7 +36,7 @@ func TestIntegration_FactLane_InvalidPayloadIsTerminated(t *testing.T) {
 // panic reaches natsclient's safeHandleMessage, which Naks, and the message is
 // redelivered.
 func TestIntegration_FactLane_PanickingEntityIDIsTerminated(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, natsClient, owner := startFenceWireComponent(ctx, t)
 	defer owner.finish(ctx, t)

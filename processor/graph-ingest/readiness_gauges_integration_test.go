@@ -3,12 +3,11 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/metric"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
@@ -37,7 +36,7 @@ func gatheredValue(t *testing.T, g prometheus.Gatherer, name string) float64 {
 }
 
 func TestIntegration_ReadinessGaugesAreEmitted(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	client := newFixtureClient(t, entityStream)

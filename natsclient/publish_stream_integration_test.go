@@ -3,13 +3,12 @@
 package natsclient
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -57,9 +56,7 @@ func TestIntegration_PublishToStreamErrorsPerCall(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, client.Connect(t.Context()))
 		defer closeClient(t, client)
-		// An hour, not the test's context alone: a JetStream publish on a context with no deadline
-		// gets nats.go's 5 s default. An hour cannot end before go test -timeout.
-		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 		defer cancel()
 
 		err = client.PublishToStream(ctx, subject, []byte("x"))

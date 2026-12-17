@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -34,10 +34,7 @@ func TestConsumerSetupWaitsForStreamThatBecomesVisible(t *testing.T) {
 
 	for _, entry := range consumeEntryPoints() {
 		t.Run(entry.name, func(t *testing.T) {
-			// An hour, not the test's context alone: nats.Conn.FlushWithContext
-			// refuses a deadline-free context, and a JetStream call on one gets
-			// nats.go's 5 s default. An hour cannot end before go test -timeout.
-			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 			defer cancel()
 			streamName := "LATE_VISIBLE_" + strings.ToUpper(entry.name)
 			subject := "late.visible." + entry.name + ".>"
@@ -96,10 +93,8 @@ func TestConsumerSetupFailsLoudlyWhenStreamNeverBecomesVisible(t *testing.T) {
 
 	for _, entry := range consumeEntryPoints() {
 		t.Run(entry.name, func(t *testing.T) {
-			// An hour, not the test's context alone: a JetStream call on a context
-			// with no deadline gets nats.go's 5 s default. The visibility budget
-			// still ends the wait.
-			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			// The visibility budget ends the wait, not this context.
+			ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 			defer cancel()
 			streamName := "NEVER_VISIBLE_" + strings.ToUpper(entry.name)
 

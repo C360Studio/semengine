@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -29,7 +30,7 @@ import (
 //   - A single no-cursor page has the "entities" key.
 //   - No "next_cursor" key appears on the final page.
 func TestIntegration_PrefixQuery_PaginationCoverage(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, nc, owner := startPrefixTestComponent(ctx, t, withAuthority("pagtest", "ops"))
 	defer owner.finish(ctx, t)
@@ -98,7 +99,7 @@ func TestIntegration_PrefixQuery_PaginationCoverage(t *testing.T) {
 // response. This closes the "errors travel as body payloads" failure class for
 // the prefix handler.
 func TestIntegration_PrefixQuery_ErrorClassification(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	_, nc, owner := startPrefixTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -170,7 +171,7 @@ func TestIntegration_PrefixQuery_IndivisibleEntityTooLarge(t *testing.T) {
 // TestIntegration_PrefixQuery_ExhaustedPageOmitsCursor verifies that an
 // exhausted single-page response has "entities" and no continuation token.
 func TestIntegration_PrefixQuery_ExhaustedPageOmitsCursor(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, nc, owner := startPrefixTestComponent(ctx, t, withAuthority("singlepage", "ops"))
 	defer owner.finish(ctx, t)
@@ -210,7 +211,7 @@ func TestIntegration_PrefixQuery_ExhaustedPageOmitsCursor(t *testing.T) {
 // cursor pagination, and classified rejection when Prefix and Pattern are both
 // set.
 func TestIntegration_PrefixQuery_PatternAcrossSystems(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, nc, owner := startPrefixTestComponent(ctx, t, withAuthority("pattest", "ops"))
 	defer owner.finish(ctx, t)

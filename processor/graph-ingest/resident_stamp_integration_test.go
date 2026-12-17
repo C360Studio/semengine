@@ -3,7 +3,6 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/c360studio/semengine/graph/inference"
 	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/internal/harness/payloadfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/types"
 )
@@ -26,7 +26,7 @@ import (
 // registers is swept without a poison entry, reads back with the stamp
 // unchanged, and stays mutable through must-exist operations.
 func TestResidentUnregisteredStampIsNotPoison(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	nc := newFixtureClient(t, entityStream)
 

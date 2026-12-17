@@ -3,7 +3,6 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"sync"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/cache"
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // TestEntityCacheUseDuringStop: a batch query and a CreateEntity that use the entity query cache while Stop closes and
@@ -27,7 +27,7 @@ import (
 //
 // spec: graph-ingest-recovery / The entity cache stays usable through Stop
 func TestEntityCacheUseDuringStop(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	c, pause := newFixtureInputComponent(t)
 	c.entityBucket = c.natsClient.NewKVStore(newMockKVBucket())

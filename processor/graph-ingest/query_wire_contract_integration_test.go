@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -29,7 +29,7 @@ import (
 //	X-Error-Code:  entity_not_found | invalid_request | ...
 //	body:          {"message": "<text>"}
 func TestIntegration_QueryEntityNATS_WireContract(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 
 	natsClient := newFixtureClient(t, entityStream)

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/internal/harness/prochost"
 )
 
@@ -18,7 +19,7 @@ import (
 // until then. The input is a real consumer whose callback the test holds
 // (bindHeldInput, lifecycle_owner_test.go).
 func TestGraphIngestTestOwnerWaitsForObservedClosure(t *testing.T) {
-	setupCtx, cancelSetup := context.WithTimeout(t.Context(), time.Hour)
+	setupCtx, cancelSetup := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelSetup()
 	component, pause := newFixtureInputComponent(t)
 	bindHeldInput(setupCtx, setupCtx, t, component, pause)

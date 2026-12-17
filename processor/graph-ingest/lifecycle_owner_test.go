@@ -10,7 +10,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -107,7 +106,7 @@ func (s *graphIngestLifecycleCoreSubscription) Drain(context.Context) error {
 // callback is held; each cancel cleanup calls checks, when it runs, that the callback has
 // returned (handlersReturned).
 func TestLifecycleOwnerRunningStopPreservesEffectSettlementOrder(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	owner, pause := newFixtureInputComponent(t)
 	processEntered := make(chan struct{})
@@ -207,7 +206,7 @@ func TestLifecycleOwnerRunningStopPreservesEffectSettlementOrder(t *testing.T) {
 // that. As storage/objectstore's TestFailedCleanupRetainsInputsForLaterStop does, the
 // input is a real consumer bound as Start binds it.
 func TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	component, _ := newFixtureInputComponent(t)
 	if err := component.Initialize(); err != nil {
@@ -272,7 +271,7 @@ func TestLifecycleOwnerFailedCleanupRetainsExactHandlesForLaterStop(t *testing.T
 // does not issue it again; a second Drain on a real handle has no effect this test can
 // see, so a cleanup that drained again would still pass here.
 func TestLifecycleOwnerRunningDeadlineKeepsCleanupWithoutReplay(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	owner, pause := newFixtureInputComponent(t)
 	if err := owner.Initialize(); err != nil {

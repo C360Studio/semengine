@@ -172,7 +172,7 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 	}
 	mustFail := func() lifecycletest.Owner {
 		manager, _ := nextManager()
-		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 		defer cancel()
 		seedIdentityRecord(t, ctx, manager, platformIdentityRecord{Org: "foreignorg", Stem: "foreign", ID: "foreign-0a1b2c"})
 		return newManagerSuiteOwner(t, observer, manager)
@@ -185,7 +185,7 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 	t.Run("StartedOwnerReportsEveryKind", func(t *testing.T) {
 		manager, _ := nextManager()
 		owner := newManagerSuiteOwner(t, observer, manager)
-		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 		defer cancel()
 		require.NoError(t, manager.Start(ctx))
 		_ = manager.onChange("services.*")

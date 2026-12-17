@@ -20,6 +20,7 @@ import (
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/internal/cache"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
@@ -73,7 +74,7 @@ func (b *foreignWriteBucket) Update(ctx context.Context, key string, value []byt
 // IndivisibleEntityTooLarge does, so the subscription goroutines start after the write to
 // entityBucket: a Start would subscribe them over its own bucket first.
 func TestIntegration_TypedClientPreservesCommitAmbiguity(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	t.Cleanup(vocabulary.SnapshotRegistry())
 	vocabulary.Register("test.identity.name")
@@ -195,9 +196,7 @@ func TestIntegration_TypedClientPreservesCommitAmbiguity(t *testing.T) {
 // natsclient answers with its class-invalid response_too_large reply in its place. The typed client
 // reads that reply as commit-unknown: the write stands.
 func TestIntegration_OversizedResponseAfterCommitIsCommitUnknown(t *testing.T) {
-	// The bound covers the fixture's setup (a broker start) as well as the requests, so it is
-	// well above one request's bound.
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	t.Cleanup(vocabulary.SnapshotRegistry())
 	vocabulary.Register("test.identity.name")
@@ -334,7 +333,7 @@ func TestIntegration_AppendAfterUnconfirmedWriteIsCommitUnknown(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 			defer cancelOperation()
 			t.Cleanup(vocabulary.SnapshotRegistry())
 			vocabulary.Register("test.identity.name")

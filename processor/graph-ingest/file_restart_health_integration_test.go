@@ -21,7 +21,7 @@ import (
 // the restart and the consume loop resumes, so a tick after the restart reads healthy and
 // a message published after it is applied.
 func TestIntegration_FileStreamRestartStaysHealthy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	// Own server: restarts the server mid-test.

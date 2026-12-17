@@ -22,7 +22,7 @@ import (
 // message, a merge that writes nothing, and queries add no message. The oracle is the
 // test's own tally of what it sent.
 func TestIntegration_DataFlowCountsInputMessages(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	comp := createTestComponentWithHierarchyConfig(t, true)
 	owner := newGraphIngestTestOwner(comp)

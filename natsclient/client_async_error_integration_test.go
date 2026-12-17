@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/nats-io/nats.go"
@@ -24,9 +23,7 @@ type asyncErrorCallbackObservation struct {
 
 func TestIntegration_ClientHandleErrorLogsObservedSlowConsumerDropCount(t *testing.T) {
 	natsURL := startFixture(t).URL()
-	// An hour, not the test's context alone: FlushWithContext refuses a context with no deadline. It
-	// cannot end before go test -timeout.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
 	handler := newAsyncErrorLogHandler()

@@ -3,14 +3,13 @@
 package lifecycle
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
 )
@@ -21,9 +20,7 @@ import (
 // source, semengine-lifecycle, not the TransitionSource of either transition. The
 // TransitionSource is the audit field's value, not the statement's source.
 func TestTransitionReplacesItsPhaseStatement(t *testing.T) {
-	// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-	// five-second timeout. go test -timeout ends the test long before the hour does.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	client := ingestClient(t)
 	stop := startGraphIngest(ctx, t, client, metric.NewMetricsRegistry())

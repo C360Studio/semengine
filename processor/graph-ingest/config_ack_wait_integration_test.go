@@ -3,13 +3,13 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -36,7 +36,7 @@ func TestConfigAckWaitAndHeartbeatInterval(t *testing.T) {
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 			defer cancel()
 			client, c, owner := newAckWaitIngest(t, tc.ackWait, tc.interval)
 			defer owner.finish(ctx, t)
@@ -70,7 +70,7 @@ func TestConfigAckWaitAndHeartbeatInterval(t *testing.T) {
 	}
 
 	t.Run("interval above half the wait", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 		defer cancel()
 		client, c, owner := newAckWaitIngest(t, "2s", "1500ms")
 		defer owner.finish(ctx, t)

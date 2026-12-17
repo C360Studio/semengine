@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
@@ -163,9 +162,7 @@ func TestIntegration_SubscribeForRequestsLogsResponseLimitRefusalPublishFailure(
 		return []byte(strings.Repeat("x", int(tinyMaxPayload+1))), nil
 	})
 	require.NoError(t, err)
-	// An hour, not a context with no deadline: FlushWithContext refuses one. An hour cannot end
-	// before go test -timeout.
-	flushCtx, cancelFlush := context.WithTimeout(t.Context(), time.Hour)
+	flushCtx, cancelFlush := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelFlush()
 	require.NoError(t, client.GetConnection().FlushWithContext(flushCtx))
 

@@ -71,8 +71,7 @@ func TestIntegration_ReconnectionIsRedial(t *testing.T) {
 	defer closeClient(t, manager)
 	require.Equal(t, StatusConnected, manager.Status())
 
-	// Restart needs a bounded context; an hour cannot end before go test -timeout.
-	restartCtx, cancel := context.WithTimeout(ctx, time.Hour)
+	restartCtx, cancel := probe.WithoutDefaultTimeout(ctx)
 	require.NoError(t, f.Restart(restartCtx))
 	cancel()
 
@@ -144,8 +143,7 @@ func TestIntegration_AcknowledgedIsNotDurableOnMemoryStream(t *testing.T) {
 	}
 	closeClient(t, publisher) // the fixture contract: stop what is built on the old URL first
 
-	// Restart needs a bounded context; an hour cannot end before go test -timeout.
-	restartCtx, cancel := context.WithTimeout(ctx, time.Hour)
+	restartCtx, cancel := probe.WithoutDefaultTimeout(ctx)
 	require.NoError(t, f.Restart(restartCtx))
 	cancel()
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 )
@@ -77,7 +78,7 @@ func waitSettled(ctx context.Context, t *testing.T, js jetstream.JetStream, seq 
 // the recreated stream at sequences lower than the recorded ones. The re-ingested relationships and
 // content are applied, and an entity query returns them.
 func TestIntegration_IngestGuard_StreamRecreatedWithLowerSequences(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	const (
 		entityID = "c360.test.wire.restart.entity.001"
@@ -163,7 +164,7 @@ func TestIntegration_IngestGuard_StreamRecreatedWithLowerSequences(t *testing.T)
 // replacement delivers every input again from sequence 1, and each is dropped as already applied:
 // the entity's stored revision does not change.
 func TestIntegration_IngestGuard_FileStreamKeepsItsGenerationAcrossRestart(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	const entityID = "c360.test.wire.restart.entity.002"
 	now := time.Now()

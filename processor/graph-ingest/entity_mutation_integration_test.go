@@ -3,12 +3,12 @@
 package graphingest
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/stretchr/testify/assert"
@@ -18,7 +18,7 @@ import (
 var testMutationType = message.Type{Domain: "test", Category: "mutation", Version: "v1"}
 
 func TestIntegration_CanonicalMutationLifecycle(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)
@@ -84,7 +84,7 @@ func TestIntegration_CanonicalMutationLifecycle(t *testing.T) {
 }
 
 func TestIntegration_CanonicalAppend_ReportsIndependentMissingSubject(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	c, owner := startBatchTestComponent(ctx, t)
 	defer owner.finish(ctx, t)

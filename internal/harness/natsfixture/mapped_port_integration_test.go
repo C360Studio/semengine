@@ -8,9 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/testcontainers/testcontainers-go"
+
+	"github.com/c360studio/semengine/internal/harness/probe"
 )
 
 // A mapped-port failure names what an inspect of the container showed, or why the inspect failed,
@@ -37,9 +38,7 @@ func TestMappedPortFailureCarriesTheInspect(t *testing.T) {
 			f := startFixture(t)
 			id := f.containerID
 			f.readPort = read
-			// An hour, not t.Context() alone: with no deadline nats.go gives each JetStream call its own
-			// five-second timeout. go test -timeout ends the test long before the hour does.
-			rctx, cancel := context.WithTimeout(ctx, time.Hour)
+			rctx, cancel := probe.WithoutDefaultTimeout(ctx)
 			defer cancel()
 			err := f.Restart(rctx)
 			if got := processContainers(t); !slices.Equal(got, []string{id}) {

@@ -91,6 +91,7 @@ func TestKeyedPoolShutdownUnderABlockedProcess(t *testing.T) {
 			"a submit after Shutdown began is refused")
 
 		close(release)
+		// Own deadline: bubble clock, Shutdown returns once accepted work is done
 		later, cancelLater := context.WithTimeout(context.Background(), time.Hour)
 		defer cancelLater()
 		require.NoError(t, p.Shutdown(later), "a later Shutdown returns nil once the lane has exited")
@@ -115,6 +116,7 @@ func TestKeyedPoolShutdownRefusesNilContext(t *testing.T) {
 		require.NoError(t, p.SubmitBlocking(context.Background(), "key", "after"))
 		require.Equal(t, "after", <-processed)
 
+		// Own deadline: bubble clock, Shutdown returns once accepted work is done
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 		defer cancel()
 		require.NoError(t, p.Shutdown(ctx))
@@ -140,6 +142,7 @@ func TestKeyedPoolRunContextCancelThenShutdownLeavesNothingRunning(t *testing.T)
 		require.Equal(t, "work", <-processed)
 		cancel()
 
+		// Own deadline: bubble clock, Shutdown returns once accepted work is done
 		ctx, cancelStop := context.WithTimeout(context.Background(), time.Hour)
 		defer cancelStop()
 		require.NoError(t, p.Shutdown(ctx))
@@ -171,6 +174,7 @@ func TestSubmitAfterRunCancelIsProcessed(t *testing.T) {
 		synctest.Wait() // every pool goroutine has seen the cancel and is blocked or gone
 
 		require.NoError(t, p.SubmitBlocking(context.Background(), "key", "late"), "the submit is accepted")
+		// Own deadline: bubble clock, Shutdown returns once accepted work is done
 		ctx, cancelStop := context.WithTimeout(context.Background(), time.Hour)
 		defer cancelStop()
 		require.NoError(t, p.Shutdown(ctx))
@@ -213,6 +217,7 @@ func TestRunCancelProcessesQueuedItems(t *testing.T) {
 
 		cancel()
 		close(release)
+		// Own deadline: bubble clock, Shutdown returns once accepted work is done
 		ctx, cancelStop := context.WithTimeout(context.Background(), time.Hour)
 		defer cancelStop()
 		require.NoError(t, p.Shutdown(ctx))
@@ -228,6 +233,7 @@ func TestShutdownAfterJoinReturnsNilUnderEndedContext(t *testing.T) {
 		p, err := NewKeyedPool(context.Background(), validKeyedConfig())
 		require.NoError(t, err)
 		require.NoError(t, p.SubmitBlocking(context.Background(), "key", "work"))
+		// Own deadline: bubble clock, Shutdown returns once accepted work is done
 		ctx, cancelStop := context.WithTimeout(context.Background(), time.Hour)
 		defer cancelStop()
 		require.NoError(t, p.Shutdown(ctx), "the first Shutdown joins the lanes")

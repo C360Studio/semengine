@@ -211,7 +211,7 @@ func (h *authorityGateHarness) awaitEntity(t *testing.T, entityID string) *graph
 // port that is NOT an import lane never reaches ENTITY_STATES, and the
 // rejection is metered exactly once under authority_foreign.
 func TestAuthorityGateRejectsForeignOnFactLane(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -235,7 +235,7 @@ func TestAuthorityGateRejectsForeignOnFactLane(t *testing.T) {
 // the real graph.mutation.> request/reply wire returns the coded authority
 // error, decoded into a fresh value, and NOT the structural code.
 func TestAuthorityGateRejectsForeignOnMutationLane(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -268,7 +268,7 @@ func TestAuthorityGateRejectsForeignOnMutationLane(t *testing.T) {
 // authority-checked. A local entity may cite an imported one; the reference
 // persists byte-for-byte and no stub entity is created for the target.
 func TestAuthorityGateAllowsForeignReferenceObject(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -320,7 +320,7 @@ func TestAuthorityGateAllowsForeignReferenceObject(t *testing.T) {
 // test: a foreign subject is persisted with its bytes unchanged, and a subject
 // claiming THIS deployment's pair is refused with local_authority_claimed.
 func TestImportLaneAcceptsForeignRejectsLocalClaim(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -348,7 +348,7 @@ func TestImportLaneAcceptsForeignRejectsLocalClaim(t *testing.T) {
 // foreign authority, so an imported entity gets no container and no membership
 // triple, on the import lane as on any other.
 func TestHierarchySkipsForeignAuthority(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, true)
 	defer h.owner.finish(ctx, t)
@@ -374,7 +374,7 @@ func TestHierarchySkipsForeignAuthority(t *testing.T) {
 // READ-ONLY mirror. A triple.append from a local lane naming the imported
 // subject is refused and the import's revision does not move.
 func TestAuthorityGateRejectsAnnotationOfImportedSubject(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -417,7 +417,7 @@ func TestAuthorityGateRejectsAnnotationOfImportedSubject(t *testing.T) {
 // writes through, so an unguarded reconcile would let any lifecycle participant
 // attach itself to a peer's entity.
 func TestAuthorityGateRejectsReconcileOfImportedSubject(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -478,7 +478,7 @@ func TestAuthorityGateRejectsReconcileOfImportedSubject(t *testing.T) {
 // regression that actually threatens that invariant — moving the authorization
 // after the fetch and letting not-found win — which it kills.
 func TestAuthorityGateRefusesForeignReconcileRegardlessOfExistence(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -530,7 +530,7 @@ func TestAuthorityGateRefusesForeignReconcileRegardlessOfExistence(t *testing.T)
 // is as much a mutation as annotating it, and the mirror must outlive any local
 // decision about it.
 func TestAuthorityGateRejectsDeleteOfImportedSubject(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)
@@ -584,7 +584,7 @@ func TestAuthorityGateRejectsDeleteOfImportedSubject(t *testing.T) {
 // The counter belongs to the component and every subtest adds to it, so every
 // assertion is a DELTA.
 func TestAuthorityGateMetersDirectPersistenceRejectionsOnEveryDirectSeam(t *testing.T) {
-	ctx, cancelOperation := context.WithTimeout(t.Context(), time.Hour)
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
 	defer cancelOperation()
 	h := startAuthorityGateComponent(ctx, t, false)
 	defer h.owner.finish(ctx, t)

@@ -1,7 +1,7 @@
 # Proposal: evidence-folder-collision-1043
 
 Approved-by:
-Judged-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:181ac18865da
 
 Track: `quick`: changes one existing requirement of one capability (`nats-fixture`) and adds none. Closes #1043.
 

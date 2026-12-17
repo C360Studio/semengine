@@ -18,9 +18,11 @@ Track: `quick`. One PR.
 
 ## 2. Verify
 
-- [x] 2.1 `task verify` passes on a clean tree at the head. Passed at `0d98d6a8`, the last commit before this tick.
+- [x] 2.1 `task verify` passes on a clean tree at the head. Passed at `0d98d6a8`, and at `4ce0bfa8`
+  after merging `main`.
 
 ## 3. Archive
 
-- [ ] 3.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
+- [x] 3.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
   one documents-only commit. Check: `task spec:check`.
+  Approving record: `Verdict: APPROVE` at `4ce0bfa8` (PR #1051 comment 7814509667).

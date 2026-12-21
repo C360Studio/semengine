@@ -208,7 +208,7 @@ func TestIntegration_StreamIngest_DoesNotClobber(t *testing.T) {
 	seed := newSeedEntity(entityID,
 		message.Triple{Subject: entityID, Predicate: "mission.state.phase", Object: "planning", Timestamp: now, Confidence: 1.0},
 	)
-	require.NoError(t, c.CreateEntity(ctx, seed))
+	require.NoError(t, c.birth(ctx, seed))
 
 	// Step 2: build a BaseMessage carrying a Graphable that stamps
 	// one extra triple (mission.command.requested=launch). This is the shape

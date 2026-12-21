@@ -51,7 +51,7 @@ func TestEntityCacheUseDuringStop(t *testing.T) {
 		createdID = "c360.platform.robotics.mav1.drone.003"
 	)
 	for _, id := range []string{cachedID, missedID} {
-		if err := c.CreateEntity(t.Context(), newTestEntity(id)); err != nil {
+		if err := c.birth(t.Context(), newTestEntity(id)); err != nil {
 			t.Fatalf("seed %s: %v", id, err)
 		}
 	}
@@ -94,7 +94,7 @@ func TestEntityCacheUseDuringStop(t *testing.T) {
 		batchErr = json.Unmarshal(reply, &batch)
 	})
 	readers.Go(func() {
-		createErr = c.CreateEntity(t.Context(), newTestEntity(createdID))
+		createErr = c.birth(t.Context(), newTestEntity(createdID))
 	})
 	pause.Release() // Stop now closes and clears the cache while the readers run.
 

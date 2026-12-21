@@ -397,27 +397,27 @@ func TestOrdinaryLaneWriteErrorCountsOnce(t *testing.T) {
 }
 
 // TestDirectWriteErrorCountsAtOnce holds that a write called outside the delivery helper counts its
-// error once in Health's error count before it returns: ingestEntity, the synchronous entry
-// applyIngest uses, and the exported CreateEntity.
+// error once in Health's error count before it returns: the merge applyIngest runs, and the
+// in-process create.
 func TestDirectWriteErrorCountsAtOnce(t *testing.T) {
-	t.Run("ingestEntity", func(t *testing.T) {
+	t.Run("merge", func(t *testing.T) {
 		c, entities := createTestComponentWithMockKVBucket(t, withAuthority("acme", "ops"))
 		refuseEntityCreate(entities)
 		errorsBefore := c.Health().ErrorCount
 
-		if err := c.ingestEntity(t.Context(), interruptedInput(interruptedEntity, 1, nil).entity, false); err == nil {
-			t.Fatal("ingestEntity succeeded, want the refused create's error")
+		if err := c.prepareAndMerge(t.Context(), interruptedInput(interruptedEntity, 1, nil).entity, false); err == nil {
+			t.Fatal("merge succeeded, want the refused create's error")
 		}
 		if got := c.Health().ErrorCount - errorsBefore; got != 1 {
 			t.Errorf("Health's error count rose by %d, want 1", got)
 		}
 	})
-	t.Run("CreateEntity", func(t *testing.T) {
+	t.Run("in-process create", func(t *testing.T) {
 		c, entities := createTestComponentWithMockKVBucket(t, withAuthority("acme", "ops"))
 		refuseEntityCreate(entities)
 		errorsBefore := c.Health().ErrorCount
 
-		if err := c.CreateEntity(t.Context(), interruptedInput(interruptedEntity, 1, nil).entity); err == nil {
+		if err := c.birth(t.Context(), interruptedInput(interruptedEntity, 1, nil).entity); err == nil {
 			t.Fatal("CreateEntity succeeded, want the refused create's error")
 		}
 		if got := c.Health().ErrorCount - errorsBefore; got != 1 {

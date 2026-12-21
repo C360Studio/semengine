@@ -160,7 +160,7 @@ func (c *Component) readEntity(ctx context.Context, entityID string) (graph.Enti
 		}
 		return graph.EntityState{}, 0, err
 	}
-	c.clearEntityPoisonOnValidRead(entityID, entry.Revision)
+	c.clearEntityPoison(entityID, entry.Revision)
 	return state, entry.Revision, nil
 }
 

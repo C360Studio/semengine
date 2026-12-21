@@ -357,8 +357,8 @@ func runStack(ctx context.Context) (result error) {
 
 // holdOnIngested is the child's log handler: it passes every record to inner, except that
 // graph-ingest's "Entity ingested" record for the entity whose ID ends in suffix, which
-// ingestEntity logs after the entity's write and before its applied-sequence record and its
-// acknowledgement (processor/graph-ingest/ingest.go, keyed_ingest.go), never returns. The lane
+// applyIngest logs after the entity's write and before its applied-sequence record and its
+// acknowledgement (processor/graph-ingest/keyed_ingest.go), never returns. The lane
 // applying that input stays there until the test kills the process: the "Kill mid-ingest" hold, as
 // settlement_integration_test.go's pauseOnRecord, never released. The suffix is the ID's fixed
 // positions 3 to 6; positions 1 and 2 are the deployment's, which config.Manager establishes after

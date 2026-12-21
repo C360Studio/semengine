@@ -32,11 +32,11 @@ func TestComponent_MetricsUpdate_EntityOperations(t *testing.T) {
 	before := testutil.ToFloat64(comp.entitiesUpdated)
 
 	entity := newTestEntity("c360.platform.test.sys.type.001")
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 	assert.Equal(t, before+1, testutil.ToFloat64(comp.entitiesUpdated), "a created entity counts one update")
 
 	// A second create of the same key is refused and updates nothing.
-	require.Error(t, comp.CreateEntity(ctx, newTestEntity(entity.ID)))
+	require.Error(t, comp.birth(ctx, newTestEntity(entity.ID)))
 	assert.Equal(t, before+1, testutil.ToFloat64(comp.entitiesUpdated), "a refused create counts no update")
 }
 
@@ -49,7 +49,7 @@ func TestComponent_MetricsAtomic_MessageProcessing(t *testing.T) {
 
 	// An in-process create is not an input message: DataFlow counts stream deliveries
 	// and mutation requests only.
-	require.NoError(t, comp.CreateEntity(ctx, newTestEntity("c360.platform.test.sys.type.001")))
+	require.NoError(t, comp.birth(ctx, newTestEntity("c360.platform.test.sys.type.001")))
 	assert.Equal(t, messages, comp.DataFlow().Messages, "an in-process create counts no message")
 	assert.Equal(t, bytes, comp.DataFlow().Bytes, "an in-process create counts no bytes")
 	assert.Equal(t, errorCount, comp.Health().ErrorCount, "a successful write counts no error")
@@ -57,7 +57,7 @@ func TestComponent_MetricsAtomic_MessageProcessing(t *testing.T) {
 	bucket.createFunc = func(context.Context, string, []byte, ...jetstream.KVCreateOpt) (uint64, error) {
 		return 0, errors.New("injected KV failure")
 	}
-	require.Error(t, comp.CreateEntity(ctx, newTestEntity("c360.platform.test.sys.type.002")))
+	require.Error(t, comp.birth(ctx, newTestEntity("c360.platform.test.sys.type.002")))
 	assert.Equal(t, errorCount+1, comp.Health().ErrorCount, "a failed write counts one error")
 	assert.Equal(t, messages, comp.DataFlow().Messages, "a failed in-process write counts no message")
 }
@@ -93,7 +93,7 @@ func TestComponent_MetricsRegistry_CreateComponent(t *testing.T) {
 			// The counter counts whether or not a registry exports it.
 			comp.entityBucket = deps.NATSClient.NewKVStore(newMockKVBucket())
 			before := testutil.ToFloat64(comp.entitiesUpdated)
-			require.NoError(t, comp.CreateEntity(newTestContext(t), newTestEntity("c360.platform.test.sys.type.001")))
+			require.NoError(t, comp.birth(newTestContext(t), newTestEntity("c360.platform.test.sys.type.001")))
 			assert.Equal(t, before+1, testutil.ToFloat64(comp.entitiesUpdated))
 		})
 	}

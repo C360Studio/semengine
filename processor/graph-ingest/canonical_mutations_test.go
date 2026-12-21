@@ -137,7 +137,7 @@ func TestMutationCreateBirthGetsNoHierarchy(t *testing.T) {
 	// Control: the in-process lane's birth of a sibling entity runs the inference.
 	sibling := canonicalMutationEntity(canonicalEntityB)
 	sibling.Triples = []message.Triple{canonicalTriple(canonicalEntityB, "test.state.value", "on")}
-	if err := c.CreateEntity(t.Context(), sibling); err != nil {
+	if err := c.birth(t.Context(), sibling); err != nil {
 		t.Fatalf("CreateEntity (in-process control): %v", err)
 	}
 	hierarchy := 0
@@ -771,12 +771,17 @@ func TestCanonicalDeleteFenceHoldsAgainstAWriteAfterItsRead(t *testing.T) {
 		canonicalTriple(canonicalEntityA, "test.state.value", "before"),
 	})
 	other := otherWriterAfterRead(t, c, bucket, created.KVRevision, "other writer")
+	errorsBefore := c.Health().ErrorCount
 
 	_, err := c.handleCanonicalDelete(context.Background(), mustCanonicalJSON(t, graph.DeleteEntityRequest{
 		EntityID: canonicalEntityA, ExpectedRevision: created.KVRevision,
 	}))
 
 	assertLostRace(t, err)
+	// Losing the race to another writer is the caller's outcome, not a processing error.
+	if got := c.Health().ErrorCount - errorsBefore; got != 0 {
+		t.Errorf("Health's error count rose by %d after a lost race, want 0", got)
+	}
 	assertStoredUnder(t, bucket, other, created.KVRevision+1)
 }
 

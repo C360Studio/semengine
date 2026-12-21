@@ -84,7 +84,7 @@ func TestMutationEntityIdentityRejectionPrecedesKVIO(t *testing.T) {
 		{
 			name: "direct create empty subject",
 			run: func(component *Component) error {
-				return component.CreateEntity(context.Background(), emptySubjectEntity)
+				return component.birth(context.Background(), emptySubjectEntity)
 			},
 		},
 	}

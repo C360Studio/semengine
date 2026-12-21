@@ -311,8 +311,8 @@ lookup, not from an ended loop. A file stream resumes without action in the same
 
 `DataFlow()` counts input messages since start: each delivery on a stream input, including a redelivery and a message
 graph-ingest refuses, and each mutation request (`graph.mutation.*`) that reaches its handler. `BytesPerSecond` counts
-those messages' payload sizes. Queries, `CreateEntity` calls made inside the process, and the containers hierarchy
-inference creates are not input messages and are not counted. `ErrorRate` is `ErrorCount` divided by the input
+those messages' payload sizes. Queries and the containers hierarchy inference creates inside the process are not
+input messages and are not counted. `ErrorRate` is `ErrorCount` divided by the input
 messages counted; an append counts an error for each subject it cannot write, an absent one included, so the rate can
 exceed 1.
 

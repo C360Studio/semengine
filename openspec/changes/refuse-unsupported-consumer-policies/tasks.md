@@ -23,7 +23,7 @@ One pull request, #1077. Premises are at base `de04db2b`. No task changes a gate
   with no stream or consumer left.
 - [x] 1.4 Each refused case in 1.3 shown able to fail with `task mutate:check`: a mutant of `buildConsumerConfig` that
   allows that case with the former conversion makes the refusal test fail. Check: the verdicts in `notes/1.md`.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `b8616070`.
 
 ## 2. Review and archive
 

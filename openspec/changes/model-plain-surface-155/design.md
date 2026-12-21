@@ -55,16 +55,22 @@ No capability spec names these symbols; `config-manager` (`spec.md:34`) runs `mo
   `Resolve`; signatures unchanged. Forecloses: routing an unbound capability by default.
 - **Option B.** Keep the fallback. Cost: none now; keeps the misroute semsource had to guard against.
 
+Owner's choice: A, with disclosure (owner's words relayed by the coordinator: "#155: A"; issue #1074).
+
 Adopter seam: a deployment whose code resolves a capability it never bound now gets an error at resolution, naming
-the capability; the fix is to bind it in `model_registry.capabilities`. semsource's check already reads `""` as unbound.
+the capability; the fix is to bind it in `model_registry.capabilities`. Disclosed: semsource's
+`validateCapabilityRoles` (`config/config.go:528-560`) reads `""` as unbound and skips it, so a registry binding only
+`embedding` with `defaults.model` an embedder, refused today (`TestCapabilityRoleCheckCatchesTheOriginalBug`,
+`config/capability_role_test.go:57-88`), passes after D1; semsource refuses an unbound chat capability itself when
+it upgrades.
 semteams resolves its unbound `intent_classification` through its own `GetDefault` fallback, so its call is
 unchanged. `ResolveCapabilityTimeout` then applies semteams' own default, not the default endpoint's
 `request_timeout`.
 
 ### D2. Both endpoint lookups stay, over one resolution (recommended)
 
-- **Option A (recommended).** One unexported helper resolves the name and endpoint once; both functions return from
-  it. Blast radius: `model` only.
+- **Option A (recommended).** `ResolveEndpointWithConfig` resolves and validates once; `ResolveEndpoint` calls it
+  and discards the config. No third helper. Blast radius: `model` only.
 - **Option B.** Remove `ResolveEndpoint`. semmachina's tests move to `ResolveEndpointWithConfig` when it migrates.
 
 `ResolveEndpointName` stays (semteams production; the pin's agentic-loop); its comment loses the fallback premise.
@@ -96,6 +102,6 @@ None for stored state. The pull request body lists each change for the upgrade p
 
 ## Open Questions
 
-- D1: unbound capability resolves to nothing (recommended), or keep the fallback. By approval.
+- D1: answered, A with disclosure (owner, "#155: A"; #1074).
 - D2: keep both lookups over one resolution (recommended), or remove `ResolveEndpoint`. By approval.
 - D4: `Watch` returns an error (recommended), or remove `Watch`. By approval.

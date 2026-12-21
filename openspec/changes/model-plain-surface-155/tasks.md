@@ -10,7 +10,8 @@ Track: `design` (`design.md`). One PR. Gates per code task: `task verify` on a c
 ## 1. Resolution (D1, D2)
 
 - [ ] 1.1 `Registry.Resolve` returns `""` for a name that is not a configured capability; `ResolveEndpoint` and
-  `ResolveEndpointWithConfig` refuse it naming the capability and resolve through one unexported helper;
+  `ResolveEndpointWithConfig` refuse it naming the capability; `ResolveEndpointWithConfig` resolves and validates
+  once, and `ResolveEndpoint` calls it and discards the config (no third helper);
   `ResolveEndpointName`'s and the `Capability*` constants' comments stop describing the fallback. Premises:
   `model/registry.go:82-123`, `:225-236`, `:630-641`. Failing first: `TestResolve`'s unknown row
   (`registry_test.go:322`), `TestMinimalRegistry` (`:747`), `TestResolveEndpoint`'s missing-capability subtest
@@ -35,7 +36,8 @@ Track: `design` (`design.md`). One PR. Gates per code task: `task verify` on a c
 - [ ] 4.1 The `model` admission-ledger row's `contract`, `known_risks` and `proving_tests` record D1 to D4 and name
   the kept `RegistryReader` and `HealthPolicy` as framework API with their consumer callers. Check:
   `task ledger:check`.
-- [ ] 4.2 The pull request body lists each change for the upgrade page.
+- [ ] 4.2 The pull request body lists each change for the upgrade page, including the D1 disclosure naming
+  semsource's `validateCapabilityRoles` and `TestCapabilityRoleCheckCatchesTheOriginalBug` (#1074).
 
 ## 5. Verify and land
 

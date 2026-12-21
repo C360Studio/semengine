@@ -12,10 +12,13 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A capability the registry does not bind resolves to nothing, and asking for its endpoint is an error**
   (`design.md`, D1). Today an unbound name quietly routes to the default model, which once sent semsource's
   answer and classification calls to its embedder. An operator who relied on that must now bind the capability.
-  Recommended: change it. The other choice keeps the quiet fallback.
-- **The two endpoint lookups stay, and share one resolution** (D2): the one that also returns the endpoint's
-  settings is what semsource, semmachina and the embedding guide use; the short one is in semmachina's tests.
-  Recommended: keep both. The other choice removes the short one.
+  Owner's choice (A, on PR #1072): change it and disclose it. The disclosure names semsource's startup check
+  `validateCapabilityRoles`, which then stops refusing an unbound chat capability (its test
+  `TestCapabilityRoleCheckCatchesTheOriginalBug`); semsource checks unbound capabilities itself when it upgrades.
+  Open issue: #1074.
+- **The two endpoint lookups stay, and resolve once** (D2): the one that also returns the endpoint's settings
+  (semsource, semmachina, the embedding guide) resolves and checks the name once; the short one (semmachina's tests)
+  calls it and drops the settings. Recommended: keep both. The other choice removes the short one.
 - **Removed, as nothing reads them** (D3): the registry's list of capability names, and the wrapper that joins a
   registry and an endpoint health tracker into one value. No code here, no consumer, and no consumer adapter at the
   SemStreams pin calls either.
@@ -33,7 +36,7 @@ what a plain port of the package looks like; its fifth item, the half-open break
 ## What Changes
 
 - `model.Registry.Resolve` returns `""` for a name that is not a configured capability; `ResolveEndpoint` and
-  `ResolveEndpointWithConfig` refuse it naming the capability, and resolve once.
+  `ResolveEndpointWithConfig` refuse it naming the capability; `ResolveEndpoint` calls `ResolveEndpointWithConfig`.
 - `RegistryReader.ListCapabilities`, `Registry.ListCapabilities`, `HealthAwareRegistry` and `ComposeHealth` go.
 - `model.Watch` becomes `Watch(ctx, watcher, apply) error`: an error for a nil argument, `ctx.Err()` when the
   context ends, nil when the watcher's channel closes. Its callers in `config`'s tests follow.
@@ -46,7 +49,9 @@ None changed. The `config-manager` scenario that runs `model.Watch` still holds 
 ## Impact
 
 - Consumers searched by symbol at their local checkouts' heads (semteams, semsource, semmachina, semconnect,
-  semboids, semvocab, semsparql): none calls a removed symbol or `model.Watch`; semsource's capability check
-  already treats `""` as unbound (`config/config.go:520-523`).
+  semboids, semvocab, semsparql): none calls a removed symbol or `model.Watch`.
+- Disclosed (#1074): semsource's `validateCapabilityRoles` (`config/config.go:528-560`) treats `""` as unbound,
+  so a chat capability left to an embedding `defaults.model` passes it after D1; semteams' unbound
+  `intent_classification` timeout becomes its own default, not the default endpoint's.
 - Shared files with other open units: `docs/admission-ledger.yaml` (#930, #635; a different row). No other open pull
   request touches `model`.

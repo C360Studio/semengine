@@ -40,15 +40,14 @@ no accepted configuration can reach once this lands.
 - **D1. Drop `by_start_time` from the port format's list.** One word out of `component/port_codec.go:367`. The
   existing message names the field and the value (`field "deliver_policy" has unsupported value "by_start_time"`), and
   the offline check already reports a port refusal as `port_declaration_error`. No component change.
-- **D2. One check in `natsclient`, before the stream.** An unexported `validateConsumerPolicies(cfg, operation)` beside
-  `buildConsumerConfig`, called at each of the two setup functions after the stream-name check and before
-  `ensureStreamForConsumer`. It accepts the empty string and the names the conversion maps, and returns
-  `errs.WrapInvalid` naming the field (`DeliverPolicy`, `AckPolicy`) and the value. The conversion loses its
-  `by_start_time` arm; its default arms stay for the empty string. The port format keeps its own list: `component`
-  imports `natsclient`, and the port format's field names and message differ. A name the port format accepts and
-  `natsclient` refuses would fail at setup, not pass silently.
-- **D3. If #1042 is split off** (the proposal's second decision), D2 checks only `DeliverPolicy` for `by_start_time`
-  and #1042 widens it.
+- **D2. The conversion is the check.** In both setup functions, build the JetStream consumer config once after the
+  stream-name check and before stream auto-creation. The existing delivery and ack switches in `buildConsumerConfig`
+  return an invalid-input error (`errs.WrapInvalid`) naming the field and value for unknown names, including
+  `by_start_time`. Empty and `all` are explicit cases for delivery, and empty and `explicit` for ack. The other
+  supported mappings stay, `last_per_subject` included. The result is used for consumer creation, and its ack policy
+  is passed to `startPortConsumer` for metrics, which removes the second build at `natsclient/stream.go:673`. No
+  separate validator, new exported surface or dependency. The offline port check (D1) stays separate: `component`
+  imports `natsclient`, and the port format's field names and message differ.
 
 ## How it is proved
 
@@ -59,11 +58,13 @@ no accepted configuration can reach once this lands.
 | each entry point refuses `by_start_time` and a misspelled delivery or ack name; no stream or consumer exists after | `TestIntegration_ConsumerSetupRefusesPolicyNames` (`natsclient`) |
 | empty and every accepted name still start a consumer with that policy | the same test |
 
-The integration test reads the server: after a refused call, `Stream` and `Consumer` report not found. Each refusal
-is shown able to fail with `task mutate:check` by removing the call to the check. Named examples suffice: the input is
+The integration test reads the server: after a refused call, `Stream` and `Consumer` report not found. Each refused
+case is shown able to fail with `task mutate:check` by a mutant of `buildConsumerConfig` that allows it with the former
+conversion (the old default arm). Named examples suffice: the input is
 one closed list per field, and every member and one name outside it are tested.
 
 ## Risks
 
 A Go caller that relied on a misspelled name meaning the default now fails at setup. None does in this tree or in the
-five consumers read; bbops was not read.
+consumers read (bbops by the judge). Private configurations and
+Go callers outside the consumers read may still rely on the old fallback.

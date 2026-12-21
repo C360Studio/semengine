@@ -4,10 +4,9 @@
 
 ### Requirement: A JetStream port declares only a startable delivery policy
 
-A JetStream port's `deliver_policy` SHALL be `all`, `last`, `last_per_subject`, `new`, or omitted. Port resolution, and
-so component construction and the offline check, SHALL refuse any other value, `by_start_time` included, naming the
-field and the value. The engine carries no start time, and the server refuses a consumer that asks to start at one
-without it.
+A JetStream port's `deliver_policy` SHALL be `all`, `last`, `last_per_subject`, `new`, empty or omitted. Port
+resolution, and so component construction and the offline check, SHALL refuse any other value, `by_start_time`
+included, naming the field and the value. The engine carries no start time.
 
 #### Scenario: A delivery policy that needs a start time
 

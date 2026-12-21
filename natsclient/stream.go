@@ -26,12 +26,15 @@ type StreamConsumerConfig struct {
 	// FilterSubject filters messages within the stream. If empty, receives all messages.
 	FilterSubject string
 
-	// DeliverPolicy determines where to start delivering messages.
-	// Options: "all" (default), "last", "new", "by_start_time"
+	// DeliverPolicy determines where to start delivering messages: "all"
+	// (the default when empty), "last", "last_per_subject" or "new". Any other
+	// value is refused before a stream or consumer is created. There is no
+	// start-time policy: nothing here carries a start time.
 	DeliverPolicy string
 
-	// AckPolicy determines how messages are acknowledged.
-	// Options: "explicit" (default), "none", "all"
+	// AckPolicy determines how messages are acknowledged: "explicit" (the
+	// default when empty), "none" or "all". Any other value is refused before a
+	// stream or consumer is created.
 	AckPolicy string
 
 	// MaxDeliver is the maximum number of delivery attempts (0 = unlimited).
@@ -497,6 +500,10 @@ func (c *Client) ConsumeInternalStreamWithConfig(
 		return nil, ErrNotConnected
 	}
 
+	consumerCfg, err := buildConsumerConfig(cfg, "ConsumeInternalStreamWithConfig")
+	if err != nil {
+		return nil, err
+	}
 	js, err := c.JetStream()
 	if err != nil {
 		return nil, err
@@ -525,7 +532,6 @@ func (c *Client) ConsumeInternalStreamWithConfig(
 		}
 	}()
 
-	consumerCfg := c.buildConsumerConfig(cfg)
 	consumer, err := stream.CreateOrUpdateConsumer(ctx, consumerCfg)
 	if err != nil {
 		return nil, ClassifyConsumerPolicyError(err, "ConsumeInternalStreamWithConfig")
@@ -634,6 +640,7 @@ func (c *Client) startPortConsumer(
 	operation string,
 	owner PortConsumerContext,
 	cfg StreamConsumerConfig,
+	ackPolicy jetstream.AckPolicy,
 	consumer *guardedConsumer,
 	identity internalConsumerIdentity,
 	claim *internalConsumerClaim,
@@ -670,7 +677,7 @@ func (c *Client) startPortConsumer(
 	// The consumer becomes client-owned work before native Consume can deliver,
 	// so Close joins every handler invocation. Refused once Close
 	// has begun: native Consume is never called.
-	d := newOwnedDelivery(c, consumerAttrs(identity.stream, identity.durable, c.buildConsumerConfig(cfg).AckPolicy)...)
+	d := newOwnedDelivery(c, consumerAttrs(identity.stream, identity.durable, ackPolicy)...)
 	owned, ok := c.ownConsumer(d, cancelHandlers, func(started bool) {
 		if started && c.jsMetrics != nil {
 			c.jsMetrics.forgetConsumer(identity.stream, identity.durable)
@@ -773,6 +780,10 @@ func (c *Client) consumePortStreamWithConfigContexts(
 		return nil, ErrNotConnected
 	}
 
+	consumerCfg, err := buildConsumerConfig(cfg, operation)
+	if err != nil {
+		return nil, err
+	}
 	js, err := c.JetStream()
 	if err != nil {
 		return nil, err
@@ -793,14 +804,14 @@ func (c *Client) consumePortStreamWithConfigContexts(
 	if err != nil {
 		return nil, err
 	}
-	consumer, err := stream.CreateOrUpdateConsumer(setupCtx, c.buildConsumerConfig(cfg))
+	consumer, err := stream.CreateOrUpdateConsumer(setupCtx, consumerCfg)
 	if err != nil {
 		c.releaseInternalConsumer(identity, claim)
 		return nil, ClassifyConsumerPolicyError(err, operation)
 	}
 	// startPortConsumer owns the claim from here.
 	return c.startPortConsumer(
-		setupCtx, handlerCtx, cancelHandlers, operation, owner, cfg,
+		setupCtx, handlerCtx, cancelHandlers, operation, owner, cfg, consumerCfg.AckPolicy,
 		&guardedConsumer{Consumer: consumer}, identity, claim, handler,
 	)
 }
@@ -847,7 +858,10 @@ func (c *Client) safeHandleMessage(ctx context.Context, msg jetstream.Msg, handl
 }
 
 // buildConsumerConfig converts StreamConsumerConfig to jetstream.ConsumerConfig.
-func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.ConsumerConfig {
+// A delivery or ack policy name it does not know is refused as invalid input,
+// never replaced by a default: a misspelled "new" would otherwise replay the
+// whole stream.
+func buildConsumerConfig(cfg StreamConsumerConfig, operation string) (jetstream.ConsumerConfig, error) {
 	consumerCfg := jetstream.ConsumerConfig{}
 
 	// Set durable name if provided
@@ -868,10 +882,12 @@ func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.Consume
 		consumerCfg.DeliverPolicy = jetstream.DeliverLastPerSubjectPolicy
 	case "new":
 		consumerCfg.DeliverPolicy = jetstream.DeliverNewPolicy
-	case "by_start_time":
-		consumerCfg.DeliverPolicy = jetstream.DeliverByStartTimePolicy
-	default: // "all" or empty
+	case "", "all":
 		consumerCfg.DeliverPolicy = jetstream.DeliverAllPolicy
+	default:
+		return jetstream.ConsumerConfig{}, errs.WrapInvalid(
+			fmt.Errorf("unsupported DeliverPolicy %q: want all, last, last_per_subject or new", cfg.DeliverPolicy),
+			"Client", operation, "consumer delivery policy")
 	}
 
 	// Set ack policy
@@ -880,8 +896,12 @@ func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.Consume
 		consumerCfg.AckPolicy = jetstream.AckNonePolicy
 	case "all":
 		consumerCfg.AckPolicy = jetstream.AckAllPolicy
-	default: // "explicit" or empty
+	case "", "explicit":
 		consumerCfg.AckPolicy = jetstream.AckExplicitPolicy
+	default:
+		return jetstream.ConsumerConfig{}, errs.WrapInvalid(
+			fmt.Errorf("unsupported AckPolicy %q: want explicit, none or all", cfg.AckPolicy),
+			"Client", operation, "consumer ack policy")
 	}
 
 	// Set max deliver
@@ -908,7 +928,7 @@ func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.Consume
 		consumerCfg.BackOff = cfg.BackOff
 	}
 
-	return consumerCfg
+	return consumerCfg, nil
 }
 
 // ensureStreamForConsumer auto-creates a stream if it doesn't exist.

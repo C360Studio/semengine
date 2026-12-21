@@ -1,6 +1,7 @@
 # Proposal: remove-readiness-watcher-635
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:031f173398fa
 
 Track: `design`. One capability changes, `graph-readiness`: its wiring requirement is replaced by one that holds only
 the publisher's refusals (`design.md`). Closes #635. Milestone `v0.1.0-alpha.19`.

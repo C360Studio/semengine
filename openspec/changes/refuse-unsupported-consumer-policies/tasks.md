@@ -4,8 +4,9 @@ One pull request, #1077. Premises are at base `de04db2b`. No task changes a gate
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`.
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Judged by codex (gpt-6.3-astra, high) at `sha256:d2da6991bf21`:
+  <https://github.com/C360Studio/semengine/pull/1077#issuecomment-7918000568>
 
 ## 1. The change
 

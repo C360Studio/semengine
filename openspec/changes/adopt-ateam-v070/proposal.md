@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v070
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-20) sha256:a3d999aa3422
 
 Track: `quick`. One capability changes, `harness-boundaries` (the pinned release only). No Requirement is added.
 Closes #1067. Bucket `tests and tooling`.

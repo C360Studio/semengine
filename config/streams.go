@@ -292,7 +292,7 @@ func jetStreamLimitExceeds(configured, serverLimit int64) bool {
 // ErrBackingStreamNotProvisionable is the refusal sentinel, re-exported from
 // natsclient so config callers and tests need not reach across for it. It is the
 // SAME error value, so errors.Is matches a refusal raised at any provisioning
-// seam — this provisioner, Client.EnsureStream, or Client.CreateStream.
+// seam — this provisioner or Client.EnsureStream.
 var ErrBackingStreamNotProvisionable = natsclient.ErrBackingStreamNotProvisionable
 
 // checkOrdinaryStream is the config provisioner's view of the shared fail-closed

@@ -1,7 +1,6 @@
 package graph
 
 import (
-	"context"
 	"time"
 
 	"github.com/c360studio/semengine/message"
@@ -86,21 +85,6 @@ func (es *EntityState) GetPropertyValue(predicate string) (any, bool) {
 	}
 
 	return nil, false
-}
-
-// Provider abstracts the graph data source for algorithms.
-// Used by clustering, structural indexing, and other graph operations.
-type Provider interface {
-	// GetAllEntityIDs returns all entity IDs in the graph.
-	GetAllEntityIDs(ctx context.Context) ([]string, error)
-
-	// GetNeighbors returns the entity IDs connected to the given entity.
-	// direction: "outgoing", "incoming", or "both"
-	GetNeighbors(ctx context.Context, entityID string, direction string) ([]string, error)
-
-	// GetEdgeWeight returns the weight of the edge between two entities.
-	// Returns 1.0 if edge exists but has no weight, 0.0 if no edge exists.
-	GetEdgeWeight(ctx context.Context, fromID, toID string) (float64, error)
 }
 
 // Clone returns a copy of the EntityState with its own Triples slice and its

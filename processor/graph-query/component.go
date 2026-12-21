@@ -1,12 +1,10 @@
 package graphquery
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"sync/atomic"
@@ -67,20 +65,8 @@ func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, er
 // is the one derivation DeclarePorts and CreateGraphQuery share.
 func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, error) {
 	var config Config
-	if len(rawConfig) > 0 {
-		// Strict decoding: a key Config does not define is refused, naming the key, where
-		// encoding/json would drop it. A port definition decodes through its own UnmarshalJSON,
-		// which is strict too.
-		decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&config); err != nil {
-			return Config{}, nil, errs.WrapInvalid(err, "CreateGraphQuery", "factory", "config unmarshal")
-		}
-		// DisallowUnknownFields reads one value; json.Unmarshal would refuse what follows it.
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return Config{}, nil, errs.WrapInvalid(errors.New("data after the configuration object"),
-				"CreateGraphQuery", "factory", "config unmarshal")
-		}
+	if err := component.DecodeConfig(rawConfig, &config); err != nil {
+		return Config{}, nil, errs.Wrap(err, "CreateGraphQuery", "factory", "config unmarshal")
 	}
 	config.ApplyDefaults()
 	if err := config.Validate(); err != nil {

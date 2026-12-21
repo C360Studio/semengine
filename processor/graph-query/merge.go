@@ -127,7 +127,7 @@ type semanticOutcome struct {
 func (c *Component) semanticSearch(ctx context.Context, subject, question string, scope []string, timeout time.Duration) semanticOutcome {
 	body, err := json.Marshal(graph.SemanticRequest{Query: question, Limit: graph.MaxSimilarityLimit, Scope: scope})
 	if err != nil {
-		return semanticOutcome{err: internalError(err)}
+		return semanticOutcome{err: graph.InternalQueryError(err)}
 	}
 	raw, err := c.natsClient.RequestClassified(ctx, subject, body, timeout)
 	return semanticOutcome{raw: raw, err: err}

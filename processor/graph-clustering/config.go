@@ -1,11 +1,9 @@
 package graphclustering
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"reflect"
 	"slices"
@@ -13,8 +11,8 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/component"
-	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/entitytext"
+	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -54,7 +52,8 @@ type Config struct {
 	// graph-lexical also indexes label predicates and offloaded bodies, which keywords do not read.
 	TextSuffixes []string `json:"text_suffixes,omitempty" schema:"type:array,description:Predicate suffixes whose string values keywords are counted from; set it to graph-lexical's text_suffixes. Defaults to common text predicates,category:advanced"`
 
-	// Dependency startup configuration
+	// StartupAttempts and StartupInterval bound the wait for ENTITY_STATES at Start; zero takes the
+	// follower's default, 30 attempts 500 ms apart.
 	StartupAttempts int `json:"startup_attempts,omitempty" schema:"type:int,description:Max attempts to wait for dependencies at startup,category:advanced"`
 	StartupInterval int `json:"startup_interval_ms,omitempty" schema:"type:int,description:Interval between startup attempts in milliseconds,category:advanced"`
 }
@@ -70,7 +69,9 @@ func (c *Config) Validate() error {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
 			"graph-clustering declares the buckets it writes itself; remove ports.outputs")
 	}
-	if err := validateInputs(c.Ports.Inputs); err != nil {
+	// The one input is the follower's watch of every ENTITY_STATES key with no history; any
+	// other would advertise a feed nothing reads, so it is refused naming the port.
+	if err := follower.CheckInputs(c.Ports.Inputs, nil); err != nil {
 		return err
 	}
 	if _, err := c.interval(); err != nil {
@@ -83,28 +84,6 @@ func (c *Config) Validate() error {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "startup_interval_ms cannot be negative")
 	}
 	return nil
-}
-
-// validateInputs accepts exactly one input, the follower's watch of every ENTITY_STATES key with
-// no history. Any other input would advertise a feed nothing reads, so it is refused naming the
-// port, as graph-index does.
-func validateInputs(definitions []component.PortDefinition) error {
-	if len(definitions) != 1 {
-		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-			fmt.Sprintf("exactly one input port is required, a kv-watch of every %s key; got %d",
-				graph.BucketEntityStates, len(definitions)))
-	}
-	input, err := definitions[0].Resolve(component.DirectionInput)
-	if err != nil {
-		return errs.WrapInvalid(err, "Config", "Validate", "resolve input port")
-	}
-	if port, ok := input.Config.(component.KVWatchPort); ok &&
-		port.Bucket == graph.BucketEntityStates && len(port.Keys) == 0 && !port.History {
-		return nil
-	}
-	return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
-		fmt.Sprintf("input port %q must be a kv-watch of every %s key with no history, the one input graph-clustering reads",
-			input.Name, graph.BucketEntityStates))
 }
 
 // interval is the parsed detection_interval. A value that does not parse or is not above zero is
@@ -130,12 +109,6 @@ func (c *Config) ApplyDefaults() {
 	if c.DetectionInterval == "" {
 		c.DetectionInterval = defaultDetectionInterval
 	}
-	if c.StartupAttempts == 0 {
-		c.StartupAttempts = 30 // ~15 seconds with 500ms interval
-	}
-	if c.StartupInterval == 0 {
-		c.StartupInterval = 500 // 500ms
-	}
 	// A configuration with no ports takes DefaultConfig's; a ports block that is present is
 	// used as written, never merged with the defaults.
 	if c.Ports == nil {
@@ -147,17 +120,15 @@ func (c *Config) ApplyDefaults() {
 func DefaultConfig() Config {
 	return Config{
 		Ports: &component.PortConfig{
-			Inputs: []component.PortDefinition{
-				{Name: "entity_watch", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}},
-			},
+			Inputs: []component.PortDefinition{follower.InputPort()},
 		},
 		DetectionInterval: defaultDetectionInterval,
 	}
 }
 
 // decodeConfig decodes rawConfig strictly: a removed key is refused naming it and what replaces
-// it, then any other key Config does not define is refused naming it, and data after the object
-// is refused. Empty rawConfig is DefaultConfig.
+// it, then component.DecodeConfig refuses any other key Config does not define, a key in another
+// letter case and data after the object. Empty rawConfig is DefaultConfig.
 func decodeConfig(rawConfig json.RawMessage) (Config, error) {
 	if len(rawConfig) == 0 {
 		return DefaultConfig(), nil
@@ -177,14 +148,8 @@ func decodeConfig(rawConfig json.RawMessage) (Config, error) {
 		}
 	}
 	var config Config
-	decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&config); err != nil {
-		return Config{}, errs.WrapInvalid(err, "CreateGraphClustering", "factory", "config unmarshal")
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return Config{}, errs.WrapInvalid(errors.New("data after the configuration object"),
-			"CreateGraphClustering", "factory", "config unmarshal")
+	if err := component.DecodeConfig(rawConfig, &config); err != nil {
+		return Config{}, errs.Wrap(err, "CreateGraphClustering", "factory", "config unmarshal")
 	}
 	return config, nil
 }

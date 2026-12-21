@@ -35,7 +35,7 @@ func (c *Component) mergedSearch(lexicalSubject, semanticSubject string) queryHa
 		c.lifecycle.CountInput(len(data))
 		request, err := decodeMergedSearchRequest(data)
 		if err != nil {
-			return nil, invalidRequest(err)
+			return nil, err
 		}
 		if semanticSubject == "" {
 			return c.wordsAlone(ctx, lexicalSubject, request)
@@ -49,21 +49,21 @@ func (c *Component) mergedSearch(lexicalSubject, semanticSubject string) queryHa
 // a scope member other than "" (every entity) that is not an entity-ID prefix.
 func decodeMergedSearchRequest(data []byte) (graph.LexicalSearchRequest, error) {
 	var request graph.LexicalSearchRequest
-	if err := decodeStrict(data, &request); err != nil {
+	if err := graph.DecodeQueryRequest(data, &request); err != nil {
 		return request, err
 	}
 	if strings.TrimSpace(request.Query) == "" {
-		return request, errors.New("query is blank")
+		return request, graph.InvalidQueryRequest(errors.New("query is blank"))
 	}
 	if err := checkSearchLimit(request.Limit); err != nil {
-		return request, err
+		return request, graph.InvalidQueryRequest(err)
 	}
 	for i, prefix := range request.Scope {
 		if prefix == "" {
 			continue
 		}
 		if err := semtypes.ValidateEntityIDPrefix(prefix); err != nil {
-			return request, fmt.Errorf("scope[%d]: %w", i, err)
+			return request, graph.InvalidQueryRequest(fmt.Errorf("scope[%d]: %w", i, err))
 		}
 	}
 	return request, nil

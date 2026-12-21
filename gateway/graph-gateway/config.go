@@ -1,11 +1,8 @@
 package graphgateway
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"reflect"
 	"time"
@@ -110,18 +107,8 @@ var configSchema = component.GenerateConfigSchema(reflect.TypeOf(Config{}))
 // port. It is the one derivation DeclarePorts and CreateGraphGateway share.
 func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, error) {
 	var config Config
-	if len(rawConfig) > 0 {
-		// A port definition decodes through its own UnmarshalJSON, which is strict too.
-		decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&config); err != nil {
-			return Config{}, nil, errs.WrapInvalid(err, "CreateGraphGateway", "factory", "config unmarshal")
-		}
-		// DisallowUnknownFields reads one value; json.Unmarshal would refuse what follows it.
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return Config{}, nil, errs.WrapInvalid(errors.New("data after the configuration object"),
-				"CreateGraphGateway", "factory", "config unmarshal")
-		}
+	if err := component.DecodeConfig(rawConfig, &config); err != nil {
+		return Config{}, nil, errs.Wrap(err, "CreateGraphGateway", "factory", "config unmarshal")
 	}
 	config.ApplyDefaults()
 	if err := config.Validate(); err != nil {

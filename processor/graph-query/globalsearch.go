@@ -66,7 +66,7 @@ func (c *Component) globalSearch(verb string, subjects globalSearchSubjects) que
 		c.lifecycle.CountInput(len(data))
 		request, err := decodeGlobalSearchRequest(data)
 		if err != nil {
-			return nil, invalidRequest(err)
+			return nil, err
 		}
 		route, err := routeGlobalSearch(ctx, request.Query)
 		if err != nil {
@@ -153,7 +153,7 @@ func (c *Component) resolveGlobal(ctx context.Context, subjects globalSearchSubj
 		graph.MinRevisionField
 	}{reference, graph.MinRevisionField{MinRevision: minRevision}})
 	if err != nil {
-		return "", indexRead{}, internalError(err)
+		return "", indexRead{}, graph.InternalQueryError(err)
 	}
 	return c.resolveReference(ctx, subjects.alias, aliasRequest, reference)
 }
@@ -186,17 +186,17 @@ type questionHints struct {
 // graph.MaxSimilarityLimit. LevelPrefix owns which levels exist.
 func decodeGlobalSearchRequest(data []byte) (graph.GlobalSearchRequest, error) {
 	var request graph.GlobalSearchRequest
-	if err := decodeStrict(data, &request); err != nil {
+	if err := graph.DecodeQueryRequest(data, &request); err != nil {
 		return request, err
 	}
 	if strings.TrimSpace(request.Query) == "" {
-		return request, errors.New("query is blank")
+		return request, graph.InvalidQueryRequest(errors.New("query is blank"))
 	}
 	if _, err := clustering.LevelPrefix(request.Level); err != nil {
-		return request, fmt.Errorf("level: %w", err)
+		return request, graph.InvalidQueryRequest(fmt.Errorf("level: %w", err))
 	}
 	if err := checkSearchLimit(request.Limit); err != nil {
-		return request, err
+		return request, graph.InvalidQueryRequest(err)
 	}
 	return request, nil
 }
@@ -218,16 +218,16 @@ func routeGlobalSearch(ctx context.Context, question string) (globalRoute, error
 				Hint: hintClassification, Detail: err.Error(), Reason: reasonClassification, Code: graph.ErrorCodeInvalidRequest,
 			}}}, nil
 		}
-		return globalRoute{}, internalError(err)
+		return globalRoute{}, graph.InternalQueryError(err)
 	}
 	if result == nil {
 		// The chain answers nothing only once ctx has ended (graph/query/classifier_chain.go:91-93):
 		// never read as a question with no hints.
-		return globalRoute{}, internalError(fmt.Errorf("the question's classification ended with the request: %w", ctx.Err()))
+		return globalRoute{}, graph.InternalQueryError(fmt.Errorf("the question's classification ended with the request: %w", ctx.Err()))
 	}
 	hints, err := readHints(result.Options)
 	if err != nil {
-		return globalRoute{}, internalError(err)
+		return globalRoute{}, graph.InternalQueryError(err)
 	}
 	return listHints(hints), nil
 }

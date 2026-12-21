@@ -1,16 +1,14 @@
 package graphquery
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/graph/follower"
 	"github.com/c360studio/semengine/pkg/errs"
 	semtypes "github.com/c360studio/semengine/pkg/types"
 )
@@ -104,38 +102,16 @@ func subjectOf(responder, name string) string {
 	return ""
 }
 
-// handlerFor returns verb's handler, or an error naming a declared verb that has none, so a table
-// row cannot land unserved.
-func handlerFor(verb graph.QueryVerb, handlers map[string]queryHandler) (queryHandler, error) {
-	handler, ok := handlers[verb.Name]
-	if !ok {
-		return nil, fmt.Errorf("query verb %q (%s) is declared for graph-query but has no handler", verb.Name, verb.Subject)
-	}
-	return handler, nil
-}
-
 // subscribeQueries subscribes to the subject of every verb the table in graph declares for
-// graph-query, and to nothing else. A declared verb with no handler fails Start. Each subscription
-// is recorded as it is made, so a Start that fails part way drains the ones already made.
+// graph-query, and to nothing else. A declared verb with no handler fails Start before anything is
+// subscribed. The subscriptions made are recorded even when one fails, so a Start that fails part
+// way drains them.
 func (c *Component) subscribeQueries(ctx context.Context) error {
-	handlers := c.queryHandlers()
-	var subjects []string
-	for _, verb := range graph.QueryVerbs() {
-		if verb.Responder != graph.ResponderGraphQuery {
-			continue
-		}
-		handler, err := handlerFor(verb, handlers)
-		if err != nil {
-			return err
-		}
-		sub, err := c.natsClient.SubscribeForRequests(ctx, verb.Subject, handler)
-		if err != nil {
-			return errs.Wrap(err, "Component", "Start", "subscribe "+verb.Name+" query")
-		}
-		c.subscriptions = append(c.subscriptions, sub)
-		subjects = append(subjects, verb.Subject)
+	subscriptions, err := follower.ServeQueries(ctx, c.natsClient, c.logger, graph.ResponderGraphQuery, c.queryHandlers())
+	c.subscriptions = append(c.subscriptions, subscriptions...)
+	if err != nil {
+		return errs.Wrap(err, "Component", "Start", "subscribe queries")
 	}
-	c.logger.Info("query handlers registered", slog.Any("subjects", subjects))
 	return nil
 }
 
@@ -230,7 +206,7 @@ func (c *Component) entityByAlias(aliasSubject, entitySubject string) queryHandl
 			Alias string `json:"alias"`
 		}
 		if err := json.Unmarshal(data, &request); err != nil {
-			return nil, invalidRequest(err)
+			return nil, graph.InvalidQueryRequest(err)
 		}
 		id, read, err := c.resolveReference(ctx, aliasSubject, data, request.Alias)
 		if err != nil {
@@ -282,7 +258,7 @@ func (c *Component) resolveReference(ctx context.Context, aliasSubject string, a
 func (c *Component) readEntity(ctx context.Context, entitySubject, id string) ([]byte, error) {
 	request, err := json.Marshal(graph.EntityRequest{ID: id})
 	if err != nil {
-		return nil, internalError(err)
+		return nil, graph.InternalQueryError(err)
 	}
 	return c.ask(ctx, entitySubject, request)
 }
@@ -310,7 +286,7 @@ func (c *Component) relationships(outgoingSubject, incomingSubject string) query
 		}
 		indexRequest, err := json.Marshal(request.edgeRequest)
 		if err != nil {
-			return nil, internalError(err)
+			return nil, graph.InternalQueryError(err)
 		}
 		switch request.Direction {
 		case "outgoing":
@@ -318,7 +294,7 @@ func (c *Component) relationships(outgoingSubject, incomingSubject string) query
 		case "incoming":
 			return c.incomingEdges(ctx, incomingSubject, request.EntityID, indexRequest)
 		default:
-			return nil, invalidRequest(fmt.Errorf("direction %q is not outgoing or incoming", request.Direction))
+			return nil, graph.InvalidQueryRequest(fmt.Errorf("direction %q is not outgoing or incoming", request.Direction))
 		}
 	}
 }
@@ -381,19 +357,6 @@ func (c *Component) incomingRows(ctx context.Context, subject, entityID string, 
 	return edges, readOf(reply), nil
 }
 
-// decodeStrict decodes one composed verb's request: an unknown key or bytes after it are refused.
-func decodeStrict(data []byte, into any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(into); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("bytes after the request")
-	}
-	return nil
-}
-
 // decodeIndexReply reads an index verb's success. One that does not decode, or names no producer,
 // which graph.NewQueryResponse never builds, is refused: "{}" decodes, and would otherwise read as no
 // rows or no holder.
@@ -449,13 +412,5 @@ func envelope[T any](c *Component, subject string, read indexRead, data T) ([]by
 // visible only to its callers.
 func (c *Component) brokenReply(subject string, err error) error {
 	c.lifecycle.CountError()
-	return internalError(fmt.Errorf("reply from %s: %w", subject, err))
-}
-
-func invalidRequest(err error) error {
-	return errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeInvalidRequest, fmt.Errorf("invalid request: %w", err))
-}
-
-func internalError(err error) error {
-	return errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeInternal, fmt.Errorf("internal error: %w", err))
+	return graph.InternalQueryError(fmt.Errorf("reply from %s: %w", subject, err))
 }

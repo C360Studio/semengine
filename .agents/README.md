@@ -115,7 +115,7 @@ domain-grouped rule summary in `AGENTS.md`.
 Canonical skills live in `skills/`. Read the relevant `SKILL.md` fully; the platform adapters add discovery
 metadata and argument handling, not another rule set. Repository protocol and role contracts remain authoritative.
 
-- ateam's nine canonical skills, written by `ateam init` at the pin (v0.6.7): [pickup](skills/pickup/SKILL.md),
+- ateam's nine canonical skills, written by `ateam init` at the pin (v0.7.0): [pickup](skills/pickup/SKILL.md),
   [handoff](skills/handoff/SKILL.md), [preflight](skills/preflight/SKILL.md), [ponytail](skills/ponytail/SKILL.md),
   [review-pr](skills/review-pr/SKILL.md), [design](skills/design/SKILL.md), [coordinate](skills/coordinate/SKILL.md),
   [prepare](skills/prepare/SKILL.md) and [cleanup](skills/cleanup/SKILL.md). Claude commands `/<name>`. `preflight`

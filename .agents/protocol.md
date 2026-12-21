@@ -276,10 +276,10 @@ on optional maintenance.
   - The implementer then starts the reviewer: `.agents/review-policy.json` sets `review_launch: agent` (owner,
     2026-11-06). `ateam review request <n>` prints the reviewer runs the merge gate accepts, the prompt `/review-pr <n>`
     and the head SHA. Pass `--return-to <conversation id>` in Enjoy, which puts no conversation id in the environment.
-    The host manifest (`.agents/hosts/enjoy.toml`) says how its host starts the reviewer. On a host with no manifest,
-    the command only prints, and the owner starts the reviewer. The reviewer ends with `ateam review notify`, which
-    tells the implementer the record landed but never carries its text; the implementer runs `ateam state sync`, then
-    `ateam state pickup`, and reads the record on the pull request.
+    The host manifests (`.agents/hosts/enjoy.toml`, `.agents/hosts/herdr.toml` for the herdr app) say how each host
+    starts the reviewer. On a host with no manifest, the command only prints, and the owner starts the reviewer. The
+    reviewer ends with `ateam review notify`, which tells the implementer the record landed but never carries its
+    text; the implementer runs `ateam state sync`, then `ateam state pickup`, and reads the record on the pull request.
   - The reviewing session posts one PR comment, the review record, in ateam's grammar
     ([`contracts/reviewer.md`](contracts/reviewer.md) § Record; [review-pr](skills/review-pr/SKILL.md)):
 

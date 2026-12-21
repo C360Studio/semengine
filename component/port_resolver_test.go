@@ -90,6 +90,8 @@ func TestResolvePortRejectsInvalidDeclarations(t *testing.T) {
 		{"jetstream storage", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, Storage: "disk"}}, DirectionInput, "storage"},
 		{"jetstream retention", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, RetentionPolicy: "forever"}}, DirectionInput, "retention"},
 		{"jetstream deliver policy", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, DeliverPolicy: "nwe"}}, DirectionInput, "deliver_policy"},
+		{"jetstream deliver policy by start time", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, DeliverPolicy: "by_start_time"}}, DirectionInput, "by_start_time"},
+		{"jetstream deliver policy by start time on output", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, DeliverPolicy: "by_start_time"}}, DirectionOutput, "by_start_time"},
 		{"jetstream ack policy", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, AckPolicy: "sometimes"}}, DirectionInput, "ack_policy"},
 		{"jetstream retention days", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, RetentionDays: -1}}, DirectionInput, "retention_days"},
 		{"jetstream max size", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, MaxSizeGB: -1}}, DirectionInput, "max_size_gb"},

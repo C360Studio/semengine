@@ -10,18 +10,18 @@ One pull request, #1077. Premises are at base `de04db2b`. No task changes a gate
 
 ## 1. The change
 
-- [ ] 1.1 `component/port_codec.go`: drop `by_start_time` from the `deliver_policy` list (D1). Check, seen to fail
+- [x] 1.1 `component/port_codec.go`: drop `by_start_time` from the `deliver_policy` list (D1). Check, seen to fail
   first: a `by_start_time` row in `TestResolvePortRejectsInvalidDeclarations`.
-- [ ] 1.2 `composition`: `TestStartTimePolicyRefused`, a `port_declaration_error` from the offline check naming the
+- [x] 1.2 `composition`: `TestStartTimePolicyRefused`, a `port_declaration_error` from the offline check naming the
   port and the value, for graph-ingest, objectstore and the rule processor. Check: seen to fail before 1.1.
-- [ ] 1.3 `natsclient/stream.go` (D2): both setup functions build the consumer config once, after the stream-name
+- [x] 1.3 `natsclient/stream.go` (D2): both setup functions build the consumer config once, after the stream-name
   check and before stream auto-creation; `buildConsumerConfig`'s delivery and ack switches return an invalid-input
   error naming the field and value for unknown names, `by_start_time` included, with empty/`all` and
   empty/`explicit` as explicit cases and `last_per_subject` kept; the result is used for creation and its ack policy
   passed to `startPortConsumer`, removing the second build; the `StreamConsumerConfig` doc comment lists the accepted
   names. Check, seen to fail first: `TestIntegration_ConsumerSetupRefusesPolicyNames`, at all three entry points,
   with no stream or consumer left.
-- [ ] 1.4 Each refused case in 1.3 shown able to fail with `task mutate:check`: a mutant of `buildConsumerConfig` that
+- [x] 1.4 Each refused case in 1.3 shown able to fail with `task mutate:check`: a mutant of `buildConsumerConfig` that
   allows that case with the former conversion makes the refusal test fail. Check: the verdicts in `notes/1.md`.
 - [ ] 1.5 Check: `task verify` passes on a clean tree.
 

@@ -29,7 +29,8 @@ Track: `design` (`design.md`). One PR.
 
 ## 3. Verify
 
-- [ ] 3.1 `task verify` passes on a clean tree at the last code-changing commit.
+- [x] 3.1 `task verify` passes on a clean tree at the last code-changing commit.
+  Result: `verify: ok` at `c49314913beb42a35a190c5491d25192e2ad3349`, clean tree.
 
 ## 4. Archive
 

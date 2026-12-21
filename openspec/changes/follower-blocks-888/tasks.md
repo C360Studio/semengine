@@ -4,7 +4,8 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 
 ## 0. Approval
 
-- [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+- [x] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:9e1480c98253`, PR #1076 comment 7917733204.
 
 ## 1. Config decode (D1, D2, D3)
 

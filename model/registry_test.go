@@ -319,7 +319,8 @@ func TestResolve(t *testing.T) {
 		{"planning", "claude-sonnet"},
 		{"coding", "claude-sonnet"}, // requires_tools filters, claude-sonnet supports tools
 		{"fast", "qwen-fast"},
-		{"unknown", "qwen"}, // falls back to default model
+		{"unknown", ""}, // an unbound capability resolves to no endpoint
+		{"qwen", ""},    // an endpoint name is not a capability
 	}
 
 	for _, tt := range tests {
@@ -484,15 +485,6 @@ func TestGetDefault(t *testing.T) {
 	r := testRegistry()
 	if got := r.GetDefault(); got != "qwen" {
 		t.Fatalf("GetDefault() = %q, want %q", got, "qwen")
-	}
-}
-
-func TestListCapabilities(t *testing.T) {
-	r := testRegistry()
-	got := r.ListCapabilities()
-	want := []string{"coding", "fast", "planning"}
-	if !slicesEqual(got, want) {
-		t.Fatalf("ListCapabilities() = %v, want %v", got, want)
 	}
 }
 
@@ -743,9 +735,9 @@ func TestMinimalRegistry(t *testing.T) {
 		t.Fatalf("GetMaxTokens(\"default\") = %d, want %d", got, 128000)
 	}
 
-	// Unknown capability falls back to default
-	if got := r.Resolve("unknown"); got != "default" {
-		t.Fatalf("Resolve(\"unknown\") = %q, want %q", got, "default")
+	// An unbound capability resolves to no endpoint, even with a default model set.
+	if got := r.Resolve("unknown"); got != "" {
+		t.Fatalf("Resolve(\"unknown\") = %q, want \"\"", got)
 	}
 }
 
@@ -997,16 +989,22 @@ func TestResolveEndpoint(t *testing.T) {
 		}
 	})
 
-	t.Run("missing capability falls back to default, resolves endpoint", func(t *testing.T) {
+	// The default model is an endpoint, so a fallback would have found one: the
+	// refusal comes from the capability being unbound, not from a missing endpoint.
+	t.Run("unbound capability is refused, naming it", func(t *testing.T) {
 		resolved, err := ResolveEndpoint(reg, "nonexistent_capability")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
+		if err == nil {
+			t.Fatalf("expected error for an unbound capability, got %+v", resolved)
 		}
-		if resolved.URL != "http://localhost:8081/v1" {
-			t.Fatalf("URL = %q, want http://localhost:8081/v1", resolved.URL)
+		if !contains(err.Error(), `capability "nonexistent_capability" is not bound`) {
+			t.Fatalf("error %q should name the unbound capability", err.Error())
 		}
-		if resolved.Model != "all-MiniLM-L6-v2" {
-			t.Fatalf("Model = %q, want all-MiniLM-L6-v2", resolved.Model)
+		_, ep, err := ResolveEndpointWithConfig(reg, "nonexistent_capability")
+		if err == nil {
+			t.Fatalf("ResolveEndpointWithConfig: expected error for an unbound capability, got %+v", ep)
+		}
+		if !contains(err.Error(), `capability "nonexistent_capability" is not bound`) {
+			t.Fatalf("ResolveEndpointWithConfig error %q should name the unbound capability", err.Error())
 		}
 	})
 
@@ -1028,9 +1026,13 @@ func TestResolveEndpoint(t *testing.T) {
 	})
 
 	t.Run("no endpoint configured returns error", func(t *testing.T) {
+		// An unvalidated registry: the capability is bound to an endpoint that
+		// is not configured.
 		emptyReg := &Registry{
+			Capabilities: map[string]*CapabilityConfig{
+				"embedding": {Preferred: []string{"nonexistent"}},
+			},
 			Endpoints: map[string]*EndpointConfig{},
-			Defaults:  DefaultsConfig{Model: "nonexistent"},
 		}
 		_, err := ResolveEndpoint(emptyReg, "embedding")
 		if err == nil {
@@ -1288,6 +1290,17 @@ func TestResolveCapabilityTimeout(t *testing.T) {
 			},
 			want:    300 * time.Second,
 			comment: "malformed endpoint.request_timeout warns and falls through to capability — never silently disables",
+		},
+		{
+			name: "unbound_capability_ignores_default_endpoint_timeout",
+			reg: &Registry{
+				Endpoints: map[string]*EndpointConfig{
+					"e": {URL: "http://e", Model: "m", RequestTimeout: "120s"},
+				},
+				Defaults: DefaultsConfig{Model: "e"},
+			},
+			want:    dflt,
+			comment: "an unbound capability resolves to no endpoint, so the default endpoint's request_timeout does not apply",
 		},
 		{
 			name: "invalid_capability_timeout_falls_through_to_default",

@@ -9,139 +9,82 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestIsContainerEntity_Detection verifies that container entities are correctly identified.
-// Container entities end with .group, .container, or .level and have 6 parts.
+// TestIsContainerEntity_Detection: a birth whose instance is exactly a reserved
+// padding token (group, container, level) is a container and gets no hierarchy:
+// no statement and no container create. Every other valid ID under this
+// deployment's authority (near matches, other case, a padding token outside the
+// instance position) is an ordinary entity and gets its three containers and
+// three membership statements. An ID that is not a six-part entity ID gets
+// nothing either. Every case runs through AddToContainers.
 func TestIsContainerEntity_Detection(t *testing.T) {
+	const local = hierarchyTestOrg + "." + hierarchyTestPlatform + "."
+
 	tests := []struct {
 		name            string
 		entityID        string
 		wantIsContainer bool
 	}{
-		// Type containers (end with .group)
-		{
-			name:            "type container",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.temperature.group",
-			wantIsContainer: true,
-		},
-		{
-			name:            "type container different prefix",
-			entityID:        "acme.iot.sensors.hvac.temperature.group",
-			wantIsContainer: true,
-		},
+		// Exact reserved instance tokens: containers.
+		{"type container", local + "sensor.environmental.temperature.group", true},
+		{"taxonomy container", local + "sensor.environmental.group.container", true},
+		{"source container", local + "sensor.group.container.level", true},
+		{"container instance", local + "a.b.c.container", true},
+		{"level instance", local + "a.b.c.level", true},
 
-		// System containers (end with .container)
-		{
-			name:            "system container",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.group.container",
-			wantIsContainer: true,
-		},
-		{
-			name:            "system container different org",
-			entityID:        "other.platform.domain.system.group.container",
-			wantIsContainer: true,
-		},
-
-		// Domain containers (end with .level)
-		{
-			name:            "domain container",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.group.container.level",
-			wantIsContainer: true,
-		},
-		{
-			name:            "domain container different domain",
-			entityID:        "c360.manufacturing.automation.group.container.level",
-			wantIsContainer: true,
-		},
-
-		// Real entities (not containers)
-		{
-			name:            "real entity",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.temperature.temp-001",
-			wantIsContainer: false,
-		},
-		{
-			name:            "real entity with numeric instance",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.temperature.001",
-			wantIsContainer: false,
-		},
-		{
-			name:            "real entity with UUID instance",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.temperature.abc-123-def",
-			wantIsContainer: false,
-		},
-
-		// Short entity IDs (< 6 parts) - cannot be containers
-		{
-			name:            "5-part entity",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.temperature",
-			wantIsContainer: false,
-		},
-		{
-			name:            "4-part entity",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental",
-			wantIsContainer: false,
-		},
-		{
-			name:            "3-part entity",
-			entityID:        "c360.semstreams-hierarchy-test.environmental",
-			wantIsContainer: false,
-		},
-		{
-			name:            "2-part entity",
-			entityID:        "c360.logistics",
-			wantIsContainer: false,
-		},
-		{
-			name:            "1-part entity",
-			entityID:        "c360",
-			wantIsContainer: false,
-		},
-
-		// Non-c360 entities
-		{
-			name:            "non-c360 real entity",
-			entityID:        "other.org.system.domain.type.instance",
-			wantIsContainer: false,
-		},
-		{
-			name:            "non-c360 container",
-			entityID:        "other.org.system.domain.type.group",
-			wantIsContainer: true,
-		},
-
-		// Edge cases
-		{
-			name:            "empty string",
-			entityID:        "",
-			wantIsContainer: false,
-		},
-		{
-			name:            "single dot",
-			entityID:        ".",
-			wantIsContainer: false,
-		},
-		{
-			name:            "ends with group but wrong part count",
-			entityID:        "a.b.c.d.group",
-			wantIsContainer: false, // Only 5 parts
-		},
-		{
-			name:            "contains group but not at end",
-			entityID:        "c360.semstreams-hierarchy-test.group.sensor.temperature.temp-001",
-			wantIsContainer: false,
-		},
-		{
-			name:            "7-part entity ending with group",
-			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.temperature.instance.group",
-			wantIsContainer: false, // Too many parts
-		},
+		// Ordinary instances.
+		{"real entity", local + "sensor.environmental.temperature.temp-001", false},
+		{"numeric instance", local + "sensor.environmental.temperature.001", false},
+		{"UUID-like instance", local + "sensor.environmental.temperature.abc-123-def", false},
+		{"group not in the instance position", local + "group.sensor.temperature.temp-001", false},
+		{"container not in the instance position", local + "container.d.e.f", false},
+		{"level not in the instance position", local + "c.level.e.f", false},
+		{"plural groups", local + "c.d.e.groups", false},
+		{"grouped", local + "c.d.e.grouped", false},
+		{"plural containers", local + "c.d.e.containers", false},
+		{"plural levels", local + "c.d.e.levels", false},
+		{"upper-case GROUP", local + "c.d.e.GROUP", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := isContainerEntity(tt.entityID)
-			assert.Equal(t, tt.wantIsContainer, got,
-				"isContainerEntity(%q) = %v, want %v", tt.entityID, got, tt.wantIsContainer)
+			store := newFakeStore()
+			hi := newTestInference(t, store)
+
+			triples, err := hi.AddToContainers(context.Background(), tt.entityID, hierarchyTestTime)
+			require.NoError(t, err)
+
+			want := 3
+			if tt.wantIsContainer {
+				want = 0
+			}
+			assert.Len(t, triples, want, "membership statements for %q", tt.entityID)
+			assert.Len(t, store.createCalls(), want, "container creates for %q", tt.entityID)
+		})
+	}
+
+	// IDs that are not six-part entity IDs get nothing, container-like or not.
+	malformed := []struct {
+		name     string
+		entityID string
+	}{
+		{"5-part entity", local + "sensor.environmental.temperature"},
+		{"4-part entity", local + "sensor.environmental"},
+		{"2-part entity", "c360.logistics"},
+		{"1-part entity", "c360"},
+		{"empty string", ""},
+		{"single dot", "."},
+		{"ends with group but 5 parts", local + "c.d.group"},
+		{"7-part entity ending with group", local + "sensor.environmental.temperature.instance.group"},
+	}
+	for _, tt := range malformed {
+		t.Run("malformed "+tt.name, func(t *testing.T) {
+			store := newFakeStore()
+			hi := newTestInference(t, store)
+
+			triples, err := hi.AddToContainers(context.Background(), tt.entityID, hierarchyTestTime)
+			require.NoError(t, err)
+			assert.Empty(t, triples, "membership statements for %q", tt.entityID)
+			assert.Empty(t, store.createCalls(), "container creates for %q", tt.entityID)
 		})
 	}
 }

@@ -357,23 +357,23 @@
 - source_path: pkg/resource
   source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
   consumer_purpose: >-
-    resource.Watcher, bounded startup wait and periodic availability check for KV buckets and
-    streams; imported by natsclient; no consumer imports it (design P21)
+    resource.Watcher, bounded startup wait for KV buckets and streams; imported by natsclient and
+    graph/follower; no consumer imports it (design P21)
   destination: internal/resource
   contract: >-
-    WaitForStartup retries up to StartupAttempts at StartupInterval and stops on ctx; IsAvailable,
-    Name, and Config defaults as at the pin; WaitForStartup returns false on a nil context without
-    calling the check. Changed behavior (design D7, background-work shape 1):
-    Run(ctx) error replaces StartBackgroundCheck and Stop, runs on the caller's goroutine, returns
-    ctx.Err() when ctx ends, refuses a nil context, and refuses a concurrent second Run
-  dependencies_and_side_effects: stdlib only; Run blocks its caller's goroutine and starts none
+    WaitForStartup retries up to StartupAttempts at StartupInterval and stops on ctx; Name, and
+    the StartupAttempts and StartupInterval defaults as at the pin; WaitForStartup returns false on a
+    nil context without calling the check
+  dependencies_and_side_effects: stdlib only; starts no goroutine
   known_risks: >-
     no context roots; StartBackgroundCheck and Stop removed along with their cancel/wg fields (no
-    caller outside their own tests at the pin)
+    caller outside their own tests at the pin). Dead surface removed (remove-unread-exports-930,
+    #930): Run, which had replaced StartBackgroundCheck and Stop, IsAvailable, and what only they
+    read (RecheckInterval, HealthInterval, OnAvailable, OnLost and the availability state); no
+    production caller here or in a consumer
   proving_tests: >-
-    internal/resource/watcher_test.go (synctest-based unit tests, including
-    TestWatcher_Run_ReturnsOnCancelAndLeavesNothing, TestWatcher_Run_NilContextRefused,
-    TestWatcher_Run_SecondRunRefused)
+    internal/resource/watcher_test.go (synctest-based unit tests of WaitForStartup, including
+    TestWatcher_WaitForStartup_NilContextRefused)
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -431,15 +431,18 @@
     int64 millisecond timestamp helpers; imported by message; no consumer imports it (design P21)
   destination: internal/timestamp
   contract: >-
-    Now, ToUnixMs, FromUnixMs, ToTime, Format, IsZero, Since, Add, Sub, Between, Min, Max, and
-    Validate for millisecond timestamps as at the pin, less dead Parse(input any) int64 (#217)
+    Now, ToUnixMs and ToTime for millisecond timestamps as at the pin (ToTime keeps FromUnixMs'
+    body), less dead Parse(input any) int64 (#217) and the functions no production code called
+    (#930)
   dependencies_and_side_effects: stdlib only; no goroutine, no I/O
   known_risks: >-
     no context roots; import path moved from pkg/timestamp to internal/timestamp (design D5).
     Adapt item (#217): removed dead Parse(input any) int64 (which silently returned 0 on malformed
     inputs and misclassified pre-2001 millisecond timestamps under the 1e12 heuristic; its last
     caller in message was removed in setup-04a-01-floor), along with its doc comments, ExampleParse,
-    and Parse unit/benchmark tests
+    and Parse unit/benchmark tests. Dead code removed (remove-unread-exports-930, #930): FromUnixMs
+    (folded into ToTime), Format, IsZero, Since, Add, Sub, Between, Min, Max and Validate, with
+    their tests and examples; doc.go rewritten to the three functions
   proving_tests: internal/timestamp/timestamp_test.go, internal/timestamp/example_test.go
   owner: setup-04a-01-floor developer
   disposition: adapt
@@ -538,7 +541,8 @@
     pkg/errs (in-set); stdlib; pgregory.net/rapid v1.3.0 in tests only; no goroutine, no I/O
   known_risks: >-
     no context roots; README and test comments updated for SemEngine module paths and
-    docs/specs/entity-id-contract.md
+    docs/specs/entity-id-contract.md. Dead surface removed (remove-unread-exports-930, #930): the
+    Keyable interface, which nothing took as a parameter; the Key methods stay
   proving_tests: >-
     pkg/types/*_test.go (including Rapid properties in entity_id_prop_test.go, and
     TestTypeValidateRefusesInvalidUTF8 and TestTypeIsValidMatchesValidate in type_validate_test.go)
@@ -791,12 +795,19 @@
   contract: >-
     New, Register, lookups and registration validation (projection contracts through
     pkg/projection/contract) as at the pin, with one adaptation: the registry is keyed by
-    types.Type, and GetRegistration and IndexingProfileFor take a types.Type (#219)
+    types.Type, and GetRegistration and IndexingProfileFor take a types.Type (#219). Contracts
+    returns copies of every registered projection contract ordered by message-type key, then name
+    (semteams; the pin's boot path); ListByDomain returns copies, without factories, of one
+    domain's registrations (semteams); Registration.Builder and the Builder type are kept because
+    semboids sets Builder in three production registrations, and Build runs a registered Builder, or
+    falls back to a JSON round trip through the Factory (#930)
   dependencies_and_side_effects: >-
     pkg/errs, pkg/projection/contract, pkg/types, vocabulary (in-set); stdlib; no goroutine, no I/O
   known_risks: >-
     no context roots. testing.go (NewForTest, NewWithSubset, RegisterTestType) moved to
-    internal/harness/payloadfixture/testing.go so production code imports no test package (T-B1)
+    internal/harness/payloadfixture/testing.go so production code imports no test package (T-B1).
+    Kept by #930 although no code here calls Build: a consumer sets Registration.Builder, and Build
+    is what reads it
   proving_tests: payloadregistry/registry_test.go, payloadregistry/attributes_test.go
   owner: setup-04a-01-floor developer
   disposition: adapt
@@ -808,7 +819,7 @@
     imports it (28 files, design P16), so it stays public at its pin path (design D5)
   destination: message
   contract: >-
-    BaseMessage, payload and behavior interfaces (Storable, ContentStorable, BinaryStorable,
+    BaseMessage, payload and behavior interfaces (Storable, ContentStorable,
     RuleReadable, RuleKeyed, IndexingProfiler), JSON codecs, triple construction, entity-ID parsing, and Meta
     as at the pin, with these adaptations: (1) meta.created_at and meta.received_at decode strictly
     as int64 Unix milliseconds (null/0/absent -> zero time; strings, floats, and out-of-range values
@@ -829,7 +840,8 @@
     interfaces (Locatable, Timeable, Observable, Correlatable, Measurable, Deployable, Processable,
     Traceable, Expirable, TripleGenerator), Message.Hash and BaseMessage.Hash, the Keyable,
     EntityType and EntityID aliases, and Triple.IsExpired; doc.go and README.md updated for NewDecoder(reg) and
-    fallback GenericJSON
+    fallback GenericJSON. Dead surface removed (remove-unread-exports-930, #930): BinaryStorable and
+    BinaryContent, whose only reader refused them
   proving_tests: >-
     message/*_test.go (including meta_wire_test.go, generic_json_shape_test.go,
     generic_json_fuzz_test.go, decoder_fuzz_test.go)
@@ -1313,6 +1325,10 @@
     (jetstream_metrics_test.go, integration_test.go, request_handler_timeout_test.go) follow. Consumer impact:
     a dashboard or alert on semstreams_jetstream_* and a deployment setting the old variable must use the new
     names; no consumer pins SemEngine yet.
+    Dead surface removed (remove-unread-exports-930, #930): Client.CreateStream, which no production code or
+    consumer called. EnsureStream, whose bounds and backing-name refusals have their own tests, is the one
+    stream-provisioning call; CreateStream's refusal tests went with it, and the tests that created a stream through
+    it use EnsureStream.
   proving_tests: >-
     the 43 unit test files of natsclient at the pin, carried, with
     natsclient/test_helpers_test.go (testStreamMaxAge and testStreamMaxBytes, pin
@@ -1474,7 +1490,7 @@
     loopback port). Never arms the site on a correct run (33; the instrumented run agrees): every call
     returns at a validation, connection, bounds or owner check before the site, and where recordFailure
     runs it runs fewer than 15 times, so its AfterFunc is not armed: backing_stream_prefix_test.go
-    TestCreateStream_ and TestEnsureStream_RefusesBackingStreamName; client_test.go
+    TestEnsureStream_RefusesBackingStreamName; client_test.go
     TestJetStreamMethods, TestMetrics; consumer_policy_test.go
     TestPortBackedConsumerOperationsRejectMissingOwnerBeforeIO,
     TestPortConsumerInitialInfoFailureIsTransientAndPreventsDelivery,
@@ -1487,8 +1503,6 @@
     TestMessageHandlerContext_DisabledUsesLifecycleContext; publish_async_test.go
     TestAsyncPublishErrHandler_NilMsg, TestPublishBatchToStream_Empty, _NotConnected,
     TestPublishToStreamAsync_CancelledContext, _NotConnected; stream_bounds_test.go
-    TestBothProvisioningSeams_EnforceTheSameRequirement,
-    TestCreateStream_RefusesUnboundedBeforeTheConnectionCheck,
     TestEnsureStream_BoundsCheckDoesNotPrecedeTheConnectionCheck; stream_capacity_circuit_test.go
     TestAsyncPublishErrHandlerCapacityNackIsCircuitNeutral,
     TestTypedNilAPIErrorIsNotNeutralAndDoesNotPanic; stream_handle_test.go
@@ -1857,6 +1871,8 @@
     TestWaitConsumerHandlersContextEndsFirst, TestWaitConsumerHandlersRefusesUnknownHandle,
     TestWaitConsumerHandlersAfterClose and TestWaitConsumerHandlersRefusesNilContext; each red against a mutant
     recorded in that change's notes/4.1.md.
+    WaitForBucket (#930): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan
+    and TestWaitForBucket_ShortTimeoutMakesTwoLookups.
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -2081,8 +2097,18 @@
     admits one half-open probe and refuses other callers until it reports or one Cooldown passes, and
     EndpointStatus reserves no probe slot (breaker.go, #114); health.go's IsHealthy doc comment says so; (3)
     EndpointConfig has Dimensions (`dimensions`), the vector width of an embedding endpoint's model, 0 when not
-    declared, and Registry.Validate refuses a negative one naming the endpoint (registry.go, #745); every other
-    .go file matches the pin
+    declared, and Registry.Validate refuses a negative one naming the endpoint (registry.go, #745); (4)
+    Registry.Resolve returns "" for a capability the registry does not bind, never defaults.model, and
+    ResolveEndpointWithConfig refuses it naming the capability, resolving once; ResolveEndpoint calls it and drops
+    the config (registry.go, #155); (5) RegistryReader.ListCapabilities, Registry.ListCapabilities,
+    HealthAwareRegistry and ComposeHealth are removed (#155); (6) Watch returns an error: one naming a nil ctx,
+    watcher or apply, ctx.Err() once ctx has ended even if the channel closed after, nil when the channel closes
+    while ctx is live, and no update applied after ctx ended (watch.go, #155). Framework API kept
+    for consumers: RegistryReader's other eight methods (semteams' agentic model, dispatch and loop components,
+    through component.Dependencies.ModelRegistry), HealthPolicy with RollingWindowBreaker and
+    NewAlwaysHealthyPolicy (semteams' model component), ResolveEndpointName and ResolveCapabilityTimeout
+    (semteams), ResolveEndpointWithConfig (semsource, semmachina; processor/graph-embedding/MIGRATION.md);
+    every other .go file matches the pin
   dependencies_and_side_effects: >-
     golang.org/x/net (model/httpclient.go:7), entered at v0.59.0, the base's version (design P-2, task 3.1),
     now v0.60.0 for five HTTP/2 advisories govulncheck reports (074c800, task 5.3); stdlib; no in-module
@@ -2097,17 +2123,23 @@
     name order, where the pin's depended on map order; half-open admits one probe (the pin admitted every caller
     past the cooldown), and a probe that has not reported within one Cooldown of being admitted counts as lost so
     the next IsHealthy caller takes the slot (#114); EndpointConfig gains Dimensions, which the pin did not have
-    (#745)
+    (#745). An unbound capability no longer resolves to defaults.model, a behaviour change with no compile error
+    for consumers; disclosed in #1074 (semsource's validateCapabilityRoles) (#155)
   proving_tests: >-
     model/breaker_test.go, model/health_test.go, model/httpclient_test.go, model/registry_test.go
     (TestRegistryValidateNamesFirstInvalidEndpointByName), model/watch_test.go;
     TestBreaker_HalfOpenAdmitsOneProbe, TestBreaker_LostProbeFreesSlotAfterOneCooldown,
     TestBreaker_StatusReadsReserveNothing, TestBreaker_ConcurrentProbeAdmitsExactlyOne (#114);
-    TestValidate ("endpoint negative dimensions"), TestResolveEndpointWithConfig_EmbeddingDimensions (#745)
+    TestValidate ("endpoint negative dimensions"), TestResolveEndpointWithConfig_EmbeddingDimensions (#745);
+    TestResolve, TestMinimalRegistry, TestResolveEndpoint ("unbound capability is refused, naming it"),
+    TestResolveCapabilityTimeout ("unbound_capability_ignores_default_endpoint_timeout"),
+    TestWatch_RefusesNilArguments, TestWatch_DeliversAllRegistriesThenReturnsOnClose,
+    TestWatch_ReturnsContextErrorWhenCancelled, TestWatch_CancelBeforeCloseReturnsContextError,
+    TestWatch_CancelledWatchAppliesNoQueuedUpdate (#155)
   owner: >-
     setup-04a-02-ingest-kernel developer; port-composition developer (Registry.Validate order);
     fix-114-breaker-half-open-probe developer (half-open probe); feat-745-endpoint-dimensions developer
-    (Dimensions)
+    (Dimensions); model-plain-surface-155 developer (#155)
   disposition: adapt
 
 - source_path: storage
@@ -2248,6 +2280,8 @@
     ENTITY_SUFFIX_INDEX (#104), ANOMALY_INDEX (BucketAnomalyIndex and its kvcatalog row: anomaly detection is never
     ported, so nothing writes it; owner ruling 1, PR #582 comment 6768832111), and dead sentinels/types (errors.go, incoming.go, query_types.go,
     GetPropertyValue function, MissingUnknown, ContextEntry, NameIndexEntry); README updated
+    Dead surface removed (remove-unread-exports-930, #930): the Provider interface, which nothing implemented or
+    took.
   proving_tests: >-
     graph/write_rules_test.go, graph/write_rules_prop_test.go, graph/exact_entity_test.go,
     graph/query_verbs_test.go, graph/query_prefix_types_test.go, graph/mutation_protocol_test.go,
@@ -2297,11 +2331,13 @@
     port-869-graph-index-spatial: (14) KeyGraphIndexSpatial, "graph-index-spatial", equal to
     graph.ResponderGraphIndexSpatial (TestSpatialKeyIsTheResponder); and, in port-870-graph-index-temporal:
     (15) KeyGraphIndexTemporal, "graph-index-temporal", equal to graph.ResponderGraphIndexTemporal
-    (TestTemporalKeyIsTheResponder)
+    (TestTemporalKeyIsTheResponder); and, in remove-readiness-watcher-635 (judge ruling on #635): (16) the
+    Watcher is removed with NewWatcher, Run, Read, WaitForFirst, BucketSource and its freshness window, multiplier
+    and rebind delay, since no reader in SemEngine or a consumer calls it; adaptations (1), (2) and (7), and
+    (10)'s WaitForFirst clause, are retired with it; Reading stays, with all five fields, and its readers build
+    it themselves
   dependencies_and_side_effects: >-
-    graph, internal/kvwatch (in-set; no exported signature names it), metric, natsclient (in-set); nats.go/jetstream,
-    prometheus/client_golang; KV reads/writes on GRAPH_STATUS; Watcher.Run runs on caller goroutine and
-    stops its watch through internal/kvwatch.Stop, which drains the watch's updates until nats.go closes the channel, for at most kvwatch.DrainBudget (5 s) counted from when the watcher's own Stop returns
+    graph, metric, prometheus/client_golang; KV writes on GRAPH_STATUS through the producer's StatusWriter
   known_risks: >-
     Set/NewSet/Dump/Verdict dropped (no starter consumer caller; ADR-109; #110 rewritten under
     ADR-109 so Health() derives from nothing in the envelope). The pin's GaugeOption
@@ -2309,7 +2345,7 @@
     dropped: its one pin reader was fusionnats' status read, and pkg/fusion/fusionnats watches no key and reads
     no status (setup-04a-05-fusionnats design D4; #110, ADR-109)
   proving_tests: >-
-    graph/readiness/watcher_test.go, publisher_test.go, gauges_test.go, readiness_gate_test.go,
+    graph/readiness/publisher_test.go, gauges_test.go, readiness_gate_test.go,
     backlog_status_test.go; the envelope's JSON in graph/index_status_test.go;
     graph/readiness/index_status_test.go (TestComputeIndexStatus_Staleness,
     TestComputeIndexStatus_PreExistingFieldsUnchanged, TestComputeIndexStatus_FailedCountDegrades),
@@ -2419,9 +2455,10 @@
     adaptations: (1) member birth no longer writes inverse contains edges into containers (#145,
     ruled M); (2) AddToContainers(ctx, entityID, at) replaces GetHierarchyTriples, creates only
     absent containers without an in-memory cache (#130), stamps graph.SourceHierarchy and at,
-    refuses nil ctx or zero time, and returns joined failures with no statements on error (design
-    D15, D21); (3) NewHierarchyInference takes types.PlatformMeta and refuses empty authority (#134);
-    (4) sibling edges and enable_type_siblings are dropped (ruled G, #134)
+    refuses nil ctx or zero time, and returns the first failed container birth with no statements,
+    birthing no container after it (design D15, D21; #134 decision 2); (3) NewHierarchyInference
+    takes types.PlatformMeta and refuses empty authority (#134); (4) sibling edges and
+    enable_type_siblings are dropped (ruled G, #134)
   dependencies_and_side_effects: >-
     graph, message, natsclient, payloadregistry, pkg/errs, pkg/types, types, vocabulary (in-set);
     stdlib; reads/writes through caller-supplied EntityStore; no goroutine
@@ -2433,7 +2470,8 @@
     separate open slot, #488
   proving_tests: >-
     graph/inference/hierarchy_statements_test.go, hierarchy_test.go, hierarchy_container_test.go,
-    hierarchy_attack_test.go, and processor/graph-ingest/hierarchy_birth_test.go
+    hierarchy_attack_test.go, container_entity_test.go, and
+    processor/graph-ingest/hierarchy_birth_test.go
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -3933,8 +3971,8 @@
     where the pin errored on an empty bucket and returned put order (S9); (5) StoreContent stores only the body role's
     text as raw bytes and its reference opens to exactly that text, where the pin wrote a JSON envelope and pointed
     the reference at it (G8, ADR-063), and it refuses before writing an invalid entity ID, any non-empty text field
-    that is not the body's, any role other than body that names the body's field, and any non-empty binary field
-    (owner ruling, PR #432 comment 6447702631); (6) the content key's suffix is a UUID, not UnixNano (S11); (7) every
+    that is not the body's, and any role other than body that names the body's field (owner ruling, PR #432 comment
+    6447702631; its binary-field refusal went with message.BinaryStorable, #930); (6) the content key's suffix is a UUID, not UnixNano (S11); (7) every
     exported call and both constructors refuse a nil context, and the constructors refuse a nil client and a client
     with no JetStream, each as invalid input (G1); (8) the retention guard strips a TTL or a binding size limit from an
     existing bucket's backing stream, logs a warning, and fails with natsclient.ErrGraphBucketRetention if it cannot
@@ -3981,6 +4019,9 @@
     only by a restart; whether a deleted consumer ends the consume loop is observed once and not promised
     (notes/2.2.md item 9); clearing a lookup-based unhealthy state after a later lookup succeeds is stated, not
     tested
+    Changed surface (remove-unread-exports-930, #930, design D1): StoreContent no longer checks for binary fields,
+    since message.BinaryStorable, the only way to declare one, is removed; it reads only RawContent and
+    ContentFields.
   proving_tests: >-
     storage/objectstore/store_test.go (TestNewStoreRefusesNilContext, TestStoreMethodsRefuseNilContext,
     TestRetentionGuardFailsClosed, TestStoreContentKeysAreUniquePerCall, TestRefusalsCountAsOperationErrors);

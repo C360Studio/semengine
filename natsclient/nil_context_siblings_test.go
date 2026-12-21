@@ -250,7 +250,6 @@ func TestExportedNilContextRefusedOnEveryOtherEntry(t *testing.T) {
 			return ReconcileNoLifecycleRetention(ctx, js, "NILCTX_KV", nil)
 		}},
 		// Streams and consumers
-		{"CreateStream", func(ctx context.Context) error { _, err := c.CreateStream(ctx, streamCfg); return err }},
 		{"EnsureStream", func(ctx context.Context) error { _, err := c.EnsureStream(ctx, streamCfg); return err }},
 		{"GetStream", func(ctx context.Context) error { _, err := c.GetStream(ctx, "NILCTX_STREAM"); return err }},
 		{"PublishToStream", func(ctx context.Context) error { return c.PublishToStream(ctx, "nilctx.stream.a", nil) }},

@@ -37,11 +37,12 @@ Track: `design` (`design.md`). One PR.
 ## 3. Records
 
 - [x] 3.1 The admission-ledger rows of each changed package record the removals. Check: `task ledger:check`.
-- [ ] 3.2 The pull request body lists every removal for the upgrade page, and the matching boxes in #918 are ticked.
+- [x] 3.2 The pull request body lists every removal for the upgrade page, and the matching boxes in #918 are ticked.
+  Ticked: the timestamp, registry-surface and no-user boxes; the others stay open, as #918's comment of this PR says.
 
 ## 4. Verify
 
-- [ ] 4.1 `task verify` passes on a clean tree at the last code-changing commit.
+- [x] 4.1 `task verify` passes on a clean tree at the last code-changing commit. Passed at `0efbb940` (exit 0).
 
 ## 5. Archive
 

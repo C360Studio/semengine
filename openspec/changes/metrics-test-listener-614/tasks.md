@@ -18,7 +18,12 @@ One PR. Gate: `task verify` on a clean tree.
 - [x] 1.2 In `service/metrics_owner_test.go`, the comment on `newListenerMetrics` agrees with 1.1. Check: as 1.1. Done at
   `b7290077`.
 
-## 2. Review and archive
+## 2. Review round 1
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive metrics-test-listener-614` in one documents-only commit. Check: `task spec:check`.
+- [ ] 2.0 The `newListenerMetrics` comment stops placing the listener's read at the manager's claim: it is read only
+  when the server starts (`Metrics.startServer`). Check: `task verify` passes on a clean tree.
+
+## 3. Review and archive
+
+- [ ] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 3.2 Archive: `openspec archive metrics-test-listener-614` in one documents-only commit. Check: `task spec:check`.

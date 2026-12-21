@@ -36,6 +36,6 @@ Track: `design` (`design.md`). One PR.
 
 ## 4. Archive
 
-- [ ] 4.1 After the approving review record: the spec delta applied to `openspec/specs/`, the `graph-readiness`
+- [x] 4.1 After the approving review record: the spec delta applied to `openspec/specs/`, the `graph-readiness`
   Purpose rewritten without the Watcher, and the change archived in one documents-only commit. Check:
   `task spec:check`.

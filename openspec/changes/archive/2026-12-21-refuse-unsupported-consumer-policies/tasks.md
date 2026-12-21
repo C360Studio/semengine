@@ -27,6 +27,8 @@ One pull request, #1077. Premises are at base `de04db2b`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-unsupported-consumer-policies` in one documents-only commit, syncing both
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. Approved at `a6d464e2`:
+  <https://github.com/C360Studio/semengine/pull/1077#issuecomment-7919324952>. `origin/main` merged after it at
+  `7a077bb3` (no file of this change); `task verify` passed there on a clean tree.
+- [x] 2.2 Archive: `openspec archive refuse-unsupported-consumer-policies` in one documents-only commit, syncing both
   spec deltas. Check: `task spec:check`.

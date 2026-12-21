@@ -51,5 +51,7 @@ Track: `design` (`design.md`). One PR. Gates per code task: `task verify` on a c
 - [x] 5.1 `task verify` passes on a clean tree at the last code commit; the PR records the commit and result.
   `task verify` passed (`verify: ok`) on a clean tree at `2d61c92a`; notes for 1.1 to 3.1, with the mutation
   checks, are in `notes/1.1.md`.
-- [ ] 5.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
-- [ ] 5.3 Archive the change (`openspec archive model-plain-surface-155`) in one documents-only commit.
+- [x] 5.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
+  APPROVE by codex (gpt-6.3-astra, high) at `43828389`, round 2:
+  <https://github.com/C360Studio/semengine/pull/1072#issuecomment-7926158688>
+- [x] 5.3 Archive the change (`openspec archive model-plain-surface-155`) in one documents-only commit.

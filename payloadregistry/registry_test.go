@@ -495,9 +495,20 @@ func TestRegistry_RegisterPayload_BuilderOptional(t *testing.T) {
 func TestRegistry_BuildPayload_Success(t *testing.T) {
 	registry := New()
 
+	// The builder marks what it builds, so the test tells it apart from Build's
+	// JSON fallback, which would decode the same fields without the mark.
+	markingBuilder := func(fields map[string]any) (any, error) {
+		payload, err := testBuilder(fields)
+		if err != nil {
+			return nil, err
+		}
+		payload.(*TestPayload).Message = "built:" + payload.(*TestPayload).Message
+		return payload, nil
+	}
+
 	registration := &Registration{
 		Factory:  PayloadTestFactory,
-		Builder:  testBuilder,
+		Builder:  markingBuilder,
 		Domain:   "test",
 		Category: "sample",
 		Version:  "v1",
@@ -527,8 +538,8 @@ func TestRegistry_BuildPayload_Success(t *testing.T) {
 		t.Fatalf("payload is not a TestPayload, got %T", payload)
 	}
 
-	if testPayload.Message != "hello" {
-		t.Errorf("expected message 'hello', got %q", testPayload.Message)
+	if testPayload.Message != "built:hello" {
+		t.Errorf("expected message 'built:hello' from the registered builder, got %q", testPayload.Message)
 	}
 
 	if testPayload.Value != 42 {

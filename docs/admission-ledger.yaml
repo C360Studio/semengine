@@ -1872,7 +1872,7 @@
     TestWaitConsumerHandlersAfterClose and TestWaitConsumerHandlersRefusesNilContext; each red against a mutant
     recorded in that change's notes/4.1.md.
     WaitForBucket (#930): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan
-    and TestWaitForBucket_MissingBucketIsAnErrorNamingIt.
+    and TestWaitForBucket_ShortTimeoutMakesTwoLookups.
   owner: setup-04a-01-floor developer
   disposition: adapt
 

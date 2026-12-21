@@ -1661,10 +1661,12 @@ func (m *Client) GetKeyValueBucket(ctx context.Context, name string) (jetstream.
 //
 // timeout is a budget of lookups, not a deadline. WaitForBucket looks once,
 // then hands timeout/500ms lookups (at least one) to a watcher, which makes
-// its first at once and waits 500 ms before each later one. So a timeout under
-// one second makes two lookups back to back and gives up within one lookup's
-// time, and the last lookup of a longer budget starts (attempts-1) x 500 ms
-// after the first, plus the time the lookups took. The wait also ends when ctx
+// its first at once and waits 500 ms before each later one. So for a missing
+// bucket and a live ctx, a timeout under one second allows two lookups, one
+// after the other with no delay between them, and the call takes as long as
+// both together; the last lookup of a longer budget starts (attempts-1) x
+// 500 ms after the watcher's first, plus the time the lookups before it took.
+// Each lookup takes as long as the server's reply. The wait also ends when ctx
 // ends between lookups. Neither ends a lookup behind a write the server is not
 // reading: each is a JetStream request, and such a write holds it until the
 // write completes or nats.go's write timeout (one minute by default,

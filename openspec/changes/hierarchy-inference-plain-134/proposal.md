@@ -1,6 +1,7 @@
 # Proposal: hierarchy-inference-plain-134
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:6ee9477987cf
 
 Track: `quick`: unexported code and tests in one package, `graph/inference`; no spec Requirement, capability or
 exported signature changes. Decision 2 changes what `AddToContainers`' doc comment says about its error, which is

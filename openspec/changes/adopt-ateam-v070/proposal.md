@@ -1,6 +1,6 @@
 # Proposal: adopt-ateam-v070
 
-Approved-by: Coby Leuschke (2026-12-20) sha256:a3d999aa3422
+Approved-by:
 
 Track: `quick`. One capability changes, `harness-boundaries` (the pinned release only). No Requirement is added.
 Closes #1067. Bucket `tests and tooling`.
@@ -18,6 +18,12 @@ Approving accepts the recommended option of each decision unless you name anothe
   names the hold and its reset time in its message to you, and you can tell it to start the run anyway. Its messages
   to you end with the `ateam usage` output and the milestone progress lines of `ateam state next`. The judge text
   drops a mention of the board; `review-pr` changes one ateam-only example.
+- **Reviews launch on the herdr app.** v0.7.0's `.agents/hosts/herdr.toml` is added unedited, so under herdr
+  `ateam review request` tells the implementer how to start the reviewer in a new `hc` terminal and the reviewer's
+  notify reaches the implementer with `hc send`. A codex reviewer runs unattended in codex's `workspace-write` sandbox.
+  ateam refuses a codex reviewer there until codex trusts this checkout's hooks: you run `codex` once in the main
+  checkout and approve them. A host manifest decides what `review_launch: agent` runs, so ateam counts it as a gate
+  file. Recommended: accept. The other choice is to keep starting reviewers yourself under herdr.
 - **Three gate files change**, each only in the version string: `Taskfile.yml`, `.github/workflows/ci.yml` and
   `.github/workflows/merge-check.yml`. No check is added, removed or reordered.
 
@@ -31,6 +37,7 @@ branch. SemEngine pins v0.6.7.
 
 - The pin moves from `v0.6.7` to `v0.7.0` in `Taskfile.yml`, `.agents/ateam.json`, both workflows, the merge-gate
   tool tests, `.agents/README.md` and the `harness-boundaries` spec.
+- `.agents/hosts/herdr.toml` is v0.7.0's file, unedited; `.agents/protocol.md` names it beside `enjoy.toml`.
 - v0.7.0's text replaces the judge contract and the `coordinate` and `review-pr` skills. No other template taken
   unedited changed.
 

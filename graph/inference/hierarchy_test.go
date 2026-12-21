@@ -211,8 +211,8 @@ func TestNewHierarchyInferenceRefusesEmptyAuthority(t *testing.T) {
 // TestAddToContainersSkipsForeignAuthority is the DISCRIMINATING test for the
 // ADR-102 skip, and it lives here rather than at the graph-ingest seam because
 // there the skip is not named. Without it, graph-ingest's own authority gate
-// refuses every container birth under a peer's pair, AddToContainers returns a
-// joined error, and graph-ingest refuses the imported entity's birth: at the
+// refuses every container birth under a peer's pair, AddToContainers returns its
+// first error, and graph-ingest refuses the imported entity's birth: at the
 // seam a deleted check shows as an import that never lands, and here as the
 // skip itself.
 //

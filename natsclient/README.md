@@ -224,14 +224,17 @@ retryCfg retry.Config) ([]byte, error)`
 
 Sends a request like `RequestClassified` and, under `retryCfg`, sends it again only when an attempt got no reply. A
 reply of any kind ends the call, so a handler's error reply comes back with its class, code and detail and is never
-retried. Use it only for a non-graph request whose handler can safely receive it twice.
+retried. A request that got no reply may still have reached the handler, so the handler can receive it once for every
+attempt `retryCfg` allows. Use it only for a non-graph operation whose contract allows that many deliveries.
 
 #### `WaitForBucket`
 
 `(c *Client) WaitForBucket(ctx context.Context, name string, timeout time.Duration) (jetstream.KeyValue, error)`
 
-Returns the key-value bucket `name`, asking again every 500 ms until it exists, `timeout` has passed or `ctx` ends.
-For a bucket another component creates at its own startup. When the bucket never appears, the error names it.
+Returns the key-value bucket `name`, for a bucket another component creates at its own startup. `timeout` is a budget
+of lookups, not a deadline: one lookup at once, then `timeout / 500 ms` more (at least one), the first of them at
+once and each later one 500 ms after the one before. A `timeout` under one second therefore makes two lookups back to
+back. The wait also ends when `ctx` ends between lookups. When the bucket never appears, the error names it.
 
 #### `NewKVStore`
 

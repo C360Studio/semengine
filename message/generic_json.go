@@ -13,6 +13,20 @@ import (
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
+func buildGenericJSONPayload(fields map[string]any) (any, error) {
+	msg := &GenericJSONPayload{}
+
+	if v, ok := fields["data"].(map[string]any); ok {
+		msg.Data = v
+	}
+
+	if err := msg.Validate(); err != nil {
+		return nil, errs.Wrap(err, "GenericJSONPayload", "buildGenericJSONPayload", "validation failed")
+	}
+
+	return msg, nil
+}
+
 // RegisterPayloads registers the GenericJSON payload type (core.json.v1)
 // with the supplied registry. Nothing registers it implicitly: a process that
 // decodes core.json.v1 calls this on the registry its Decoder uses.
@@ -25,6 +39,7 @@ func RegisterPayloads(reg *payloadregistry.Registry) error {
 		Factory: func() any {
 			return &GenericJSONPayload{}
 		},
+		Builder: buildGenericJSONPayload,
 		Example: map[string]any{
 			"data": map[string]any{
 				"sensor_id":   "temp-001",

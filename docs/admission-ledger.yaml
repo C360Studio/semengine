@@ -798,14 +798,16 @@
     types.Type, and GetRegistration and IndexingProfileFor take a types.Type (#219). Contracts
     returns copies of every registered projection contract ordered by message-type key, then name
     (semteams; the pin's boot path); ListByDomain returns copies, without factories, of one
-    domain's registrations (semteams) (#930)
+    domain's registrations (semteams); Registration.Builder and the Builder type are kept because
+    semboids sets Builder in three production registrations, and Build runs a registered Builder, or
+    falls back to a JSON round trip through the Factory (#930)
   dependencies_and_side_effects: >-
     pkg/errs, pkg/projection/contract, pkg/types, vocabulary (in-set); stdlib; no goroutine, no I/O
   known_risks: >-
     no context roots. testing.go (NewForTest, NewWithSubset, RegisterTestType) moved to
     internal/harness/payloadfixture/testing.go so production code imports no test package (T-B1).
-    Dead surface removed (remove-unread-exports-930, #930): Registry.Build, the Builder type and
-    Registration.Builder; nothing called Build, so a registered builder never ran
+    Kept by #930 although no code here calls Build: a consumer sets Registration.Builder, and Build
+    is what reads it
   proving_tests: payloadregistry/registry_test.go, payloadregistry/attributes_test.go
   owner: setup-04a-01-floor developer
   disposition: adapt
@@ -839,8 +841,7 @@
     Traceable, Expirable, TripleGenerator), Message.Hash and BaseMessage.Hash, the Keyable,
     EntityType and EntityID aliases, and Triple.IsExpired; doc.go and README.md updated for NewDecoder(reg) and
     fallback GenericJSON. Dead surface removed (remove-unread-exports-930, #930): BinaryStorable and
-    BinaryContent, whose only reader refused them, and GenericJSON's registered builder, which only
-    payloadregistry's removed Build ran
+    BinaryContent, whose only reader refused them
   proving_tests: >-
     message/*_test.go (including meta_wire_test.go, generic_json_shape_test.go,
     generic_json_fuzz_test.go, decoder_fuzz_test.go)

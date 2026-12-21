@@ -1656,13 +1656,19 @@ func (m *Client) GetKeyValueBucket(ctx context.Context, name string) (jetstream.
 	return bucket, nil
 }
 
-// WaitForBucket waits for a KV bucket to become available, retrying until the
-// timeout expires or the context is cancelled. Neither ends a wait behind a
-// write the server is not reading: each attempt is a JetStream request, and
-// such a write holds it until the write completes or nats.go's write timeout
-// (one minute by default, WithWriteTimeout) ends it (measured at nats.go
-// v1.55.0, ADR-112). Use this when a component depends on a bucket created by
-// another component with unpredictable startup timing.
+// WaitForBucket looks the KV bucket up until it exists, for a component that
+// depends on a bucket another component creates at its own startup.
+//
+// timeout is a budget of lookups, not a deadline. WaitForBucket looks once,
+// then hands timeout/500ms lookups (at least one) to a watcher, which makes
+// its first at once and waits 500 ms before each later one. So a timeout under
+// one second makes two lookups back to back and gives up within one lookup's
+// time, and the last lookup of a longer budget starts (attempts-1) x 500 ms
+// after the first, plus the time the lookups took. The wait also ends when ctx
+// ends between lookups. Neither ends a lookup behind a write the server is not
+// reading: each is a JetStream request, and such a write holds it until the
+// write completes or nats.go's write timeout (one minute by default,
+// WithWriteTimeout) ends it (measured at nats.go v1.55.0, ADR-112).
 func (m *Client) WaitForBucket(ctx context.Context, name string, timeout time.Duration) (jetstream.KeyValue, error) {
 	if ctx == nil {
 		return nil, nilContextError("WaitForBucket")

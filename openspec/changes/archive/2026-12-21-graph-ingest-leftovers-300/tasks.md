@@ -47,6 +47,8 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 
 ## 4. Verify and land
 
-- [ ] 4.1 `task verify` passes on a clean tree at the last code commit; the PR records the commit and result.
-- [ ] 4.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
-- [ ] 4.3 Archive the change (`openspec archive graph-ingest-leftovers-300`) in one documents-only commit.
+- [x] 4.1 `task verify` passes on a clean tree at the last code commit; the PR records the commit and result.
+  `verify: ok` at 74510294 (<https://github.com/C360Studio/semengine/pull/1075#issuecomment-7929879496>).
+- [x] 4.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
+  codex (gpt-6.3-astra, high) approved 74510294: <https://github.com/C360Studio/semengine/pull/1075#issuecomment-7930486967>
+- [x] 4.3 Archive the change (`openspec archive graph-ingest-leftovers-300`) in one documents-only commit.

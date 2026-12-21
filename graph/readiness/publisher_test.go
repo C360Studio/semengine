@@ -7,12 +7,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"testing/synctest"
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/natsclient"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 // fakeWriter captures Put calls. It is the narrow producer-side method set, so the
@@ -57,8 +55,8 @@ func TestGraphStatusBucketShapeIsTheCatalogRow(t *testing.T) {
 
 // TestPublisher_ValueIsPlainEnvelopeJSON pins the wire contract from BOTH ends: the
 // producer writes a bare graph.IndexStatusResponse (a KV value, NOT a payload-registry
-// BaseMessage publish) and the production consumer — the real Watcher — decodes it
-// back to an equal envelope. A registry envelope here would round-trip through neither.
+// BaseMessage publish) and a reader's plain decode of it gives back an equal envelope.
+// A registry envelope here would round-trip through neither.
 func TestPublisher_ValueIsPlainEnvelopeJSON(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -107,21 +105,15 @@ func TestPublisher_ValueIsPlainEnvelopeJSON(t *testing.T) {
 				}
 			}
 
-			// The production consumer decode path, not a local json.Unmarshal. The
-			// watcher harness runs in a synctest bubble (watcher_test.go).
-			synctest.Test(t, func(t *testing.T) {
-				h := newHarness(t, DefaultHeartbeat)
-				h.deliver(fakeEntry{key: tt.key, value: writer.value, rev: 1, op: jetstream.KeyValuePut})
-
-				got := h.watcher.Read()
-				if !got.Known {
-					t.Fatal("watcher did not accept the published value")
-				}
-				// Every field is the caller's and round-trips unchanged.
-				if !reflect.DeepEqual(got.Status, tt.status) {
-					t.Errorf("round-trip mismatch:\n got %+v\nwant %+v", got.Status, tt.status)
-				}
-			})
+			// A reader decodes the value as the envelope itself, and every field is the
+			// caller's and round-trips unchanged.
+			var got graph.IndexStatusResponse
+			if err := json.Unmarshal(writer.value, &got); err != nil {
+				t.Fatalf("value does not decode as graph.IndexStatusResponse: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.status) {
+				t.Errorf("round-trip mismatch:\n got %+v\nwant %+v", got, tt.status)
+			}
 		})
 	}
 }

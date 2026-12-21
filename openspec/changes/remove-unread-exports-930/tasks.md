@@ -1,6 +1,6 @@
 # Tasks: remove-unread-exports-930
 
-Track: `quick`. One PR.
+Track: `design` (`design.md`). One PR.
 
 ## 0. Approval
 
@@ -16,9 +16,10 @@ Track: `quick`. One PR.
   builder that only `Build` ran. Check: `task build`, `task test:unit`.
 - [ ] 1.3 Remove `graph.Provider` and `pkg/types.Keyable`, with the README and doc lines naming them. Check:
   `task build`.
-- [ ] 1.4 Remove `message.BinaryStorable` and `message.BinaryContent`, and `StoreContent`'s binary-field check; the
-  `object-store` delta drops the two binary-field scenarios. Check: `task build`, `task test:unit`,
-  `task spec:check`.
+- [ ] 1.4 Remove `message.BinaryStorable` and `message.BinaryContent`, and `StoreContent`'s binary-field check
+  (`storage/objectstore/content.go:97-103`), with the `one binary field` case, the empty-binary-field subtest and the
+  type `media` (`store_integration_test.go:204-257`); the other `StoreContent` tests stay unchanged (design D1).
+  Check: `task build`, `task test:unit`, `task spec:check`.
 - [ ] 1.5 Remove `config.SafeConfig.Update` and its README lines; its tests move to `Mutate` where `Mutate` does not
   already cover them. Check: `task test:unit`.
 - [ ] 1.6 Remove `internal/resource`'s `Watcher.Run` and `IsAvailable` and the 10 `internal/timestamp` functions no

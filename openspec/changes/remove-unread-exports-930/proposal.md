@@ -2,9 +2,8 @@
 
 Approved-by:
 
-Track: `quick`. One capability changes, `object-store`: one requirement returns under a new name without its two
-binary-field scenarios, since a modified requirement cannot drop a scenario. It adds no behaviour.
-Closes #930. Milestone `v0.1.0-alpha.19`.
+Track: `design`. One capability changes, `object-store`: its StoreContent requirement is replaced by a narrower
+one (`design.md`, D1). Closes #930. Milestone `v0.1.0-alpha.19`.
 
 ## Decisions you are making by approving
 
@@ -15,10 +14,9 @@ Approving accepts the recommended option of each decision unless you name anothe
   `Builder` type and `Registration.Builder` (nothing calls `Build`, so a registered builder never runs);
   `graph.Provider`; `pkg/types.Keyable`; `config.SafeConfig.Update` (`Mutate` stays); and the dead internal code,
   `internal/resource`'s `Watcher.Run` and `IsAvailable` and 10 of `internal/timestamp`'s 13 functions.
-- **`message.BinaryStorable` and `message.BinaryContent` are removed**, and `StoreContent` stops checking for binary
-  fields: its only reader refuses any non-empty one, and no production type here or in a consumer implements it. The
-  `object-store` spec drops its two binary-field scenarios. Recommended: remove. The other choice keeps both as a
-  declared refusal.
+- **The object store stops checking payloads for binary content** (`design.md`, D1). Storing a payload's text body
+  keeps every guarantee it has; what goes is a refusal of binary data that no producer ever declares. Recommended:
+  remove. The other choice keeps the refusal.
 - **Kept, because a consumer calls them**, each with a contract line (its package README or ledger `contract` field)
   and a test:
   `natsclient.WaitForBucket` (semboids production, `internal/boidgraph/probe.go:80`, `internal/sim/lifecycle.go:137`),
@@ -50,7 +48,7 @@ whole-repository reviews (#918, carried from #844 and #877) list these symbols.
 ## Capabilities
 
 - Modified `object-store`: "StoreContent references the raw body" is replaced by "StoreContent stores only the raw
-  body", the same text without the binary-field scenarios.
+  body", without "binary fields included" and the two binary-field scenarios.
 
 ## Impact
 

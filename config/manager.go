@@ -277,7 +277,7 @@ func (cm *Manager) GetConfig() *SafeConfig {
 // boot; later writes are durable desired state for the next process start and
 // do not restart or rewire the running ComponentManager.
 //
-// See model.Watch for a one-line consumer pattern.
+// model.Watch reads this channel for a consumer until ctx ends or the channel closes.
 //
 // The channel closes when Stop runs, and a reader still holding it does not
 // hold Stop. A channel asked for after Stop is returned closed.

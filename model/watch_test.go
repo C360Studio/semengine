@@ -2,15 +2,18 @@ package model
 
 import (
 	"context"
-	"sync"
+	"errors"
+	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // stubWatcher implements model.Watcher by feeding registries from a
 // pre-populated channel. Used to drive Watch without a real KV+config
 // stack.
 type stubWatcher struct {
-	ch chan *Registry
+	ch     chan *Registry
+	called bool
 }
 
 func newStubWatcher() *stubWatcher {
@@ -18,130 +21,101 @@ func newStubWatcher() *stubWatcher {
 }
 
 func (s *stubWatcher) WatchModelRegistry() <-chan *Registry {
+	s.called = true
 	return s.ch
 }
 
-// model.Watch must be safe to call with nil arguments — guard rails for
-// callers that pass through optional config wiring.
-func TestWatch_NilArgs(t *testing.T) {
-	// Both nil — must return immediately, not panic.
-	assertWatchReturns(t, func() {
-		Watch(context.Background(), nil, nil)
-	})
-
-	// Watcher set, apply nil — must return immediately.
-	assertWatchReturns(t, func() {
-		Watch(context.Background(), newStubWatcher(), nil)
-	})
-
-	// apply set, watcher nil — must return immediately.
-	assertWatchReturns(t, func() {
-		Watch(context.Background(), nil, func(*Registry) {})
-	})
+// startWatch runs Watch on a goroutine the test owns and returns the channel
+// its result arrives on; receiving from it is the join.
+func startWatch(ctx context.Context, w Watcher, apply func(*Registry)) <-chan error {
+	result := make(chan error, 1)
+	go func() { result <- Watch(ctx, w, apply) }()
+	return result
 }
 
-// model.Watch forwards every registry value to apply in order.
-func TestWatch_DeliversAllRegistries(t *testing.T) {
-	w := newStubWatcher()
-	regA := &Registry{Endpoints: map[string]*EndpointConfig{"a": {Model: "a"}}}
-	regB := &Registry{Endpoints: map[string]*EndpointConfig{"b": {Model: "b"}}}
-
-	var mu sync.Mutex
-	var seen []*Registry
-	done := make(chan struct{})
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	go func() {
-		Watch(ctx, w, func(r *Registry) {
-			mu.Lock()
-			seen = append(seen, r)
-			gotN := len(seen)
-			mu.Unlock()
-			if gotN == 2 {
-				close(done)
+// Watch refuses each missing argument with an error naming it, before it asks
+// the watcher for its channel.
+func TestWatch_RefusesNilArguments(t *testing.T) {
+	var nilCtx context.Context
+	apply := func(*Registry) {}
+	cases := []struct {
+		name    string
+		ctx     context.Context
+		watcher *stubWatcher
+		apply   func(*Registry)
+		want    string
+	}{
+		{"nil context", nilCtx, newStubWatcher(), apply, "nil context"},
+		{"nil watcher", t.Context(), nil, apply, "nil watcher"},
+		{"nil apply", t.Context(), newStubWatcher(), nil, "nil apply"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var w Watcher
+			if c.watcher != nil {
+				w = c.watcher
+			}
+			err := Watch(c.ctx, w, c.apply)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Watch error = %v, want one naming %q", err, c.want)
+			}
+			if c.watcher != nil && c.watcher.called {
+				t.Fatal("Watch asked the watcher for its channel before refusing")
 			}
 		})
-	}()
-
-	w.ch <- regA
-	w.ch <- regB
-
-	<-done
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(seen) != 2 {
-		t.Fatalf("seen = %d, want 2", len(seen))
-	}
-	if seen[0] != regA {
-		t.Errorf("seen[0] != regA")
-	}
-	if seen[1] != regB {
-		t.Errorf("seen[1] != regB")
 	}
 }
 
-// Closing the watcher channel must terminate Watch cleanly.
-func TestWatch_ChannelClose(t *testing.T) {
-	w := newStubWatcher()
-	done := make(chan struct{})
+// Watch forwards every registry value to apply in order, and returns nil once
+// the watcher's channel closes.
+func TestWatch_DeliversAllRegistriesThenReturnsOnClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newStubWatcher()
+		regA := &Registry{Endpoints: map[string]*EndpointConfig{"a": {Model: "a"}}}
+		regB := &Registry{Endpoints: map[string]*EndpointConfig{"b": {Model: "b"}}}
+		w.ch <- regA
+		w.ch <- nil
+		w.ch <- regB
+		close(w.ch)
 
-	go func() {
-		Watch(t.Context(), w, func(*Registry) {})
-		close(done)
-	}()
+		var seen []*Registry
+		result := startWatch(t.Context(), w, func(r *Registry) { seen = append(seen, r) })
 
-	close(w.ch)
-
-	<-done
-}
-
-// Cancelling ctx must terminate Watch even when no updates arrive.
-func TestWatch_ContextCancel(t *testing.T) {
-	w := newStubWatcher()
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-
-	go func() {
-		Watch(ctx, w, func(*Registry) {})
-		close(done)
-	}()
-
-	cancel()
-
-	<-done
-}
-
-// Watch passes nil registries through without panicking. config.Manager
-// emits nil when model_registry is unset/cleared, and downstream
-// callers may need to react (e.g., disable registry-dependent
-// features). model.Watch must not filter or guard.
-func TestWatch_NilRegistryDelivered(t *testing.T) {
-	w := newStubWatcher()
-	got := make(chan *Registry, 1)
-
-	go Watch(context.Background(), w, func(r *Registry) {
-		got <- r
+		// Receiving the result orders the read of seen after every apply call.
+		if err := <-result; err != nil {
+			t.Fatalf("Watch returned %v after the channel closed, want nil", err)
+		}
+		want := []*Registry{regA, nil, regB}
+		if len(seen) != len(want) {
+			t.Fatalf("apply saw %d registries, want %d", len(seen), len(want))
+		}
+		for i := range want {
+			if seen[i] != want[i] {
+				t.Errorf("seen[%d] = %p, want %p", i, seen[i], want[i])
+			}
+		}
 	})
-
-	w.ch <- nil
-
-	if r := <-got; r != nil {
-		t.Errorf("apply got non-nil registry, want nil")
-	}
 }
 
-// Helper used by TestWatch_NilArgs to assert that Watch returns.
-func assertWatchReturns(t *testing.T, fn func()) {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		fn()
-		close(done)
-	}()
-	<-done
+// Ending the context ends Watch with the context's error, even when no update
+// arrives.
+func TestWatch_ReturnsContextErrorWhenCancelled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		result := startWatch(ctx, newStubWatcher(), func(*Registry) {})
+
+		synctest.Wait()
+		select {
+		case err := <-result:
+			t.Fatalf("Watch returned %v before its context ended", err)
+		default:
+		}
+
+		cancel()
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("Watch returned %v, want context.Canceled", err)
+		}
+	})
 }
 
 // Compile-time assertion that the public Watcher interface still

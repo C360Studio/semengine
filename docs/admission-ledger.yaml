@@ -2081,8 +2081,17 @@
     admits one half-open probe and refuses other callers until it reports or one Cooldown passes, and
     EndpointStatus reserves no probe slot (breaker.go, #114); health.go's IsHealthy doc comment says so; (3)
     EndpointConfig has Dimensions (`dimensions`), the vector width of an embedding endpoint's model, 0 when not
-    declared, and Registry.Validate refuses a negative one naming the endpoint (registry.go, #745); every other
-    .go file matches the pin
+    declared, and Registry.Validate refuses a negative one naming the endpoint (registry.go, #745); (4)
+    Registry.Resolve returns "" for a capability the registry does not bind, never defaults.model, and
+    ResolveEndpointWithConfig refuses it naming the capability, resolving once; ResolveEndpoint calls it and drops
+    the config (registry.go, #155); (5) RegistryReader.ListCapabilities, Registry.ListCapabilities,
+    HealthAwareRegistry and ComposeHealth are removed (#155); (6) Watch returns an error: one naming a nil ctx,
+    watcher or apply, ctx.Err() when ctx ends, nil when the channel closes (watch.go, #155). Framework API kept
+    for consumers: RegistryReader's other eight methods (semteams' agentic model, dispatch and loop components,
+    through component.Dependencies.ModelRegistry), HealthPolicy with RollingWindowBreaker and
+    NewAlwaysHealthyPolicy (semteams' model component), ResolveEndpointName and ResolveCapabilityTimeout
+    (semteams), ResolveEndpointWithConfig (semsource, semmachina; processor/graph-embedding/MIGRATION.md);
+    every other .go file matches the pin
   dependencies_and_side_effects: >-
     golang.org/x/net (model/httpclient.go:7), entered at v0.59.0, the base's version (design P-2, task 3.1),
     now v0.60.0 for five HTTP/2 advisories govulncheck reports (074c800, task 5.3); stdlib; no in-module
@@ -2097,17 +2106,22 @@
     name order, where the pin's depended on map order; half-open admits one probe (the pin admitted every caller
     past the cooldown), and a probe that has not reported within one Cooldown of being admitted counts as lost so
     the next IsHealthy caller takes the slot (#114); EndpointConfig gains Dimensions, which the pin did not have
-    (#745)
+    (#745). An unbound capability no longer resolves to defaults.model, a behaviour change with no compile error
+    for consumers; disclosed in #1074 (semsource's validateCapabilityRoles) (#155)
   proving_tests: >-
     model/breaker_test.go, model/health_test.go, model/httpclient_test.go, model/registry_test.go
     (TestRegistryValidateNamesFirstInvalidEndpointByName), model/watch_test.go;
     TestBreaker_HalfOpenAdmitsOneProbe, TestBreaker_LostProbeFreesSlotAfterOneCooldown,
     TestBreaker_StatusReadsReserveNothing, TestBreaker_ConcurrentProbeAdmitsExactlyOne (#114);
-    TestValidate ("endpoint negative dimensions"), TestResolveEndpointWithConfig_EmbeddingDimensions (#745)
+    TestValidate ("endpoint negative dimensions"), TestResolveEndpointWithConfig_EmbeddingDimensions (#745);
+    TestResolve, TestMinimalRegistry, TestResolveEndpoint ("unbound capability is refused, naming it"),
+    TestResolveCapabilityTimeout ("unbound_capability_ignores_default_endpoint_timeout"),
+    TestWatch_RefusesNilArguments, TestWatch_DeliversAllRegistriesThenReturnsOnClose,
+    TestWatch_ReturnsContextErrorWhenCancelled (#155)
   owner: >-
     setup-04a-02-ingest-kernel developer; port-composition developer (Registry.Validate order);
     fix-114-breaker-half-open-probe developer (half-open probe); feat-745-endpoint-dimensions developer
-    (Dimensions)
+    (Dimensions); model-plain-surface-155 developer (#155)
   disposition: adapt
 
 - source_path: storage

@@ -1,6 +1,7 @@
 # Proposal: graph-ingest-leftovers-300
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:87ee50c75609
 
 Track: `design`. One exported method of `processor/graph-ingest` goes (`design.md`, D1); every other change is
 unexported code and tests in the same package. No spec Requirement changes. Closes #300. Milestone

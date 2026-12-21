@@ -22,8 +22,8 @@ Track: `design` (`design.md`). One PR.
   (`storage/objectstore/content.go:97-103`), with the `one binary field` case, the empty-binary-field subtest and the
   type `media` (`store_integration_test.go:204-257`); the other `StoreContent` tests stay unchanged (design D1).
   Check: `task build`, `task test:unit`, `task spec:check`.
-- [x] 1.5 Remove `config.SafeConfig.Update` and its README lines; its tests move to `Mutate` where `Mutate` does not
-  already cover them. Check: `task test:unit`.
+- [x] 1.5 Keep `config.SafeConfig.Update`, which semsource's tests call (review round 1); its README line
+  (`config/README.md`) and `TestSafeConfig_ValidationDuringUpdate` stay. Check: `task test:unit`.
 - [x] 1.6 Remove `internal/resource`'s `Watcher.Run` and `IsAvailable` and the 10 `internal/timestamp` functions no
   production code calls. Check: `task build`, `task test:unit`.
 

@@ -52,12 +52,16 @@ func TestSafeConfig_ThreadSafety(t *testing.T) {
 		go func(_ int) {
 			defer wg.Done()
 			for j := 0; j < numOperations/10; j++ { // Fewer updates than reads
-				err := safeConfig.Mutate(func(cfg *Config) error {
-					cfg.Platform.ID = "updated-platform"
-					return nil
-				})
-				if err != nil {
-					errors <- fmt.Errorf("Mutate failed: %w", err)
+				newConfig := &Config{
+					Platform: PlatformConfig{
+						Org:  "c360",
+						ID:   "updated-platform",
+						Type: "vessel",
+					},
+					Components: make(ComponentConfigs),
+				}
+				if err := safeConfig.Update(newConfig); err != nil {
+					errors <- fmt.Errorf("Update failed: %w", err)
 					return
 				}
 			}
@@ -81,9 +85,15 @@ func TestSafeConfig_NilHandling(t *testing.T) {
 	if cfg == nil {
 		t.Error("SafeConfig.Get() should not return nil even with nil base config")
 	}
+
+	// Test updating with nil
+	err := safeConfig.Update(nil)
+	if err == nil {
+		t.Error("SafeConfig.Update(nil) should return an error")
+	}
 }
 
-func TestSafeConfig_ValidationDuringMutate(t *testing.T) {
+func TestSafeConfig_ValidationDuringUpdate(t *testing.T) {
 	safeConfig := NewSafeConfig(&Config{
 		Platform: PlatformConfig{
 			Org: "c360",
@@ -91,18 +101,18 @@ func TestSafeConfig_ValidationDuringMutate(t *testing.T) {
 		},
 	})
 
-	// The starting configuration is valid, so the refusal below is the change's.
-	if err := safeConfig.Mutate(func(*Config) error { return nil }); err != nil {
-		t.Fatalf("Mutate with no change: %v", err)
+	// Try to update with invalid config (missing required fields)
+	invalidConfig := &Config{
+		Platform: PlatformConfig{
+			Org: "c360",
+			// Missing ID
+		},
+		// Missing ObjectStore.BucketName
 	}
 
-	// A change that leaves the configuration invalid (no platform ID) is refused.
-	err := safeConfig.Mutate(func(cfg *Config) error {
-		cfg.Platform.ID = ""
-		return nil
-	})
+	err := safeConfig.Update(invalidConfig)
 	if err == nil {
-		t.Error("Mutate leaving an invalid config should fail validation")
+		t.Error("Update with invalid config should fail validation")
 	}
 
 	// Original config should remain unchanged
@@ -221,10 +231,11 @@ func TestConfigClone(t *testing.T) {
 }
 
 // TestSafeConfig_MutateNoLostUpdate: many goroutines each add a distinct
-// component via Mutate concurrently, and every one must survive. A lock released
-// between the read and the swap would drop updates under this interleaving, and
-// -race would not flag it, because each locked step is safe on its own; so this
-// asserts on the surviving count.
+// component via Mutate concurrently, and every one must survive. A
+// Get()→mutate→Update() pattern (lock released between the read
+// and the swap) drops updates under this interleaving — and -race does NOT flag
+// it, because each individual Get/Update is locked; the atomicity violation is at
+// the compound level. So this asserts on the surviving count, not via -race.
 func TestSafeConfig_MutateNoLostUpdate(t *testing.T) {
 	base := &Config{
 		Platform:   PlatformConfig{Org: "c360", ID: "test-platform", Type: "vessel"},

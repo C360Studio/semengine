@@ -3095,8 +3095,6 @@
     failed first read fails Start. KeyFamilyEntry.Initial keeps its meaning. Not covered: removing messages outside
     the key-value API (stream purge or rmm), an operator act the docs name. The pin has no such wait. The probe
     (P13-P17, notes/probe-boot-cut.md of the change) measured nats.go v1.55.0 and the pinned server image
-    Dead surface removed (remove-unread-exports-930, #930): SafeConfig.Update, which no production code called and
-    which swapped a configuration in without the bucket; Mutate stays, and its tests took over Update's.
   proving_tests: >-
     config/*_test.go, config/*_integration_test.go; PR 12: key_family_wait_test.go (TestKeyFamilyWaitInitialWatchLost,
     TestKeyFamilyWaitInitialHonoursItsContext) and key_family_wait_integration_test.go

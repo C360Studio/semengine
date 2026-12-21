@@ -11,8 +11,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **Removed, as nothing reads them** (no production caller here, none in a consumer, none in a consumer adapter at
   the SemStreams pin): `natsclient.Client.CreateStream` (use `EnsureStream`); `graph.Provider`; `pkg/types.Keyable`;
-  `config.SafeConfig.Update` (`Mutate` stays); and the dead internal code, `internal/resource`'s `Watcher.Run` and
-  `IsAvailable` and 10 of `internal/timestamp`'s 13 functions.
+  and the dead internal code, `internal/resource`'s `Watcher.Run` and `IsAvailable` and 10 of `internal/timestamp`'s
+  13 functions.
 - **The object store stops checking payloads for binary content** (`design.md`, D1). Storing a payload's text body
   keeps every guarantee it has; what goes is a refusal of binary data that no producer ever declares. Recommended:
   remove. The other choice keeps the refusal.
@@ -26,9 +26,10 @@ Approving accepts the recommended option of each decision unless you name anothe
   `Builder` in three production registrations (`internal/boidgraph/payload.go:141`, `fence.go:110`,
   `internal/zone/payload.go:113`), and `Build` is the only code that reads it. Recommended: keep all three. The other
   choice keeps the field and type but removes `Build`, so a registered builder is stored and never run.
-- **`payloadregistry.Registry.ListByDomain` is kept**: semteams' tests call it
-  (`internal/agentic/rule_fields_test.go:28`, `:354`), so removing it breaks semteams' build at its next bump.
-  Recommended: keep. The other choice removes it and semteams filters `List()` itself.
+- **Kept because a consumer's tests call them**, since removing one breaks that consumer's build at its next bump:
+  `payloadregistry.Registry.ListByDomain` (semteams, `internal/agentic/rule_fields_test.go:28`, `:354`) and
+  `config.SafeConfig.Update` (semsource, `internal/sourcespawn/sourcespawn_test.go:69`). Recommended: keep. The other
+  choice removes them and the consumers filter `List()` and call `Mutate` instead.
 - **`retry.Quick` is kept**: the pin's `frameworkcapabilities/graphresearch/register_tool.go:48`, a consumer
   adapter (agentic), calls it in production, which makes it framework API (protocol, Bounded port scope, #190).
   Recommended: keep. The other choice removes it, as `rulepacks.ValidateConfig` was removed with the same kind of
@@ -42,10 +43,9 @@ beta.1 stops breaking consumers, so surface nothing reads goes first; #918 (from
 
 - The removals above, with their tests, doc comments, README lines, the developer and reviewer contract lines naming
   `CreateStream`, and the admission-ledger rows (all `adapt`) recording each removal.
-- Kept symbols gain a contract line where they have none: `WaitForBucket` and `RequestWithRetryClassified` in
-  `natsclient/README.md`; `Contracts`, `ListByDomain`, `Build`, `Builder` in the `payloadregistry` ledger row.
-  `WaitForBucket` gains behaviour tests; the others have them.
-- The pull request body lists every removal for the upgrade page; the matching boxes in #918 are ticked.
+- Kept symbols gain a missing contract line (`natsclient/README.md`; the `payloadregistry` ledger row); `WaitForBucket`
+  gains behaviour tests, the others have them.
+- The pull request body lists every removal for the upgrade page; matching #918 boxes are ticked.
 
 ## Capabilities
 
@@ -56,5 +56,5 @@ beta.1 stops breaking consumers, so surface nothing reads goes first; #918 (from
 
 - Consumers searched by symbol at `main` (semteams `6d329c7f`, semboids `b152b66d`, semsource `7535f68c`, semconnect
   `d0d06e00`; semmachina, semvocab, semsparql, bbops locally, matched by method and field name): none uses a removed symbol.
-- `tlsutil.LoadClientTLSConfig` (#284) and `graph/readiness`'s `Watcher` (#635) are left to their issues. No open
-  pull request touches these packages; the six open ones are Dependabot bumps.
+- `tlsutil.LoadClientTLSConfig` (#284) and readiness's `Watcher` (#635) stay with their issues; #635's PR also
+  edits the ledger and merges after this one.

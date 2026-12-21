@@ -152,8 +152,8 @@ An empty variable is the same as an unset one, so an override cannot set a value
 ## Sharing a configuration between goroutines
 
 `NewSafeConfig(cfg)` wraps a `Config` for concurrent use. `Get` returns a deep copy, so a caller can change it without
-affecting anyone else. To change the configuration, use `Mutate`, which holds the lock from the read to the validated
-swap:
+affecting anyone else. `Update` validates a new `Config` and swaps it in. To change part of the configuration, use
+`Mutate`, which holds the lock from the read to the swap:
 
 ```go
 err := safe.Mutate(func(cfg *config.Config) error {
@@ -164,8 +164,9 @@ err := safe.Mutate(func(cfg *config.Config) error {
 })
 ```
 
-The function passed to `Mutate` must not call `Get` or `Mutate` itself: it would wait forever on the lock it is
-running under.
+`Get`, then a change, then `Update` can lose a change another goroutine made between the two calls. The function
+passed to `Mutate` must not call `Get`, `Update` or `Mutate` itself: it would wait forever on the lock it is running
+under.
 
 ## The configuration manager
 

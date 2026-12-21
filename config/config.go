@@ -81,21 +81,41 @@ func (sc *SafeConfig) Get() *Config {
 	return sc.config.Clone()
 }
 
+// Update atomically updates the configuration after validation
+func (sc *SafeConfig) Update(cfg *Config) error {
+	if cfg == nil {
+		return fmt.Errorf("config cannot be nil")
+	}
+
+	// Validate before updating
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("config validation failed: %w", err)
+	}
+
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.config = cfg
+	return nil
+}
+
 // Mutate atomically applies a read-modify-write to the configuration. It holds
 // the write lock across the WHOLE clone → mutate → validate → swap sequence, so
-// two concurrent mutations cannot lose one another's change: each starts from
-// the configuration the previous one left.
+// two concurrent mutations cannot lose one another's change. Without this, a
+// caller doing Get() (a clone) → mutate → Update() races another doing the
+// same: each starts from the same base and the second swap clobbers the first.
+// -race does not flag it — each Get/Update is individually locked; the
+// atomicity violation is at the compound level.
 //
 // fn receives a private deep copy it may mutate freely; returning a non-nil error
 // aborts the mutation with no change. The result is validated before the swap.
 //
-// Re-entrancy contract: fn MUST NOT call any SafeConfig method (Get/Mutate)
+// Re-entrancy contract: fn MUST NOT call any SafeConfig method (Get/Update/Mutate)
 // — it operates only on the draft it is handed, or it self-deadlocks on sc.mu. Do
 // post-mutation side effects (KV writes, subscriber notification) AFTER Mutate
 // returns; capture any value they need into a variable inside fn.
 //
-// Validation runs INSIDE the write lock (it must, to keep the whole RMW
-// atomic). Validate does filesystem I/O (os.Stat) when TLS is configured, so a
+// Unlike Update, validation runs INSIDE the write lock (it must, to keep the whole
+// RMW atomic). Validate does filesystem I/O (os.Stat) when TLS is configured, so a
 // mutation briefly blocks concurrent Get() readers — acceptable because config
 // mutations are rare and off the hot path.
 func (sc *SafeConfig) Mutate(fn func(*Config) error) error {

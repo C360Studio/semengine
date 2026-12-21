@@ -1,6 +1,7 @@
 # Proposal: model-plain-surface-155
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:0c09c5f006d0
 
 Track: `design`. Exported surface changes in `model`, with its callers in `config`; no capability spec changes
 (`design.md`, Context). Closes #155. Milestone `v0.1.0-alpha.19`.

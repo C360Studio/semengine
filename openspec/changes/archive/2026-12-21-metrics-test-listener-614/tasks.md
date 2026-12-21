@@ -26,5 +26,7 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 3. Review and archive
 
-- [ ] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 3.2 Archive: `openspec archive metrics-test-listener-614` in one documents-only commit. Check: `task spec:check`.
+- [x] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL. APPROVE at
+  `41935ca9` by codex (gpt-6.3-astra, high):
+  <https://github.com/C360Studio/semengine/pull/1070#issuecomment-7918686695>
+- [x] 3.2 Archive: `openspec archive metrics-test-listener-614` in one documents-only commit. Check: `task spec:check`.

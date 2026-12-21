@@ -2297,11 +2297,13 @@
     port-869-graph-index-spatial: (14) KeyGraphIndexSpatial, "graph-index-spatial", equal to
     graph.ResponderGraphIndexSpatial (TestSpatialKeyIsTheResponder); and, in port-870-graph-index-temporal:
     (15) KeyGraphIndexTemporal, "graph-index-temporal", equal to graph.ResponderGraphIndexTemporal
-    (TestTemporalKeyIsTheResponder)
+    (TestTemporalKeyIsTheResponder); and, in remove-readiness-watcher-635 (judge ruling on #635): (16) the
+    Watcher is removed with NewWatcher, Run, Read, WaitForFirst, BucketSource and its freshness window, multiplier
+    and rebind delay, since no reader in SemEngine or a consumer calls it; adaptations (1), (2) and (7), and
+    (10)'s WaitForFirst clause, are retired with it; Reading stays, with all five fields, and its readers build
+    it themselves
   dependencies_and_side_effects: >-
-    graph, internal/kvwatch (in-set; no exported signature names it), metric, natsclient (in-set); nats.go/jetstream,
-    prometheus/client_golang; KV reads/writes on GRAPH_STATUS; Watcher.Run runs on caller goroutine and
-    stops its watch through internal/kvwatch.Stop, which drains the watch's updates until nats.go closes the channel, for at most kvwatch.DrainBudget (5 s) counted from when the watcher's own Stop returns
+    graph, metric, prometheus/client_golang; KV writes on GRAPH_STATUS through the producer's StatusWriter
   known_risks: >-
     Set/NewSet/Dump/Verdict dropped (no starter consumer caller; ADR-109; #110 rewritten under
     ADR-109 so Health() derives from nothing in the envelope). The pin's GaugeOption
@@ -2309,7 +2311,7 @@
     dropped: its one pin reader was fusionnats' status read, and pkg/fusion/fusionnats watches no key and reads
     no status (setup-04a-05-fusionnats design D4; #110, ADR-109)
   proving_tests: >-
-    graph/readiness/watcher_test.go, publisher_test.go, gauges_test.go, readiness_gate_test.go,
+    graph/readiness/publisher_test.go, gauges_test.go, readiness_gate_test.go,
     backlog_status_test.go; the envelope's JSON in graph/index_status_test.go;
     graph/readiness/index_status_test.go (TestComputeIndexStatus_Staleness,
     TestComputeIndexStatus_PreExistingFieldsUnchanged, TestComputeIndexStatus_FailedCountDegrades),

@@ -102,9 +102,9 @@ func TestComponent_SynchronousHierarchy_IncludedBeforeWrite(t *testing.T) {
 				UpdatedAt: time.Now(),
 			}
 
-			// Write entity - hierarchy should be applied synchronously. CreateEntity
-			// is this call with the birth's revision dropped.
-			_, birthRevision, err := comp.createEntityWithReceipt(ctx, entity)
+			// Write entity - hierarchy should be applied synchronously. birthEntity
+			// returns the revision of its one write.
+			birthRevision, err := comp.birthEntity(ctx, entity)
 			require.NoError(t, err, tt.reason)
 
 			// Read back from KV - should already contain hierarchy triples
@@ -188,8 +188,8 @@ func TestComponent_SynchronousHierarchy_SingleWrite(t *testing.T) {
 				UpdatedAt: time.Now(),
 			}
 
-			// Write entity. CreateEntity is this call with the birth's revision dropped.
-			_, birthRevision, err := comp.createEntityWithReceipt(ctx, entity)
+			// Write entity. birthEntity returns the revision of its one write.
+			birthRevision, err := comp.birthEntity(ctx, entity)
 			require.NoError(t, err)
 
 			// Read back immediately - should have been written once
@@ -279,7 +279,7 @@ func TestComponent_SynchronousHierarchy_ContainerCreation(t *testing.T) {
 	}
 
 	// Write entity - containers should be created synchronously
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 
 	// Verify all containers exist immediately (no async delay needed)
 	for _, tt := range tests {
@@ -341,7 +341,7 @@ func TestComponent_SynchronousHierarchy_MultipleEntitiesSameType(t *testing.T) {
 			),
 			UpdatedAt: time.Now(),
 		}
-		require.NoError(t, comp.CreateEntity(ctx, entity))
+		require.NoError(t, comp.birth(ctx, entity))
 	}
 
 	t.Run("shared_containers", func(t *testing.T) {
@@ -433,7 +433,7 @@ func TestComponent_SynchronousHierarchy_NoWatcherLifecycle(t *testing.T) {
 				}
 
 				// Should work without calling Start() on hierarchyInference
-				require.NoError(t, comp.CreateEntity(ctx, entity))
+				require.NoError(t, comp.birth(ctx, entity))
 
 				// Verify hierarchy worked
 				entry, err := comp.entityBucket.Get(ctx, entity.ID)
@@ -499,7 +499,7 @@ func TestComponent_SynchronousHierarchy_DisabledConfig(t *testing.T) {
 			UpdatedAt: time.Now(),
 		}
 
-		require.NoError(t, comp.CreateEntity(ctx, entity))
+		require.NoError(t, comp.birth(ctx, entity))
 
 		// Read back and verify NO hierarchy triples
 		entry, err := comp.entityBucket.Get(ctx, entityID)
@@ -589,7 +589,7 @@ func TestComponent_SynchronousHierarchy_InvalidEntityID(t *testing.T) {
 				UpdatedAt: time.Now(),
 			}
 
-			err := comp.CreateEntity(ctx, entity)
+			err := comp.birth(ctx, entity)
 
 			if tt.shouldFailValidate {
 				// Entity ID validation should reject invalid formats
@@ -657,7 +657,7 @@ func TestComponent_SynchronousHierarchy_ContextCancellation(t *testing.T) {
 		}
 
 		// Should fail or return quickly with context error
-		err := comp.CreateEntity(cancelledCtx, entity)
+		err := comp.birth(cancelledCtx, entity)
 
 		// Either operation failed (context cancelled) or completed before checking context
 		// Either is acceptable - just verify it doesn't hang
@@ -708,7 +708,7 @@ func TestComponent_SynchronousHierarchy_NoSiblingEdges(t *testing.T) {
 			),
 			UpdatedAt: time.Now(),
 		}
-		require.NoError(t, comp.CreateEntity(ctx, entity))
+		require.NoError(t, comp.birth(ctx, entity))
 	}
 
 	for _, entityID := range entityIDs {

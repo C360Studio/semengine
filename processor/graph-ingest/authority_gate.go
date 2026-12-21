@@ -20,7 +20,7 @@ const (
 )
 
 // arrivalDirect is the `arrival` label value for the DIRECT in-process lane —
-// an in-binary call into CreateEntity, the hierarchy triple
+// an in-binary call into birthEntity, the hierarchy triple
 // adapter, or the shared append/delete bodies, rather than a NATS request. The
 // other two lanes label with the subject they arrived on; a direct call has
 // none, and this fixed token holds that position. It is a lane name and never a
@@ -107,9 +107,9 @@ func (c *Component) recordAuthorityRejection(arrival, reason string, err error) 
 // through recordAuthorityRejection, which is what makes "metered exactly once"
 // a property of the code rather than of a convention.
 //
-// Exactly once survives the two bodies the RPC lane shares with this one
-// (addTriplesLane, deleteEntityAtRevision): each graph.mutation.> handler
-// authorizes the same subject and RETURNS before entering them, so a refused
+// Exactly once survives the body the RPC lane shares with this one
+// (addTriplesLane): the append handler authorizes the same subject and RETURNS
+// before entering it, so a refused
 // request is counted on the lane it actually arrived on and never twice. The
 // fact lane is the same shape — prepareFactProjection runs the gate and returns
 // before mergeEntityOnLane's backstop.

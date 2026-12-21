@@ -56,7 +56,7 @@ func createDrone(t *testing.T, c *Component, instance string) []message.Triple {
 		),
 		UpdatedAt: now,
 	}
-	if err := c.CreateEntity(t.Context(), entity); err != nil {
+	if err := c.birth(t.Context(), entity); err != nil {
 		t.Fatalf("CreateEntity %s: %v", id, err)
 	}
 	stored, err := c.entityBucket.Get(t.Context(), id)

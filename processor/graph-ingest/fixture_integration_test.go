@@ -161,5 +161,5 @@ func seedPrefixEntity(t *testing.T, ctx context.Context, c *Component, id string
 		),
 		UpdatedAt: time.Now(),
 	}
-	require.NoError(t, c.CreateEntity(ctx, entity))
+	require.NoError(t, c.birth(ctx, entity))
 }

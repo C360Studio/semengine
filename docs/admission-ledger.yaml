@@ -2640,8 +2640,9 @@
     restart is unhealthy through the failed backlog lookup while nobody creates the consumer again, and
     is not latched (its loop does not end; a consumer created again during the disconnect is the
     declared limitation, #91).
-    Removed: lastSyncedRFC3339, MergeEntity, TEST_DISPUTE.md, and agentic
-    indexing_profile_registry_test.go; README updated to match
+    Removed: lastSyncedRFC3339, MergeEntity, CreateEntity (the in-process create is the unexported
+    birthEntity, reached through hierarchy inference's store; graph-ingest-leftovers-300, #300),
+    TEST_DISPUTE.md, and agentic indexing_profile_registry_test.go; README updated to match
   proving_tests: >-
     processor/graph-ingest/config_defaults_test.go (TestDeclarePortsOwnedBuckets), config_strict_test.go
     (TestConfigRefusesOutputs), composition/owned_buckets_test.go (TestOwnedBucketWriters),

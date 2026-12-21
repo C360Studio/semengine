@@ -76,7 +76,7 @@ func statementCount(triples []message.Triple, predicate string, object any) int 
 // fakeStore is graph-ingest as the inference sees it through EntityStore, and
 // it refuses what graph-ingest refuses: CreateEntity of a key the store holds
 // returns natsclient.ErrKVKeyExists as is, as graph-ingest's create does
-// (createEntityWithReceipt returns the bucket's conflict sentinel unwrapped).
+// (birthEntity returns the bucket's conflict sentinel unwrapped).
 //
 // createErr, when set, is what CreateEntity returns; failOn, when set, limits it
 // to creates of that ID.

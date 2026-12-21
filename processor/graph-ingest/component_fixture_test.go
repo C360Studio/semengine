@@ -187,7 +187,7 @@ func seedEntityState(tb testing.TB, c *Component, entity *graph.EntityState) {
 func seedOwnedOrMirrored(tb testing.TB, c *Component, entity *graph.EntityState) {
 	tb.Helper()
 	if c.authorizeSubject(entity.ID, false) == nil {
-		if err := c.CreateEntity(context.Background(), entity); err != nil {
+		if err := c.birth(context.Background(), entity); err != nil {
 			tb.Fatalf("create owned entity %q: %v", entity.ID, err)
 		}
 		return
@@ -291,4 +291,19 @@ func registerMergeTestPayload(t *testing.T, c *Component) {
 		Factory:     func() any { return &mergeTestGraphable{} },
 	}))
 	c.decoder = message.NewDecoder(reg)
+}
+
+// birth creates entity in process the way production does: through the hierarchy store,
+// hierarchy inference's only route to graph-ingest's create.
+func (c *Component) birth(ctx context.Context, entity *graph.EntityState) error {
+	return (&hierarchyStore{component: c}).CreateEntity(ctx, entity)
+}
+
+// prepareAndMerge applies a Graphable candidate the way applyIngest does for a fresh input,
+// without the redelivery guard: the candidate is prepared and validated, then merged.
+func (c *Component) prepareAndMerge(ctx context.Context, entity *graph.EntityState, importLane bool) error {
+	if err := c.prepareFactProjection(entity, importLane); err != nil {
+		return err
+	}
+	return c.mergeEntityOnLane(ctx, entity, importLane)
 }

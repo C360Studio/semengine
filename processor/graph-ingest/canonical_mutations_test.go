@@ -137,7 +137,7 @@ func TestMutationCreateBirthGetsNoHierarchy(t *testing.T) {
 	// Control: the in-process lane's birth of a sibling entity runs the inference.
 	sibling := canonicalMutationEntity(canonicalEntityB)
 	sibling.Triples = []message.Triple{canonicalTriple(canonicalEntityB, "test.state.value", "on")}
-	if err := c.CreateEntity(t.Context(), sibling); err != nil {
+	if err := c.birth(t.Context(), sibling); err != nil {
 		t.Fatalf("CreateEntity (in-process control): %v", err)
 	}
 	hierarchy := 0

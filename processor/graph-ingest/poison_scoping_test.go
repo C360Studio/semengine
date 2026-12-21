@@ -598,7 +598,7 @@ func TestProcessIngestResidentPoisonNakThenAppliesAfterRepair(t *testing.T) {
 	assert.False(t, first.term.Load(), "resident poison must not Term (valid data would be destroyed)")
 
 	// Operator repair: delete + (implicit) fresh state via the redelivery itself.
-	require.NoError(t, c.deleteEntity(context.Background(), id, 1))
+	require.NoError(t, c.deleteAt(context.Background(), t, id, 1))
 
 	// Redelivery of the SAME message applies.
 	redelivery := &keyedIngestTestMsg{}

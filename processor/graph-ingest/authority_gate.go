@@ -20,8 +20,10 @@ const (
 )
 
 // arrivalDirect is the `arrival` label value for the DIRECT in-process lane —
-// an in-binary call into birthEntity, the hierarchy triple
-// adapter, or the shared append/delete bodies, rather than a NATS request. The
+// an in-binary call into birthEntity (the hierarchy store's create), the
+// stream lane's write check (checkLaneWrite, under mergeEntityOnLane), or the
+// batch-append body the append handler shares (addTriplesLane), rather than a
+// NATS request. The
 // other two lanes label with the subject they arrived on; a direct call has
 // none, and this fixed token holds that position. It is a lane name and never a
 // caller name or an identity, so the series stays bounded by exactly one value.

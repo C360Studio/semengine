@@ -307,3 +307,13 @@ func (c *Component) prepareAndMerge(ctx context.Context, entity *graph.EntitySta
 	}
 	return c.mergeEntityOnLane(ctx, entity, importLane)
 }
+
+// deleteAt sends a graph.mutation.entity.delete request for id at revision to the handler that
+// serves it, the operator's repair of a poisoned entity.
+func (c *Component) deleteAt(ctx context.Context, t *testing.T, id string, revision uint64) error {
+	t.Helper()
+	_, err := c.handleCanonicalDelete(ctx, mustCanonicalJSON(t, graph.DeleteEntityRequest{
+		EntityID: id, ExpectedRevision: revision,
+	}))
+	return err
+}

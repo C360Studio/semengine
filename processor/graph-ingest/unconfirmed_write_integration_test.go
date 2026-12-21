@@ -137,8 +137,11 @@ func TestIntegration_UnconfirmedDeleteClearsPoison(t *testing.T) {
 	require.True(t, poisoned(), "the read records the refused value in the poison inventory")
 
 	bucket.FailAfter(natsfixture.KVDelete, nats.ErrTimeout)
-	err = c.deleteEntity(ctx, id, revision)
+	errorsBefore := c.Health().ErrorCount
+	err = c.deleteAt(ctx, t, id, revision)
 	require.ErrorIs(t, err, nats.ErrTimeout, "the delete's reply was lost")
+	assert.Equal(t, 1, c.Health().ErrorCount-errorsBefore,
+		"a delete whose reply was lost is one processing error")
 	assert.Equal(t, 1, bucket.Calls()[natsfixture.KVDelete], "the delete reached the real bucket once")
 	bucket.FailAfter(natsfixture.KVDelete, nil)
 	_, err = entityStates.Get(ctx, id)

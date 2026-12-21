@@ -570,16 +570,15 @@ func TestAuthorityGateRejectsDeleteOfImportedSubject(t *testing.T) {
 // lanes — "on every lane — Graphable fact arrival, every graph.mutation.>
 // operation, and direct persistence" — and then says each rejection is metered
 // exactly once and loudly logged. A direct guard that only returned the
-// classified error would refuse a framework component calling CreateEntity
-// in-process with a foreign subject correctly and invisibly, so an operator's
+// classified error would refuse an in-process create (hierarchy inference's)
+// with a foreign subject correctly and invisibly, so an operator's
 // `mutation_rejections` panel and their log stream would both read as if
 // nothing had been refused.
 //
 // It enumerates the direct seams from the guard sites rather than from the two
-// entry methods (CreateEntity and mergeEntityOnLane), because two of the four
-// are reached through a shared body and a test covering only that pair would
-// leave them open: the batch-append body and the delete body both carry their
-// own guard.
+// entry methods (birthEntity and mergeEntityOnLane), because the third is
+// reached through a shared body and a test covering only that pair would leave
+// it open: the batch-append body carries its own guard.
 //
 // The counter belongs to the component and every subtest adds to it, so every
 // assertion is a DELTA.
@@ -604,8 +603,8 @@ func TestAuthorityGateMetersDirectPersistenceRejectionsOnEveryDirectSeam(t *test
 		name string
 		call func() error
 	}{
-		{name: "CreateEntity", call: func() error {
-			return h.component.CreateEntity(h.ctx, foreignEntity())
+		{name: "in-process create", call: func() error {
+			return h.component.birth(h.ctx, foreignEntity())
 		}},
 		{name: "mergeEntityOnLane", call: func() error {
 			return h.component.mergeEntityOnLane(h.ctx, foreignEntity(), false)
@@ -613,9 +612,6 @@ func TestAuthorityGateMetersDirectPersistenceRejectionsOnEveryDirectSeam(t *test
 		{name: "batch append body", call: func() error {
 			_, err := h.component.addTriplesLane(h.ctx, []message.Triple{foreignTriple}, dedupLaneAddBatch)
 			return err
-		}},
-		{name: "delete body", call: func() error {
-			return h.component.deleteEntityAtRevision(h.ctx, authorityForeignID, 1)
 		}},
 	}
 

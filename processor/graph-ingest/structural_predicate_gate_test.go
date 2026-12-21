@@ -57,7 +57,7 @@ func seedStructuralGateEntity(t *testing.T, comp *Component, entityID string) (*
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now()
-	require.NoError(t, comp.CreateEntity(ctx, &graph.EntityState{
+	require.NoError(t, comp.birth(ctx, &graph.EntityState{
 		ID:          entityID,
 		MessageType: structuralGateTestType,
 		UpdatedAt:   now,
@@ -279,23 +279,32 @@ func TestHandleCanonicalReconcile_InvalidPredicate_EntityUnchanged(t *testing.T)
 
 // TestIngestEntity_InvalidPredicate_NothingPersisted pins the Graphable
 // fact-arrival lane (the primary vector for product/source-authored
-// predicates): prepareFactProjection's authoritative candidate validation
-// rejects the malformed predicate before the merge, and nothing is persisted.
+// predicates): applyIngest's candidate validation refuses the malformed predicate
+// before its redelivery guard, so the input is terminated and nothing is persisted.
+// The lane's guard already holds this input's generation and sequence: without the
+// validation the guard would take it for a redelivery and Ack it.
 func TestIngestEntity_InvalidPredicate_NothingPersisted(t *testing.T) {
 	comp := createTestComponentWithMockKV(t, withAuthority("acme", "ops"))
 	ctx := context.Background()
 
 	const ingestID = "acme.ops.robotics.gcs.drone.888"
+	comp.ingestGuardMem = []*laneGuard{newLaneGuard(16)}
+	comp.ingestGuardMem[0].set(guardKey(ingestID, "ENTITY"), guardRecord{generation: 1, seq: 7})
+
 	now := time.Now()
-	err := comp.ingestEntity(ctx, &graph.EntityState{
-		ID:          ingestID,
-		MessageType: structuralGateTestType,
-		UpdatedAt:   now,
-		Triples: []message.Triple{
-			{Subject: ingestID, Predicate: "agent.role", Object: "researcher", Timestamp: now, Confidence: 1.0}, // predicate-audit:invalid {"kind":"stored-predicate","value":"agent.role","reason":"arity"}
+	decision, err := comp.applyIngest(ctx, 0, ingestWork{
+		entity: &graph.EntityState{
+			ID:          ingestID,
+			MessageType: structuralGateTestType,
+			UpdatedAt:   now,
+			Triples: []message.Triple{
+				{Subject: ingestID, Predicate: "agent.role", Object: "researcher", Timestamp: now, Confidence: 1.0}, // predicate-audit:invalid {"kind":"stored-predicate","value":"agent.role","reason":"arity"}
+			},
 		},
-	}, false)
+		entityID: ingestID, stream: "ENTITY", generation: 1, seq: 7,
+	})
 	require.Error(t, err, "Graphable ingest must reject a malformed predicate")
+	assert.Equal(t, natsclient.DeliveryDecisionTerminate, decision, "a malformed candidate can never apply")
 	assert.True(t, errs.IsInvalid(err), "classified invalid (do-not-retry)")
 	assert.Contains(t, err.Error(), "agent.role", "the error must name the offending predicate")
 

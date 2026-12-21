@@ -69,56 +69,20 @@ func wireMessageType(data []byte) string {
 	return envelope.Type.String()
 }
 
-// ingestEntity merges one Graphable projection into its authority entity.
-// importLane is the arrival port's declared lane (ADR-102); the synchronous
-// compat entry point and every direct caller pass false.
-func (c *Component) ingestEntity(ctx context.Context, entity *graph.EntityState, importLane bool) error {
-	if err := c.prepareFactProjection(entity, importLane); err != nil {
-		return err
-	}
-
-	// Structural-identity predicate gate on the Graphable ingest path
-	// (unconditionally fail-closed; the primary vector for product/source-authored
-	// predicates). On
-	// this lane it is a defense-in-depth backstop: prepareFactProjection above has
-	// already rejected any non-canonical predicate via the authoritative
-	// ValidateEntityStateContract, so this call cannot fire unless that seam moves.
-	if err := validateTriplePredicates(entity.Triples); err != nil {
-		return err
-	}
-
-	// Store entity in KV bucket — MERGE semantics, never a full replace (Put), which
-	// would clobber any pre-existing triples on the entity, lifecycle-managed state
-	// included, on every Graphable arrival. The Graphable lane merges while the
-	// four explicit mutation operations apply their own strict semantics.
-	if err := c.mergeEntityOnLane(ctx, entity, importLane); err != nil {
-		c.logger.Error("Failed to merge entity",
-			slog.String("entity_id", entity.ID),
-			slog.Any("error", err))
-		return err
-	}
-
-	c.logger.Debug("Entity ingested",
-		slog.String("entity_id", entity.ID),
-		slog.Int("triples", len(entity.Triples)))
-	return nil
-}
-
 // prepareFactProjection applies the Graphable lane's single projection
 // convenience and validates the complete candidate. applyIngest calls this
 // before its redelivery guard so malformed identity cannot become a guard key
-// or trigger guard I/O; ingestEntity calls it as the reusable direct-entry
-// safety net. The operation is idempotent.
+// or trigger guard I/O. The operation is idempotent.
 func (c *Component) prepareFactProjection(entity *graph.EntityState, importLane bool) error {
 	if entity == nil {
-		return errs.WrapInvalid(errs.ErrInvalidData, "Component", "ingestEntity", "entity cannot be nil")
+		return errs.WrapInvalid(errs.ErrInvalidData, "Component", "prepareFactProjection", "entity cannot be nil")
 	}
 	if err := validateEntityID(entity.ID); err != nil {
 		return errs.WrapInvalid(&graph.EntityStateContractError{
 			Field:       graph.EntityStateContractFieldID,
 			TripleIndex: -1,
 			Err:         err,
-		}, "Component", "ingestEntity", "validate envelope entity ID")
+		}, "Component", "prepareFactProjection", "validate envelope entity ID")
 	}
 	// Authority gate (ADR-102), before the projection fill and before any KV
 	// I/O. importLane is the arrival port's own declaration, carried from the
@@ -135,14 +99,14 @@ func (c *Component) prepareFactProjection(entity *graph.EntityState, importLane 
 		if triple.Subject != entity.ID {
 			return errs.WrapInvalid(
 				fmt.Errorf("triple[%d] subject %q does not match Graphable entity %q", index, triple.Subject, entity.ID),
-				"Component", "ingestEntity", "validate projected entity subject",
+				"Component", "prepareFactProjection", "validate projected entity subject",
 			)
 		}
 	}
 
 	// Preflight the complete Graphable projection before persistence.
 	if err := graph.ValidateEntityStateContract(entity); err != nil {
-		return errs.WrapInvalid(err, "Component", "ingestEntity", "validate projected entity state")
+		return errs.WrapInvalid(err, "Component", "prepareFactProjection", "validate projected entity state")
 	}
 	return nil
 }
@@ -405,22 +369,10 @@ func validateEntityID(id string) error {
 	return semtypes.ValidateEntityID(id)
 }
 
-// CreateEntity atomically creates a new entity. Existing keys are never
-// overwritten; callers observe natsclient.ErrKVKeyExists and decide whether
-// that conflict is acceptable for their operation. A nil context is refused as
-// invalid before anything is read or written.
-func (c *Component) CreateEntity(ctx context.Context, entity *graph.EntityState) error {
-	if ctx == nil {
-		return errs.WrapInvalid(errs.ErrInvalidData, "Component", "CreateEntity", "nil context")
-	}
-	_, _, err := c.createEntityWithReceipt(ctx, entity)
-	return err
-}
-
 // mergeEntityOnLane ingests a streaming-consumer EntityState (typically built
 // by extractEntityFromMessage from a Graphable arriving on the
 // JetStream input) WITHOUT clobbering pre-existing triples on the
-// entity. First write behaves like CreateEntity (the entity didn't
+// entity. First write behaves like birthEntity (the entity didn't
 // exist; its fields land as given, a statement repeated equal in every
 // field stored once); subsequent writes replace each
 // (predicate, source) set the arrival carries, unless it is older than the
@@ -437,7 +389,7 @@ func (c *Component) CreateEntity(ctx context.Context, entity *graph.EntityState)
 //
 // importLane carries the arrival lane so the authority gate can admit a
 // foreign subject on a declared import port and refuse it everywhere else
-// (ADR-102); only ingestEntity, for such a port, passes true.
+// (ADR-102); only applyIngest, for such a port, passes true.
 func (c *Component) mergeEntityOnLane(ctx context.Context, entity *graph.EntityState, importLane bool) error {
 	if entity == nil {
 		return errs.WrapInvalid(errs.ErrInvalidData, "Component", "mergeEntityOnLane", "entity cannot be nil")
@@ -602,24 +554,26 @@ func (c *Component) addToContainers(ctx context.Context, entityID string, at tim
 	return triples, nil
 }
 
-func (c *Component) createEntityWithReceipt(
-	ctx context.Context,
-	entity *graph.EntityState,
-) (*graph.EntityState, uint64, error) {
+// birthEntity is the in-process create: hierarchy inference's container births. It
+// creates entity atomically and returns the revision of that one write; an existing key is
+// never overwritten, and the caller observes natsclient.ErrKVKeyExists and decides whether
+// that conflict is acceptable. entity is changed in place (hierarchy statements, the
+// indexing profile, an unset time).
+func (c *Component) birthEntity(ctx context.Context, entity *graph.EntityState) (uint64, error) {
 	if entity == nil {
-		return nil, 0, errs.WrapInvalid(errs.ErrInvalidData, "Component", "CreateEntity", "entity cannot be nil")
+		return 0, errs.WrapInvalid(errs.ErrInvalidData, "Component", "birthEntity", "entity cannot be nil")
 	}
 	// SemStreams ADR-103: the in-process birth passes the same registered-type gate as
 	// the RPC lane. The classified error goes back to the caller (on the hierarchy
 	// container path it fails the birth that asked for the container);
 	// it is not metered here.
 	if err := c.requireRegisteredMessageType(entity); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 
 	// Validate entity ID format
 	if err := validateEntityID(entity.ID); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	// In-process creation is a LOCAL lane: hierarchy container births are minted
 	// by this deployment, so a foreign subject here would be the framework
@@ -628,27 +582,27 @@ func (c *Component) createEntityWithReceipt(
 	// exactly once and loudly logged" holds on this lane too — an in-process
 	// birth has no RPC subject, not no destination.
 	if err := c.authorizeSubject(entity.ID, false); err != nil {
-		return nil, 0, c.recordDirectAuthorityRejection(err)
+		return 0, c.recordDirectAuthorityRejection(err)
 	}
 	if err := graph.ValidateEntityStateContract(entity); err != nil {
-		return nil, 0, errs.WrapInvalid(err, "Component", "CreateEntity", "validate entity state contract")
+		return 0, errs.WrapInvalid(err, "Component", "birthEntity", "validate entity state contract")
 	}
 	if err := requireOwnStatements(entity.Triples); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	// Read before graph-ingest adds hierarchy statements or the profile.
 	at := triggeringTime(entity)
 
 	// Check context
 	if err := ctx.Err(); err != nil {
-		return nil, 0, errs.Wrap(err, "Component", "CreateEntity", "context cancelled")
+		return 0, errs.Wrap(err, "Component", "birthEntity", "context cancelled")
 	}
 
 	// Hierarchy before the write, so the entity is written once with its membership
 	// statements, or not at all when the inference fails.
 	hierarchyTriples, err := c.addToContainers(ctx, entity.ID, at)
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	entity.Triples = append(entity.Triples, hierarchyTriples...)
 
@@ -667,18 +621,18 @@ func (c *Component) createEntityWithReceipt(
 	data, err := graph.MarshalEntityState(entity)
 	if err != nil {
 		c.lifecycle.CountError()
-		return nil, 0, errs.Wrap(err, "Component", "CreateEntity", "entity serialization")
+		return 0, errs.Wrap(err, "Component", "birthEntity", "entity serialization")
 	}
 
 	// Atomic create-or-fail is the only admitted birth primitive. Preserve the
 	// conflict sentinel so the calling component can make its own decision.
 	committedRev, writeErr := c.createEntity(ctx, entity.ID, data)
 	if writeErr != nil && errors.Is(writeErr, natsclient.ErrKVKeyExists) {
-		return nil, 0, writeErr
+		return 0, writeErr
 	}
 	if writeErr != nil {
 		c.lifecycle.CountError()
-		return nil, 0, errs.Wrap(writeErr, "Component", "CreateEntity", "KV store")
+		return 0, errs.Wrap(writeErr, "Component", "birthEntity", "KV store")
 	}
 
 	// createEntity cleared the key's poison record and invalidated its cache entry.
@@ -688,36 +642,7 @@ func (c *Component) createEntityWithReceipt(
 		slog.String("entity_id", entity.ID),
 		slog.Int("triples", len(entity.Triples)))
 
-	return entity.Clone(), committedRev, nil
-}
-
-func (c *Component) deleteEntityAtRevision(ctx context.Context, entityID string, revision uint64) error {
-	if err := validateEntityID(entityID); err != nil {
-		return err
-	}
-	// Deleting a foreign subject is a mutation of an imported mirror, refused
-	// on every local lane (ADR-102). handleCanonicalDelete
-	// authorizes and returns before it reaches this body, so a rejection here is
-	// a direct in-process delete and is metered as one.
-	if err := c.authorizeSubject(entityID, false); err != nil {
-		return c.recordDirectAuthorityRejection(err)
-	}
-	if revision == 0 {
-		return errs.WrapInvalid(errs.ErrInvalidData, "Component", "deleteEntityAtRevision", "revision must be nonzero")
-	}
-	if c.entityBucket == nil {
-		return errors.New("ENTITY_STATES authority bucket unavailable")
-	}
-	if err := c.deleteEntity(ctx, entityID, revision); err != nil {
-		// A revision mismatch is the fence refusing the caller's revision: the caller's
-		// outcome, as on the reconcile lane and CreateEntity's key-exists, not a processing
-		// error counted in ErrorCount.
-		if !errors.Is(err, natsclient.ErrKVRevisionMismatch) {
-			c.lifecycle.CountError()
-		}
-		return err
-	}
-	return nil
+	return committedRev, nil
 }
 
 // ============================================================================

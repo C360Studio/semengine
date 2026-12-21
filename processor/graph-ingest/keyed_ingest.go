@@ -317,7 +317,18 @@ func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) 
 	if verdict == inputLate {
 		ingestErr = c.ingestLateEntity(ctx, work.entity, work.importLane)
 	} else {
-		ingestErr = c.ingestEntity(ctx, work.entity, work.importLane)
+		// prepareFactProjection above has validated the candidate; the merge stores it
+		// without replacing what the entity already holds.
+		ingestErr = c.mergeEntityOnLane(ctx, work.entity, work.importLane)
+		if ingestErr != nil {
+			c.logger.Error("Failed to merge entity",
+				slog.String("entity_id", work.entityID),
+				slog.Any("error", ingestErr))
+		} else {
+			c.logger.Debug("Entity ingested",
+				slog.String("entity_id", work.entityID),
+				slog.Int("triples", len(work.entity.Triples)))
+		}
 	}
 	c.processingDuration.Observe(time.Since(start).Seconds())
 	if errors.Is(ingestErr, errLateEntityAbsent) {

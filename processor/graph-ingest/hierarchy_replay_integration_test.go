@@ -126,7 +126,7 @@ func TestComponent_HierarchyReplay_UnchangedEntitiesAdvanceNoRevision(t *testing
 	require.NoError(t, seed.Initialize())
 	require.NoError(t, seed.Start(seedOwner.startContext(ctx)))
 	for _, id := range replayEntityIDs {
-		require.NoError(t, seed.CreateEntity(ctx, replayEntity(id)))
+		require.NoError(t, seed.birth(ctx, replayEntity(id)))
 	}
 	require.NoError(t, seedOwner.stop(ctx))
 
@@ -160,7 +160,7 @@ func TestComponent_HierarchyReplay_UnchangedEntitiesAdvanceNoRevision(t *testing
 
 	// ---- Replay the UNCHANGED entities through the 409 path. -------------
 	for _, id := range replayEntityIDs {
-		err := replay.CreateEntity(ctx, replayEntity(id))
+		err := replay.birth(ctx, replayEntity(id))
 		require.ErrorIs(t, err, natsclient.ErrKVKeyExists,
 			"%s already exists, so its re-registration must be a 409 — that is the trigger", id)
 	}

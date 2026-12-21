@@ -146,10 +146,10 @@ func TestIntegration_BootSweepInventoriesResidentPoisonRealNATS(t *testing.T) {
 	assert.Contains(t, string(data), validID)
 
 	// Canonical repair: delete + recreate recovers Health without restart.
-	require.NoError(t, c.deleteEntityAtRevision(ctx, poisonID, rec.revision))
+	require.NoError(t, c.deleteAt(ctx, t, poisonID, rec.revision))
 	_, inventoried = poisonInventoryEntry(c, poisonID)
 	assert.False(t, inventoried)
-	require.NoError(t, c.CreateEntity(ctx, &graph.EntityState{
+	require.NoError(t, c.birth(ctx, &graph.EntityState{
 		ID:          poisonID,
 		MessageType: testEntityType(),
 		Triples: withTestMetadata(message.Triple{

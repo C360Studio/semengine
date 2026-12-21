@@ -17,8 +17,8 @@ import (
 
 // Fact-arrival consumer guards in graph-ingest: StorageRef extraction and the
 // single-subject Graphable boundary.
-// These drive the production extract → ingest wire (extractEntityFromMessage +
-// ingestEntity), the same orchestration the stream lane runs after decode.
+// These drive the production extract → ingest wire (extractEntityFromMessage, then
+// prepareFactProjection and mergeEntityOnLane), what the stream lane runs after decode.
 
 const (
 	flParentID = "c360.platform.test.sys.widget.001"
@@ -61,7 +61,7 @@ func TestIngestEntity_FillsOnlyEmptyFactProjectionSubject(t *testing.T) {
 		),
 	}
 
-	require.NoError(t, comp.ingestEntity(context.Background(), entity, false))
+	require.NoError(t, comp.prepareAndMerge(context.Background(), entity, false))
 	stored := storedEntity(t, comp, flParentID)
 	require.Len(t, stored.Triples, 3) // two facts plus the indexing-profile floor
 	for _, triple := range stored.Triples {
@@ -85,7 +85,7 @@ func TestIngestEntity_DoesNotRepairNonEmptyFactProjectionSubject(t *testing.T) {
 		}},
 	}
 
-	require.Error(t, comp.ingestEntity(context.Background(), entity, false))
+	require.Error(t, comp.prepareAndMerge(context.Background(), entity, false))
 	assert.Equal(t, 0, getCalls, "malformed projected state must fail before KV probing")
 	assert.Equal(t, "malformed", entity.Triples[0].Subject, "non-empty subject bytes must not be repaired")
 }
@@ -102,7 +102,7 @@ func TestIngestEntity_DoesNotFillFromInvalidEnvelopeIdentity(t *testing.T) {
 		Triples: []message.Triple{{Subject: "", Predicate: "test.subject.omitted"}},
 	}
 
-	require.Error(t, comp.ingestEntity(context.Background(), entity, false))
+	require.Error(t, comp.prepareAndMerge(context.Background(), entity, false))
 	assert.Equal(t, 0, getCalls, "invalid envelope must fail before KV probing")
 	assert.Empty(t, entity.Triples[0].Subject, "fill requires an already-canonical envelope ID")
 }
@@ -137,7 +137,7 @@ func TestStorageRefExtraction_ConsumerLiftsRefOntoEntity(t *testing.T) {
 	assert.Equal(t, ref.Key, entity.StorageRef.Key)
 
 	// And it must survive the merge into the bucket (create-branch marshal).
-	comp.ingestEntity(context.Background(), entity, false)
+	comp.prepareAndMerge(context.Background(), entity, false)
 	es := storedEntity(t, comp, flParentID)
 	require.NotNil(t, es.StorageRef, "StorageRef must persist through MergeEntity to the stored entity")
 	assert.Equal(t, "objectstore-primary", es.StorageRef.StorageInstance)
@@ -172,7 +172,7 @@ func TestIngestEntity_RejectsCrossSubjectFacts(t *testing.T) {
 		},
 	}
 
-	require.Error(t, comp.ingestEntity(ctx, entity, false))
+	require.Error(t, comp.prepareAndMerge(ctx, entity, false))
 	_, parentErr := comp.entityBucket.Get(ctx, flParentID)
 	_, childErr := comp.entityBucket.Get(ctx, flChildID)
 	assert.Error(t, parentErr, "a rejected Graphable must not partially write its primary entity")
@@ -188,7 +188,7 @@ func TestIngestEntity_SingleSubjectNoForeignEntityCreated(t *testing.T) {
 		MessageType: testWidgetMessageType(),
 		Triples:     withTestMetadata(message.Triple{Subject: flParentID, Predicate: "graph.rel.hosts", Object: "x", Timestamp: time.Now()}),
 	}
-	comp.ingestEntity(ctx, entity, false)
+	comp.prepareAndMerge(ctx, entity, false)
 
 	parent := storedEntity(t, comp, flParentID)
 	assert.True(t, hasPredicate(parent.Triples, "graph.rel.hosts"))

@@ -12,6 +12,7 @@ import (
 	"github.com/c360studio/semengine/internal/dispatch"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/retry"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -187,35 +188,29 @@ func (c *Component) waitForStream(ctx context.Context, streamName string) (time.
 		return time.Time{}, fmt.Errorf("failed to get JetStream context: %w", err)
 	}
 
-	maxRetries := 30
-	retryInterval := 100 * time.Millisecond
-	maxInterval := 2 * time.Second
-
-	for i := 0; i < maxRetries; i++ {
+	// 30 attempts, 100 ms apart at first, the gap growing by half each time up to 2 s:
+	// about 47 s for a stream another process is still creating.
+	attempt := 0
+	created, err := retry.DoWithResult(ctx, retry.Config{
+		MaxAttempts:  30,
+		InitialDelay: 100 * time.Millisecond,
+		MaxDelay:     2 * time.Second,
+		Multiplier:   1.5,
+	}, func() (time.Time, error) {
+		attempt++
 		stream, err := js.Stream(ctx, streamName)
-		if err == nil {
-			c.logger.Debug("Stream available", slog.String("stream", streamName))
-			return stream.CachedInfo().Created, nil
+		if err != nil {
+			c.logger.Debug("Waiting for stream",
+				slog.String("stream", streamName), slog.Int("attempt", attempt), slog.Any("error", err))
+			return time.Time{}, err
 		}
-
-		// Exponential backoff
-		c.logger.Debug("Waiting for stream",
-			slog.String("stream", streamName),
-			slog.Int("attempt", i+1),
-			slog.Duration("interval", retryInterval))
-
-		select {
-		case <-ctx.Done():
-			return time.Time{}, ctx.Err()
-		case <-time.After(retryInterval):
-			retryInterval = time.Duration(float64(retryInterval) * 1.5)
-			if retryInterval > maxInterval {
-				retryInterval = maxInterval
-			}
-		}
+		return stream.CachedInfo().Created, nil
+	})
+	if err != nil {
+		return time.Time{}, err
 	}
-
-	return time.Time{}, fmt.Errorf("stream %s not available after %d retries", streamName, maxRetries)
+	c.logger.Debug("Stream available", slog.String("stream", streamName))
+	return created, nil
 }
 
 // inputLane holds what one input port's consumer callback needs for each message it

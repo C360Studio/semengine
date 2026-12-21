@@ -64,7 +64,7 @@ func TestComponent_HierarchyContainerDeletedIsBornAgain(t *testing.T) {
 	birth := func(entityID string) {
 		t.Helper()
 		now := time.Now()
-		require.NoError(t, comp.CreateEntity(ctx, &graph.EntityState{
+		require.NoError(t, comp.birth(ctx, &graph.EntityState{
 			ID:          entityID,
 			MessageType: testEntityType(),
 			Triples: withTestMetadata(message.Triple{

@@ -43,8 +43,14 @@ type hierarchyStore struct {
 	component *Component
 }
 
+// CreateEntity refuses a nil context as invalid before anything is read or written. The
+// birth's revision is not part of inference.EntityStore, so it is dropped.
 func (a *hierarchyStore) CreateEntity(ctx context.Context, entity *graph.EntityState) error {
-	return a.component.CreateEntity(ctx, entity)
+	if ctx == nil {
+		return errs.WrapInvalid(errs.ErrInvalidData, "hierarchyStore", "CreateEntity", "nil context")
+	}
+	_, err := a.component.birthEntity(ctx, entity)
+	return err
 }
 
 // Component implements the graph-ingest processor

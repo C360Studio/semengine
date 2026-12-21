@@ -12,7 +12,6 @@ import (
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
-	semtypes "github.com/c360studio/semengine/pkg/types"
 	"github.com/c360studio/semengine/types"
 	"github.com/c360studio/semengine/vocabulary"
 	"github.com/stretchr/testify/assert"
@@ -76,7 +75,7 @@ func statementCount(triples []message.Triple, predicate string, object any) int 
 // fakeStore is graph-ingest as the inference sees it through EntityStore, and
 // it refuses what graph-ingest refuses: CreateEntity of a key the store holds
 // returns natsclient.ErrKVKeyExists as is, as graph-ingest's create does
-// (createEntityWithReceipt returns the bucket's conflict sentinel unwrapped).
+// (birthEntity returns the bucket's conflict sentinel unwrapped).
 //
 // createErr, when set, is what CreateEntity returns; failOn, when set, limits it
 // to creates of that ID.
@@ -212,8 +211,8 @@ func TestNewHierarchyInferenceRefusesEmptyAuthority(t *testing.T) {
 // TestAddToContainersSkipsForeignAuthority is the DISCRIMINATING test for the
 // ADR-102 skip, and it lives here rather than at the graph-ingest seam because
 // there the skip is not named. Without it, graph-ingest's own authority gate
-// refuses every container birth under a peer's pair, AddToContainers returns a
-// joined error, and graph-ingest refuses the imported entity's birth: at the
+// refuses every container birth under a peer's pair, AddToContainers returns its
+// first error, and graph-ingest refuses the imported entity's birth: at the
 // seam a deleted check shows as an import that never lands, and here as the
 // skip itself.
 //
@@ -224,15 +223,19 @@ func TestAddToContainersSkipsForeignAuthority(t *testing.T) {
 	store := newFakeStore()
 	hi := newTestInference(t, store)
 
-	// A peer deployment's entity: same org, different platform, canonical shape.
-	const imported = hierarchyTestOrg + ".dep9.sensor.document.temperature.sensor-001"
+	// Peer deployments' entities, canonical shape: one differs in position 1 (the
+	// org), the other in position 2 (the platform).
+	for _, imported := range []string{
+		"peer." + hierarchyTestPlatform + ".sensor.document.temperature.sensor-001",
+		hierarchyTestOrg + ".dep9.sensor.document.temperature.sensor-001",
+	} {
+		triples, err := hi.AddToContainers(context.Background(), imported, hierarchyTestTime)
 
-	triples, err := hi.AddToContainers(context.Background(), imported, hierarchyTestTime)
-
-	require.NoError(t, err, "a foreign entity is skipped, not rejected")
-	assert.Empty(t, triples, "no membership triple may be minted for an imported entity")
-	assert.Empty(t, store.createCalls(),
-		"no container entity may be born under a peer's authority")
+		require.NoError(t, err, "a foreign entity is skipped, not rejected: %s", imported)
+		assert.Empty(t, triples, "no membership triple may be minted for an imported entity: %s", imported)
+		assert.Empty(t, store.createCalls(),
+			"no container entity may be born under a peer's authority: %s", imported)
+	}
 
 	// The same shape under THIS deployment's authority still mints, so the skip
 	// is authority-scoped rather than a blanket disable.
@@ -431,28 +434,41 @@ func TestHierarchyInference_ContainerEntityProperties(t *testing.T) {
 }
 
 // TestBuildContainerIDs pins each container to its NAMED prefix level under the
-// canonical order org.platform.system.domain.type.instance (ADR-102). The
-// fixture deliberately gives positions 3 and 4 distinguishable values ("src"
-// and "dom") so a builder that read them in the wrong order would produce a
-// different string; values named "domain"/"system" in position order would make
-// every assertion here order-blind.
+// canonical order org.platform.system.domain.type.instance (ADR-102), padded to
+// six parts with reserved instance tokens, and the entity's membership statement
+// for it to that level's predicate. The fixture deliberately gives positions 3
+// and 4 distinguishable values ("src" and "dom") so a builder that read them in
+// the wrong order would produce a different string; values named
+// "domain"/"system" in position order would make every assertion here
+// order-blind.
 func TestBuildContainerIDs(t *testing.T) {
-	eid := semtypes.EntityID{
-		Org: "org", Platform: "platform",
-		System: "src", Domain: "dom", Type: "type", Instance: "instance",
+	store := newFakeStore()
+	hi, err := NewHierarchyInference(store, types.PlatformMeta{Org: "org", Platform: "platform"}, nil)
+	require.NoError(t, err)
+
+	triples, err := hi.AddToContainers(context.Background(), "org.platform.src.dom.type.instance", hierarchyTestTime)
+	require.NoError(t, err)
+
+	want := []struct {
+		containerID string
+		predicate   string
+	}{
+		// Level 5 (type prefix) + one padding token.
+		{"org.platform.src.dom.type.group", vocabulary.HierarchyTypeMember},
+		// Level 4 (taxonomy prefix) + two padding tokens. Its membership predicate is
+		// hierarchy.system.member, a name from an older order of the ID positions.
+		{"org.platform.src.dom.group.container", vocabulary.HierarchySystemMember},
+		// Level 3 (source prefix) + three padding tokens. Its membership predicate is
+		// hierarchy.domain.member, a name from an older order of the ID positions.
+		{"org.platform.src.group.container.level", vocabulary.HierarchyDomainMember},
 	}
-	require.Equal(t, "org.platform.src.dom.type.instance", eid.Key())
-
-	// Level 5 (type prefix) + one padding token.
-	assert.Equal(t, "org.platform.src.dom.type.group", buildTypeContainerID(eid))
-
-	// Level 4 (taxonomy prefix) + two padding tokens. Its membership predicate is
-	// hierarchy.system.member, a name from an older order of the ID positions.
-	assert.Equal(t, "org.platform.src.dom.group.container", buildTaxonomyContainerID(eid))
-
-	// Level 3 (source prefix) + three padding tokens. Its membership predicate is
-	// hierarchy.domain.member, a name from an older order of the ID positions.
-	assert.Equal(t, "org.platform.src.group.container.level", buildSourceContainerID(eid))
+	require.Len(t, triples, len(want))
+	for i, w := range want {
+		assert.Equal(t, w.containerID, store.createCalls()[i], "container %d created", i)
+		assert.Equal(t, "org.platform.src.dom.type.instance", triples[i].Subject)
+		assert.Equal(t, w.predicate, triples[i].Predicate)
+		assert.Equal(t, w.containerID, triples[i].Object)
+	}
 }
 
 // TestHierarchyInference_DeletedContainerIsBornAgain: the inference keeps no

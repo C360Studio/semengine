@@ -1,6 +1,9 @@
 package model
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Watcher is the minimal surface model.Watch needs to subscribe to KV-
 // driven registry updates. SemEngine's config.Manager satisfies it via
@@ -14,16 +17,22 @@ type Watcher interface {
 }
 
 // Watch keeps a caller-owned *Registry pointer in sync with KV-driven
-// model_registry changes. It blocks the calling goroutine, calling
-// apply for every new *Registry until ctx is cancelled or the watcher
-// channel closes. Run it in a goroutine spawned by the caller:
+// model_registry changes. It blocks the calling goroutine, calling apply
+// for every new *Registry. It returns ctx.Err() once ctx has ended, even if
+// the channel closed after that, and nil when the channel closes while ctx is
+// live; it applies no update received after ctx ended. Its return is the join. Run it on a
+// goroutine the caller waits for:
 //
 //	var holder atomic.Pointer[model.Registry]
 //	holder.Store(initialRegistry)
 //
-//	ctx, cancel := context.WithCancel(context.Background())
-//	defer cancel()
-//	go model.Watch(ctx, cfgMgr, holder.Store)
+//	ctx, cancel := context.WithCancel(parent)
+//	var wg sync.WaitGroup
+//	var watchErr error
+//	wg.Go(func() { watchErr = model.Watch(ctx, cfgMgr, holder.Store) })
+//	// ... use holder.Load() ...
+//	cancel()
+//	wg.Wait() // Watch has returned; watchErr is context.Canceled
 //
 // This exists for external library consumers that maintain their own
 // *Registry alongside the SemEngine runtime. Components in a composition
@@ -31,19 +40,31 @@ type Watcher interface {
 // boot in Dependencies.ModelRegistry, and a later model_registry write
 // takes a process restart.
 //
-// Watch never panics; nil watcher or nil apply returns immediately.
-func Watch(ctx context.Context, watcher Watcher, apply func(*Registry)) {
-	if watcher == nil || apply == nil {
-		return
+// A nil ctx, watcher or apply is refused with an error before the watcher
+// is asked for its channel.
+func Watch(ctx context.Context, watcher Watcher, apply func(*Registry)) error {
+	switch {
+	case ctx == nil:
+		return errors.New("model.Watch: nil context")
+	case watcher == nil:
+		return errors.New("model.Watch: nil watcher")
+	case apply == nil:
+		return errors.New("model.Watch: nil apply")
 	}
 	ch := watcher.WatchModelRegistry()
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		case reg, ok := <-ch:
+			// select picks at random when the context has ended and the channel
+			// is ready too: a context that ended first still decides the result,
+			// and an update received after it is not applied.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if !ok {
-				return
+				return nil
 			}
 			apply(reg)
 		}

@@ -12,35 +12,55 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestAddToContainersReportsEveryFailure: AddToContainers returns an error when
-// any part of the inference fails (a container's birth, the one write it makes)
-// and returns no statements with it, so graph-ingest can refuse the birth. Each
-// container is failed on its own while the other two succeed, so a statement
-// returned beside the error shows.
-func TestAddToContainersReportsEveryFailure(t *testing.T) {
+// TestAddToContainersStopsAtFirstFailure: AddToContainers returns the first
+// failed container birth and no statements with it, so graph-ingest can refuse
+// the birth, and creates no container after the failed one: a birth that will
+// be refused writes nothing more. Containers are created type, taxonomy, source;
+// each is failed in turn, so the containers before it are created and none
+// after it.
+func TestAddToContainersStopsAtFirstFailure(t *testing.T) {
 	const entityID = "c360.semstreams-hierarchy-test.sensor.environmental.temperature.temp-001"
 	injected := errors.New("injected failure")
 
-	containers := map[string]string{
-		"type":     "c360.semstreams-hierarchy-test.sensor.environmental.temperature.group",
-		"taxonomy": "c360.semstreams-hierarchy-test.sensor.environmental.group.container",
-		"source":   "c360.semstreams-hierarchy-test.sensor.group.container.level",
+	containers := []struct {
+		level string
+		id    string
+	}{
+		{"type", "c360.semstreams-hierarchy-test.sensor.environmental.temperature.group"},
+		{"taxonomy", "c360.semstreams-hierarchy-test.sensor.environmental.group.container"},
+		{"source", "c360.semstreams-hierarchy-test.sensor.group.container.level"},
 	}
 
-	for level, containerID := range containers {
-		t.Run(level+" container birth", func(t *testing.T) {
+	for i, failed := range containers {
+		t.Run(failed.level+" container birth", func(t *testing.T) {
 			store := newFakeStore()
 			store.createErr = injected
-			store.failOn = containerID
+			store.failOn = failed.id
 			hi := newTestInference(t, store)
 
 			triples, err := hi.AddToContainers(context.Background(), entityID, hierarchyTestTime)
 
-			require.Error(t, err, "a failed part of the inference must fail the call")
+			require.Error(t, err, "a failed container birth must fail the call")
 			assert.ErrorIs(t, err, injected)
 			assert.Empty(t, triples, "no statements are returned beside an error")
+
+			// The fake records only the creates it did not refuse.
+			var before []string
+			for _, c := range containers[:i] {
+				before = append(before, c.id)
+			}
+			assert.Equal(t, before, nilIfEmpty(store.createCalls()),
+				"the containers before the failed one are created, and none after it")
 		})
 	}
+}
+
+// nilIfEmpty lets an empty slice compare equal to a nil one.
+func nilIfEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
 }
 
 // TestAddToContainersStampsSourceAndTime: every statement the inference derives

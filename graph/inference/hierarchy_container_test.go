@@ -5,12 +5,15 @@ import (
 	"strconv"
 	"testing"
 
+	semtypes "github.com/c360studio/semengine/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // TestIsContainerEntity_Detection verifies that container entities are correctly identified.
 // Container entities end with .group, .container, or .level and have 6 parts.
+// isContainerID asks what AddToContainers asks before it skips an ID as a
+// container.
 func TestIsContainerEntity_Detection(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -135,13 +138,20 @@ func TestIsContainerEntity_Detection(t *testing.T) {
 			entityID:        "c360.semstreams-hierarchy-test.sensor.environmental.temperature.instance.group",
 			wantIsContainer: false, // Too many parts
 		},
+		{name: "container not in the instance position", entityID: "a.b.container.d.e.f", wantIsContainer: false},
+		{name: "level not in the instance position", entityID: "a.b.c.level.e.f", wantIsContainer: false},
+		{name: "plural groups", entityID: "a.b.c.d.e.groups", wantIsContainer: false},
+		{name: "grouped", entityID: "a.b.c.d.e.grouped", wantIsContainer: false},
+		{name: "plural containers", entityID: "a.b.c.d.e.containers", wantIsContainer: false},
+		{name: "plural levels", entityID: "a.b.c.d.e.levels", wantIsContainer: false},
+		{name: "upper-case GROUP", entityID: "a.b.c.d.e.GROUP", wantIsContainer: false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := isContainerEntity(tt.entityID)
+			got := isContainerID(tt.entityID)
 			assert.Equal(t, tt.wantIsContainer, got,
-				"isContainerEntity(%q) = %v, want %v", tt.entityID, got, tt.wantIsContainer)
+				"isContainerID(%q) = %v, want %v", tt.entityID, got, tt.wantIsContainer)
 		})
 	}
 }
@@ -347,3 +357,10 @@ func TestHierarchyInference_ContainerEntityWithNonStandardSuffix(t *testing.T) {
 // entity-id-audit:classify intentional-malformed "." line=124 column=21 surface=go-field:.entityID entity_id_invalid:arity verifies a dot-only value is not a container
 // entity-id-audit:classify intentional-malformed "a.b.c.d.group" line=129 column=21 surface=go-field:.entityID entity_id_invalid:arity verifies a five-position group suffix is not a container
 // entity-id-audit:classify intentional-malformed "c360.semstreams-hierarchy-test.sensor.environmental.temperature.instance.group" line=139 column=21 surface=go-field:.entityID entity_id_invalid:arity verifies a seven-position group suffix is not a container
+
+// isContainerID reports whether entityID is a container: a valid entity ID whose
+// instance is a reserved padding token, the check AddToContainers makes.
+func isContainerID(entityID string) bool {
+	parsed, err := semtypes.ParseEntityID(entityID)
+	return err == nil && semtypes.IsReservedInstanceToken(parsed.Instance)
+}

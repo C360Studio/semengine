@@ -104,8 +104,7 @@ type EntityID struct {
 }
 
 // Key returns the canonical six-part dotted key in
-// org.platform.system.domain.type.instance order. It implements the Keyable
-// interface for unified semantic keys.
+// org.platform.system.domain.type.instance order.
 func (eid EntityID) Key() string {
 	return eid.Org + "." + eid.Platform + "." + eid.System + "." + eid.Domain + "." + eid.Type + "." + eid.Instance
 }

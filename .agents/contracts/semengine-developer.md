@@ -298,7 +298,7 @@ rest govern graph state, not yet ported.
 - Keep a bucket's class, its retention and capacity protection apart. A `BucketSpec` declares a `Class`
   (`ClassAuthoritative`, `ClassDerived`, `ClassOperational`, `ClassDiagnostic`), which is descriptive, and a
   `Retention`, which is enforced. An ordinary stream's finite `MaxAge`, `MaxBytes` and discard policy
-  (`CheckStreamBounds`, run when `EnsureStream`, `CreateStream` or a consumer's
+  (`CheckStreamBounds`, run when `EnsureStream` or a consumer's
   auto-create creates one) are operational protection, never a way to remove
   entities. `CheckStreamBounds` cannot require the discard policy, because its zero value is `DiscardOld`: set it
   explicitly.

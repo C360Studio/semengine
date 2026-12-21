@@ -1318,48 +1318,6 @@ func (m *Client) JetStream() (jetstream.JetStream, error) {
 	return m.js, nil
 }
 
-// CreateStream creates a JetStream stream
-func (m *Client) CreateStream(ctx context.Context, cfg jetstream.StreamConfig) (jetstream.Stream, error) {
-	if ctx == nil {
-		return nil, nilContextError("CreateStream")
-	}
-	// Fail closed on a KV/ObjectStore backing-stream name before anything else,
-	// so the refusal does not depend on connection state.
-	if err := CheckOrdinaryStreamName(cfg.Name, "natsclient.Client.CreateStream"); err != nil {
-		return nil, errs.WrapFatal(err, "Client", "CreateStream",
-			"validate stream name "+cfg.Name)
-	}
-
-	// Bounds are checked HERE, unconditionally, unlike on EnsureStream where the
-	// same check sits inside the not-found branch. This seam only ever CREATES, so
-	// there is no bind path to protect and no reason to wait for the server to
-	// tell us which act this is.
-	if err := CheckStreamBounds(cfg, "natsclient.Client.CreateStream"); err != nil {
-		return nil, errs.WrapFatal(err, "Client", "CreateStream",
-			"validate stream bounds for "+cfg.Name)
-	}
-
-	if m.Status() != StatusConnected {
-		return nil, ErrNotConnected
-	}
-
-	js, err := m.JetStream()
-	if err != nil {
-		return nil, err
-	}
-
-	stream, err := js.CreateStream(ctx, cfg)
-	if err != nil {
-		m.jsMetrics.recordError("create_stream")
-		return nil, err
-	}
-
-	// Track stream for metrics collection
-	m.jsMetrics.trackStream(cfg.Name, stream)
-
-	return stream, nil
-}
-
 // PublishToStream publishes to a JetStream stream with automatic trace context propagation.
 // If no trace context exists in ctx, one is auto-generated for distributed tracing.
 func (m *Client) PublishToStream(ctx context.Context, subject string, data []byte) error {
@@ -1698,16 +1656,21 @@ func (m *Client) GetKeyValueBucket(ctx context.Context, name string) (jetstream.
 	return bucket, nil
 }
 
-// WaitForBucket waits for a KV bucket to become available, retrying until the
-// timeout expires or the context is cancelled. Neither ends a wait behind a
-// write the server is not reading: each attempt is a JetStream request, and
-// such a write holds it until the write completes or nats.go's write timeout
-// (one minute by default, WithWriteTimeout) ends it (measured at nats.go
-// v1.55.0, ADR-112). Use this when a component depends on a bucket created by
-// another component with unpredictable startup timing.
+// WaitForBucket looks the KV bucket up until it exists, for a component that
+// depends on a bucket another component creates at its own startup.
 //
-// For more advanced patterns (background recovery, loss detection), use
-// pkg/resource.Watcher directly.
+// timeout is a budget of lookups, not a deadline. WaitForBucket looks once,
+// then hands timeout/500ms lookups (at least one) to a watcher, which makes
+// its first at once and waits 500 ms before each later one. So for a missing
+// bucket and a live ctx, a timeout under one second allows two lookups, one
+// after the other with no delay between them, and the call takes as long as
+// both together; the last lookup of a longer budget starts (attempts-1) x
+// 500 ms after the watcher's first, plus the time the lookups before it took.
+// Each lookup takes as long as the server's reply. The wait also ends when ctx
+// ends between lookups. Neither ends a lookup behind a write the server is not
+// reading: each is a JetStream request, and such a write holds it until the
+// write completes or nats.go's write timeout (one minute by default,
+// WithWriteTimeout) ends it (measured at nats.go v1.55.0, ADR-112).
 func (m *Client) WaitForBucket(ctx context.Context, name string, timeout time.Duration) (jetstream.KeyValue, error) {
 	if ctx == nil {
 		return nil, nilContextError("WaitForBucket")

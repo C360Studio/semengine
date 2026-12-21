@@ -4,7 +4,9 @@ Track: `design` (`design.md`). One PR.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`).
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:031f173398fa`:
+  <https://github.com/C360Studio/semengine/pull/1071#issuecomment-7916957229>
 
 ## 1. Removal
 

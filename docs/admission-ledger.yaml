@@ -2455,9 +2455,10 @@
     adaptations: (1) member birth no longer writes inverse contains edges into containers (#145,
     ruled M); (2) AddToContainers(ctx, entityID, at) replaces GetHierarchyTriples, creates only
     absent containers without an in-memory cache (#130), stamps graph.SourceHierarchy and at,
-    refuses nil ctx or zero time, and returns joined failures with no statements on error (design
-    D15, D21); (3) NewHierarchyInference takes types.PlatformMeta and refuses empty authority (#134);
-    (4) sibling edges and enable_type_siblings are dropped (ruled G, #134)
+    refuses nil ctx or zero time, and returns the first failed container birth with no statements,
+    birthing no container after it (design D15, D21; #134 decision 2); (3) NewHierarchyInference
+    takes types.PlatformMeta and refuses empty authority (#134); (4) sibling edges and
+    enable_type_siblings are dropped (ruled G, #134)
   dependencies_and_side_effects: >-
     graph, message, natsclient, payloadregistry, pkg/errs, pkg/types, types, vocabulary (in-set);
     stdlib; reads/writes through caller-supplied EntityStore; no goroutine
@@ -2469,7 +2470,8 @@
     separate open slot, #488
   proving_tests: >-
     graph/inference/hierarchy_statements_test.go, hierarchy_test.go, hierarchy_container_test.go,
-    hierarchy_attack_test.go, and processor/graph-ingest/hierarchy_birth_test.go
+    hierarchy_attack_test.go, container_entity_test.go, and
+    processor/graph-ingest/hierarchy_birth_test.go
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 

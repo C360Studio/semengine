@@ -12,12 +12,13 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **graph-ingest's exported in-process create goes** (D1). Code that holds the graph-ingest component could
   create an entity by calling it directly, past the mutation protocol every other writer uses. Nothing here or
-  in any consumer calls it; hierarchy inference, its one caller, keeps creating containers the same way. The
-  other choice keeps it as framework API with a contract line.
+  in any consumer calls it; hierarchy inference, its one caller, keeps creating containers the same way, and the
+  in-process create still reports the revision its one write produced, so its tests prove there was one write.
+  The other choice keeps it as framework API with a contract line.
 - **Five small leftovers land here; the rest are left, each with its reason** (D2). Landing: the stream lane
   checks an entity once instead of twice, and the test of its predicate check is made able to fail; the wait for
-  a stream uses the shared retry helper; the delete request calls the delete directly; three identical
-  clean-up functions become one; two duplicate test helpers and a doubled wrapper go. Left: the reshapes of the
+  a stream uses the shared retry helper and stops waiting after its last failed attempt; the delete request calls
+  the delete directly; three identical clean-up functions become one; a doubled wrapper goes. Left: the reshapes of the
   append and replace results, moving the replace rule into `graph`, the repeated error shapes, the query
   handlers' own time limits and the prefix page's double encoding. The other choice lands only D1.
 - **The entity cache question moves to its own issue in `backlog`, and #300 closes with this pull request**
@@ -32,14 +33,14 @@ settles the surface beta.1 keeps and lands the last port-refactor leftovers. Mea
 
 ## What Changes
 
-- `Component.CreateEntity` and `createEntityWithReceipt` become one unexported create returning only its error;
-  the hierarchy store calls it; tests that read the birth's revision read it from the bucket.
-- `ingestEntity` stops repeating `prepareFactProjection` and the predicate check behind it;
-  `TestIngestEntity_InvalidPredicate_NothingPersisted` drives the lane's own entry so it fails without its check.
-- `waitForStream` calls `retry.Do` with today's schedule.
+- `Component.CreateEntity` goes; `createEntityWithReceipt` becomes `birthEntity(ctx, entity) (uint64, error)`,
+  returning the atomic create's revision without a clone; the hierarchy store refuses a nil context and calls it.
+- `applyIngest` prepares an entity once and calls `mergeEntityOnLane` directly; `ingestEntity` goes;
+  `TestIngestEntity_InvalidPredicate_NothingPersisted` drives `applyIngest` so it fails without the lane's check.
+- `waitForStream` calls `retry.DoWithResult` with the same 30 attempts and backoff, returning after the last.
 - `handleCanonicalDelete` calls `deleteEntity` directly; `deleteEntityAtRevision` goes.
 - The three `clearEntityPoisonOn*` functions become one; the inner `retry.NonRetryable` in the append callback
-  and one of the two fake `jetstream.Msg` test types go.
+  goes.
 - The graph-ingest admission-ledger row lists `CreateEntity` as removed; the PR body lists it for the upgrade page.
 - A `backlog` issue carries #300 section C (the cache) with the growth note at `component.go:125-140`.
 

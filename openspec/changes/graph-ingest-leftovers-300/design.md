@@ -29,7 +29,7 @@ on `main` at `de04db2b` (paths under `processor/graph-ingest/` unless named):
 | F5 two refusal types for one rule | Moot: the stream lane stamps from the envelope (`statementRefusal`); the mutation lane uses `graph.ValidateStatementMetadata` (`entity_writes.go:72-77`) |
 | F6 "wrote nothing" two ways; F8 `readFound` | Remain: `entity_writes.go:434-514`; `ingest.go:480-506` |
 | F9 three poison-clear functions | Remain: `poison_inventory.go:158-191`, one body |
-| F12 unreachable fallback; double `NonRetryable`; two fake messages | Fallback not shown unreachable: a subject error need not be classified (`canonical_mutations.go:495-502`), so it stays as the fail-closed default. `entity_writes.go:464` wraps what `natsclient/kv.go:414` wraps again. `keyedIngestTestMsg` (`keyed_ingest_test.go:27`) and `streamLaneMsg` (`statement_metadata_test.go:31`) |
+| F12 unreachable fallback; double `NonRetryable`; two fake messages | Fallback not shown unreachable: a subject error need not be classified (`canonical_mutations.go:495-502`), so it stays as the fail-closed default. `entity_writes.go:464` wraps what `natsclient/kv.go:414` wraps again. `keyedIngestTestMsg` (`keyed_ingest_test.go:27`) and `streamLaneMsg` (`statement_metadata_test.go:31`) do different jobs and stay |
 | H exported `CreateEntity` | Remains: `ingest.go:408-418` wraps `createEntityWithReceipt` (`:605-692`) and drops its clone and revision; production caller `hierarchyStore.CreateEntity` (`component.go:48`); tests read the revision (`hierarchy_sync_integration_test.go:107`, `:192`) |
 | #139 I: a gate test that cannot fail | Remains: `structural_predicate_gate_test.go:284-305` calls `ingestEntity`, whose first step refuses the input before the gate |
 
@@ -46,23 +46,35 @@ caller of an in-process `CreateEntity` outside graph-ingest is `graph/inference/
 
 ### D1. The exported in-process create goes (recommended)
 
-- **Option A (recommended).** `CreateEntity` and `createEntityWithReceipt` become `createEntity(ctx, e) error`,
-  unexported, no clone; `hierarchyStore.CreateEntity` calls it. The nil-context refusal moves with the boundary to
-  `hierarchyStore.CreateEntity`, which hierarchy inference calls. The two tests read the birth's revision with
-  `entityBucket.Get`. Cost: a rename across about 64 test call sites. Forecloses: a product creating entities
-  in-process; it uses `pkg/projection.MutationClient`, as the `graph-entity-writes` rule already requires.
+- **Option A (recommended).** Remove `Component.CreateEntity`. The in-process operation becomes
+  `birthEntity(ctx, entity) (uint64, error)`, returning the existing atomic create revision without cloning. The
+  encoded `createEntity` (`entity_writes.go:125`, shared with `canonical_mutations.go:212`) stays unchanged.
+  `hierarchyStore.CreateEntity` refuses a nil context and returns the error, discarding the revision. Both
+  hierarchy tests (`hierarchy_sync_integration_test.go:107`, `:192`) compare the returned birth revision with the
+  following `Get` and must fail on an intervening second write. No new observer or extra read. Cost: a rename
+  across about 64 test call sites. Forecloses: a product creating entities in-process past the mutation protocol.
 - **Option B.** Keep it, add a contract line. Keeps a second write entry for products that the entity-write rule
   tells them not to use.
 
-Adopter seam: a caller that type-asserted the component to call `CreateEntity` no longer compiles; it sends a
-create through the mutation protocol. None is known.
+Adopter seam: a caller that type-asserted the component to call `CreateEntity` no longer compiles. Two
+replacements behave differently: `pkg/projection.MutationClient.Create` is contract-bound and infers no hierarchy
+(`graph-entity-writes` spec, `:331-359`; `pkg/projection/mutation_client.go:113-130`); a Graphable published on
+the stream lane gets hierarchy at birth when `enable_hierarchy` is set. None is known.
 
 ### D2. Which optional leftovers land here (recommended: five small ones)
 
-- **Option A (recommended).** Fact lane validated once, with the gate test pointed at the lane's entry
-  (`applyIngest`) so deleting the lane's check fails it; `waitForStream` on `retry.Do` (30 attempts, 100 ms,
-  ×1.5, 2 s cap, no jitter); F4; F9 as one `clearEntityPoison(id, proofRev)`; F12's double wrap and one fake message.
-  Each is one package with a loud failure mode. Proof: existing tests, plus a mutation check on the gate test.
+- **Option A (recommended).** Prepare once in `applyIngest` before the guard and call `mergeEntityOnLane`
+  directly for a fresh input, keeping its failure log; `ingestEntity` goes and projection tests drive the
+  preparation boundary or `applyIngest` (`fact_lane_guards_test.go:54-68` relies on filling an empty subject). The
+  predicate test seeds a matching applied sequence in a real lane guard and expects Terminate and the predicate
+  error before any write: without the preparation the guard would Ack the duplicate (`keyed_ingest.go:102-112`,
+  `:281-320`). `waitForStream` uses `retry.DoWithResult` to return the stream's creation time, with the same 30
+  attempts and backoff between attempts, returning after the final failure (the loop today also waits 2 s after
+  failure 30; `pkg/retry/retry.go:124-177` does not). F4 with the existing mismatch accounting; F9 as one
+  revision-bounded `clearEntityPoison(id, proofRev)`; F12's double wrap. Both focused test message fixtures stay
+  (`keyed_ingest_test.go:27-72` records calls and heartbeat failures; `statement_metadata_test.go:31-61` carries
+  payload, sequence, subject and a settlement channel). Proof: existing tests, plus a mutation check on the
+  predicate test.
 - **Option B.** Only D1; every other item is left with its reason.
 
 Left under either option, optional under Bounded port scope: F1, F6, F8 reshape the append and replace results
@@ -80,7 +92,8 @@ fallback stays (Context).
 ## Risks / Trade-offs
 
 - D1 breaks compilation for an unknown in-process caller; the upgrade list names the removal.
-- D2's retry swap keeps the schedule; `retry.Do` also stops on the context, as the loop did.
+- D2's retry swap keeps the schedule and drops the wait after the last failure; it stops on the context, as the
+  loop did.
 
 ## Migration Plan
 

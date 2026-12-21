@@ -6,7 +6,6 @@ Track: `design` (`design.md`). One PR.
 
 - [ ] 0.1 The owner approves the proposal (`Approved-by:`). A judge approved `sha256:3cced8f68a6b` (PR #1069 comment
   7916743077); review round 1 found a consumer of `Registration.Builder`, so the changed proposal needs a new ruling.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. Removals
 

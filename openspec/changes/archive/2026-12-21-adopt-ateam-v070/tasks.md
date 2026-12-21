@@ -22,5 +22,6 @@ Track: `quick`. One PR.
 
 ## 3. Archive
 
-- [ ] 3.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
+- [x] 3.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
   one documents-only commit. Check: `task spec:check`.
+  Approving record: `Verdict: APPROVE` at `9c1f1f98` (https://github.com/C360Studio/semengine/pull/1068#issuecomment-7914167770).

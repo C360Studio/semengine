@@ -40,9 +40,13 @@ type Metrics struct {
 	managerClaimed  bool
 	managerHealthy  bool
 
-	// testListener, when set by a test, is the listener the server serves on:
-	// metric.NewServer maps port 0 to 9090, so no configuration asks for a
-	// kernel-picked port.
+	// testListener, when set, is the listener the server serves on in place of
+	// the configured port. Only this package's tests set it, before Start or the
+	// manager's claim: port 0 means the default 9090, here and in
+	// metric.NewServer, so no configuration asks for a port the kernel picks.
+	// Production code never sets it, so a configured Metrics always binds its
+	// configured port, and it is read only when the server starts, so setting it
+	// cannot replace a running server's listener.
 	testListener net.Listener
 }
 

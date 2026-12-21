@@ -4,8 +4,10 @@ Track: `design` (`design.md`). One PR.
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`). A judge approved `sha256:3cced8f68a6b` (PR #1069 comment
-  7916743077); review round 1 found a consumer of `Registration.Builder`, so the changed proposal needs a new ruling.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`). A judge approved `sha256:3cced8f68a6b` (PR #1069 comment
+  7916743077); review round 1 found a consumer of `Registration.Builder`, so the changed proposal needed a new ruling.
+  Approved under hold-my-beer by `Judged-by: codex (gpt-6.3-astra, high)` at `sha256:767ac0785abb` (PR #1069 comment
+  7919453401).
 
 ## 1. Removals
 

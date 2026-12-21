@@ -22,8 +22,8 @@ import (
 
 // newListenerMetrics returns a Metrics built by NewMetrics from an empty configuration, whose
 // server will serve on a loopback listener the test bound. testListener is the one test field
-// Metrics keeps: metric.NewServer maps port 0 to 9090, so no configuration asks for a
-// kernel-picked port.
+// Metrics keeps: port 0 means the default 9090, so no configuration asks for a kernel-picked
+// port. It is set here, before Start or the manager's claim, which is when the server reads it.
 func newListenerMetrics(t *testing.T, registry *metric.MetricsRegistry) *Metrics {
 	t.Helper()
 	svc, err := NewMetrics(json.RawMessage(`{}`), &Dependencies{MetricsRegistry: registry})

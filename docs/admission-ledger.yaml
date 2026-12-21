@@ -2102,7 +2102,8 @@
     ResolveEndpointWithConfig refuses it naming the capability, resolving once; ResolveEndpoint calls it and drops
     the config (registry.go, #155); (5) RegistryReader.ListCapabilities, Registry.ListCapabilities,
     HealthAwareRegistry and ComposeHealth are removed (#155); (6) Watch returns an error: one naming a nil ctx,
-    watcher or apply, ctx.Err() when ctx ends, nil when the channel closes (watch.go, #155). Framework API kept
+    watcher or apply, ctx.Err() once ctx has ended even if the channel closed after, nil when the channel closes
+    while ctx is live, and no update applied after ctx ended (watch.go, #155). Framework API kept
     for consumers: RegistryReader's other eight methods (semteams' agentic model, dispatch and loop components,
     through component.Dependencies.ModelRegistry), HealthPolicy with RollingWindowBreaker and
     NewAlwaysHealthyPolicy (semteams' model component), ResolveEndpointName and ResolveCapabilityTimeout
@@ -2133,7 +2134,8 @@
     TestResolve, TestMinimalRegistry, TestResolveEndpoint ("unbound capability is refused, naming it"),
     TestResolveCapabilityTimeout ("unbound_capability_ignores_default_endpoint_timeout"),
     TestWatch_RefusesNilArguments, TestWatch_DeliversAllRegistriesThenReturnsOnClose,
-    TestWatch_ReturnsContextErrorWhenCancelled (#155)
+    TestWatch_ReturnsContextErrorWhenCancelled, TestWatch_CancelBeforeCloseReturnsContextError,
+    TestWatch_CancelledWatchAppliesNoQueuedUpdate (#155)
   owner: >-
     setup-04a-02-ingest-kernel developer; port-composition developer (Registry.Validate order);
     fix-114-breaker-half-open-probe developer (half-open probe); feat-745-endpoint-dimensions developer

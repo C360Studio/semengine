@@ -18,8 +18,9 @@ type Watcher interface {
 
 // Watch keeps a caller-owned *Registry pointer in sync with KV-driven
 // model_registry changes. It blocks the calling goroutine, calling apply
-// for every new *Registry. It returns ctx.Err() when ctx ends and nil when
-// the watcher's channel closes; its return is the join. Run it on a
+// for every new *Registry. It returns ctx.Err() once ctx has ended, even if
+// the channel closed after that, and nil when the channel closes while ctx is
+// live; it applies no update received after ctx ended. Its return is the join. Run it on a
 // goroutine the caller waits for:
 //
 //	var holder atomic.Pointer[model.Registry]
@@ -56,6 +57,12 @@ func Watch(ctx context.Context, watcher Watcher, apply func(*Registry)) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case reg, ok := <-ch:
+			// select picks at random when the context has ended and the channel
+			// is ready too: a context that ended first still decides the result,
+			// and an update received after it is not applied.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if !ok {
 				return nil
 			}

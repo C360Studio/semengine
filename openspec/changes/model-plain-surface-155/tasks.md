@@ -32,6 +32,12 @@ Track: `design` (`design.md`). One PR. Gates per code task: `task verify` on a c
   `synctest`. `config`'s callers (`manager_lifecycle_integration_test.go:204`,
   `manager_lifecycle_adapter_integration_test.go:197`) check the return. Check: `go test -race ./model/ ./config/`.
 
+- [x] 3.2 Review round 1 (REQUEST CHANGES, HIGH): a watch cancelled before its channel closes returns `ctx.Err()`
+  and applies no update received after cancellation, whichever select arm runs. `Watch` checks `ctx.Err()` after
+  each receive. Failing first: `TestWatch_CancelBeforeCloseReturnsContextError` and
+  `TestWatch_CancelledWatchAppliesNoQueuedUpdate`; notes in `notes/3.2.md`. Check:
+  `go test -race -count=50 -run '^TestWatch' ./model`.
+
 ## 4. Records
 
 - [x] 4.1 The `model` admission-ledger row's `contract`, `known_risks` and `proving_tests` record D1 to D4 and name

@@ -118,6 +118,61 @@ func TestWatch_ReturnsContextErrorWhenCancelled(t *testing.T) {
 	})
 }
 
+// shutdownOrderings is how many times each shutdown test repeats its ordering.
+// When the context has ended and the channel is ready too, select picks either
+// arm at random, so a Watch that trusted the arm it was given would pass one
+// run half the time; it passes all of these with odds of 2^-200.
+const shutdownOrderings = 200
+
+// A caller cancels its watch, and the config manager then closes the channel,
+// both while apply is still running. Cancellation came first, so Watch reports
+// it, not a clean close.
+func TestWatch_CancelBeforeCloseReturnsContextError(t *testing.T) {
+	for range shutdownOrderings {
+		synctest.Test(t, func(t *testing.T) {
+			w := newStubWatcher()
+			ctx, cancel := context.WithCancel(t.Context())
+			w.ch <- &Registry{}
+			result := startWatch(ctx, w, func(*Registry) {
+				cancel()
+				close(w.ch)
+			})
+			if err := <-result; !errors.Is(err, context.Canceled) {
+				t.Fatalf("Watch returned %v after cancel then close, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+// As above, with a second update already queued when the channel closes:
+// Watch applies nothing it receives after its context ended.
+func TestWatch_CancelledWatchAppliesNoQueuedUpdate(t *testing.T) {
+	for range shutdownOrderings {
+		synctest.Test(t, func(t *testing.T) {
+			w := newStubWatcher()
+			ctx, cancel := context.WithCancel(t.Context())
+			first, queued := &Registry{}, &Registry{}
+			w.ch <- first
+			var seen []*Registry
+			result := startWatch(ctx, w, func(r *Registry) {
+				seen = append(seen, r)
+				if r == first {
+					cancel()
+					w.ch <- queued
+					close(w.ch)
+				}
+			})
+			// Receiving the result orders the read of seen after every apply call.
+			if err := <-result; !errors.Is(err, context.Canceled) {
+				t.Errorf("Watch returned %v, want context.Canceled", err)
+			}
+			if len(seen) != 1 {
+				t.Errorf("apply ran %d times, want once: the queued update arrived after cancel", len(seen))
+			}
+		})
+	}
+}
+
 // Compile-time assertion that the public Watcher interface still
 // matches what config.Manager.WatchModelRegistry returns. Catches
 // drift between the two packages.

@@ -1,6 +1,7 @@
 # Proposal: remove-unread-exports-930
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:3cced8f68a6b
 
 Track: `design`. One capability changes, `object-store`: its StoreContent requirement is replaced by a narrower
 one (`design.md`, D1). Closes #930. Milestone `v0.1.0-alpha.19`.

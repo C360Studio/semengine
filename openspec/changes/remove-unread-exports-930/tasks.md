@@ -5,7 +5,6 @@ Track: `design` (`design.md`). One PR.
 ## 0. Approval
 
 - [ ] 0.1 The owner approves the proposal (`Approved-by:`).
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. Removals
 

@@ -5,6 +5,8 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 ## 0. Approval
 
 - [x] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:87ee50c75609`:
+  <https://github.com/C360Studio/semengine/pull/1075#issuecomment-7917645609>
 
 ## 1. The exported create (D1)
 

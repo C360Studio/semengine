@@ -4,11 +4,13 @@ Track: `design` (`design.md`). One PR. Gates per code task: `task verify` on a c
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Judged by codex (gpt-6.3-astra, high) at `sha256:0c09c5f006d0`, after the owner chose D1 A ("#155: A"):
+  <https://github.com/C360Studio/semengine/pull/1072#issuecomment-7917320900>
 
 ## 1. Resolution (D1, D2)
 
-- [ ] 1.1 `Registry.Resolve` returns `""` for a name that is not a configured capability; `ResolveEndpoint` and
+- [x] 1.1 `Registry.Resolve` returns `""` for a name that is not a configured capability; `ResolveEndpoint` and
   `ResolveEndpointWithConfig` refuse it naming the capability; `ResolveEndpointWithConfig` resolves and validates
   once, and `ResolveEndpoint` calls it and discards the config (no third helper);
   `ResolveEndpointName`'s and the `Capability*` constants' comments stop describing the fallback. Premises:
@@ -18,13 +20,13 @@ Track: `design` (`design.md`). One PR. Gates per code task: `task verify` on a c
 
 ## 2. Removals (D3)
 
-- [ ] 2.1 Remove `RegistryReader.ListCapabilities`, `Registry.ListCapabilities`, `HealthAwareRegistry` and
+- [x] 2.1 Remove `RegistryReader.ListCapabilities`, `Registry.ListCapabilities`, `HealthAwareRegistry` and
   `ComposeHealth` with their tests (`registry_test.go:490`, `health_test.go:28-70`). Check: `task build`,
   `go test -race ./model/`.
 
 ## 3. Watch (D4)
 
-- [ ] 3.1 `model.Watch(ctx, watcher, apply) error`: an error naming a nil ctx, watcher or apply; `ctx.Err()` when
+- [x] 3.1 `model.Watch(ctx, watcher, apply) error`: an error naming a nil ctx, watcher or apply; `ctx.Err()` when
   the context ends; nil when the channel closes; the doc example waits for it. Premise: `model/watch.go:15-51`.
   Failing first: `TestWatch_NilArgs` asserts the three errors; the context and close tests assert the return, in
   `synctest`. `config`'s callers (`manager_lifecycle_integration_test.go:204`,
@@ -32,14 +34,16 @@ Track: `design` (`design.md`). One PR. Gates per code task: `task verify` on a c
 
 ## 4. Records
 
-- [ ] 4.1 The `model` admission-ledger row's `contract`, `known_risks` and `proving_tests` record D1 to D4 and name
+- [x] 4.1 The `model` admission-ledger row's `contract`, `known_risks` and `proving_tests` record D1 to D4 and name
   the kept `RegistryReader` and `HealthPolicy` as framework API with their consumer callers. Check:
   `task ledger:check`.
-- [ ] 4.2 The pull request body lists each change for the upgrade page, including the D1 disclosure naming
+- [x] 4.2 The pull request body lists each change for the upgrade page, including the D1 disclosure naming
   semsource's `validateCapabilityRoles` and `TestCapabilityRoleCheckCatchesTheOriginalBug` (#1074).
 
 ## 5. Verify and land
 
-- [ ] 5.1 `task verify` passes on a clean tree at the last code commit; the PR records the commit and result.
+- [x] 5.1 `task verify` passes on a clean tree at the last code commit; the PR records the commit and result.
+  `task verify` passed (`verify: ok`) on a clean tree at `2d61c92a`; notes for 1.1 to 3.1, with the mutation
+  checks, are in `notes/1.1.md`.
 - [ ] 5.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
 - [ ] 5.3 Archive the change (`openspec archive model-plain-surface-155`) in one documents-only commit.

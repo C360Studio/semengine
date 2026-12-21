@@ -301,7 +301,7 @@ cutover, not yet ported).
 
 - A bucket's `Class` stays descriptive and its `Retention` enforced; neither stands in for the other. An ordinary
   stream's `MaxAge`, `MaxBytes` and discard policy are capacity protection, not entity removal. Flag a stream created
-  through `EnsureStream` or `CreateStream` whose discard policy is left at its zero value (`DiscardOld`) without a
+  through `EnsureStream` whose discard policy is left at its zero value (`DiscardOld`) without a
   stated choice: `CheckStreamBounds` cannot see it.
 - A bucket declared `RetentionNoLifecycle` or `RetentionNoLifecycleStrict` with a TTL or a binding `MaxBytes`, or a
   path that bypasses `CheckNoLifecycleRetention` or `AssertNoLifecycleRetention` for such a bucket, is `BLOCKING`. A

@@ -20,7 +20,6 @@
 package payloadregistry
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"sync"
@@ -36,23 +35,11 @@ import (
 // The actual payload should implement the message.Payload interface.
 type Factory func() any
 
-// Builder creates a typed payload from field mappings.
-// Used by workflow variable interpolation to construct typed payloads
-// from step output maps. Returns error if required fields are missing
-// or field values cannot be converted to the target type.
-// Returns any to avoid import cycles - the actual payload should implement message.Payload.
-//
-// OPTIONAL: If not provided, BuildPayload falls back to JSON marshal/unmarshal
-// using the Factory to create the target type. Custom builders are only needed
-// for performance optimization of high-frequency payload types.
-type Builder func(fields map[string]any) (any, error)
-
 // Registration holds factory and metadata for a payload type, plus the
 // attributes registered with the type (SemStreams ADR-103): its indexing-profile floor
 // and the projection contracts bound to it.
 type Registration struct {
 	Factory     Factory        `json:"-"`           // Factory function (not serializable)
-	Builder     Builder        `json:"-"`           // Builder function (not serializable)
 	Domain      string         `json:"domain"`      // Message domain (e.g., "robotics", "sensors")
 	Category    string         `json:"category"`    // Message category (e.g., "heartbeat", "gps")
 	Version     string         `json:"version"`     // Schema version (e.g., "v1", "v2")
@@ -113,8 +100,6 @@ func (pr *Registry) Register(registration *Registration) error {
 			"factory function validation",
 		)
 	}
-
-	// Builder is optional - see Build for fallback behavior
 
 	if registration.Domain == "" {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "PayloadRegistry", "Register", "domain validation")
@@ -230,8 +215,8 @@ func cloneContracts(contracts []contract.Contract) []contract.Contract {
 }
 
 // copyWithoutFactory returns the caller-facing view of a registration: every
-// attribute with independent contract copies; Factory and Builder are
-// intentionally not copied.
+// attribute with independent contract copies; Factory is intentionally not
+// copied.
 func (pr *Registration) copyWithoutFactory() *Registration {
 	return &Registration{
 		Domain:          pr.Domain,
@@ -298,42 +283,6 @@ func (pr *Registry) Create(domain, category, version string) any {
 	}
 
 	return registration.Factory()
-}
-
-// Build creates a typed payload from field mappings.
-// If a custom Builder is registered, it is used for efficient field mapping.
-// Otherwise, falls back to JSON marshal/unmarshal using the Factory.
-//
-// Returns an error if the message type is not registered or if building fails.
-func (pr *Registry) Build(domain, category, version string, fields map[string]any) (any, error) {
-	msgType := types.Type{Domain: domain, Category: category, Version: version}
-	typeStr := msgType.Key()
-
-	pr.mu.RLock()
-	registration, exists := pr.registrations[msgType]
-	pr.mu.RUnlock()
-
-	if !exists {
-		return nil, fmt.Errorf("payload type %q not registered", typeStr)
-	}
-
-	// Use custom builder if available (optimization path)
-	if registration.Builder != nil {
-		return registration.Builder(fields)
-	}
-
-	// Fallback: JSON round-trip using Factory
-	data, err := json.Marshal(fields)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal fields for %s: %w", typeStr, err)
-	}
-
-	payload := registration.Factory()
-	if err := json.Unmarshal(data, payload); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal into %s: %w", typeStr, err)
-	}
-
-	return payload, nil
 }
 
 // GetRegistration returns the payload registration for a specific message type.

@@ -69,9 +69,8 @@
 // # Sharing a configuration
 //
 // SafeConfig wraps a Config for concurrent use. Get returns a deep copy.
-// Mutate holds the write lock from the read to the swap, so use it, not Get
-// followed by Update, to change part of a configuration another goroutine may
-// also change.
+// Mutate changes it, holding the write lock from the read to the validated
+// swap, so two goroutines changing it never lose one another's change.
 //
 // # The configuration manager
 //

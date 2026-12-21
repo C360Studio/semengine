@@ -217,6 +217,22 @@ Establishes connection to NATS server.
 
 Publishes a message to the specified subject.
 
+#### `RequestWithRetryClassified`
+
+`(c *Client) RequestWithRetryClassified(ctx context.Context, subject string, data []byte, timeout time.Duration,
+retryCfg retry.Config) ([]byte, error)`
+
+Sends a request like `RequestClassified` and, under `retryCfg`, sends it again only when an attempt got no reply. A
+reply of any kind ends the call, so a handler's error reply comes back with its class, code and detail and is never
+retried. Use it only for a non-graph request whose handler can safely receive it twice.
+
+#### `WaitForBucket`
+
+`(c *Client) WaitForBucket(ctx context.Context, name string, timeout time.Duration) (jetstream.KeyValue, error)`
+
+Returns the key-value bucket `name`, asking again every 500 ms until it exists, `timeout` has passed or `ctx` ends.
+For a bucket another component creates at its own startup. When the bucket never appears, the error names it.
+
 #### `NewKVStore`
 
 `(c *Client) NewKVStore(bucket jetstream.KeyValue, opts ...func(*KVOptions)) *KVStore`

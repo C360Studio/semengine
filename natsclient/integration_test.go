@@ -241,7 +241,7 @@ func TestIntegration_JetStream(t *testing.T) {
 		MaxAge:   testStreamMaxAge,
 		MaxBytes: testStreamMaxBytes,
 	}
-	_, err = manager.CreateStream(ctx, streamCfg)
+	_, err = manager.EnsureStream(ctx, streamCfg)
 	require.NoError(t, err)
 
 	// Publish to stream
@@ -290,7 +290,7 @@ func TestIntegration_JetStreamMetrics(t *testing.T) {
 		MaxAge:   testStreamMaxAge,
 		MaxBytes: testStreamMaxBytes,
 	}
-	stream, err := client.CreateStream(ctx, streamCfg)
+	stream, err := client.EnsureStream(ctx, streamCfg)
 	require.NoError(t, err)
 	require.NotNil(t, stream)
 

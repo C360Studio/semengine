@@ -4,8 +4,10 @@
 
 The judge ruled on #635 (comment 7916700816): drop `Watcher`, `NewWatcher`, `Run`, `Read` and `WaitForFirst`;
 retire the Watcher's spec and ledger wording; keep the `GRAPH_STATUS` envelope, publication, keys, heartbeat,
-`Reading` and the in-process readiness gate. At `de04db2b` the only callers of the five are in
-`graph/readiness/watcher_test.go`.
+`Reading` and the in-process readiness gate. At `de04db2b` no production code calls the five. Their test callers
+are `graph/readiness/watcher_test.go` and one publisher test: `TestPublisher_ValueIsPlainEnvelopeJSON`
+(`publisher_test.go:110-124`) decodes the published value through `watcher_test.go`'s harness (`newHarness`,
+`fakeEntry`) and `h.watcher.Read()`, so it stops compiling when `watcher_test.go` goes.
 
 `graph/readiness/watcher.go` holds more than the Watcher: the package doc, the key constants, `RuleKey`,
 `DefaultHeartbeat`, `BucketSource`, `Reading`, and the unexported `freshnessMultiplier`, `rebindDelay` and
@@ -53,7 +55,13 @@ modified requirement, so the delta removes "Readiness wiring is refused, not ign
 ### Tests
 
 The Watcher's tests go with it, `TestFreshnessWindow` included. No test is added: nothing that remains changes
-behaviour, and the build is what shows no caller is left. The remaining requirements keep their tests unchanged.
+behaviour, and the build is what shows no caller is left.
+
+One remaining test changes. In `TestPublisher_ValueIsPlainEnvelopeJSON`, the watcher harness and its synctest block
+are replaced by `json.Unmarshal` of `writer.value` into a `graph.IndexStatusResponse`: the test fails on a decode
+error and compares the whole result with `tt.status` for both cases. Its key check and forbidden-wrapper check stay,
+and the imports it no longer uses go. No substitute watcher, fake delivery or timing is needed. Every other remaining
+test is unchanged.
 
 ## Risks / Trade-offs
 

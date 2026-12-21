@@ -11,10 +11,16 @@ Track: `design` (`design.md`). One PR.
 
 - [ ] 1.1 Delete `graph/readiness/watcher.go` and `watcher_test.go`; move the package doc, keys, `RuleKey` and
   `DefaultHeartbeat` to `keys.go` and `Reading` to `readiness_gate.go`; remove `BucketSource` and the unexported
-  freshness window, multiplier and rebind delay (design D1). Check: `task build`, `task test:unit`.
+  freshness window, multiplier and rebind delay (design D1). In `TestPublisher_ValueIsPlainEnvelopeJSON`, replace
+  the watcher harness and synctest block with `json.Unmarshal` of `writer.value` into a `graph.IndexStatusResponse`,
+  failing on a decode error and comparing the whole result with `tt.status` for both cases; keep the key and
+  forbidden-wrapper checks and drop the unused imports (design, Tests). Check: `go test ./graph/readiness/`,
+  `task build`, `task test:unit`.
 - [ ] 1.2 Rewrite the `graph/readiness` doc comments that name the Watcher, `Reading`'s field comments included
-  (design D2), and `docs/repository-map.md`'s `graph/readiness/` row. Check: `git grep -n -i watcher graph/readiness`
-  prints nothing.
+  (design D2), and `docs/repository-map.md`'s `graph/readiness/` row. Check:
+  `git grep -n -E 'Watcher|WaitForFirst|BucketSource|freshnessWindow|rebindDelay' graph/readiness` and
+  `git grep -n -E 'newHarness|fakeEntry|watcher\.go|watcher_test' graph/readiness` print
+  nothing (`index_status.go:111`'s lowercase "watcher replay sentinel" is a producer's, unrelated).
 
 ## 2. Records
 

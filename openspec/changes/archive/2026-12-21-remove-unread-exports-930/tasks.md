@@ -49,5 +49,6 @@ Track: `design` (`design.md`). One PR.
 
 ## 5. Archive
 
-- [ ] 5.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
+- [x] 5.1 After the approving review record: the spec delta applied to `openspec/specs/` and the change archived in
   one documents-only commit. Check: `task spec:check`.
+  Approving record: `Verdict: APPROVE` at `1b527256` (PR #1069 comment 7921645776).

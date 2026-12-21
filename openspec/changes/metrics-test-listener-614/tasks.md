@@ -20,8 +20,9 @@ One PR. Gate: `task verify` on a clean tree.
 
 ## 2. Review round 1
 
-- [ ] 2.0 The `newListenerMetrics` comment stops placing the listener's read at the manager's claim: it is read only
-  when the server starts (`Metrics.startServer`). Check: `task verify` passes on a clean tree.
+- [x] 2.0 The `newListenerMetrics` comment stops placing the listener's read at the manager's claim: it is read only
+  when the server starts (`Metrics.startServer`). Check: `task verify` passes on a clean tree. Done at `e151a6e3`:
+  `verify: ok` (developer's run); response <https://github.com/C360Studio/semengine/pull/1070#issuecomment-7917914398>
 
 ## 3. Review and archive
 

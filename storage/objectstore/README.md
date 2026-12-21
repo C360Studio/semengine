@@ -55,8 +55,8 @@ object.
 `text/plain; charset=utf-8` and the byte size. Opening the reference gives the body and nothing else.
 
 It refuses with an invalid-input error, before writing anything, an invalid entity ID and any other non-empty
-content: text under a field that is not the body's, text under a field that a non-body role also names, or a
-non-empty binary field of a `message.BinaryStorable`. The error names each refused field. Put non-body text in the
+content: text under a field that is not the body's, or text under a field that a non-body role also names. The error
+names each refused field. Put non-body text in the
 graph as triples, which the producer emits. A payload with no content stores an empty object.
 
 ## The Component

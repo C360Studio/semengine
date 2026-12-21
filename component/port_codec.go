@@ -364,7 +364,7 @@ func normalizeJetStreamPort(config Portable) (Portable, error) {
 	if err := validateOptionalEnum("retention", port.RetentionPolicy, "limits", "interest", "work_queue"); err != nil {
 		return nil, err
 	}
-	if err := validateOptionalEnum("deliver_policy", port.DeliverPolicy, "all", "last", "last_per_subject", "new", "by_start_time"); err != nil {
+	if err := validateOptionalEnum("deliver_policy", port.DeliverPolicy, "all", "last", "last_per_subject", "new"); err != nil {
 		return nil, err
 	}
 	if err := validateOptionalEnum("ack_policy", port.AckPolicy, "explicit", "none", "all"); err != nil {

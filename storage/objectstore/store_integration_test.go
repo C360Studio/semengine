@@ -201,14 +201,6 @@ func (d doc) StorageRef() *message.StorageReference { return nil }
 func (d doc) RawContent() map[string]string         { return d.raw }
 func (d doc) ContentFields() map[string]string      { return d.fields }
 
-// media is a doc that also carries binary fields.
-type media struct {
-	doc
-	binary map[string]message.BinaryContent
-}
-
-func (m media) BinaryFields() map[string]message.BinaryContent { return m.binary }
-
 var bodyRoles = map[string]string{message.ContentRoleBody: "body", message.ContentRoleAbstract: "description",
 	message.ContentRoleTitle: "title"}
 
@@ -225,8 +217,6 @@ func TestStoreContentRefusesExtras(t *testing.T) {
 		"title only": {doc{raw: map[string]string{"title": "Manual"}, fields: bodyRoles}, "title"},
 		"field no role names": {doc{raw: map[string]string{"body": "text", "summary": "s"}, fields: bodyRoles},
 			"summary"},
-		"one binary field": {media{doc: doc{raw: map[string]string{"body": "text"}, fields: bodyRoles},
-			binary: map[string]message.BinaryContent{"video": {ContentType: "video/mp4", Data: []byte{1}}}}, "video"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -242,18 +232,6 @@ func TestStoreContentRefusesExtras(t *testing.T) {
 			}
 		})
 	}
-	// An empty binary field is not content: nothing is lost, so the body is stored.
-	t.Run("empty binary field beside a body is stored", func(t *testing.T) {
-		cs := media{doc: doc{raw: map[string]string{"body": "text"}, fields: bodyRoles},
-			binary: map[string]message.BinaryContent{"video": {ContentType: "video/mp4"}}}
-		ref, err := s.StoreContent(context.Background(), cs)
-		if err != nil {
-			t.Fatalf("StoreContent: %v", err)
-		}
-		if got, err := s.Get(context.Background(), ref.Key); err != nil || string(got) != "text" {
-			t.Errorf("Get(reference) = %q, %v; want the body", got, err)
-		}
-	})
 }
 
 func TestStoreContentReferenceOpensToBody(t *testing.T) {

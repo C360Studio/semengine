@@ -24,8 +24,9 @@ Approving accepts the recommended option of each decision unless you name anothe
   ateam refuses a codex reviewer there until codex trusts this checkout's hooks: you run `codex` once in the main
   checkout and approve them. A host manifest decides what `review_launch: agent` runs, so ateam counts it as a gate
   file. Recommended: accept. The other choice is to keep starting reviewers yourself under herdr.
-- **Three gate files change**, each only in the version string: `Taskfile.yml`, `.github/workflows/ci.yml` and
-  `.github/workflows/merge-check.yml`. No check is added, removed or reordered.
+- **Four gate files change**: the new `.agents/hosts/herdr.toml` above, and three others only in the version string:
+  `Taskfile.yml`, `.github/workflows/ci.yml` and `.github/workflows/merge-check.yml`. No check is added, removed or
+  reordered.
 
 ## Why
 

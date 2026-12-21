@@ -1,6 +1,7 @@
 # Proposal: refuse-unsupported-consumer-policies
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:d2da6991bf21
 
 Revised after the judge's No at `sha256:c500a9c176f2`:
 <https://github.com/C360Studio/semengine/pull/1077#issuecomment-7917901730>

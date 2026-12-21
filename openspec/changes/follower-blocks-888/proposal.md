@@ -1,6 +1,7 @@
 # Proposal: follower-blocks-888
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:9e1480c98253
 
 Track: `design`. Changes what operators see: six components start refusing a top-level config key written in
 another letter case (`design.md`, What operators see). One capability, `component-registration`. No exported symbol

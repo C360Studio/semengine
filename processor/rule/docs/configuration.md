@@ -266,11 +266,10 @@ An action's templates may use these, in any string the action reads:
 ### One copy of a pack
 
 Run one copy of a pack with an enabled cron rule. Each running copy schedules the rule on its own timer, so its actions
-can run once per copy for one scheduled time; copies started at different moments tick an `@every` rule at different
-moments. The rule's record is saved only if it is unchanged since it was read, so when two copies read the same record,
-the second save is refused, but that copy's actions have already run and cannot be undone. A cooldown and a count are
-therefore only as good as the one copy. [How many copies of a pack to run](#how-many-copies-of-a-pack-to-run) has the
-rule for every kind of pack.
+can run in every copy. The rule's record is saved only if it is unchanged since it was read, so of two copies that read
+the same record, at most one can save; a refused save does not undo actions that copy already ran. A cooldown and a
+count are therefore only as good as the one copy. [How many copies of a pack to run](#how-many-copies-of-a-pack-to-run)
+has the rule for every kind of pack.
 
 ## How many copies of a pack to run
 
@@ -280,26 +279,27 @@ of the pack is of kind `jetstream` and none of its enabled rules is a cron rule.
 | The pack has | What a second copy does | Copies |
 | --- | --- | --- |
 | Only `jetstream` inputs, and no enabled cron rule | Shares the pack's durable consumer, so the copies split the messages | One or more |
-| A `nats` input | Receives and evaluates every message too, so actions can run twice | One |
-| An entity input | Watches and evaluates every entity too, so actions can run twice ([entity-watching.md](entity-watching.md#run-one-copy-of-a-pack)) | One |
+| A `nats` input | Has its own subscription, so it can receive the same messages and actions can run twice | One |
+| An entity input | Has its own watch of every entity, so it can evaluate the same updates and actions can run twice ([entity-watching.md](entity-watching.md#run-one-copy-of-a-pack)) | One |
 | An enabled cron rule | Schedules the rule on its own timer, so actions can run twice ([One copy of a pack](#one-copy-of-a-pack)) | One |
 
 One row that says "One" decides for the whole pack, whatever its other inputs are.
 
 **Nothing in the processor stops a second copy; the deployment must.** The save of a rule's record does not stop it
-either. When two copies read the same revision of a record, the save that comes second is refused, but that copy's
-actions have already run. When one copy reads after the other has saved, neither save is refused, and whether the
-actions run again depends on what the record holds, such as a cooldown.
+either. Of two copies that read the same revision of a record, at most one can save, and a refused save does not undo
+actions that copy already ran. A copy that reads after the other has saved can run its actions and save too; whether it
+does depends on what the record holds, such as a cooldown.
 
 **A pack can stop being safe to replicate.** `ApplyRules`, or a stored rule, can add or enable a cron rule on a running
 pack, and nothing refuses it because other copies are running: from then on each copy given the rule schedules it on its
-own, and its actions can run once per copy. An entity input or a `nats` input arrives only with a new configuration and
+own, and its actions can run in every copy. An entity input or a `nats` input arrives only with a new configuration and
 a restart. Before either change, bring the pack down to one copy.
 
 **Copies of a `jetstream` pack do not take turns on a key.** Messages of one key are evaluated one at a time within a
-copy, not across copies. When two copies evaluate messages of one key from the same revision of its record, both can run
-their actions, and the save that comes second is refused and its message terminated as a `conflict`
-([operations.md](operations.md#settling-a-message)). Run one copy if a cooldown, count or firing cap must hold exactly.
+copy, not across copies. Two copies can evaluate messages of one key from the same revision of its record, and both can
+run their actions. At most one of them can then save; the message whose save is refused is terminated
+([operations.md](operations.md#settling-a-message)), and actions already run for it are not undone. Run one copy if that
+would do harm.
 
 ## What stops the boot
 

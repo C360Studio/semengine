@@ -28,4 +28,7 @@ change itself.
   disabled-then-enabled rule against each sentence.
 - [x] 2.3 Round 1, finding 2: the `fusionnats` row of `docs/repository-map.md` says how a reply is decoded, not that
   other shapes are refused. Check: against `decodeReply` and the `fusion` spec.
-- [ ] 2.4 Archive the change in one documents-only commit. Check: `task spec:check`.
+- [x] 2.4 Round 2 (<https://github.com/C360Studio/semengine/pull/1083#issuecomment-7952931366>): the clause on when
+  copies tick is gone, and every sentence this change adds or edits about when, how often or in what order copies act
+  says "can" or names its guarantee. Check: the sentence list in the round 2 answer on the pull request.
+- [ ] 2.5 Archive the change in one documents-only commit. Check: `task spec:check`.

@@ -1,6 +1,7 @@
 # Proposal: docs-stale-sentences-872
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:faba4df18d1c
 
 Track: `quick`: documents, doc comments, one test constant, one ledger row, one skill line and `AGENTS.md`'s consumer
 sentence; no spec Requirement, capability, behaviour or exported surface changes. Closes the issues

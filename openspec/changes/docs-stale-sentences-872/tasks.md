@@ -36,6 +36,12 @@ One PR. Gate: `task verify` on a clean tree.
   a return that hides the exit starts no deadline (notes, third run). Check: `task verify` on a clean tree with
   `origin/main` merged. Done at `53ef5a5f`: both halves ended `verify: ok` (developer's run).
 
+- [x] 2.1 The findings of the round 2 record
+  (<https://github.com/C360Studio/semengine/pull/1081#issuecomment-7955699168>): the probe note states the cap as a saved
+  count, and `deadlines.md` says four checks moved the entity back and the fifth completed it. The change folder and
+  the pull request body are searched for other copies of the corrected claims. Check: `task docs:check`,
+  `task spec:check`, `task fmt:check` and `git diff --check`.
+
 ## 3. Review and archive
 
 - [ ] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.

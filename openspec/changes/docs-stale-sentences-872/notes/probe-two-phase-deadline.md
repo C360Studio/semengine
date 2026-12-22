@@ -6,7 +6,8 @@ start a fresh deadline? `TestDeadlineReentry` shows re-entry after a write made 
 
 Setup: a real NATS server (the fixture's pinned image), graph-ingest, a lifecycle manager and the rule processor. One
 rule matches the phase `planning` with `deadline: "2s"`; its `on_deadline` is a `lifecycle_transition` to `flying`. A
-stand-in for the product's check then moves the entity back to `planning`. Three rounds in each run.
+stand-in for the product's check moves the entity back to `planning` after the first and second. Each run has three
+rounds.
 
 Command, 2026-12-22, on the tree at `2ffd7bcd` plus the file below in `processor/rule/`, darwin/arm64:
 `go test -tags integration -race -count=5 -v -run TestZZTwoPhaseDeadline ./processor/rule`
@@ -92,9 +93,9 @@ func TestZZTwoPhaseDeadline(t *testing.T) {
 
 ## Second run: past the default firing cap
 
-The first run stopped at three rounds, and an action with no `max_iterations` runs three times for one rule and entity,
-ever (`processor/rule/docs/state-tracking.md`, "The firing cap"). So this run went to five rounds, with the cap absent
-and with `max_iterations: 0`.
+The first run stopped at three rounds. The default cap skips the action once its saved count reaches three, so the
+second run went beyond that point (`processor/rule/docs/state-tracking.md`, "The firing cap"): five rounds, with the cap
+absent and with `max_iterations: 0`.
 
 Command, 2026-12-22, same tree and host:
 `go test -tags integration -race -count=5 -v -run TestZZTwoPhaseDeadlineCap ./processor/rule`
@@ -113,9 +114,10 @@ round 4: phase after the firing=flying armed=4 fired=4
 round 5: phase after the firing=flying armed=5 fired=5
 ```
 
-With the cap absent the fourth deadline fires, its action is skipped, and the entity stays in the waiting phase. With
-`0` all five rounds move the entity. So `deadlines.md` tells the reader to set `max_iterations`. Not shown, as before: a
-slow check, or a restart between rounds.
+With the cap absent, the record had counted three attempts by the fourth deadline in every run: that deadline fired,
+its action was skipped, and the entity stayed in the waiting phase. With `0` all five deadlines moved the entity. So
+`deadlines.md` tells the reader to set `max_iterations`. Not shown, as before: a slow check, or a restart between
+rounds.
 
 The test, removed from the tree after the run (tabs shown as spaces):
 
@@ -188,7 +190,7 @@ A write already replaced when its turn comes evaluates nothing, and folding drop
 (`processor/rule/docs/entity-watching.md`, "Folding quick writes"). So a check that moves the entity back before the
 rule evaluated the exit can hide it. The first two runs never hit this. `TestZZHiddenExit` forces it with a one-second
 folding window; `TestZZCheckFromOnExit` starts the check from the rule's `on_exit`, without folding and with a 300 ms
-window, for five checks.
+window, for five checks: the first four move the entity back at once and the fifth completes it.
 
 Command, 2026-12-22, on the branch with `main` at `198e4c83` merged:
 `go test -tags integration -race -count=3 -timeout 170s -v -run TestZZ ./processor/rule`

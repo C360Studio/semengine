@@ -67,9 +67,9 @@ cap; the check then has to decide when to give up, for example from a count it k
 `deadline` is the delay from the entry the rule recorded until the next check is due, not a fixed interval between
 checks. The timer is rounded up to a whole second, and delivery, a rule that is behind, and the check itself add to it.
 
-No test in this repository covers the pattern. It was run for five checks, each moving the entity back at once, with
-and without folding. It was not run with a slow check, a restart between two checks, or a failed action or save; an
-action that fails is not run again for that firing, so the chain can stop there.
+No test in this repository covers the pattern. It was run for five checks, with and without folding. The first four
+checks moved the entity back at once and the fifth completed it. It was not run with a slow check, a restart between two
+checks, or a failed action or save; an action that fails is not run again for that firing, so the chain can stop there.
 
 ## How it works
 

@@ -26,6 +26,31 @@ with a `cooldown` or with `fire_every_n_events` above 1, because either of those
 `on_deadline` actions are checked like `on_enter` actions and may be any action `on_enter` may run. The engine runs
 the list once; it never starts work again on a timer by itself.
 
+## Checking an entity again and again
+
+A deadline runs once for each entry, so a check that looks again every 30 seconds needs a new entry each time. Give the
+entity two phases, one for waiting and one for checking:
+
+1. The rule matches the waiting phase and has `deadline: "30s"`. Its `on_deadline` moves the entity to the checking
+   phase.
+2. The product's own check runs. If nothing has changed, it moves the entity back to the waiting phase. That is a new
+   entry, so it starts a fresh deadline.
+
+```json
+"on_deadline": [
+  {"type": "lifecycle_transition", "workflow": "agent-run", "phase": "checking", "max_iterations": 0}
+]
+```
+
+**Set `max_iterations` on that action.** Without it the action runs three times for an entity, ever
+([the firing cap](state-tracking.md#the-firing-cap)). The fourth deadline then fires and counts as fired, but the
+action is skipped and the entity stays in the waiting phase with no deadline pending. `0` removes the cap; the check
+then has to decide when to give up, for example from a count it keeps on the entity.
+
+The time between checks is the deadline plus however long the check takes. No test in this repository covers the
+pattern. It was run with a check that moves the entity back at once, not with a slow check or with a restart between
+two checks.
+
 ## How it works
 
 When the rule records an entry, the processor first publishes one timer, then runs `on_enter`. The timer is a NATS

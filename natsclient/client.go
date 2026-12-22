@@ -879,8 +879,8 @@ func (m *Client) join(joined chan struct{}, conn *nats.Conn) {
 // divergent signature would silently stop overriding and reopen the race.
 //
 // How nats.go synchronizes the field is not promised: it is a read of its source, not
-// a test (unsynchronized at v1.48.0 and v1.54.0; atomic at v1.55.0, the version go.mod
-// pins, read 2026-10-31). The guard stays either way, so a dependency bump does NOT
+// a test (unsynchronized at v1.48.0 and v1.54.0; atomic at v1.55.0 and v1.56.0, whose
+// jetstream/consumer.go are the same). The guard stays either way, so a dependency bump does NOT
 // retire it — do not delete it on upgrade.
 type guardedConsumer struct {
 	jetstream.Consumer

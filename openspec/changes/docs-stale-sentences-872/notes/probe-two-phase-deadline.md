@@ -89,3 +89,95 @@ func TestZZTwoPhaseDeadline(t *testing.T) {
     assert.Empty(t, entityFailuresCounted(p))
 }
 ```
+
+## Second run: past the default firing cap
+
+The first run stopped at three rounds, and an action with no `max_iterations` runs three times for one rule and entity,
+ever (`processor/rule/docs/state-tracking.md`, "The firing cap"). So this run went to five rounds, with the cap absent
+and with `max_iterations: 0`.
+
+Command, 2026-12-22, same tree and host:
+`go test -tags integration -race -count=5 -v -run TestZZTwoPhaseDeadlineCap ./processor/rule`
+
+Result: exit 0, 5 of 5 passed, every run with the same nine lines (cap absent, then cap 0):
+
+```text
+round 1: phase after the firing=flying armed=1 fired=1
+round 2: phase after the firing=flying armed=2 fired=2
+round 3: phase after the firing=flying armed=3 fired=3
+round 4: phase after the firing=planning armed=4 fired=4
+round 1: phase after the firing=flying armed=1 fired=1
+round 2: phase after the firing=flying armed=2 fired=2
+round 3: phase after the firing=flying armed=3 fired=3
+round 4: phase after the firing=flying armed=4 fired=4
+round 5: phase after the firing=flying armed=5 fired=5
+```
+
+With the cap absent the fourth deadline fires, its action is skipped, and the entity stays in the waiting phase. With
+`0` all five rounds move the entity. So `deadlines.md` tells the reader to set `max_iterations`. Not shown, as before: a
+slow check, or a restart between rounds.
+
+The test, removed from the tree after the run (tabs shown as spaces):
+
+```go
+//go:build integration
+
+package rule
+
+import (
+    "context"
+    "fmt"
+    "testing"
+
+    "github.com/stretchr/testify/assert"
+    "github.com/stretchr/testify/require"
+
+    "github.com/c360studio/semengine/internal/harness/probe"
+    "github.com/c360studio/semengine/pkg/lifecycle"
+)
+
+// Temporary probe: on_deadline moves the entity out of the waiting phase and a stand-in for the
+// product's check moves it back at once, for five rounds, with the action's firing cap absent
+// (three) and 0 (none).
+func TestZZTwoPhaseDeadlineCap(t *testing.T) {
+    for _, tc := range []struct {
+        name, limit string
+        moves       int
+    }{{"cap absent", "", 3}, {"cap 0", `, "max_iterations": 0`, 5}} {
+        t.Run(tc.name, func(t *testing.T) {
+            declareTestPredicates()
+            s := startGraphStack(t, lifecycle.RegisterPayloads)
+            manager := lifecycle.NewManager(s.client, nil)
+            wf := ruleMissionWorkflow()
+            wf.Transitions = lifecycle.Transitions{"planning": {"flying"}, "flying": {"planning", "completed"}, "completed": {}}
+            require.NoError(t, manager.Register(wf))
+            p := startEntityProcessor(t, s.client, Extensions{LifecycleManager: manager}, nil,
+                fmt.Sprintf(`{"id": "stall", "type": "expression", "entity": {"pattern": "c360.platform1.lifecycle.rule.mission.*"},
+                  "conditions": [{"field": %q, "operator": "eq", "value": "planning"}], "deadline": "1s",
+                  "on_deadline": [{"type": "lifecycle_transition", "workflow": "rule-mission", "phase": "flying", "reason": "look"%s}]}`,
+                    missionPhasePredicate, tc.limit))
+            id := "c360.platform1.lifecycle.rule.mission.m-1"
+            require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: id, PhaseF: "planning"}))
+            moves := 0
+            for round := 1; round <= 5; round++ {
+                awaitDeadlines(t, p, deadlineFired, float64(round))
+                phase := s.statementsOf(t, id, missionPhasePredicate)[0].Object
+                t.Logf("round %d: phase after the firing=%v armed=%v fired=%v", round, phase, deadlines(p, deadlineArmed), deadlines(p, deadlineFired))
+                if phase != "flying" {
+                    break
+                }
+                moves++
+                if round == 5 {
+                    break
+                }
+                require.NoError(t, manager.TransitionWith(t.Context(), "rule-mission", id, "planning", lifecycle.TransitionSourceOperator, "still stalled", nil))
+                _, err := probe.Await(t.Context(), func(context.Context) (float64, error) { return deadlines(p, deadlineArmed), nil },
+                    func(n float64) bool { return n >= float64(round+1) })
+                require.NoError(t, err)
+            }
+            assert.Equal(t, tc.moves, moves)
+            assert.Empty(t, entityFailuresCounted(p))
+        })
+    }
+}
+```

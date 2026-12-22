@@ -40,6 +40,17 @@ counters and latencies on it, in names that start `semengine_objectstore_`; `New
 - Every read goes to NATS. The Store keeps no copy of an object, holds no context and starts no goroutine, so it has
   nothing to close. A nil context is refused by every call as invalid input.
 
+## Content that must never be replaced
+
+`Put` replaces, and there is no "create only if absent" for an object: `nats.go`'s object `Put` takes no such condition
+(read at v1.56.0, `jetstream/object.go:638`). Two patterns cover the need:
+
+- **Write the content under a key that is never reused.** `StoreContent` does this: every key it writes ends in a new
+  UUID, so a later write cannot replace an object that a reference already names.
+- **Decide who was first in a KV bucket your product owns.** `natsclient.KVStore.Create` stores a key only when it is
+  absent and returns `natsclient.ErrKVKeyExists` otherwise, so one writer wins. A deleted key can be created again, so
+  leave the entry in place. A small value can be read from that entry directly, with no object beside it.
+
 ## No age or size limit
 
 Graph entities point at stored objects for as long as the entities live, so an object that expires would strand
@@ -123,9 +134,10 @@ Earlier versions accepted both values on a JetStream input. For a deployment tha
    subject, with ack policy `explicit` and deliver policy `all`, and read nothing from it. This needs a replacement
    that reads from the beginning (step 2). Go on without it only if you accept the loss.
 5. Delete the input's old durable consumer, once, and start the component, which creates the replacement. NATS does not
-   let a consumer change its ack policy, so until the old one is gone Start fails with
-   `ack policy can not be updated`. If you made the second consumer, delete it once the
-   replacement has no message unread or waiting for an acknowledgement.
+   let a consumer change its ack policy, so until the old one is gone Start fails: with
+   `ack policy can not be updated` if only the ack policy changed, or with `deliver policy can not be updated` if
+   `deliver_policy` changed too. If you made the second consumer, delete it once the replacement has no message unread
+   or waiting for an acknowledgement.
 
 ### What happens to a message
 

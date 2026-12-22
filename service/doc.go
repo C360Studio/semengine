@@ -296,11 +296,12 @@
 // the admitted components that implement ProjectionBinder (ComponentsImplementing
 // returns the components that implement any T, in start order), runs every
 // binder's PreflightProjectionMutations before changing anything, validates
-// each pack ID and refuses a duplicate, copies and validates each pack's
-// contracts, refuses contracts when there is no NATS client, and gives each pack
+// each pack ID, copies and validates each pack's contracts, refuses contracts when there is no NATS client, and gives each pack
 // that has contracts one projection.MutationClient through SetPredicateReconciler.
 // processor/rule's Processor is the binder in this tree: it reports its pack ID and
-// contracts, and takes the reconciler once, before it starts.
+// contracts, and takes the reconciler once, before it starts. A pack with
+// contracts and no reconciler refuses Start. NewComponentManager, not this call,
+// refuses two enabled rule processors with one pack ID.
 //
 // /openapi.json takes its schemas only from the registry RegisterOpenAPISpec
 // fills, and the component manager's flowgraph and validate responses refer to

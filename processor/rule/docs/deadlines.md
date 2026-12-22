@@ -26,6 +26,51 @@ with a `cooldown` or with `fire_every_n_events` above 1, because either of those
 `on_deadline` actions are checked like `on_enter` actions and may be any action `on_enter` may run. The engine runs
 the list once; it never starts work again on a timer by itself.
 
+## Checking an entity again and again
+
+A fired deadline does not repeat while the entity stays matched, so a check that looks again needs a new entry each
+time. Give the entity two phases, one for waiting and one for checking:
+
+```json
+{
+  "id": "stall-check",
+  "type": "expression",
+  "entity": {"pattern": "c360.*.agent.run.*.*"},
+  "conditions": [{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "waiting"}],
+  "deadline": "30s",
+  "on_deadline": [
+    {"type": "lifecycle_transition", "workflow": "agent-run", "phase": "checking", "max_iterations": 0}
+  ],
+  "on_exit": [
+    {"type": "publish", "subject": "checks.stall", "max_iterations": 0}
+  ]
+}
+```
+
+1. The rule matches the waiting phase. Its `on_deadline` moves the entity to the checking phase.
+2. When the rule evaluates that exit, its `on_exit` publishes the message that starts the product's own check.
+3. The check reads the entity's phase, because `on_exit` also runs when the entity left the waiting phase for another
+   reason. If the entity is still in the checking phase and nothing has changed, the check moves it back to the waiting
+   phase. When the rule evaluates that write it records a new entry with a fresh deadline.
+
+**Start the check from `on_exit`, not from `on_deadline`.** A rule can miss a phase that is replaced quickly: it
+evaluates nothing for a write already replaced when its turn comes, and folding drops values replaced within the window
+([Folding quick writes](entity-watching.md#folding-quick-writes)). If the check moves the entity back before the rule
+has evaluated the exit, the rule sees no exit and no new entry. The entity then stays in the waiting phase with no
+deadline pending, and no further check runs.
+
+**Set `max_iterations` on both actions.** Without it an action is skipped once the rule's record for the entity has
+counted three attempts of it ([the firing cap](state-tracking.md#the-firing-cap)). When every save succeeds, the fourth
+deadline fires and counts as fired, but the entity stays in the waiting phase with no deadline pending. `0` removes the
+cap; the check then has to decide when to give up, for example from a count it keeps on the entity.
+
+`deadline` is the delay from the entry the rule recorded until the next check is due, not a fixed interval between
+checks. The timer is rounded up to a whole second, and delivery, a rule that is behind, and the check itself add to it.
+
+No test in this repository covers the pattern. It was run for five checks, with and without folding. The first four
+checks moved the entity back at once and the fifth completed it. It was not run with a slow check, a restart between two
+checks, or a failed action or save; an action that fails is not run again for that firing, so the chain can stop there.
+
 ## How it works
 
 When the rule records an entry, the processor first publishes one timer, then runs `on_enter`. The timer is a NATS

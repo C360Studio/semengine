@@ -346,7 +346,7 @@ SemStreams answers it the same way, and no contract line promises the body, so r
 
 ### Rule packs
 
-A rule processor (a component this repository has not ported yet) can declare *contracts* for the predicate groups it
+A rule processor (`processor/rule`) can declare *contracts* for the predicate groups it
 writes, and replace a whole group with one reconcile call (`projection.PredicateReconciler`, implemented by
 `projection.MutationClient`). It implements `ProjectionBinder` to receive that client. The component manager does not
 hand it one; the composition root does, in this order, after `ConfigureFromServices` and before `StartAll`:
@@ -365,11 +365,15 @@ if err := manager.StartAll(startCtx); err != nil {
 
 `ConfigureRulePackMutations` finds the admitted components that implement `ProjectionBinder` and runs every binder's
 `PreflightProjectionMutations` before changing anything, so one failure injects nothing. It then validates each
-`pack_id` and refuses a duplicate, copies and validates each pack's contracts, refuses contracts when there is no NATS
-client, and builds one `projection.MutationClient` per pack that has contracts and hands it to that binder's
-`SetPredicateReconciler`. If a composition root never makes the call, no binder is given a reconciler. No rule
-processor is in this tree yet, so today that has no effect; what a rule processor does without one is stated when it
-is ported. `ComponentsImplementing[T](manager)` returns the admitted components that implement `T`, in start order, and
+`pack_id`, copies and validates each pack's contracts, refuses contracts when there is no NATS client, and builds one
+`projection.MutationClient` per pack that has contracts and hands it to that binder's `SetPredicateReconciler`. If a
+composition root never makes the call, no binder is given a reconciler, and a `processor/rule` pack that has contracts
+refuses `Start`, naming the pack; a pack with none starts without one.
+
+Two enabled rule processors with the same `pack_id` never get that far: `NewComponentManager` refuses the
+configuration, naming both components, whether or not the composition root calls `ConfigureRulePackMutations`.
+
+`ComponentsImplementing[T](manager)` returns the admitted components that implement `T`, in start order, and
 `nil` before a component manager is composed. `Manager.ProjectionBinders` is that call for `ProjectionBinder`.
 
 ### The component manager's OpenAPI spec

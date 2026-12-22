@@ -24,8 +24,8 @@ var ErrStreamNonEditableDrift = errors.New("existing stream diverges in a field 
 // diagnostic that blurs them sends someone to delete a stream they did not have
 // to delete.
 //
-// Verified against the pinned server, nats-server v2.12.4
-// `server/stream.go:2103 (*jsAccount).configUpdateCheck`:
+// Read, not promised, at nats-server v2.15.3
+// `server/stream.go:2586 (*jsAccount).configUpdateCheckLocked`:
 //
 //   - storage type: refused outright ("stream configuration update can not
 //     change storage type").
@@ -118,8 +118,8 @@ func declaredRetention(cfg StreamConfig) (jetstream.RetentionPolicy, bool) {
 //
 // Storage is here because the server refuses it. Retention is here for a
 // different reason and the difference is worth stating: the server would accept
-// limits <-> interest (it refuses only to/from workqueue, nats-server v2.12.4
-// `configUpdateCheck`). The framework declines anyway, because retention is not
+// limits <-> interest (it refuses only to/from workqueue, nats-server v2.15.3
+// `configUpdateCheckLocked`, read). The framework declines anyway, because retention is not
 // a capacity bound — it is the stream's delivery contract, and moving a live
 // stream to InterestPolicy begins deleting messages every bound consumer has
 // acked. A reconciler that silently applies an eviction semantics change at boot

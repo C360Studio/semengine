@@ -79,6 +79,22 @@ Where applying late differs from applying in order, the difference is declared, 
 - **An unprofiled entity:** a late input none of whose sets applies still stamps the indexing profile, as any message
   does.
 
+### A reconcile changes one source's statements
+
+A reconcile replaces one source's statements of the predicates it names, and every other source's statements of them
+stay. That is on purpose (ADR-110): a reconcile corrects what its own source said, never what another source said. The boundary
+is the source, not the caller: writers that use one source replace each other's statements, and every rule's triple and
+reconcile actions use the one source `rule_engine`.
+
+- **A newer value already wins where one value is read.** `EntityState.GetTriple` and `GetPropertyValue` return the
+  statement with the latest timestamp, whatever its source. A reader of every statement still sees the others.
+- **A rule's triple and reconcile actions cannot remove another source's value.** To end one, the rule writes a newer
+  value that means "cleared" for that predicate, or publishes to whatever writes under that source, which reconciles
+  its own.
+- **A custom reconciler can give this up.** One handed to the rule processor's `SetPredicateReconciler` that removes
+  other sources' statements ends the guarantee that a `reconcile_predicates` action changes only `rule_engine`'s
+  statements.
+
 ## Configuration
 
 ```json
@@ -147,9 +163,10 @@ Earlier versions accepted both values on a JetStream input. For a deployment tha
    subject, with ack policy `explicit` and deliver policy `all`, and read nothing from it. This needs a replacement
    that reads from the beginning (step 2). Go on without it only if you accept the loss.
 5. Delete the input's old durable consumer, once, and start the component, which creates the replacement. NATS does not
-   let a consumer change its ack policy, so until the old one is gone Start fails with
-   `ack policy can not be updated`. If you made the second consumer, delete it once the
-   replacement has no message unread or waiting for an acknowledgement.
+   let a consumer change its ack policy, so until the old one is gone Start fails: with
+   `ack policy can not be updated` if only the ack policy changed, or with `deliver policy can not be updated` if
+   `deliver_policy` changed too. If you made the second consumer, delete it once the replacement has no message unread
+   or waiting for an acknowledgement.
 
 ## Ports
 

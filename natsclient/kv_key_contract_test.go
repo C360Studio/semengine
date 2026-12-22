@@ -16,18 +16,18 @@ import (
 // they still match, because our validation would otherwise silently diverge
 // from what the client and server actually accept.
 //
-// At v1.55.0 the three patterns, read from jetstream/kv.go:504-506 and the
+// At v1.56.0 the three patterns, read from jetstream/kv.go:504-506 and the
 // legacy kv.go:391-393, are
 //
 //	validBucketRe    ^[a-zA-Z0-9_-]+$
 //	validKeyRe       ^[-/_=\.a-zA-Z0-9]+$
 //	validSearchKeyRe ^[-/_=\.a-zA-Z0-9*]*[>]?$
 //
-// byte-identical to v1.54.0 (jetstream/kv.go:504-506), v1.52.0 (:501-503) and
-// v1.48.0, so the mirrored patterns are unchanged. Re-do this comparison on the
+// byte-identical to v1.55.0 and v1.54.0 (jetstream/kv.go:504-506), v1.52.0
+// (:501-503) and v1.48.0, so the mirrored patterns are unchanged. Re-do this comparison on the
 // next bump; a version bump without it turns a contract guard into a
 // version-number formality.
-const pinnedNATSGoContractVersion = "v1.55.0"
+const pinnedNATSGoContractVersion = "v1.56.0"
 
 var (
 	pinnedLegacyKVKeyPattern     = regexp.MustCompile(`^[-/_=\.a-zA-Z0-9]+$`)

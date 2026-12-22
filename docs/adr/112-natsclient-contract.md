@@ -22,6 +22,14 @@ P11, P14 and P24r's case with the write timeout alone changed: at v1.55.0 a writ
 closes the socket, and nats.go reconnects (`nats.go:2389-2395`, read). The lines that rested on the earlier
 behaviour are amended (see the amendment of 2026-10-31 below).
 
+**Re-run at nats.go v1.56.0, 2026-12-06** (Dependabot PR #761; PR #761 comment 7457875379, with a v1.55.0 control
+beside it). P7 to P16, p15b and P24r gave the same results. P17 to P25 were not re-run: their sources were never
+posted, and P24r stands in for P20, P22 and P24 only. So P17, P18, P19, P21, P23 and P25 have no result at v1.56.0.
+One behaviour changed, read from source and not measured: a subscription that is draining when the connection
+reconnects is no longer re-subscribed (`resendSubscriptions`, `nats.go:6360-6365`), so it receives no new message
+after the reconnect. It reaches `Subscription.Drain` and `Client.Close`. The owner accepted it on 2026-12-06 (PR #761
+comment 7458052951).
+
 **Re-run at nats-server v2.15.3, 2026-12-11** (#951: the test image moved to v2.15.3, which `go.mod` already named;
 PR #952 comments 7621043090, 7621057351 and 7627903646, each with a v2.15.0 control). P10, P12, P13, P15 and p15b
 were re-run from their sources and gave the same results. P17 to P25 were never posted, so they were not re-run; P24r
@@ -90,6 +98,7 @@ case ran the removed `Request`, which made the same nats.go call (`conn.RequestM
   - P17 to P22, and P25: 6110634199;
   - P23 and P24: 6110634423;
   - the re-run at nats-server v2.15.0: 6111119623;
+  - the re-run at nats.go v1.56.0: PR #761 comment 7457875379;
   - the re-run at nats-server v2.15.3: PR #952 comments 7621043090, 7621057351 (P24r) and 7627903646 (the R952
     reconstructions).
 

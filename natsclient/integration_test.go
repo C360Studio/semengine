@@ -85,7 +85,7 @@ func TestIntegration_ReconnectionIsRedial(t *testing.T) {
 
 	// With no reconnects left, nats.go closes the connection; the client keeps it installed, so
 	// Status stays Disconnected and Connect refuses, naming the case. This is also the probe, at
-	// the pinned nats.go (v1.55.0), that nats.go closes the connection once its reconnects run out.
+	// the nats.go version go.mod names, that nats.go closes the connection once its reconnects run out.
 	closed, err := probe.Await(ctx, func(context.Context) (bool, error) { return manager.GetConnection().IsClosed(), nil },
 		func(closed bool) bool { return closed })
 	require.NoError(t, err, "nats.go closed the connection: %v", closed)

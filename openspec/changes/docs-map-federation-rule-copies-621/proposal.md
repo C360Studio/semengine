@@ -1,6 +1,7 @@
 # Proposal: docs-map-federation-rule-copies-621
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:c71daa2b86b2
 
 Track: `quick`: Markdown only, no Requirement added or changed. Closes #621, #848, #841 and #1045. Milestone
 `v0.1.0-alpha.20`.

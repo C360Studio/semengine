@@ -46,5 +46,6 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 
 - [x] 4.1 `task verify` passes on a clean tree at the last code commit; the PR records the commit and result.
   `task verify` passed (`verify: ok`) on a clean tree at `2c655629`, before PR #1075 merged.
-- [ ] 4.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
-- [ ] 4.3 Archive the change (`openspec archive follower-blocks-888`) in one documents-only commit.
+- [x] 4.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
+  codex (gpt-6.3-astra, high), APPROVE at `4cf17808`, comment 7931493875.
+- [x] 4.3 Archive the change (`openspec archive follower-blocks-888`) in one documents-only commit.

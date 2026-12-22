@@ -181,3 +181,120 @@ func TestZZTwoPhaseDeadlineCap(t *testing.T) {
     }
 }
 ```
+
+## Third run: a return that hides the exit, and a check started from `on_exit`
+
+A write already replaced when its turn comes evaluates nothing, and folding drops values replaced within the window
+(`processor/rule/docs/entity-watching.md`, "Folding quick writes"). So a check that moves the entity back before the
+rule evaluated the exit can hide it. The first two runs never hit this. `TestZZHiddenExit` forces it with a one-second
+folding window; `TestZZCheckFromOnExit` starts the check from the rule's `on_exit`, without folding and with a 300 ms
+window, for five checks.
+
+Command, 2026-12-22, on the branch with `main` at `198e4c83` merged:
+`go test -tags integration -race -count=3 -timeout 170s -v -run TestZZ ./processor/rule`
+
+Result: exit 0, 3 of 3 passed, every run with the same three lines:
+
+```text
+after the return: matching=true pending=false armed=1 fired=1
+checks=5 armed=5 fired=5 stale=0
+checks=5 armed=5 fired=5 stale=0
+```
+
+After the hidden exit the rule's record still matches, no deadline is pending and none was armed. Started from
+`on_exit`, all five deadlines armed and fired. Not shown: a slow check, a restart between checks, a failed action or
+save, or a hidden exit without folding.
+
+The test, removed from the tree after the run (tabs shown as spaces):
+
+```go
+//go:build integration
+
+package rule
+
+import (
+    "context"
+    "fmt"
+    "testing"
+
+    "github.com/nats-io/nats.go"
+    "github.com/stretchr/testify/assert"
+    "github.com/stretchr/testify/require"
+
+    "github.com/c360studio/semengine/graph"
+    "github.com/c360studio/semengine/internal/harness/probe"
+    "github.com/c360studio/semengine/pkg/lifecycle"
+)
+
+func zzManager(t *testing.T, s graphStack) *lifecycle.Manager {
+    manager := lifecycle.NewManager(s.client, nil)
+    wf := ruleMissionWorkflow()
+    wf.Transitions = lifecycle.Transitions{"planning": {"flying"}, "flying": {"planning", "completed"}, "completed": {}}
+    require.NoError(t, manager.Register(wf))
+    return manager
+}
+
+func zzRule(extra string) string {
+    return fmt.Sprintf(`{"id": "stall", "type": "expression", "entity": {"pattern": "c360.platform1.lifecycle.rule.mission.*"},
+      "conditions": [{"field": %q, "operator": "eq", "value": "planning"}], "deadline": "1s", %s
+      "on_deadline": [{"type": "lifecycle_transition", "workflow": "rule-mission", "phase": "flying", "reason": "look", "max_iterations": 0}]}`,
+        missionPhasePredicate, extra)
+}
+
+const zzID = "c360.platform1.lifecycle.rule.mission.m-1"
+
+// The return hides the exit: both writes fall in one folding window.
+func TestZZHiddenExit(t *testing.T) {
+    declareTestPredicates()
+    s := startGraphStack(t, lifecycle.RegisterPayloads)
+    manager := zzManager(t, s)
+    p := startEntityProcessor(t, s.client, Extensions{LifecycleManager: manager}, map[string]any{"debounce_delay_ms": 1000}, zzRule(""))
+    require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: zzID, PhaseF: "planning"}))
+    awaitDeadlines(t, p, deadlineFired, 1)
+    require.NoError(t, manager.TransitionWith(t.Context(), "rule-mission", zzID, "planning", lifecycle.TransitionSourceOperator, "still stalled", nil))
+    back := s.read(t, zzID).KVRevision
+    bucket, err := s.client.GetKeyValueBucket(t.Context(), graph.BucketRuleState)
+    require.NoError(t, err)
+    states := NewStateTracker(s.client.NewKVStore(bucket), testPackID)
+    rec, err := probe.Await(t.Context(), func(ctx context.Context) (MatchState, error) { return states.Get(ctx, "stall", zzID) },
+        func(m MatchState) bool { return m.SourceRevision >= back })
+    require.NoError(t, err)
+    t.Logf("after the return: matching=%v pending=%v armed=%v fired=%v", rec.IsMatching, rec.PendingDeadline != nil, deadlines(p, deadlineArmed), deadlines(p, deadlineFired))
+    assert.True(t, rec.IsMatching)
+    assert.Nil(t, rec.PendingDeadline)
+    assert.InDelta(t, 1, deadlines(p, deadlineArmed), 0)
+}
+
+// The check starts from on_exit, so the exit has been evaluated before the return is written.
+func TestZZCheckFromOnExit(t *testing.T) {
+    for _, debounce := range []int{0, 300} {
+        t.Run(fmt.Sprintf("debounce %d ms", debounce), func(t *testing.T) {
+            declareTestPredicates()
+            s := startGraphStack(t, lifecycle.RegisterPayloads)
+            manager := zzManager(t, s)
+            checks, done := 0, make(chan error, 1)
+            ctx := t.Context()
+            sub, err := s.client.GetConnection().Subscribe("checks.stall", func(*nats.Msg) {
+                checks++
+                to := "planning"
+                if checks == 5 {
+                    to = "completed"
+                }
+                if err := manager.TransitionWith(ctx, "rule-mission", zzID, to, lifecycle.TransitionSourceOperator, "checked", nil); err != nil || checks == 5 {
+                    done <- err
+                }
+            })
+            require.NoError(t, err)
+            defer func() { _ = sub.Unsubscribe() }()
+            p := startEntityProcessor(t, s.client, Extensions{LifecycleManager: manager}, map[string]any{"debounce_delay_ms": debounce},
+                zzRule(`"on_exit": [{"type": "publish", "subject": "checks.stall", "max_iterations": 0}],`))
+            require.NoError(t, manager.Create(ctx, &ruleMission{ID: zzID, PhaseF: "planning"}))
+            require.NoError(t, <-done)
+            t.Logf("checks=%d armed=%v fired=%v stale=%v", checks, deadlines(p, deadlineArmed), deadlines(p, deadlineFired), deadlines(p, deadlineStale))
+            assert.InDelta(t, 5, deadlines(p, deadlineArmed), 0)
+            assert.InDelta(t, 5, deadlines(p, deadlineFired), 0)
+            assert.Empty(t, entityFailuresCounted(p))
+        })
+    }
+}
+```

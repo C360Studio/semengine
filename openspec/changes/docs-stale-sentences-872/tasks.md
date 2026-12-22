@@ -26,7 +26,17 @@ One PR. Gate: `task verify` on a clean tree.
   `task ledger:check`; a search of documents and doc comments for the same claim; `task verify` on a clean tree.
   Done at `3d5c1bea`: both halves of `task verify` ended `verify: ok` (developer's run); no other document makes the claim.
 
-## 2. Review and archive
+## 2. Review round 1
 
-- [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive docs-stale-sentences-872` in one documents-only commit. Check: `task spec:check`.
+- [ ] 2.0 The findings of the round 1 record
+  (<https://github.com/C360Studio/semengine/pull/1081#issuecomment-7954219974>): `deadlines.md` states the default cap as
+  attempts the record has counted, and the deadline as a delay from the recorded entry; `pkg/projection/doc.go` and the
+  graph-ingest README name the source, not the writer, as the boundary. Every other added sentence that promises a
+  count, a time, an order or a boundary is read against the code; `deadlines.md` starts the check from `on_exit`, since
+  a return that hides the exit starts no deadline (notes, third run). Check: `task verify` on a clean tree with
+  `origin/main` merged.
+
+## 3. Review and archive
+
+- [ ] 3.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.
+- [ ] 3.2 Archive: `openspec archive docs-stale-sentences-872` in one documents-only commit. Check: `task spec:check`.

@@ -82,14 +82,18 @@ Where applying late differs from applying in order, the difference is declared, 
 ### A reconcile changes one source's statements
 
 A reconcile replaces one source's statements of the predicates it names, and every other source's statements of them
-stay. That is on purpose (ADR-110): a writer can correct what it said, never what another writer said.
+stay. That is on purpose (ADR-110): a reconcile corrects what its own source said, never what another source said. The boundary
+is the source, not the caller: writers that use one source replace each other's statements, and every rule's triple and
+reconcile actions use the one source `rule_engine`.
 
 - **A newer value already wins where one value is read.** `EntityState.GetTriple` and `GetPropertyValue` return the
-  statement with the latest timestamp. A reader of every statement still sees the others.
-- **A rule cannot remove a value another writer stored.** To end one, the rule writes a newer value that means
-  "cleared" for that predicate, or publishes to the writer that owns the statement, which reconciles its own.
+  statement with the latest timestamp, whatever its source. A reader of every statement still sees the others.
+- **A rule's triple and reconcile actions cannot remove another source's value.** To end one, the rule writes a newer
+  value that means "cleared" for that predicate, or publishes to whatever writes under that source, which reconciles
+  its own.
 - **A custom reconciler can give this up.** One handed to the rule processor's `SetPredicateReconciler` that removes
-  other sources' statements ends the guarantee that a rule action changes only `rule_engine`'s statements.
+  other sources' statements ends the guarantee that a `reconcile_predicates` action changes only `rule_engine`'s
+  statements.
 
 ## Configuration
 

@@ -140,8 +140,9 @@ checks origin and credentials.
 
 ## One stream for every client
 
-The output is a broadcast plane: every connected client gets the frames of the instance's one input. A client cannot
-ask for a subset, and the output cannot tell clients apart, because it authenticates none of them. A product that must
+The output is a broadcast plane: the instance's one input goes to every connected client, and a client that falls
+behind can miss frames ([Slow and silent clients](#slow-and-silent-clients)). A client cannot ask for a subset, and the
+output cannot tell clients apart, because it authenticates none of them. A product that must
 deliver a message to one recipient, such as a player who may see only their own results, runs its own socket for that.
 
 ## TLS

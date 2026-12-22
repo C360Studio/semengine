@@ -46,10 +46,13 @@ counters and latencies on it, in names that start `semengine_objectstore_`; `New
 (read at v1.56.0, `jetstream/object.go:638`). Two patterns cover the need:
 
 - **Write the content under a key that is never reused.** `StoreContent` does this: every key it writes ends in a new
-  UUID, so a later write cannot replace an object that a reference already names.
+  UUID, so a later `StoreContent` call never writes to a key a reference already names. A `Put` or `Delete` given that
+  key still would.
 - **Decide who was first in a KV bucket your product owns.** `natsclient.KVStore.Create` stores a key only when it is
-  absent and returns `natsclient.ErrKVKeyExists` otherwise, so one writer wins. A deleted key can be created again, so
-  leave the entry in place. A small value can be read from that entry directly, with no object beside it.
+  absent, and returns `natsclient.ErrKVKeyExists` when it is present, so of several writers one is stored. After any
+  other error the write may still have been stored, so read the key. A deleted or expired key can be created again, so
+  leave the entry in place and give the bucket no age limit. A small value can be read from that entry directly, with
+  no object beside it.
 
 ## No age or size limit
 

@@ -193,7 +193,8 @@ one tick.
 ### One copy
 
 Run one copy of a pack with cron rules. A second copy runs the same actions at the same ticks, and the fenced save
-cannot undo them.
+cannot undo them. [How many copies of a pack to run](configuration.md#how-many-copies-of-a-pack-to-run) has the rule for
+every kind of pack.
 
 ## Status
 

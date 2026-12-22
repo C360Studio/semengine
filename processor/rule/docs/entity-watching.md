@@ -208,7 +208,8 @@ promised.
 Run each pack that has an entity input as **one copy**. Every running copy watches every entity and runs every action
 its rules call for: a watch is not shared or split between copies the way a `jetstream` consumer is, so two copies
 would publish each alert twice and write each triple twice. Nothing in the processor stops a second copy; the
-deployment must.
+deployment must. [How many copies of a pack to run](configuration.md#how-many-copies-of-a-pack-to-run) has the rule for
+every kind of pack.
 
 ## Metrics and logs
 

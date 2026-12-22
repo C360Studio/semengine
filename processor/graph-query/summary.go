@@ -24,15 +24,15 @@ func (c *Component) summary(predicateSubject, prefixSubject string) queryHandler
 	return func(ctx context.Context, data []byte) ([]byte, error) {
 		c.lifecycle.CountInput(len(data))
 		var request graph.SummaryRequest
-		if err := decodeStrict(data, &request); err != nil {
-			return nil, invalidRequest(err)
+		if err := graph.DecodeQueryRequest(data, &request); err != nil {
+			return nil, err
 		}
 		if request.ExamplesPerType < 0 {
-			return nil, invalidRequest(errors.New("examples_per_type is negative"))
+			return nil, graph.InvalidQueryRequest(errors.New("examples_per_type is negative"))
 		}
 		if request.Prefix != "" {
 			if !request.ExcludePredicates {
-				return nil, invalidRequest(errors.New("prefix needs exclude_predicates: predicate counts cover the whole graph"))
+				return nil, graph.InvalidQueryRequest(errors.New("prefix needs exclude_predicates: predicate counts cover the whole graph"))
 			}
 			if err := semtypes.ValidateEntityIDPrefix(request.Prefix); err != nil {
 				return nil, err
@@ -77,7 +77,7 @@ func (c *Component) summary(predicateSubject, prefixSubject string) queryHandler
 func (c *Component) predicateRows(ctx context.Context, subject string, minRevision graph.MinRevisionField) ([]graph.PredicateSummary, indexRead, error) {
 	request, err := json.Marshal(graph.PredicateListQuery{MinRevisionField: minRevision})
 	if err != nil {
-		return nil, indexRead{}, internalError(err)
+		return nil, indexRead{}, graph.InternalQueryError(err)
 	}
 	raw, err := c.ask(ctx, subject, request)
 	if err != nil {

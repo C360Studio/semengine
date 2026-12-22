@@ -332,12 +332,16 @@ func TestGlobalSearchRequestKeys(t *testing.T) {
 		{`{"query":"sensor-001","limit":-1}`, "limit -1 is not 0 or 1 to 100"},
 		{`{"query":" \t\n"}`, "query is blank"},
 		{`{}`, "query is blank"},
-		{`{"query":"sensor-001"}x`, "bytes after the request"},
+		{`{"query":"sensor-001"}x`, "data after the request object"},
 	}
 	for _, tc := range refused {
 		_, err := decodeGlobalSearchRequest([]byte(tc.data))
-		if err == nil || err.Error() != tc.want {
-			t.Errorf("decode(%s) error = %v, want %q", tc.data, err, tc.want)
+		if err == nil || err.Error() != "invalid request: "+tc.want {
+			t.Errorf("decode(%s) error = %v, want %q", tc.data, err, "invalid request: "+tc.want)
+		}
+		var refusal *errs.ClassifiedError
+		if !errors.As(err, &refusal) || refusal.Class != errs.ErrorInvalid || refusal.Code != graph.ErrorCodeInvalidRequest {
+			t.Errorf("decode(%s) error = %v, want class invalid, code %s", tc.data, err, graph.ErrorCodeInvalidRequest)
 		}
 	}
 }

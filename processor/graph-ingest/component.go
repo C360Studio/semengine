@@ -2,12 +2,10 @@
 package graphingest
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -224,19 +222,11 @@ func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, er
 func resolveConfig(rawConfig json.RawMessage) (Config, []component.Port, []component.Port, error) {
 	var config Config
 	if len(rawConfig) > 0 {
-		// Strict decoding: a key Config does not define is refused, naming the key, where
-		// encoding/json would drop it and leave the component running on a default the
-		// operator meant to change. A port definition decodes through its own UnmarshalJSON,
-		// which this setting does not reach.
-		decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&config); err != nil {
+		// Strict decoding: a key Config does not define, or one in another letter case, is
+		// refused naming it, where encoding/json would drop or accept it and leave the
+		// component running on a default the operator meant to change.
+		if err := component.DecodeConfig(rawConfig, &config); err != nil {
 			return Config{}, nil, nil, errs.Wrap(err, "CreateGraphIngest", "factory", "config unmarshal")
-		}
-		// json.Unmarshal, which this replaces, refused data after the object; keep that.
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return Config{}, nil, nil, errs.Wrap(errors.New("data after the configuration object"),
-				"CreateGraphIngest", "factory", "config unmarshal")
 		}
 	} else {
 		config = DefaultConfig()

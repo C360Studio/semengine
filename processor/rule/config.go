@@ -58,18 +58,11 @@ type config struct {
 	// window into one evaluation of its current state.
 	DebounceDelayMs int `json:"debounce_delay_ms" schema:"type:int,min:0,default:0,category:advanced,description:Entity input only: fold an entity's live writes within this many milliseconds into one evaluation of its current state (0 evaluates each write)"`
 	// StartupAttempts and StartupIntervalMs bound Start's wait for
-	// ENTITY_STATES, which graph-ingest creates; 0 takes 30 and 500, the
-	// wait of every other reader of the bucket.
+	// ENTITY_STATES, which graph-ingest creates; 0 takes the follower's
+	// default, 30 and 500, the wait of every other reader of the bucket.
 	StartupAttempts   int `json:"startup_attempts" schema:"type:int,min:0,default:30,category:advanced,description:Entity input only: how many times Start looks for ENTITY_STATES before it fails"`
 	StartupIntervalMs int `json:"startup_interval_ms" schema:"type:int,min:0,default:500,category:advanced,description:Entity input only: milliseconds between Start's looks for ENTITY_STATES"`
 }
-
-// The wait for ENTITY_STATES a configuration that gives none takes, the same
-// as every other reader of the bucket.
-const (
-	defaultStartupAttempts   = 30
-	defaultStartupIntervalMs = 500
-)
 
 // entityInputKeys are the configuration keys of the entity input, refused
 // when the processor has none.

@@ -31,7 +31,7 @@ func (c *Component) pathSearch(entitySubject, outgoingSubject, incomingSubject s
 		c.lifecycle.CountInput(len(data))
 		request, err := decodePathSearchRequest(data)
 		if err != nil {
-			return nil, invalidRequest(err)
+			return nil, err
 		}
 		if err := c.readPathStart(ctx, entitySubject, request.StartEntity); err != nil {
 			return nil, err
@@ -47,26 +47,26 @@ func (c *Component) pathSearch(entitySubject, outgoingSubject, incomingSubject s
 // decodePathSearchRequest decodes strictly and checks every field, before any downstream request.
 func decodePathSearchRequest(data []byte) (graph.PathSearchRequest, error) {
 	var request graph.PathSearchRequest
-	if err := decodeStrict(data, &request); err != nil {
+	if err := graph.DecodeQueryRequest(data, &request); err != nil {
 		return request, err
 	}
 	if err := semtypes.ValidateEntityID(request.StartEntity); err != nil {
-		return request, fmt.Errorf("start_entity: %w", err)
+		return request, graph.InvalidQueryRequest(fmt.Errorf("start_entity: %w", err))
 	}
 	switch request.Direction {
 	case directionOutgoing, directionIncoming, directionBoth:
 	default:
-		return request, fmt.Errorf("direction %q is not outgoing, incoming or both", request.Direction)
+		return request, graph.InvalidQueryRequest(fmt.Errorf("direction %q is not outgoing, incoming or both", request.Direction))
 	}
 	if request.MaxDepth < 1 || request.MaxDepth > graph.MaxPathSearchDepth {
-		return request, fmt.Errorf("max_depth %d is outside 1 to %d", request.MaxDepth, graph.MaxPathSearchDepth)
+		return request, graph.InvalidQueryRequest(fmt.Errorf("max_depth %d is outside 1 to %d", request.MaxDepth, graph.MaxPathSearchDepth))
 	}
 	if request.MaxNodes < 0 || request.MaxNodes > graph.MaxPathSearchNodes {
-		return request, fmt.Errorf("max_nodes %d is outside 0 to %d", request.MaxNodes, graph.MaxPathSearchNodes)
+		return request, graph.InvalidQueryRequest(fmt.Errorf("max_nodes %d is outside 0 to %d", request.MaxNodes, graph.MaxPathSearchNodes))
 	}
 	for i, predicate := range request.Predicates {
 		if _, err := vocabulary.ParsePredicate(predicate); err != nil {
-			return request, fmt.Errorf("predicates[%d]: %w", i, err)
+			return request, graph.InvalidQueryRequest(fmt.Errorf("predicates[%d]: %w", i, err))
 		}
 	}
 	return request, nil
@@ -103,7 +103,7 @@ func (c *Component) indexHop(outgoingSubject, incomingSubject string, minRevisio
 	return func(ctx context.Context, entityID, direction string) ([]graph.RelationshipEdge, indexRead, error) {
 		request, err := json.Marshal(edgeRequest{entityID, graph.MinRevisionField{MinRevision: minRevision}})
 		if err != nil {
-			return nil, indexRead{}, internalError(err)
+			return nil, indexRead{}, graph.InternalQueryError(err)
 		}
 		var edges []graph.RelationshipEdge
 		var read indexRead

@@ -32,7 +32,7 @@ type countPage struct {
 func (c *Component) readCountPage(ctx context.Context, subject, prefix, cursor string) (countPage, error) {
 	request, err := json.Marshal(graph.PrefixQueryRequest{Prefix: prefix, Limit: graph.MaxPrefixQueryLimit, Cursor: cursor})
 	if err != nil {
-		return countPage{}, internalError(err)
+		return countPage{}, graph.InternalQueryError(err)
 	}
 	raw, err := c.ask(ctx, subject, request)
 	if err != nil {
@@ -88,8 +88,8 @@ func (c *Component) hierarchyStats(prefixSubject string) queryHandler {
 	return func(ctx context.Context, data []byte) ([]byte, error) {
 		c.lifecycle.CountInput(len(data))
 		var request graph.HierarchyStatsRequest
-		if err := decodeStrict(data, &request); err != nil {
-			return nil, invalidRequest(err)
+		if err := graph.DecodeQueryRequest(data, &request); err != nil {
+			return nil, err
 		}
 		if request.Prefix != "" {
 			if err := semtypes.ValidateEntityIDPrefix(request.Prefix); err != nil {

@@ -219,8 +219,9 @@ func TestConfigRefusesInputsTheFollowerDoesNotRead(t *testing.T) {
 		"some keys":    {[]component.PortDefinition{{Name: "w", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates, Keys: []string{"acme.>"}}}}, `"w"`},
 		"history":      {[]component.PortDefinition{{Name: "w", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates, History: true}}}, `"w"`},
 		"kv read":      {[]component.PortDefinition{{Name: "outgoing_index", Config: component.KVReadPort{Bucket: graph.BucketOutgoingIndex}}}, `"outgoing_index"`},
-		"second input": {[]component.PortDefinition{entityWatch(), {Name: "entity_states", Config: component.KVReadPort{Bucket: graph.BucketEntityStates}}}, "exactly one input"},
-		"none":         {[]component.PortDefinition{}, "exactly one input"},
+		"second input": {[]component.PortDefinition{entityWatch(), {Name: "entity_states", Config: component.KVReadPort{Bucket: graph.BucketEntityStates}}}, `"entity_states"`},
+		"second watch": {[]component.PortDefinition{entityWatch(), {Name: "again", Config: component.KVWatchPort{Bucket: graph.BucketEntityStates}}}, `"again"`},
+		"none":         {[]component.PortDefinition{}, "is required"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -229,12 +230,12 @@ func TestConfigRefusesInputsTheFollowerDoesNotRead(t *testing.T) {
 	}
 }
 
-// TestConfigStartupWait: the wait for ENTITY_STATES defaults to 30 attempts 500 ms apart, and set
-// values are kept; a negative value is refused.
+// TestConfigStartupWait: an unset wait for ENTITY_STATES stays zero, which the follower reads as
+// its default, and set values are kept; a negative value is refused.
 func TestConfigStartupWait(t *testing.T) {
 	c := mustCreate(t, `{}`)
-	if c.config.StartupAttempts != 30 || c.config.StartupInterval != 500 {
-		t.Fatalf("defaults: startup_attempts %d, startup_interval_ms %d; want 30, 500",
+	if c.config.StartupAttempts != 0 || c.config.StartupInterval != 0 {
+		t.Fatalf("unset: startup_attempts %d, startup_interval_ms %d; want 0, 0 for the follower's default",
 			c.config.StartupAttempts, c.config.StartupInterval)
 	}
 	c = mustCreate(t, `{"startup_attempts": 3, "startup_interval_ms": 20}`)
@@ -335,7 +336,7 @@ func FuzzResolveConfig(f *testing.F) {
 				}
 			}
 		}
-		if d, err := config.interval(); err != nil || d <= 0 || config.StartupAttempts < 1 || config.StartupInterval < 1 ||
+		if d, err := config.interval(); err != nil || d <= 0 || config.StartupAttempts < 0 || config.StartupInterval < 0 ||
 			len(config.TextSuffixes) == 0 {
 			t.Fatalf("resolveConfig(%q) accepted %+v (interval %v, %v)", raw, config, d, err)
 		}

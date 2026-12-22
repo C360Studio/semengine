@@ -20,7 +20,8 @@ change itself.
 
 ## 2. Review and archive
 
-- [ ] 2.1 An independent reviewer approves the head. Check: the record's URL.
+- [x] 2.1 An independent reviewer approves the head. Check: the record's URL. APPROVE at `14ff28d8` by codex
+  (gpt-6.3-astra, high): <https://github.com/C360Studio/semengine/pull/1083#issuecomment-7953774210>
 - [x] 2.2 Round 1 (<https://github.com/C360Studio/semengine/pull/1083#issuecomment-7952096107>), finding 1: every page
   that states the one-copy rule says *enabled* cron rule, that copies schedule on their own and actions *can* repeat,
   and that a refused save follows from a stale revision: `configuration.md`, `operations.md`, `entity-watching.md`, and
@@ -31,4 +32,4 @@ change itself.
 - [x] 2.4 Round 2 (<https://github.com/C360Studio/semengine/pull/1083#issuecomment-7952931366>): the clause on when
   copies tick is gone, and every sentence this change adds or edits about when, how often or in what order copies act
   says "can" or names its guarantee. Check: the sentence list in the round 2 answer on the pull request.
-- [ ] 2.5 Archive the change in one documents-only commit. Check: `task spec:check`.
+- [x] 2.5 Archive the change in one documents-only commit. Check: `task spec:check`.

@@ -3172,7 +3172,7 @@
     dropped as unread in the port set: ValidateConfig (only pin reader frameworkcapabilities/rulepacks, reached from
     internal/boot and internal/bootstrapobservability, none admitted), ValidateRuntimeUpdate (no production reader
     at the pin; ADR-094 retired component hot reload), packIdentity, decodePackID; duplicate enabled pack IDs are
-    then refused only by service's rule-pack binding, after its projection preflight (pin rule_pack_bind.go:89-101);
+    refused by service's NewComponentManager at construction, not by its rule-pack binding;
     a disabled rule processor's pack_id is checked only when a later boot enables it; the alphabet loop is
     replaced by a pattern built from PackIDCharset; text naming the retired owner id
     rule-pack.<pack_id> reworded; service's rule-pack binding imports it (PR 3 of service); processor/rule lands

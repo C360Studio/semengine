@@ -21,9 +21,10 @@ One PR. Gate: `task verify` on a clean tree.
 - [x] 1.6 #1050: both upgrade sections. Check: read against `checkNewConsumerConfig` at nats-server v2.15.3.
 - [x] 1.7 `task verify` passes on a clean tree with 1.1 to 1.6 in. Done at `a57dcc6a`: `verify: ok`
   (developer's run).
-- [ ] 1.8 #820, added by the coordinator after the first `ready` handoff: the `pkg/rulepack` row of
+- [x] 1.8 #820, added by the coordinator after the first `ready` handoff: the `pkg/rulepack` row of
   `docs/admission-ledger.yaml` says `NewComponentManager` refuses duplicate pack IDs, not the rule-pack binding. Check:
   `task ledger:check`; a search of documents and doc comments for the same claim; `task verify` on a clean tree.
+  Done at `3d5c1bea`: both halves of `task verify` ended `verify: ok` (developer's run); no other document makes the claim.
 
 ## 2. Review and archive
 

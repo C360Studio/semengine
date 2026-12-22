@@ -192,9 +192,10 @@ one tick.
 
 ### One copy
 
-Run one copy of a pack with cron rules. A second copy runs the same actions at the same ticks, and the fenced save
-cannot undo them. [How many copies of a pack to run](configuration.md#how-many-copies-of-a-pack-to-run) has the rule for
-every kind of pack.
+Run one copy of a pack with an enabled cron rule. A second copy schedules the rule on its own timer, so its actions can
+run again, at the same time or at another. A save refused because the record changed since that copy read it does not
+undo them. [How many copies of a pack to run](configuration.md#how-many-copies-of-a-pack-to-run) has the rule for every
+kind of pack.
 
 ## Status
 
@@ -287,7 +288,7 @@ where there is one, and the reason.
 | `Start` fails naming a cron rule and its record | The record could not be read or decoded. Fix or delete it, then start again |
 | A cron rule logs `skipped` and counts `inflight_skipped` | Its actions take longer than its schedule. Lengthen the schedule or make the actions faster |
 | A cron rule's ticks stop and `cron_failures_total{reason="read"}` rises | `RULE_STATE` could not be read; each tick runs nothing until it can |
-| A cron rule ran twice at each tick | Two copies of the pack are running. Stop one |
+| A cron rule runs more often than its schedule says | Two copies of the pack may be running. Stop one |
 | A cron rule fires at the wrong hour | Its schedule has no zone, so it follows the host's local zone. Add a `CRON_TZ=` prefix |
 
 ## Changing rules while the processor runs

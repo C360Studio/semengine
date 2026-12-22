@@ -21,4 +21,11 @@ change itself.
 ## 2. Review and archive
 
 - [ ] 2.1 An independent reviewer approves the head. Check: the record's URL.
-- [ ] 2.2 Archive the change in one documents-only commit. Check: `task spec:check`.
+- [x] 2.2 Round 1 (<https://github.com/C360Studio/semengine/pull/1083#issuecomment-7952096107>), finding 1: every page
+  that states the one-copy rule says *enabled* cron rule, that copies schedule on their own and actions *can* repeat,
+  and that a refused save follows from a stale revision: `configuration.md`, `operations.md`, `entity-watching.md`, and
+  the matching lines of `docs/contract.md` and `docs/repository-map.md`. Check: a staggered `@every 15m` pair and a
+  disabled-then-enabled rule against each sentence.
+- [x] 2.3 Round 1, finding 2: the `fusionnats` row of `docs/repository-map.md` says how a reply is decoded, not that
+  other shapes are refused. Check: against `decodeReply` and the `fusion` spec.
+- [ ] 2.4 Archive the change in one documents-only commit. Check: `task spec:check`.

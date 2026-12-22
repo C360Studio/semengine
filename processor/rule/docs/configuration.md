@@ -70,7 +70,8 @@ and so is a value below 0; 0 takes the default. A key repeated in the configurat
 
 The rule pack's name. A **rule pack** is the set of rules one processor loads. The name is the prefix of every record
 the pack stores in `RULE_STATE` and the label on the pack's metrics, so two packs on one deployment need different
-names, and replicas of one pack share one.
+names. Every running copy of one pack has the same name; whether a pack may run as more than one copy is in
+[How many copies of a pack to run](#how-many-copies-of-a-pack-to-run).
 
 It must be 1 to 246 bytes of letters, digits, `_`, `=` and `-`. The check is `rulepack.ValidateID`; nothing is
 trimmed or folded.
@@ -120,12 +121,13 @@ is not an entity ID, an empty one included, fails every rule before any action.
 processor is not subscribed, or one whose rules fail, is not delivered again. Each running copy of the processor
 (each replica) receives and evaluates every message. Use a `jetstream` input for anything that must not be lost.
 
-**A `jetstream` input** reads its stream through a durable consumer named `rule-<pack_id>-<port name>`. Replicas of
-one pack share that consumer and split its messages; two packs on one subject each have their own and each read every
-message. The port's name must fit in a consumer name: no white space, `.`, `*`, `>`, `/` or `\`, and the whole name at
-most 255 bytes. It must not hold `-` either, because a `pack_id` may: pack `a-b`'s port `c` and pack `a`'s port `b-c`
-would both be `rule-a-b-c`, and the two packs would split each other's messages. Use `_` instead (`b_c`). The consumer
-settings come from the port:
+**A `jetstream` input** reads its stream through a durable consumer named `rule-<pack_id>-<port name>`. Copies of one
+pack share that consumer and split its messages ([How many copies of a pack to run](#how-many-copies-of-a-pack-to-run)
+says when a pack may have more than one); two packs on one subject each have their own and each read every message. The
+port's name must fit in a consumer name: no white space, `.`, `*`, `>`, `/` or `\`, and the whole name at most 255
+bytes. It must not hold `-` either, because a `pack_id` may: pack `a-b`'s port `c` and pack `a`'s port `b-c` would both
+be `rule-a-b-c`, and the two packs would split each other's messages. Use `_` instead (`b_c`). The consumer settings
+come from the port:
 
 | Port key | Default | Rule |
 | --- | --- | --- |
@@ -263,9 +265,41 @@ An action's templates may use these, in any string the action reads:
 
 ### One copy of a pack
 
-Run one copy of a pack that holds cron rules. Each running copy has its own timer and runs the actions on every tick.
-The rule's record is saved only if it is unchanged since it was read, so a second copy's save is refused, but its
-actions have already run and cannot be undone. A cooldown and a count are therefore only as good as the one copy.
+Run one copy of a pack with an enabled cron rule. Each running copy schedules the rule on its own timer, so its actions
+can run in every copy. The rule's record is saved only if it is unchanged since it was read, so of two copies that read
+the same record, at most one can save; a refused save does not undo actions that copy already ran. A cooldown and a
+count are therefore only as good as the one copy. [How many copies of a pack to run](#how-many-copies-of-a-pack-to-run)
+has the rule for every kind of pack.
+
+## How many copies of a pack to run
+
+A **copy** is one running processor with the pack's `pack_id`, each in its own process. Run one copy unless every input
+of the pack is of kind `jetstream` and none of its enabled rules is a cron rule.
+
+| The pack has | What a second copy does | Copies |
+| --- | --- | --- |
+| Only `jetstream` inputs, and no enabled cron rule | Shares the pack's durable consumer, so the copies split the messages | One or more |
+| A `nats` input | Has its own subscription, so it can receive the same messages and actions can run twice | One |
+| An entity input | Has its own watch of every entity, so it can evaluate the same updates and actions can run twice ([entity-watching.md](entity-watching.md#run-one-copy-of-a-pack)) | One |
+| An enabled cron rule | Schedules the rule on its own timer, so actions can run twice ([One copy of a pack](#one-copy-of-a-pack)) | One |
+
+One row that says "One" decides for the whole pack, whatever its other inputs are.
+
+**Nothing in the processor stops a second copy; the deployment must.** The save of a rule's record does not stop it
+either. Of two copies that read the same revision of a record, at most one can save, and a refused save does not undo
+actions that copy already ran. A copy that reads after the other has saved can run its actions and save too; whether it
+does depends on what the record holds, such as a cooldown.
+
+**A pack can stop being safe to replicate.** `ApplyRules`, or a stored rule, can add or enable a cron rule on a running
+pack, and nothing refuses it because other copies are running: from then on each copy given the rule schedules it on its
+own, and its actions can run in every copy. An entity input or a `nats` input arrives only with a new configuration and
+a restart. Before either change, bring the pack down to one copy.
+
+**Copies of a `jetstream` pack do not take turns on a key.** Messages of one key are evaluated one at a time within a
+copy, not across copies. Two copies can evaluate messages of one key from the same revision of its record, and both can
+run their actions. At most one of them can then save; the message whose save is refused is terminated
+([operations.md](operations.md#settling-a-message)), and actions already run for it are not undone. Run one copy if that
+would do harm.
 
 ## What stops the boot
 

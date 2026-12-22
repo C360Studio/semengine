@@ -156,8 +156,9 @@ protection uses the generation read before the bind".
 - **Changing rules while running:** `Processor.ApplyRules` replaces the live rules, and a `rule.ConfigManager` applies
   rules stored in the configuration bucket under `rules.<id>` as they change. Work already accepted finishes under the
   rules it started with.
-- **Run one copy of a pack** that has an entity input or cron rules. Each running copy runs every action itself, so a
-  second copy runs them twice.
+- **Run one copy of a pack** that has an entity input, a `nats` input or an enabled cron rule. Each running copy
+  evaluates its rules on its own, so with a second copy an action can run twice
+  ([How many copies of a pack to run](../processor/rule/docs/configuration.md#how-many-copies-of-a-pack-to-run)).
 - The [rule processor README](../processor/rule/README.md) is the full account.
 - **Entity workflows:** an entity can follow a declared set of phases, for example `active → culled | expired`.
   - The engine checks each move against the allowed transitions and stores the phase and its history as facts on the

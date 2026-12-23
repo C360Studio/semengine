@@ -29,6 +29,7 @@ One pull request, #1101. Premises are at base `c9e50318`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-unknown-stream-values` in one documents-only commit, syncing the three spec
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. Approved at `10e23460`:
+  <https://github.com/C360Studio/semengine/pull/1101#issuecomment-8010032806>
+- [x] 2.2 Archive: `openspec archive refuse-unknown-stream-values` in one documents-only commit, syncing the three spec
   deltas. Check: `task spec:check`.

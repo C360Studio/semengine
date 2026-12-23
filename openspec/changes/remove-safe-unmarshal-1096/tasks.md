@@ -1,0 +1,39 @@
+# Tasks: remove-safe-unmarshal-1096
+
+One pull request, #1103. Premises are at base `c9e50318`. No task changes a gate file.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The change
+
+- [ ] 1.1 `processor/rule/config.go:104` calls `component.DecodeConfig`, and the `checkExactKeys` call at `:120` goes with
+  `configKeys` (`:72`), its only reader. The duplicate-key and null checks stay. Check, seen to fail first:
+  `TestConfigRefusesKeyInAnotherCase` in `processor/rule` requires construction and port declaration to refuse `PACK_ID`
+  naming both spellings; today the error names one. `TestConfigRefusesUnknownKeys` and `TestDeclarePortsMatchesConstruction`
+  still pass, and `FuzzDeclarePorts` explores for one minute with no failure.
+- [ ] 1.2 Delete `SafeUnmarshal` (`component/validation.go:177-222`) and `Validatable` (`:266-269`), their tests and test
+  types in `component/validation_test.go`, and the `DecodeConfig` comment's sentence on `SafeUnmarshal`. `TestDecodeConfig`
+  gains the case only the deleted tests held: a nil or non-pointer target with an empty configuration. Check:
+  `task build`, `go test ./component/`.
+- [ ] 1.3 The nine `Validate` comments that name `component.Validatable` say what the method does. Check:
+  `git grep -nE 'SafeUnmarshal|component\.Validatable' -- '*.go'` prints nothing.
+- [ ] 1.4 The new rule test and the added `TestDecodeConfig` case shown able to fail with `task mutate:check`. Check: the
+  verdicts, posted on the pull request.
+
+## 2. Records
+
+- [ ] 2.1 `component/README.md` § Decoding a configuration describes `DecodeConfig` alone. The `component` and
+  `processor/rule` rows of `docs/admission-ledger.yaml` record the change. Check: `task docs:check`, `task verify`.
+- [ ] 2.2 The pull request body lists both removed symbols and the replacement, for the upgrade page.
+
+## 3. Verify
+
+- [ ] 3.1 `task verify` passes on a clean tree at the last code-changing commit.
+
+## 4. Review and archive
+
+- [ ] 4.1 Another agent's review approves the head. Check: the record's URL.
+- [ ] 4.2 Archive with the spec delta applied, in one documents-only commit. Check: `task spec:check`.

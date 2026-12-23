@@ -4,8 +4,9 @@
 
 ### Requirement: A stream declaration names a known storage and retention
 
-A `streams` entry's `storage` SHALL be `file` or `memory`, and its `retention` SHALL be `limits`, `interest` or
-`workqueue`. An empty or omitted `storage` SHALL mean `file`, and an empty or omitted `retention` `limits`.
+After trimming surrounding whitespace, a `streams` entry's nonempty `storage` SHALL be `file` or `memory`, and its
+nonempty `retention` SHALL be `limits`, `interest` or `workqueue`. Empty or omitted fields SHALL default to `file` for
+storage and `limits` for retention at creation and SHALL leave those fields ungoverned on an existing stream.
 `Config.Validate` and `Config.ValidateDocument` SHALL refuse any other value, `work_queue` included, with one error that
 names every such stream, its field and its value.
 

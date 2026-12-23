@@ -34,12 +34,17 @@ stream with `workqueue` and would break under the other spelling. bbops declares
 `retention`. `work_queue` appears only in a comment in semteams' UI (`ui/src/lib/types/port.ts:70`), which goes stale.
 Configurations kept outside these repositories could not be read.
 
-What does break: a port or a Go call that says `work_queue`, and any misspelling that got the default until now.
+Ports and enabled auto-creation now reject `work_queue`. Unknown values that previously fell back to defaults in
+`streams` or enabled auto-creation now fail validation.
 
-- **A port that said `work_queue`:** change the word. Its stream already has work-queue retention.
-- **A `streams` entry with a misspelled value:** its stream exists as `limits` or `file`. Writing what the stream has
-  keeps it running. Writing the intended value is refused at boot as a difference from the live stream
-  (`ErrStreamNonEditableDrift`, as today) until the operator drains and recreates the stream, which deletes its messages.
+- **Ports and AutoCreate** — Replace `work_queue` with `workqueue`. An explicit stream declaration takes precedence over
+  a port. AutoCreate leaves existing streams alone. A Go caller already passing `workqueue` previously created a
+  `limits` stream and will now create a work-queue stream. Set `limits` explicitly to keep the old creation behavior.
+- **A misspelled value in `streams`** — Inspect the live stream first. The old fallback applied at creation only.
+  Declare the observed value to keep it. A different declared value fails boot with `ErrStreamNonEditableDrift`.
+  For a deliberate change between `limits` and `interest`, see the diagnostic's manual edit option and consider
+  message eviction. Changing storage or switching to or from `workqueue` requires draining and recreating the stream.
+  Recreation deletes any remaining messages.
 
 ## Decisions you are making by approving
 

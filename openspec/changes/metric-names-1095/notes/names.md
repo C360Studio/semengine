@@ -1,9 +1,10 @@
 # Published metric names at `c9e50318`
 
 194 names. 192 were read from the metrics registry of one process that started all twelve components, the default
-services, storage observability, the heartbeat and the message logger, and built one `pkg/buffer` buffer. The two `semengine_fusion_*` names are read from
-`pkg/fusion/metrics.go`. A search of every collector constructor in the non-test Go files found no name missing here.
-The `go_*` and `process_*` names are the Prometheus library's and are left out.
+services, storage observability, the heartbeat and the message logger, and built one `pkg/buffer` buffer. The two
+`semengine_fusion_*` names are read from `pkg/fusion/metrics.go`. A search of every collector constructor in the
+non-test Go files found no name missing here. The `go_*` and `process_*` names are the Prometheus library's and are
+left out.
 
 ## Names outside `semengine_<component>_`
 

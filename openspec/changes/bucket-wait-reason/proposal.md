@@ -1,6 +1,7 @@
 # Proposal: bucket-wait-reason
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:b845178b3540
 
 Track: `design` (adds Requirements to `transport-client`, changes one in `entity-state-follower`). Closes #1092.
 **Breaking** in behaviour, not in any signature. No gate file changes.

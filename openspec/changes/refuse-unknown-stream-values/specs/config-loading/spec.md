@@ -7,8 +7,17 @@
 After trimming surrounding whitespace, a `streams` entry's nonempty `storage` SHALL be `file` or `memory`, and its
 nonempty `retention` SHALL be `limits`, `interest` or `workqueue`. Empty or omitted fields SHALL default to `file` for
 storage and `limits` for retention at creation and SHALL leave those fields ungoverned on an existing stream.
-`Config.Validate` and `Config.ValidateDocument` SHALL refuse any other value, `work_queue` included, with one error that
-names every such stream, its field and its value.
+
+#### Scenario: An omitted value on an existing stream
+
+- **WHEN** a declaration omits `storage` and `retention` and the live stream is in memory with `interest` retention
+- **THEN** neither field is reported as a difference from the declaration
+- **AND** the test that verifies this is `TestNonEditableDrift`
+
+### Requirement: Validation refuses an unknown stream storage or retention
+
+`Config.Validate` and `Config.ValidateDocument` SHALL refuse a `streams` entry whose nonempty `storage` or `retention`
+is not an accepted name, `work_queue` included, with one error that names every such stream, its field and its value.
 
 #### Scenario: A misspelled value in the streams section
 

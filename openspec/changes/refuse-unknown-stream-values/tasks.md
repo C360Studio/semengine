@@ -25,7 +25,7 @@ One pull request, #1101. Premises are at base `c9e50318`. No task changes a gate
 - [x] 1.6 `config/README.md` § Streams: the accepted names, the refusal, and what to write when the stream already
   exists; the `config`, `component` and `natsclient` rows of `docs/admission-ledger.yaml` record the changed contract.
   Check: `task docs:check`.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `3a84474a`.
 
 ## 2. Review and archive
 

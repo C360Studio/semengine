@@ -1,6 +1,7 @@
 # Proposal: refuse-unknown-stream-values
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:cd842bbb07c9
 
 Track: `design` (adds Requirements to `config-loading`, `component-registration` and `transport-client`). Closes #1088.
 Milestone `v0.1.0-alpha.21`. **Breaking.** No gate file changes.

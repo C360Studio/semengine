@@ -1,0 +1,31 @@
+package composition_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/composition"
+	"github.com/c360studio/semengine/config"
+)
+
+// TestUnknownStreamValueRefused: the offline check reports a stream retention the engine does not
+// know, naming the stream and the value, and accepts the known spelling.
+func TestUnknownStreamValueRefused(t *testing.T) {
+	for retention, want := range map[string]int{"work_queue": 1, "workqueue": 0} {
+		t.Run(retention, func(t *testing.T) {
+			cfg := compositionOf(nil)
+			cfg.Streams = config.StreamConfigs{"WORK": {
+				Subjects: []string{"work.>"}, MaxAge: "1h", MaxBytes: 1024, Discard: config.StreamDiscardNew,
+				Retention: retention,
+			}}
+			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
+			if len(got) != want {
+				t.Fatalf("config_invalid = %+v; want %d", got, want)
+			}
+			if want == 1 && (!strings.Contains(got[0].Message, `"WORK"`) || !strings.Contains(got[0].Message, `"work_queue"`)) {
+				t.Fatalf("message = %q; want the stream and the value", got[0].Message)
+			}
+		})
+	}
+}

@@ -84,10 +84,11 @@ func driftLabels(drifts []streamFieldDrift) []string {
 }
 
 // declaredStorage returns the storage tier the declaration names, and whether it
-// named one at all. An absent or unrecognized value is not a declaration: it
-// resolves to FileStorage at creation the way it always has, but it governs
-// nothing on an existing stream, so an omitted `storage` cannot fail readiness
-// for a stream someone deliberately created in memory.
+// named one at all. An omitted value is not a declaration: it means FileStorage
+// at creation, but it governs nothing on an existing stream, so an omitted
+// `storage` cannot fail readiness for a stream someone deliberately created in
+// memory. A value it does not know also answers false; unknownStreamValues turns
+// that into a refusal before a stream is created or compared.
 func declaredStorage(cfg StreamConfig) (jetstream.StorageType, bool) {
 	switch strings.TrimSpace(cfg.Storage) {
 	case "memory":
@@ -111,6 +112,20 @@ func declaredRetention(cfg StreamConfig) (jetstream.RetentionPolicy, bool) {
 		return jetstream.WorkQueuePolicy, true
 	}
 	return jetstream.LimitsPolicy, false
+}
+
+// unknownStreamValues describes each storage or retention value the declaration
+// carries and the engine does not know. Spaces around a value are ignored, and a
+// value of only spaces is an omitted one.
+func unknownStreamValues(cfg StreamConfig) []string {
+	var unknown []string
+	if _, known := declaredStorage(cfg); !known && strings.TrimSpace(cfg.Storage) != "" {
+		unknown = append(unknown, fmt.Sprintf("storage %q, want one of file, memory", cfg.Storage))
+	}
+	if _, known := declaredRetention(cfg); !known && strings.TrimSpace(cfg.Retention) != "" {
+		unknown = append(unknown, fmt.Sprintf("retention %q, want one of limits, interest, workqueue", cfg.Retention))
+	}
+	return unknown
 }
 
 // nonEditableDrift returns every GOVERNED field whose live value diverges from

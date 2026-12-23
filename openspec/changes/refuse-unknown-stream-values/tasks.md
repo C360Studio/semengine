@@ -4,24 +4,25 @@ One pull request, #1101. Premises are at base `c9e50318`. No task changes a gate
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`.
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Judged by codex (gpt-6.3-astra, high) at `sha256:cd842bbb07c9`:
+  <https://github.com/C360Studio/semengine/pull/1101#issuecomment-8008534590>
 
 ## 1. The change
 
-- [ ] 1.1 `config`: the shared check in `planStreams` and `buildStreamConfig` (D2, D3); the comments that say an
+- [x] 1.1 `config`: the shared check in `planStreams` and `buildStreamConfig` (D2, D3); the comments that say an
   unrecognized spelling resolves to the default are corrected. Check, seen to fail first: the three `config` tests in
   `design.md`.
-- [ ] 1.2 `component` and `config`: the port takes `workqueue`, `streamConfigFromFacts` stops rewriting, and
+- [x] 1.2 `component` and `config`: the port takes `workqueue`, `streamConfigFromFacts` stops rewriting, and
   `validateOptionalEnum` lists the accepted names (D1, D5). Check, seen to fail first: the `work_queue` row in
   `TestResolvePortRejectsInvalidDeclarations`, and `TestPortDerivedStreamPreservesCanonicalOutputPolicy` declaring
   `workqueue`.
-- [ ] 1.3 `composition`: `TestUnknownStreamValueRefused`. Check: seen to fail before 1.1.
-- [ ] 1.4 `natsclient`: `ensureStreamForConsumer` converts both values before the lookup and refuses unknown names (D1,
+- [x] 1.3 `composition`: `TestUnknownStreamValueRefused`. Check: seen to fail before 1.1.
+- [x] 1.4 `natsclient`: `ensureStreamForConsumer` converts both values before the lookup and refuses unknown names (D1,
   D4); the `StreamAutoCreateConfig` comments list the accepted names. Check, seen to fail first:
   `TestIntegration_AutoCreateRefusesUnknownStreamValues`.
-- [ ] 1.5 Each refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
-- [ ] 1.6 `config/README.md` § Streams: the accepted names, the refusal, and what to write when the stream already
+- [x] 1.5 Each refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
+- [x] 1.6 `config/README.md` § Streams: the accepted names, the refusal, and what to write when the stream already
   exists; the `config`, `component` and `natsclient` rows of `docs/admission-ledger.yaml` record the changed contract.
   Check: `task docs:check`.
 - [ ] 1.7 Check: `task verify` passes on a clean tree.

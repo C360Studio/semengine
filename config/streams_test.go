@@ -256,7 +256,7 @@ func TestPortDerivedStreamPreservesCanonicalOutputPolicy(t *testing.T) {
 			"name": "events",
 			"config": map[string]any{
 				"kind": "jetstream", "stream_name": "EVENTS", "subjects": []string{"events.>"},
-				"storage": "memory", "retention": "work_queue", "retention_days": 3,
+				"storage": "memory", "retention": "workqueue", "retention_days": 3,
 				"max_size_gb": 2, "replicas": 3,
 			},
 		}}},

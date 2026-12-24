@@ -382,8 +382,12 @@ func buildStreamConfig(decl streamDeclaration, logger *slog.Logger) (jetstream.S
 
 	// Storage and retention resolve through the same helpers the drift check
 	// uses, so "what the declaration governs" cannot mean one thing at creation
-	// and another at reconciliation. An absent or unrecognized spelling resolves
-	// to the historical default here and governs nothing there.
+	// and another at reconciliation. An omitted value means the default here and
+	// governs nothing there; an unknown one is refused, never read as omitted.
+	if unknown := unknownStreamValues(cfg); len(unknown) > 0 {
+		return jetstream.StreamConfig{}, fmt.Errorf("stream %q (declared by %s): %s",
+			decl.name, decl.source, strings.Join(unknown, "; "))
+	}
 	storage, _ := declaredStorage(cfg)
 	retention, _ := declaredRetention(cfg)
 

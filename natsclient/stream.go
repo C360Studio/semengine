@@ -87,10 +87,11 @@ type StreamAutoCreateConfig struct {
 	// Subjects for the stream. If empty, derived from FilterSubject.
 	Subjects []string
 
-	// Storage type: "file" (default) or "memory"
+	// Storage type: "file" (default) or "memory". Any other value is refused.
 	Storage string
 
-	// Retention policy: "limits" (default), "interest", "work_queue"
+	// Retention policy: "limits" (default), "interest" or "workqueue". Any other
+	// value is refused.
 	Retention string
 
 	// MaxAge is the maximum age of messages. REQUIRED and must be positive:
@@ -931,10 +932,52 @@ func buildConsumerConfig(cfg StreamConsumerConfig, operation string) (jetstream.
 	return consumerCfg, nil
 }
 
+// autoCreatePolicies converts the storage and retention names of an auto-create
+// configuration, and refuses a name it does not know.
+func autoCreatePolicies(cfg *StreamAutoCreateConfig) (jetstream.StorageType, jetstream.RetentionPolicy, error) {
+	var storage jetstream.StorageType
+	switch cfg.Storage {
+	case "", "file":
+		storage = jetstream.FileStorage
+	case "memory":
+		storage = jetstream.MemoryStorage
+	default:
+		return 0, 0, errs.WrapInvalid(
+			fmt.Errorf("unsupported Storage %q: want file or memory", cfg.Storage),
+			"Client", "ensureStreamForConsumer", "auto-create storage")
+	}
+
+	var retention jetstream.RetentionPolicy
+	switch cfg.Retention {
+	case "", "limits":
+		retention = jetstream.LimitsPolicy
+	case "interest":
+		retention = jetstream.InterestPolicy
+	case "workqueue":
+		retention = jetstream.WorkQueuePolicy
+	default:
+		return 0, 0, errs.WrapInvalid(
+			fmt.Errorf("unsupported Retention %q: want limits, interest or workqueue", cfg.Retention),
+			"Client", "ensureStreamForConsumer", "auto-create retention")
+	}
+	return storage, retention, nil
+}
+
 // ensureStreamForConsumer auto-creates a stream if it doesn't exist.
 func (c *Client) ensureStreamForConsumer(ctx context.Context, js jetstream.JetStream, cfg StreamConsumerConfig) error {
+	autoConfig := cfg.AutoCreateConfig
+	if autoConfig == nil {
+		autoConfig = DefaultStreamConfig()
+	}
+	// Before the lookup, so a wrong name is refused now rather than on the day the
+	// stream is missing.
+	storage, retention, err := autoCreatePolicies(autoConfig)
+	if err != nil {
+		return err
+	}
+
 	// Check if stream exists
-	_, err := js.Stream(ctx, cfg.StreamName)
+	_, err = js.Stream(ctx, cfg.StreamName)
 	if err == nil {
 		return nil // Stream exists
 	}
@@ -944,12 +987,7 @@ func (c *Client) ensureStreamForConsumer(ctx context.Context, js jetstream.JetSt
 			"failed to check stream "+cfg.StreamName)
 	}
 
-	// Stream doesn't exist, create it
-	autoConfig := cfg.AutoCreateConfig
-	if autoConfig == nil {
-		autoConfig = DefaultStreamConfig()
-	}
-
+	// Stream doesn't exist, create it.
 	// Determine subjects
 	subjects := autoConfig.Subjects
 	if len(subjects) == 0 && cfg.FilterSubject != "" {
@@ -964,30 +1002,13 @@ func (c *Client) ensureStreamForConsumer(ctx context.Context, js jetstream.JetSt
 
 	// Build stream config
 	streamCfg := jetstream.StreamConfig{
-		Name:     cfg.StreamName,
-		Subjects: subjects,
-		MaxAge:   autoConfig.MaxAge,
+		Name:      cfg.StreamName,
+		Subjects:  subjects,
+		Storage:   storage,
+		Retention: retention,
+		Discard:   autoConfig.Discard,
+		MaxAge:    autoConfig.MaxAge,
 	}
-
-	// Set storage
-	switch autoConfig.Storage {
-	case "memory":
-		streamCfg.Storage = jetstream.MemoryStorage
-	default:
-		streamCfg.Storage = jetstream.FileStorage
-	}
-
-	// Set retention
-	switch autoConfig.Retention {
-	case "interest":
-		streamCfg.Retention = jetstream.InterestPolicy
-	case "work_queue":
-		streamCfg.Retention = jetstream.WorkQueuePolicy
-	default:
-		streamCfg.Retention = jetstream.LimitsPolicy
-	}
-
-	streamCfg.Discard = autoConfig.Discard
 
 	// Set optional limits
 	if autoConfig.MaxBytes > 0 {

@@ -320,10 +320,8 @@ func streamConfigFromFacts(stream component.StreamFacts, subjects []string) (Str
 
 	switch retention := strings.TrimSpace(stream.RetentionPolicy()); retention {
 	case "":
-	case "limits", "interest":
+	case "limits", "interest", "workqueue":
 		config.Retention = retention
-	case "work_queue":
-		config.Retention = "workqueue"
 	default:
 		return StreamConfig{}, fmt.Errorf("unknown retention policy %q", retention)
 	}
@@ -360,7 +358,9 @@ func logAt(logger *slog.Logger, level slog.Level, msg string, args ...any) {
 
 // planStreams resolves every ordinary stream this configuration would provision
 // and enforces the bounds contract on it, returning the declarations to create
-// and validation's list of the archival streams, sorted by stream name.
+// and validation's list of the archival streams, sorted by stream name. A storage
+// or retention value the engine does not know is refused first, on every stream:
+// an archival declaration exempts a stream from bounds only.
 func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []ArchivalStreamStatus, error) {
 	decls, err := resolveStreamDeclarations(cfg, logger)
 	if err != nil {
@@ -370,6 +370,16 @@ func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []Archi
 	archival, exemptions, err := validateExceptionDeclarations(cfg)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	var unknown []string
+	for _, decl := range decls {
+		for _, value := range unknownStreamValues(decl.cfg) {
+			unknown = append(unknown, fmt.Sprintf("  - stream %q (declared by %s): %s", decl.name, decl.source, value))
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, nil, fmt.Errorf("unknown stream storage or retention:\n%s", strings.Join(unknown, "\n"))
 	}
 
 	var undeclared []string

@@ -23,10 +23,12 @@ One pull request, #1106. Premises are at base `f14811fd`. No task changes a gate
 - [x] 1.4 `composition/cli`: a row in `TestCLIExitCodes` (`composition/cli/main_test.go:244`). Check: seen to fail before
   1.1.
 - [x] 1.5 Each refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
-- [x] 1.6 `config/README.md`, `config/doc.go` and the `config` row of `docs/admission-ledger.yaml` state the refusal,
-  `product` (`null` means absent; the size and nesting limits count its contents), and how to repair a stored value. One
-  sentence says that unknown keys inside `streams`, `archival_streams`, `security`, `components` and `model_registry` are
-  still ignored; #1108 removes it. Check: `task docs:check`.
+- [x] 1.6 `config/README.md`, `config/doc.go` and the `config` row of `docs/admission-ledger.yaml` state the refusal, the
+  same check of a stored `nats` value, and `product` as the place for a product's own data. The README and `doc.go` also
+  say that a `null` `product` means absent and that the size and nesting limits count its contents; the README alone says
+  how to repair a stored value. One sentence in each says that unknown keys inside `streams`, `archival_streams`,
+  `security`, `model_registry` and `components` (outside an entry's `config`) are still ignored; #1108 removes it. Check:
+  `task docs:check`.
 - [x] 1.7 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive

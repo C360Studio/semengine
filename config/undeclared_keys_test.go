@@ -173,34 +173,87 @@ func assertSameJSON(t *testing.T, want string, got json.RawMessage) {
 	assert.Equal(t, decode([]byte(want)), decode(got))
 }
 
+// refusedNATSValues are values of the bucket key nats that Start and the watch
+// refuse, with a part of the error. They are written as bytes: a Go map cannot
+// repeat a key.
+var refusedNATSValues = []struct{ name, value, want string }{
+	{"undeclared", `{"urls":["nats://new.invalid:14222"],"extra":1}`, "config keys not declared: nats.extra."},
+	{"undeclared in jetstream", `{"jetstream":{"extra":1}}`, "config keys not declared: nats.jetstream.extra."},
+	{"unapplied", `{"urls":["nats://new.invalid:14222"],"token":"x"}`, "nats.token"},
+	{"another letter case", `{"URLS":["nats://new.invalid:14222"]}`, "config key nats.URLS must be written nats.urls"},
+	{"undeclared number no float64 holds", `{"extra":1e400}`, "config keys not declared: nats.extra."},
+	{"the same in jetstream", `{"jetstream":{"extra":1e400}}`, "config keys not declared: nats.jetstream.extra."},
+	{"repeated section with a refused last value", `{"jetstream":{},"jetstream":{"MAX_MEMORY":123}}`,
+		"config key nats.jetstream.MAX_MEMORY must be written nats.jetstream.max_memory"},
+	{"data after the value", `{"urls":["nats://new.invalid:14222"]} {}`, "parse NATS config"},
+}
+
+// appliedNATSValues are values of the bucket key nats that are applied, with what
+// they make of priorNATS: a setting the value leaves out keeps its value.
+var appliedNATSValues = []struct {
+	name, value string
+	want        NATSConfig
+}{
+	{"repeated section with a refused first value", `{"jetstream":{"MAX_MEMORY":123},"jetstream":{}}`, priorNATS()},
+	{"repeated section with declared keys", `{"jetstream":{"max_memory":123},"jetstream":{"enabled":true}}`,
+		NATSConfig{URLs: priorNATS().URLs, JetStream: JetStreamConfig{Enabled: true, MaxMemory: 7}}},
+	{"integer no float64 holds", `{"jetstream":{"max_memory":9007199254740993}}`,
+		NATSConfig{URLs: priorNATS().URLs, JetStream: JetStreamConfig{MaxMemory: 9007199254740993}}},
+	{"null", `null`, priorNATS()},
+	{"null section", `{"jetstream":null}`, priorNATS()},
+	{"null urls", `{"urls":null}`, NATSConfig{JetStream: JetStreamConfig{MaxMemory: 7}}},
+}
+
+// priorNATS is the nats section before a stored value is applied.
+func priorNATS() NATSConfig {
+	return NATSConfig{URLs: []string{"nats://prior.invalid:14222"}, JetStream: JetStreamConfig{MaxMemory: 7}}
+}
+
 // TestUpdateConfigRefusesUndeclaredNATSKey: a nats value the watch delivers with
 // a key a document's nats section may not set is logged as an error naming the
 // key, and none of it is applied. The log does not offer raising the file's
 // version, which repairs a failed Start only.
 func TestUpdateConfigRefusesUndeclaredNATSKey(t *testing.T) {
-	for want, value := range map[string]string{
-		"nats.extra":                `{"urls":["nats://new.invalid:14222"],"extra":1}`,
-		"nats.token":                `{"urls":["nats://new.invalid:14222"],"token":"x"}`,
-		"must be written nats.urls": `{"URLS":["nats://new.invalid:14222"]}`,
-	} {
-		t.Run(want, func(t *testing.T) {
-			var log bytes.Buffer
-			cm := newReconcileTestManager()
-			cm.logger = slog.New(slog.NewTextHandler(&log, nil))
-			cm.handleUpdate("nats", []byte(`{"urls":["nats://old.invalid:14222"]}`), 1)
+	for _, tc := range refusedNATSValues {
+		t.Run(tc.name, func(t *testing.T) {
+			cm, log := newNATSUpdateManager(t)
 
-			cm.handleUpdate("nats", []byte(value), 2)
+			cm.handleUpdate("nats", []byte(tc.value), 1)
 
-			assert.Equal(t, []string{"nats://old.invalid:14222"}, cm.GetConfig().Get().NATS.URLs)
+			assert.Equal(t, priorNATS(), cm.GetConfig().Get().NATS)
 			assert.Contains(t, log.String(), "level=ERROR")
-			assert.Contains(t, log.String(), want)
+			assert.Contains(t, log.String(), tc.want)
 			assert.NotContains(t, log.String(), "version")
-
-			// The control: a value with declared keys only is applied.
-			cm.handleUpdate("nats", []byte(`{"urls":["nats://new.invalid:14222"]}`), 3)
-			assert.Equal(t, []string{"nats://new.invalid:14222"}, cm.GetConfig().Get().NATS.URLs)
 		})
 	}
+}
+
+// TestUpdateConfigAppliesTheCheckedNATSValue: what the watch applies is the value
+// it checked, so a section written twice counts with its last value only, and an
+// integer arrives as written.
+func TestUpdateConfigAppliesTheCheckedNATSValue(t *testing.T) {
+	for _, tc := range appliedNATSValues {
+		t.Run(tc.name, func(t *testing.T) {
+			cm, log := newNATSUpdateManager(t)
+
+			cm.handleUpdate("nats", []byte(tc.value), 1)
+
+			assert.Equal(t, tc.want, cm.GetConfig().Get().NATS)
+			assert.NotContains(t, log.String(), "level=ERROR")
+		})
+	}
+}
+
+func newNATSUpdateManager(t *testing.T) (*Manager, *bytes.Buffer) {
+	t.Helper()
+	log := &bytes.Buffer{}
+	cm := newReconcileTestManager()
+	cm.logger = slog.New(slog.NewTextHandler(log, nil))
+	require.NoError(t, cm.config.Mutate(func(cfg *Config) error {
+		cfg.NATS = priorNATS()
+		return nil
+	}))
+	return cm, log
 }
 
 // TestUndeclaredKeysWalksPointersAndMapValues: a closed type is checked behind a

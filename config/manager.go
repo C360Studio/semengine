@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -900,9 +901,11 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 	case "nats":
 		// Update NATS config
 		if key == "nats" {
-			if err := rejectStoredNATSKeys(value); err != nil {
+			checked, err := checkedNATSValue(value)
+			if err != nil {
 				return err
 			}
+			value = checked
 		}
 		if err := decodeConfigValue(value, &currentConfig.NATS); err != nil {
 			return fmt.Errorf("parse NATS config: %w", err)
@@ -1630,12 +1633,26 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 	return nil
 }
 
-// rejectStoredNATSKeys refuses a stored nats value that sets a key
-// configuration loading refuses in a document's nats section, with loading's error.
-func rejectStoredNATSKeys(value []byte) error {
-	var nats any
-	if err := decodeConfigValue(value, &nats); err != nil {
-		return fmt.Errorf("parse NATS config: %w", err)
+// checkedNATSValue refuses a stored nats value that sets a key configuration
+// loading refuses in a document's nats section, with loading's error. It returns
+// the value it checked, re-encoded, and the caller applies that one: decoding the
+// stored bytes into the settings would merge a section written twice, and so
+// apply a key of the first one, which the check never saw.
+func checkedNATSValue(value []byte) ([]byte, error) {
+	var single json.RawMessage
+	if err := decodeConfigValue(value, &single); err != nil {
+		return nil, fmt.Errorf("parse NATS config: %w", err)
 	}
-	return rejectKeys(map[string]any{"nats": nats})
+	// As in loading, each number stays as written: a float64 would round a large
+	// integer, and would fail on 1e400 before the check could name its key.
+	dec := json.NewDecoder(bytes.NewReader(single))
+	dec.UseNumber()
+	var nats any
+	if err := dec.Decode(&nats); err != nil {
+		return nil, fmt.Errorf("parse NATS config: %w", err)
+	}
+	if err := rejectKeys(map[string]any{"nats": nats}); err != nil {
+		return nil, err
+	}
+	return json.Marshal(nats)
 }

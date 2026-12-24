@@ -5661,7 +5661,8 @@
     configuration decodes strictly onto its defaults (pack_id, ports, rules_files, inline_rules,
     enable_graph_integration, projection_contracts) through component.DecodeConfig: a key it does not define, a
     repeated key, a key in another letter case (naming both spellings), trailing data, a missing or invalid
-    pack_id, a null projection_contracts and every input port are refused naming the cause; DeclarePorts refuses the same from the raw configuration and reads no file. Absent
+    pack_id, a null projection_contracts and every input port are refused naming the cause; DeclarePorts refuses
+    the same from the raw configuration and reads no file. Absent
     ports, the pack has the graph_mutations output only. Construction reads each rules file once (an array for a
     first byte of [, source <path>[<i>]; else one object, source the path; inline rules inline_rules[<i>]), loads
     every rule, disabled ones included, derives the projection contracts and builds the handler set; the first

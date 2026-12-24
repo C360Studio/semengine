@@ -4,9 +4,8 @@ One pull request, #1102. Premises are at base `c9e50318`. No task changes a gate
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

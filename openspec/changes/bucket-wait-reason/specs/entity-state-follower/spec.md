@@ -4,12 +4,11 @@
 
 ### Requirement: Open waits for ENTITY_STATES within a bound
 
-`follower.Open` SHALL look for `ENTITY_STATES` at most `StartupAttempts` times, `StartupInterval` apart, then return a
-transient error naming the bucket and the last lookup's error, or the context's error when the context ended the wait,
-holding nothing. Each lookup's context SHALL end after 5 s. A lookup behind a write the server is not reading is held
-as every other call is, and may outlast those 5 s and `Open`'s context. A zero `StartupAttempts` SHALL mean 30 attempts
-and a zero `StartupInterval` 500 ms. It SHALL refuse a missing input or a negative wait, class invalid, before any
-wait. The gauges' subsystem SHALL be derived from the status key.
+`follower.Open` SHALL try `ENTITY_STATES` up to `StartupAttempts` times, `StartupInterval` apart (zeros mean 30 and
+500 ms). Each lookup SHALL use a 5 s context. A held write may delay it past 5 s and the end of `Open`'s context.
+A failed wait SHALL leave nothing open and return the context error if it ended the wait, else a transient error naming
+the bucket and last lookup error. Missing inputs or negative waits SHALL fail as invalid before waiting. The status key
+sets the gauges' subsystem.
 
 #### Scenario: A missing input
 

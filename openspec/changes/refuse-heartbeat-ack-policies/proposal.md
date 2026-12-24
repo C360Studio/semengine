@@ -1,6 +1,7 @@
 # Proposal: refuse-heartbeat-ack-policies
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:4c1e0bd99ced
 
 Track: `design` (adds a Requirement to `transport-client`). Closes #1089. **Breaking.** No gate file changes.
 

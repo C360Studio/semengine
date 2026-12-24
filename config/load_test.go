@@ -368,14 +368,11 @@ func TestLoad_RefusesKeyInAnotherLetterCase(t *testing.T) {
 }
 
 // TestLoad_AcceptsNamesOutsideTheLetterCaseRule is the control for the refusal
-// above: a key matching no declared name stays accepted (part 1's semteams
-// "tier"), names a deployment chooses are not declared keys, and a component's
+// above: names a deployment chooses are not declared keys, and a component's
 // config payload belongs to its owner and arrives unchanged.
 func TestLoad_AcceptsNamesOutsideTheLetterCaseRule(t *testing.T) {
 	const pair = `"platform":{"org":"acme","id":"p1"}`
 	documents := map[string]string{
-		"unknown top-level key": `{` + pair + `,"tier":"edge"}`,
-		"unknown nats key":      `{` + pair + `,"nats":{"extra":1}}`,
 		"chosen names": `{` + pair + `,
 			"components":{"Config":{"type":"input","name":"udp","enabled":true,"config":{"Port":8080}}},
 			"services":{"Enabled":{"enabled":true,"config":{}}},
@@ -403,9 +400,6 @@ func TestLoad_AcceptsNamesOutsideTheLetterCaseRule(t *testing.T) {
 						cfg.ModelRegistry.Endpoints["Model"].Options)
 					assert.Contains(t, cfg.ModelRegistry.Capabilities, "Timeout")
 					assert.Contains(t, cfg.ArchivalStreams, "Reason")
-					return
-				}
-				if name != "chosen names" {
 					return
 				}
 				require.Contains(t, cfg.Components, "Config")

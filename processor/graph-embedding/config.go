@@ -44,7 +44,7 @@ type Config struct {
 	CoalesceMs      int `json:"coalesce_ms,omitempty" schema:"type:int,description:Debounce window for entity updates in ms. 0=immediate processing,category:advanced"`
 }
 
-// Validate implements component.Validatable interface
+// Validate refuses a configuration the component cannot run, naming the setting.
 func (c *Config) Validate() error {
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")

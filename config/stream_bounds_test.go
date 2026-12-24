@@ -194,9 +194,9 @@ func TestConfigValidate_OrdinaryStreamMustDeclareBounds(t *testing.T) {
 	}
 }
 
-// TestConfigValidate_MigrationOverrideKeyAdmitsNothing proves the removed
-// stream_migration_overrides key is inert: a document that still sets it loads,
-// and the stream it names is refused like any other stream without bounds.
+// TestConfigValidate_MigrationOverrideKeyAdmitsNothing: a document that still
+// sets the removed stream_migration_overrides key is refused, naming the key, so
+// nobody believes it admits a stream that lacks bounds.
 func TestConfigValidate_MigrationOverrideKeyAdmitsNothing(t *testing.T) {
 	document := `{
 		"platform": {"org": "acme", "id": "p1"},
@@ -207,13 +207,8 @@ func TestConfigValidate_MigrationOverrideKeyAdmitsNothing(t *testing.T) {
 	}`
 
 	cfg, err := NewLoader().LoadFromBytes([]byte(document))
-	require.NoError(t, err, "an old document that still sets the key must load")
-
-	err = cfg.Validate()
-	require.ErrorIs(t, err, ErrStreamBoundsUndeclared,
-		"the key must not admit a stream that lacks bounds")
-	assert.Contains(t, err.Error(), `"LEGACY"`, "diagnostic must name the stream")
-	assert.Contains(t, err.Error(), "max_age", "diagnostic must name a missing field")
+	require.ErrorContains(t, err, "config keys not declared: stream_migration_overrides.")
+	assert.Nil(t, cfg)
 }
 
 // TestConfigValidate_FrameworkStreamsSatisfyTheirOwnRequirement is the control

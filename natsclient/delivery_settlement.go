@@ -145,7 +145,12 @@ type HeartbeatDeliveryPolicy struct {
 }
 
 // ValidateHeartbeatDeliveryPolicy validates one delivery policy before the
-// caller acquires its consumer. cfg must be the same value used for acquisition.
+// caller acquires its consumer. cfg must be the same value used for acquisition;
+// a consumer created from another value is not detected.
+//
+// cfg.AckPolicy must be "explicit" or empty, which means explicit: heartbeat
+// delivery settles each message on its own. Under "all" or "none" the server can
+// stop owing a message whose work has not finished, and a failure then loses it.
 //
 // ctx is a setup-time precondition only: it is checked for nil and for an
 // already-ended deadline so a policy cannot be built for a lifecycle that has
@@ -170,6 +175,10 @@ func ValidateHeartbeatDeliveryPolicy(
 	}
 	if !retry.valid() {
 		return HeartbeatDeliveryPolicy{}, fmt.Errorf("delivery retry policy is invalid")
+	}
+	if cfg.AckPolicy != "" && cfg.AckPolicy != "explicit" {
+		return HeartbeatDeliveryPolicy{}, fmt.Errorf(
+			"ack policy %q cannot settle each message on its own: use explicit, or leave it empty", cfg.AckPolicy)
 	}
 	effective, err := effectiveDeliveryAckWait(cfg)
 	if err != nil {
@@ -270,6 +279,10 @@ type deliveryWorkResult struct {
 // SettleDelivery validates one joined semantic outcome and attempts at most
 // one immediate terminal method. It owns no work or delivery lifecycle.
 //
+// The message's consumer must have the ack policy "explicit". SettleDelivery
+// cannot check that: a message does not say its consumer's ack policy. With
+// "all" or "none" a message can be lost, so the caller must refuse them.
+//
 // Retry here is a bare Nak, which asks for no delay; JetStream redelivers the
 // message (TestIntegrationSemanticRetryProducesDurableRedelivery), and how soon
 // is not promised. That is right only for a lane whose Retry is rare and whose
@@ -282,7 +295,8 @@ func SettleDelivery(msg jetstream.Msg, decision DeliveryDecision, cause error) D
 // SettleDeliveryWithRetry is SettleDelivery with the Retry policy supplied by
 // the caller rather than fixed at immediate. Every other rule is identical: it
 // validates the closed decision/error tuple, attempts at most one terminal
-// method, and owns no work, context, heartbeat, or consumer lifecycle.
+// method, and owns no work, context, heartbeat, or consumer lifecycle. It
+// cannot check the consumer's ack policy either, which must be "explicit".
 //
 // The typed heartbeat owner already takes its retry policy this way; a
 // settlement-only lane has exactly the same need — a Retry that means "not

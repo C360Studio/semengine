@@ -320,8 +320,8 @@ func (in *streamInput) deliver(ctx context.Context, msg jetstream.Msg) {
 			return in.process(workCtx, msg, data)
 		})
 	if err != nil {
-		// Start checked the timing, so only an ended context refuses the
-		// policy; nothing has run.
+		// Start checked the same configuration, so only an ended context
+		// refuses the policy; nothing has run.
 		in.p.interrupt(in.run, in.port, msg, err)
 		return
 	}

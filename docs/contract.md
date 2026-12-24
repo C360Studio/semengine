@@ -205,11 +205,12 @@ still refused with `index_not_ready`. To see that an index finished its initial 
 `semengine_graph_index_bootstrap_complete`. Either says the initial build finished, not that a later query cannot be
 refused.
 
-The `flowgraph` response and the metric names are part of the contract. SemEngine will check in a dashboard
-definition that uses the metric names, and a test that fails if one disappears. To see how a program's components are
-wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`. To check a configuration before
-you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from your own `main`: call `cli.IsVerb`
-on the first argument and, when it answers true, exit with `cli.Main`.
+The `flowgraph` response and the metric names are part of the contract. Every metric name is listed in
+[metric_names.txt](../internal/smoke/testdata/metric_names.txt). A test starts every component and built-in service
+and fails when a name on the list is no longer registered, or a registered name is not on the list. To see how a
+program's components are wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`. To check a
+configuration before you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from your own
+`main`: call `cli.IsVerb` on the first argument and, when it answers true, exit with `cli.Main`.
 
 ## What is your job as a consumer
 

@@ -542,9 +542,9 @@ func TestStreamArrivalAllOlderWritesNothing(t *testing.T) {
 		before = mockKVData{value: value, revision: planted}
 		bucket.data[id] = before
 		updated := func() float64 {
-			family, ok := gatherFamilies(t, registry.PrometheusRegistry())["semengine_datamanager_entities_updated_total"]
+			family, ok := gatherFamilies(t, registry.PrometheusRegistry())["semengine_graph_ingest_entities_updated_total"]
 			if !ok || len(family.GetMetric()) != 1 {
-				t.Fatal("the registry does not gather semengine_datamanager_entities_updated_total")
+				t.Fatal("the registry does not gather semengine_graph_ingest_entities_updated_total")
 			}
 			return family.GetMetric()[0].GetCounter().GetValue()
 		}
@@ -670,9 +670,9 @@ func TestStreamArrivalOnlyProfileWritesNothing(t *testing.T) {
 			}
 			bucket.data[id] = mockKVData{value: value, revision: planted}
 			updated := func() float64 {
-				family, ok := gatherFamilies(t, registry.PrometheusRegistry())["semengine_datamanager_entities_updated_total"]
+				family, ok := gatherFamilies(t, registry.PrometheusRegistry())["semengine_graph_ingest_entities_updated_total"]
 				if !ok || len(family.GetMetric()) != 1 {
-					t.Fatal("the registry does not gather semengine_datamanager_entities_updated_total")
+					t.Fatal("the registry does not gather semengine_graph_ingest_entities_updated_total")
 				}
 				return family.GetMetric()[0].GetCounter().GetValue()
 			}

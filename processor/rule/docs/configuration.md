@@ -305,7 +305,7 @@ would do harm.
 
 | Mistake | What the message names |
 | --- | --- |
-| An unknown, repeated or differently capitalised key | The key |
+| An unknown, repeated or differently capitalised key | The key; for other capitals, the right spelling too |
 | A missing or invalid `pack_id` | `pack_id` and the cause |
 | `projection_contracts` set to `null` | `projection_contracts` |
 | `max_live_deliveries` below 1, or `null` | `max_live_deliveries` |
@@ -336,8 +336,9 @@ loaded, so a rule that is both broken and enabled is named for what is wrong wit
 `ack_wait` and `heartbeat_interval` pair the delivery rules refuse.
 
 The component registry checks the same configuration before it creates the instance: `DeclarePorts` refuses an
-unknown key, data after the object, a missing or invalid `pack_id`, a `null` `projection_contracts`, a
-`max_live_deliveries` below 1 and each input port refusal above. It reads no rules file.
+unknown key, a key in another letter case (naming both spellings), data after the object, a missing or invalid
+`pack_id`, a `null` `projection_contracts`, a `max_live_deliveries` below 1 and each input port refusal above. It reads
+no rules file.
 
 ## Registering the processor
 

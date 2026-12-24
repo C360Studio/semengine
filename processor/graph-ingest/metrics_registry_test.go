@@ -36,10 +36,9 @@ func newUnstartedGraphIngest(t *testing.T, registry *metric.MetricsRegistry, raw
 }
 
 // isGraphIngestFamily reports whether a gathered family is one of graph-ingest's own
-// collectors (README, "Metrics"): the graph_ingest subsystem, and the datamanager counter.
+// collectors (README, "Metrics"): the graph_ingest subsystem.
 func isGraphIngestFamily(name string) bool {
-	return strings.HasPrefix(name, "semengine_graph_ingest_") ||
-		strings.HasPrefix(name, "semengine_datamanager_")
+	return strings.HasPrefix(name, "semengine_graph_ingest_")
 }
 
 // gatherFamilies gathers g and returns graph-ingest's families by name.
@@ -94,7 +93,7 @@ func TestGraphIngestMetricsRegisterOnItsRegistry(t *testing.T) {
 	// Series that exist from construction, with no write: plain counters, histograms
 	// and the gauge, and the batch counter whose reasons are pre-initialized.
 	alwaysPresent := []string{
-		"semengine_datamanager_entities_updated_total",
+		"semengine_graph_ingest_entities_updated_total",
 		"semengine_graph_ingest_processing_duration_seconds",
 		"semengine_graph_ingest_ingest_lag_seconds",
 		"semengine_graph_ingest_redeliveries_dropped_total",

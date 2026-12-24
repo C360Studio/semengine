@@ -218,11 +218,8 @@ func decodeStrict(data []byte, target any) error {
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("multiple JSON values")
-		}
-		return err
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("data after the first JSON value")
 	}
 	return nil
 }

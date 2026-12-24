@@ -947,3 +947,148 @@ classed as invalid input and SHALL name the field and the value. An empty `Stora
 - **WHEN** a caller sets `AutoCreate` for an absent stream with each accepted value, or none
 - **THEN** the stream is created with that storage and retention, or with `file` and `limits` for none
 - **AND** the test that verifies this is `TestIntegration_AutoCreateRefusesUnknownStreamValues`
+
+### Requirement: A direct key read returns every live key or an error
+
+`Client.KeysByPrefixDirect` SHALL return the live keys under a prefix of the named bucket on that client's server, read
+with one batched direct get, and nil with no error when there is none. Keys that were deleted or purged SHALL be left
+out. It SHALL refuse a nil context, and a prefix that is not a valid key filter once `>` is added, before any request.
+When rows are missing from the reply, it SHALL return no keys and an error.
+
+#### Scenario: The reply equals the bucket
+
+- **WHEN** keys under several prefixes are put, deleted, purged and put again in a generated order on a real server
+- **THEN** each read equals a model of the live keys, an unwritten prefix gives nil, and no other prefix's key is
+  present (`TestIntegration_KeysByPrefixDirectMatchesModel`)
+
+#### Scenario: A reply cut short
+
+- **WHEN** a reply stops before its end marker, loses its first or a later row, or ends with rows unsent
+- **THEN** the call returns no keys and an error (`TestKeysByPrefixDirectCutShort`)
+
+### Requirement: A declined direct key read lists instead
+
+An initial `404 No Results` SHALL return nil without a listing. On any other error status, including `404 Message Not
+Found`, or a no-responder error, `KeysByPrefixDirect` SHALL discard any direct rows, log the reason at debug level and
+list the same bucket under the original deadline. Silence until the deadline SHALL fail.
+
+#### Scenario: Two buckets of one name
+
+- **WHEN** two servers each hold a bucket of the same name with different keys under one prefix, few enough to be
+  answered directly and then too many, and a client of each server reads it
+- **THEN** each client gets its own server's keys, from the direct read and from the listing after a decline
+  (`TestIntegration_KeysByPrefixDirectReadsOneBucket`)
+
+#### Scenario: More rows than one reply holds
+
+- **WHEN** a prefix on a real server holds 1,024 rows, 1,025 rows, or 25 rows and the markers of 1,000 deleted ones
+- **THEN** each call returns every live key; only the first is answered without a listing
+  (`TestIntegration_KeysByPrefixDirectAtServerLimit`)
+
+#### Scenario: A server that does not offer it
+
+- **WHEN** the bucket's stream has direct get switched off, or the server answers `408 Empty Request`, or
+  `404 Message Not Found`
+- **THEN** the call returns the keys the listing returns (`TestKeysByPrefixDirectListsWhenDeclined`)
+
+### Requirement: The deadline of a direct key read covers receiving the keys
+
+The caller's context and a 5 s limit SHALL bound the direct read and the listing together. When either ends before the
+complete set of keys has arrived, the call SHALL return no keys and an error. They do not bound stopping the listing's
+watcher afterwards, which "A filtered listing stops its watcher before returning" governs, so the call MAY return its
+keys later.
+
+#### Scenario: The account forbids the request
+
+- **WHEN** the client's user may list the bucket and may not publish the direct get subject
+- **THEN** the call returns no keys and an error matching `context.DeadlineExceeded`
+  (`TestKeysByPrefixDirectForbidden`)
+
+#### Scenario: The context ends between the two reads
+
+- **WHEN** the context ends after a direct read is declined and before the listing begins
+- **THEN** the call returns no keys and an error matching the context's
+  (`TestKeysByPrefixDirectListsUnderTheSameContext`)
+
+#### Scenario: Stopping the watcher is held
+
+- **WHEN** a listing has its complete snapshot and stopping its watcher does not return
+- **THEN** the listing does not return until it does (`TestKVStoreFilteredStopIsSynchronous`)
+
+### Requirement: Each declined direct key read is counted
+
+A client built with `WithMetrics` SHALL register a counter `semengine_nats_direct_read_fallbacks_total` with the one
+label `reason`, and SHALL add one each time a direct key read is declined and a listing takes its place: under
+`too_many_results` for `413`, `no_responders` when nothing serves the request, and `other` for any other status.
+
+#### Scenario: A decline and a direct answer
+
+- **WHEN** a read is declined for each of those reasons, and others are answered directly or with an initial
+  `404 No Results`
+- **THEN** each decline adds one under its reason, and the others add nothing
+  (`TestKeysByPrefixDirectListsWhenDeclined`, `TestKeysByPrefixDirectLeavesOutMarkers`)
+
+### Requirement: A wait for a bucket ends at its timeout
+
+`WaitForBucket` SHALL look the bucket up at once and then 500 ms after each failed lookup, until it exists, `timeout`
+has passed or the caller's context ends. Each lookup's context SHALL end after 5 s, so an unanswered lookup is followed
+by another while time remains. A `timeout` of zero or less SHALL be refused with an invalid-class error before any
+lookup. A lookup behind a write the server is not reading is held as every other call is, and may outlast those 5 s and
+`timeout`.
+
+#### Scenario: The bucket appears during the wait
+
+- **WHEN** another component creates the bucket after the first lookup found nothing
+- **THEN** a later lookup finds it and `WaitForBucket` returns it
+
+#### Scenario: Every lookup fails until the timeout
+
+- **WHEN** `WaitForBucket` is called with a timeout of 750 ms on a client that is not connected
+- **THEN** it returns an error once 750 ms have passed on its clock
+
+#### Scenario: A timeout that allows no wait
+
+- **WHEN** `WaitForBucket` is called with a timeout of zero or a negative one
+- **THEN** it returns an invalid-class error and sends no lookup, whether or not the bucket exists
+
+### Requirement: A failed wait for a bucket says why
+
+The error of a failed `WaitForBucket` SHALL name the bucket and match, with `errors.Is`, `context.DeadlineExceeded` when
+the time ran out and `context.Canceled` when the caller cancelled. It SHALL also match the error of the last lookup that
+failed for a reason other than the wait's own end, when there was one.
+
+#### Scenario: The bucket never appears
+
+- **WHEN** the timeout passes and the server answered that the bucket does not exist
+- **THEN** the error names the bucket and matches `context.DeadlineExceeded` and `jetstream.ErrBucketNotFound`
+
+#### Scenario: The client is not connected
+
+- **WHEN** the caller's context is cancelled while the client is not connected
+- **THEN** the error matches `context.Canceled` and `ErrNotConnected`
+
+### Requirement: The heartbeat delivery check refuses an ack policy other than explicit
+
+`ValidateHeartbeatDeliveryPolicy` SHALL accept an ack policy of `explicit` or empty, which means `explicit`, and SHALL
+refuse any other value with an error that names it. `ConsumeDeliveryWithHeartbeat` SHALL run no work for the policy
+returned with the error. A consumer created from another configuration than the one checked is not detected.
+`SettleDelivery` and `SettleDeliveryWithRetry` receive no consumer configuration and check no ack policy.
+
+#### Scenario: A policy that cannot settle each message
+
+- **WHEN** a caller validates a heartbeat delivery whose configuration has the ack policy `all`, `none` or a name the
+  client does not know
+- **THEN** the call returns an error naming the value
+- **AND** the test that verifies this is `TestValidateHeartbeatDeliveryPolicy`
+
+#### Scenario: Explicit, and none given
+
+- **WHEN** the configuration has the ack policy `explicit`, or leaves it empty, and its timing is valid
+- **THEN** the call returns a policy
+- **AND** the test that verifies this is `TestValidateHeartbeatDeliveryPolicy`
+
+#### Scenario: The policy returned with an error
+
+- **WHEN** a caller passes the zero policy to `ConsumeDeliveryWithHeartbeat`
+- **THEN** no work runs, the message is not settled, and the result reports that the owner must stop
+- **AND** the test that verifies this is `TestConsumeDeliveryWithHeartbeatPanicAndZeroPolicyFailClosed`

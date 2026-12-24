@@ -19,12 +19,11 @@ a prefix of one token before any bucket access, and SHALL return the not-acquire
 
 ### Requirement: A registered key family is delivered to its owner
 
-A key family's prefix SHALL be one NATS KV literal key of one or more tokens, and `NewKeyFamily` SHALL refuse one over 511
-bytes or 63 tokens, so that the watch filter and the key of every valid member name are valid. The handler SHALL receive
-the name of a key written outside the family unchecked. `NewConfigManager` SHALL accept
-`WithKeyFamily(family)` and SHALL refuse a nil family or a prefix whose first token is a key the Manager owns.
-Start SHALL read the family's last stream sequence, then open the family's watch `<prefix>.*` before publishing its
-handles, and SHALL fail when it cannot do either.
+`NewKeyFamily` SHALL require a literal NATS KV key of 1 to 63 tokens and at most 511 bytes as the prefix. The handler
+SHALL receive matching names unchecked, even for writes outside the family API. `NewConfigManager` SHALL accept
+`WithKeyFamily(family)` and SHALL refuse a nil family or a prefix whose first token the Manager owns. Start SHALL read
+the family's last stream sequence, then open its `<prefix>.*` watch before publishing handles, and SHALL fail if either
+step fails.
 
 #### Scenario: Nil family or a prefix the Manager owns
 

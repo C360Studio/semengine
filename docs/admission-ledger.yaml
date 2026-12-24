@@ -1180,6 +1180,10 @@
     (TestClientCloseDuringConnectStartsNothing, default and metrics subtests). Consumers delete their
     WithHealthInterval line: semsource cmd/semsource/run.go, semteams internal/natstest/natstest.go. Records below
     that name the health monitor, its tests or requestMsgReady describe earlier changes and are history.
+    Changed surface, refuse-unknown-stream-values (#1088): with AutoCreate set, StreamAutoCreateConfig.Retention
+    spells work queue workqueue (was work_queue), and a Storage or Retention name outside the accepted ones is an
+    invalid-input error before the stream lookup, not a file or limits stream
+    (TestIntegration_AutoCreateRefusesUnknownStreamValues).
   dependencies_and_side_effects: >-
     metric, pkg/errs, pkg/retry, internal/resource, internal/kvwatch (in-set; no exported signature names it);
     storagereport's report consumer stops its STORAGE_REPORT watch through internal/kvwatch.Stop, which drains the
@@ -2596,7 +2600,10 @@
     wrong type and trailing data, all invalid; it runs neither ValidateFactoryConfig nor Validate
     (TestDecodeConfig); and, in port-870-graph-index-temporal (#110): (17) HealthStatus.Status has the
     type HealthState, whose constants HealthRunning, HealthDegraded and HealthStopped (running, degraded,
-    stopped on the wire) are the only words Lifecycle.Health writes (TestHealthStatesOnTheWire)
+    stopped on the wire) are the only words Lifecycle.Health writes (TestHealthStatesOnTheWire); and, in
+    refuse-unknown-stream-values (#1088): (18) a JetStream port's retention spells work queue workqueue and
+    refuses the pin's work_queue; the refusal of a storage, retention, deliver_policy or ack_policy value lists
+    the accepted names (TestResolvePortRejectsInvalidDeclarations)
   dependencies_and_side_effects: >-
     internal/cache, internal/keycase, internal/lifecycleguard, metric, model, natsclient, payloadregistry, pkg/errs,
     pkg/security, storage, storage/storeregistry, types (in-set); stdlib
@@ -3073,7 +3080,9 @@
     decision 7 and ADR-104 as at the pin; the config-manager spec; ADR-113. Config.ValidateDocument runs every check
     Validate runs except the host checks (that the configured TLS files exist, and the insecure_skip_verify warning
     on standard error), so it reads no file and writes nothing; Validate is ValidateDocument then the host checks;
-    both visit component entries in instance-name order (port-composition, #347, #348)
+    both visit component entries in instance-name order (port-composition, #347, #348). A streams entry
+    whose storage or retention is not an accepted name is refused by ValidateDocument and EnsureStreams, where the
+    pin created a file or limits stream (refuse-unknown-stream-values, #1088)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard (all in tree), internal/kvwatch (in-set; no exported signature names it), nats.go

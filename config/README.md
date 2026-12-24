@@ -354,6 +354,17 @@ stream's size, turn on the storage observability service with `"storage-observab
 (`ValidateStreamDeclarations`), and `EnsureStreams` checks it again before it creates anything, so a configuration
 with a missing bound creates no streams at all.
 
+A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
+or `workqueue`. A JetStream port takes the same names. Any other value, such as `work_queue` or `Memory`, is refused by
+`Validate` and `EnsureStreams` with an error that lists each stream, field and value; it is never replaced by the
+default. An omitted value applies only when the stream is created, and is not compared with a stream that exists.
+
+When the refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
+value it has. A different value is refused at boot, as the next paragraph says. `nats stream edit` can change `limits` to
+`interest` or back, and `interest` starts deleting acknowledged messages. The server refuses a change of storage, or to
+or from `workqueue` (read at nats-server v2.15.3; later versions are not promised), so that means draining the stream and
+creating it again, which deletes the messages still in it.
+
 `EnsureStreams` also refuses to create a stream whose name belongs to a NATS key-value bucket or object store
 (`ErrBackingStreamNotProvisionable`). It fails, changing nothing on that stream, when an existing stream's storage
 type or retention policy differs from the declaration (`ErrStreamNonEditableDrift`): those two are not updated in

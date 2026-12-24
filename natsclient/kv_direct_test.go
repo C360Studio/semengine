@@ -215,7 +215,7 @@ func TestKeysByPrefixDirectListsUnderTheSameContext(t *testing.T) {
 }
 
 func TestKeysByPrefixDirectRefusesABadPrefix(t *testing.T) {
-	client, err := NewClient("nats://127.0.0.1:1")
+	client, err := NewClient("nats://unused")
 	require.NoError(t, err)
 	for _, prefix := range []string{"a", "a..", strings.Repeat("a", MaxKVWildcardFilterBytes) + "."} {
 		keys, err := client.KeysByPrefixDirect(t.Context(), directBucket, prefix)

@@ -20,7 +20,7 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 
 - [x] 2.1 READMEs of `natsclient` (the method, and when to use the listing) and `processor/graph-index` (the permitted
   subject), and the PR body's upgrade notes. Check: `task docs:check`.
-- [ ] 2.2 The whole-stack timing is run again on the final code and posted on the PR.
+- [x] 2.2 The whole-stack timing is run again on the final code and posted on the PR.
 
 ## 3. Verify and land
 

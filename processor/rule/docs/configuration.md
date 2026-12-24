@@ -438,8 +438,8 @@ unused, and nothing logs them. So if you rename a pack, its stored rules stop ap
 name's keys.
 
 `Start` waits for the stored rules to be read completely, builds the starting set and applies it before the processor
-starts. It fails if the bucket holds a key `rules.<id>`, with no pack ID, and lists each such key with the key it needs:
-nothing reads those rules, so starting would drop them silently. Earlier releases stored rules that way;
+starts. It fails if the bucket holds a key `rules.<id>`, with no pack ID, and lists each such key with the key it
+would have in this config manager's pack: nothing reads those rules, so starting would drop them silently. Earlier releases stored rules that way;
 [MIGRATION.md](../MIGRATION.md#from-an-earlier-semengine-release) has the steps to move them. The check runs only at
 start, so a key written by hand without the pack ID stops the next start. A stored rule that does not decode, whose `id`
 is not its member name, or that makes the set refused fails `Start` naming the cause, so a bad stored rule stops a boot

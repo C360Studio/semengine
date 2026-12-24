@@ -175,9 +175,9 @@ func TestOpaqueKeyFamilyValueSurvivesRestart(t *testing.T) {
 	require.NoError(t, next.Stop(t.Context()))
 }
 
-// Two families under one parent are separate: each handler receives only its
-// own member, a key directly under the parent reaches neither, and a write to
-// one leaves the other's last sequence unchanged.
+// Two families under one parent, and one on the parent, are separate: each
+// handler receives only its own member, and a write to one leaves the others'
+// last sequence unchanged.
 //
 // spec: config-manager / A registered key family is delivered to its owner
 func TestNestedKeyFamiliesAreSeparate(t *testing.T) {
@@ -196,25 +196,35 @@ func TestNestedKeyFamiliesAreSeparate(t *testing.T) {
 
 	familyA, entriesA := collectingFamily(t, "rules.a")
 	familyB, entriesB := collectingFamily(t, "rules.b")
-	manager, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, nil, WithKeyFamily(familyA), WithKeyFamily(familyB))
+	parent, entriesParent := collectingFamily(t, "rules")
+	manager, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, nil,
+		WithKeyFamily(familyA), WithKeyFamily(familyB), WithKeyFamily(parent))
 	require.NoError(t, err)
 	require.NoError(t, manager.Start(ctx))
 	defer stopManager(t, manager)
 	require.NoError(t, familyA.WaitInitial(ctx))
 	require.NoError(t, familyB.WaitInitial(ctx))
+	require.NoError(t, parent.WaitInitial(ctx))
 	require.Equal(t, KeyFamilyEntry{Name: "x", Value: []byte("ax"), Operation: KeyFamilyPut, Initial: true}, <-entriesA)
 	require.Equal(t, KeyFamilyEntry{Name: "y", Value: []byte("by"), Operation: KeyFamilyPut, Initial: true}, <-entriesB)
+	require.Equal(t, KeyFamilyEntry{Name: "a", Value: []byte("old"), Operation: KeyFamilyPut, Initial: true}, <-entriesParent)
 	require.Empty(t, entriesA)
 	require.Empty(t, entriesB)
+	require.Empty(t, entriesParent)
 
 	last, err := manager.familySequences(ctx)
 	require.NoError(t, err)
 	before, err := last(ctx, familyA)
 	require.NoError(t, err)
+	beforeParent, err := last(ctx, parent)
+	require.NoError(t, err)
 	require.NoError(t, familyB.Put(ctx, "z", []byte("bz")))
 	after, err := last(ctx, familyA)
 	require.NoError(t, err)
 	require.Equal(t, before, after, "a write to rules.b leaves rules.a's last sequence")
+	afterParent, err := last(ctx, parent)
+	require.NoError(t, err)
+	require.Equal(t, beforeParent, afterParent, "a write to rules.b leaves rules' last sequence")
 
 	// The write to b came first, so had a's watch delivered it, it would
 	// arrive before a's own.

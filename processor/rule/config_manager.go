@@ -114,7 +114,7 @@ func (m *ConfigManager) record(entry semconfig.KeyFamilyEntry) {
 // complete initial set (semconfig.KeyFamily.WaitInitial); a failed wait fails
 // Start before anything is applied. So does a key `rules.<id>`, which names no
 // pack: nothing would read it, so its rule would silently stop applying. The
-// error lists each one with the key it needs. Start then builds the candidate from the processor's
+// error lists each one with its key in m's pack. Start then builds the candidate from the processor's
 // file and inline rules and the latest stored bytes per member, decoding each
 // as `rules.<pack_id>.<id>` and refusing one whose rule ID is not its member name, and
 // applies it (Processor.ApplyRules' checks); a refusal fails Start naming its

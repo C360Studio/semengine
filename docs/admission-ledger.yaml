@@ -5760,7 +5760,7 @@
     (NewConfigManager(packID, logger), KeyFamily, Start(ctx, processors), Stop, SaveRule, DeleteRule, GetRule,
     ListRules) applies the rules stored under rules.<pack_id>.<id> to the one processor of processors that runs its
     pack, on internal/lifecycleguard (keyed by pack since key-stored-rules-by-pack, which also makes Start refuse a
-    bucket holding rules.<id> keys, naming each and its new key): Start waits for
+    bucket holding rules.<id> keys, naming each and its key in that pack): Start waits for
     KeyFamily.WaitInitial, applies the file and inline rules overlaid by the stored ones (stored-only IDs appended in
     ID order, nothing written at boot) before the processor starts, and refuses an initial set the processor refuses,
     naming the member; its worker applies each later change from the delivered values, with no read of the bucket,
@@ -5947,7 +5947,7 @@
     contract: no activation receipt, per-revision outcome, activation bucket or dependent status read; the direct
     result, the manager's log and the reloads counter are the outcome (Q4). Declared, not prevented: SaveRule or
     DeleteRule returning nil says the change is stored, not that it was accepted; a stored rule that boots and later
-    meets a changed handler set fails the next boot; a rules write while the process starts fails the boot and a
+    meets a changed handler set fails the next boot; a write to the pack's rules during their first read fails the boot and a
     restart takes a fresh snapshot; removing messages from the configuration stream outside the key-value API is not
     detected. Rules stored for a pack with no manager stay in the bucket, unused and unlogged. The probe of the boot check (P13-P17) measured
     nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged

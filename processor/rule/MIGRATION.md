@@ -126,8 +126,9 @@ semteams: `cmd/semteams/rule_restart_integration_test.go:104` writes `rules.refu
 `rules.semteams.refused_stored_rule` instead. Unchanged, the test still passes, but for the wrong reason: the boot fails
 on the old key, not on the refused rule.
 
-**In each deployment that has stored rules:** `Start` fails while any `rules.<id>` key is left, and lists them. Nothing
-has been changed when it fails.
+**In each deployment that has stored rules:** `Start` fails while any `rules.<id>` key is left, and lists them. The failed
+`Start` changes no stored rule. The error spells each new key with the pack of the config manager that failed; if another
+pack owns the rule, use that pack's ID.
 
 1. Stop every copy of the old program. One left running can write an old key again, which stops a later start.
 2. Move each rule with the `nats` command. The bucket is `semengine_config_<org>_<stem>`, where `<stem>` is the

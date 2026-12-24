@@ -303,8 +303,9 @@ delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits fo
 `Manager` never decodes a family's values. `NewConfigManager` refuses a prefix whose first token the `Manager` uses
 itself (`services`, `components`, `platform`, `nats`, `model_registry`, `platform_identity`).
 
-Families do not overlap: `rules.a`, `rules.b` and `rules` each receive only their own members, and a write to one does
-not disturb another's initial set. `ParentNames(ctx)` lists the names of the current keys one token below the prefix's
+Families with different prefixes do not overlap: `rules.a`, `rules.b` and `rules` each receive only their own members,
+and a write to one does not disturb another's initial set. Register each prefix once: `NewConfigManager` does not refuse
+a second family with the same prefix, and both would receive every entry. `ParentNames(ctx)` lists the names of the current keys one token below the prefix's
 parent, sorted. For `rules.semteams` those are the keys `rules.<name>`, which belong to no pack. It refuses a prefix of
 one token, which has no parent.
 

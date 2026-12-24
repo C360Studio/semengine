@@ -327,12 +327,13 @@ refused until it is corrected or deleted. A stored rule that is refused at boot 
 in the bucket unused, with no log line.
 
 **Rules stored without a pack.** `ConfigManager.Start` fails, before applying anything, if the bucket holds a key
-`rules.<id>`. The error lists each one with the key it needs. Move them as
-[MIGRATION.md](../MIGRATION.md#from-an-earlier-semengine-release) shows, then start again.
+`rules.<id>`. The error lists each one with the key it would have in this config manager's pack; if another
+pack owns the rule, use that pack's ID. Move them as [MIGRATION.md](../MIGRATION.md#from-an-earlier-semengine-release)
+shows, then start again.
 
 **The first read of stored rules.** `ConfigManager.Start` fails, before applying anything, if a write to the pack's
-stored rules ran while the process was starting. The error names two sequence numbers; start the process again to read a
-fresh snapshot. See [config/README.md](../../../config/README.md#key-families).
+stored rules landed while the configuration manager was first reading them. The error names two sequence numbers; start
+the process again to read a fresh snapshot. See [config/README.md](../../../config/README.md#key-families).
 
 ## Not available yet
 

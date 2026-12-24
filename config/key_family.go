@@ -294,10 +294,11 @@ func (f *KeyFamily) Names(ctx context.Context) ([]string, error) {
 			continue
 		}
 		if err := natsclient.ValidateKVLiteralToken(name); err != nil {
-			// Declared skip, log-only: only an out-of-band writer can store such a
-			// key (every family write refuses it), the skip is re-evaluated on
-			// every listing so the Warn repeats until an operator removes the
-			// key, and this package has no metrics surface to count it on.
+			// Declared skip, log-only: this family's own writes refuse such a key,
+			// so it is a member of a family registered under a longer prefix or an
+			// out-of-band write. The skip is re-evaluated on every listing, so the
+			// Warn repeats while the key exists, and this package has no metrics
+			// surface to count it on.
 			logger.Warn("Configuration key under a key family is not a member; skipped",
 				"key", key, "family", f.prefix,
 				"reason", "a member is one KV literal token after the prefix; the family's watch never delivers this key",

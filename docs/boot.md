@@ -220,12 +220,12 @@ Between step 8 and step 10:
   processors), and before `StartAll`, so the processor has the stored rules before its own `Start`. It waits under `ctx`
   for the stored rules to be read completely, applies them and returns. Give it every rule processor: it binds the one
   that runs its pack, and fails, naming the packs, when none or several do. It fails too when the bucket holds rules
-  stored with no pack ID by an earlier release, listing each key and the one it needs ([how to move
-  them](../processor/rule/MIGRATION.md#from-an-earlier-semengine-release)). If a write to the pack's stored rules ran
-  while this process was starting, it fails and names two sequence numbers: restart the process to take a fresh snapshot
-  (see [config/README.md](../config/README.md#key-families)). A stored rule the processor refuses fails it too, naming
-  the rule. A failed `Start` rolls back what it began. After a successful one, call `Stop` if a later boot step fails:
-  `Stop` is what ends its worker. `main` gets the processors from the composition with
+  stored with no pack ID by an earlier release, listing each key and the key it would have in this pack ([how to move
+  them](../processor/rule/MIGRATION.md#from-an-earlier-semengine-release)). If a write to the pack's stored rules landed
+  while step 3's `Start` was first reading them, it fails and names two sequence numbers: restart the process to take a
+  fresh snapshot (see [config/README.md](../config/README.md#key-families)). A stored rule the processor refuses fails
+  it too, naming the rule. A failed `Start` rolls back what it began. After a successful one, call `Stop` if a later
+  boot step fails: `Stop` is what ends its worker. `main` gets the processors from the composition with
   `service.ComponentsImplementing[*rule.Processor](manager)` after step 8; it returns each built processor in start
   order.
 
@@ -347,7 +347,7 @@ calls them `stop`.
 | Step 8, `deps.BootConfig` from the file, where the IDs are equal | the file's components and TLS settings run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
 | Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |
-| Step 9, a write to the pack's stored rules while the process starts | `rules.Start` fails, naming two sequences | boot error |
-| Step 9, the bucket holds rules stored with no pack ID | `rules.Start` fails, listing each key and the one it needs | boot error |
+| Step 9, a write to the pack's stored rules during their first read | `rules.Start` fails, naming two sequences | boot error |
+| Step 9, the bucket holds rules stored with no pack ID | `rules.Start` fails, listing each key and its key in this pack | boot error |
 | Step 11, rule config manager stopped after the services | a stored change can reach a stopping processor and is refused | nowhere |
 | Step 8, default ports in use twice | the second process fails to bind | boot error |

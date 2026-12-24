@@ -362,8 +362,10 @@
   destination: internal/resource
   contract: >-
     WaitForStartup retries up to StartupAttempts at StartupInterval and stops on ctx; Name, and
-    the StartupAttempts and StartupInterval defaults as at the pin; WaitForStartup returns false on a
-    nil context without calling the check
+    the StartupAttempts and StartupInterval defaults as at the pin. In bucket-wait-reason (#1092):
+    WaitForStartup returns an error, where the pin returned a bool: the last check's error once the
+    attempts are used up, or ctx's error joined with the last check's own; the log line carries it; each
+    check gets at most 5 s; a nil context is refused without calling the check
   dependencies_and_side_effects: stdlib only; starts no goroutine
   known_risks: >-
     no context roots; StartBackgroundCheck and Stop removed along with their cancel/wg fields (no
@@ -373,7 +375,7 @@
     production caller here or in a consumer
   proving_tests: >-
     internal/resource/watcher_test.go (synctest-based unit tests of WaitForStartup, including
-    TestWatcher_WaitForStartup_NilContextRefused)
+    TestWatcher_WaitForStartup_NilContextRefused and TestWatcher_WaitForStartup_UnansweredCheck)
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -1184,6 +1186,9 @@
     spells work queue workqueue (was work_queue), and a Storage or Retention name outside the accepted ones is an
     invalid-input error before the stream lookup, not a file or limits stream
     (TestIntegration_AutoCreateRefusesUnknownStreamValues).
+    Changed surface, bucket-wait-reason (#1092): WaitForBucket's timeout is how long the wait may take, not a count
+    of lookups, and zero or less is refused, class invalid; one lookup gets at most 5 s; the error names the bucket
+    and matches context.DeadlineExceeded or the caller's context error, and the last lookup's own error.
   dependencies_and_side_effects: >-
     metric, pkg/errs, pkg/retry, internal/resource, internal/kvwatch (in-set; no exported signature names it);
     storagereport's report consumer stops its STORAGE_REPORT watch through internal/kvwatch.Stop, which drains the
@@ -1875,8 +1880,9 @@
     TestWaitConsumerHandlersContextEndsFirst, TestWaitConsumerHandlersRefusesUnknownHandle,
     TestWaitConsumerHandlersAfterClose and TestWaitConsumerHandlersRefusesNilContext; each red against a mutant
     recorded in that change's notes/4.1.md.
-    WaitForBucket (#930): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan
-    and TestWaitForBucket_ShortTimeoutMakesTwoLookups.
+    WaitForBucket (#930, #1092): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan
+    and TestWaitForBucket_MissingBucketSaysSo; wait_for_bucket_test.go, TestWaitForBucket_EndsWithItsTimeoutOrContext
+    and TestWaitForBucket_RefusesATimeoutThatAllowsNoWait.
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -3853,7 +3859,9 @@
     (*Follower).QueryPosition, a query handler's first step before its read (QueryReady, then the indexed revision,
     then the min_revision refusal, then the damaged count under one filter), and Position.Reply, which answers in
     graph.QueryResponse with the follower's status key as producer, the position's revision, and the larger of the
-    damaged count before and after the read; a Position QueryPosition did not make is refused internal
+    damaged count before and after the read; a Position QueryPosition did not make is refused internal. In
+    bucket-wait-reason (#1092): Open's error after a failed wait wraps the last lookup's, so a missing bucket carries
+    code index_not_ready and the owner, and each lookup gets at most 5 s
   dependencies_and_side_effects: >-
     component, graph, graph/kvcatalog, graph/readiness, internal/damage, internal/resource, internal/revlag, metric, natsclient,
     pkg/errs (in-set); nats.go/jetstream; one KV watch on ENTITY_STATES, status reads on its stream, writes to GRAPH_STATUS,

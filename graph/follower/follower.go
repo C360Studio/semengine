@@ -162,11 +162,13 @@ type Follower struct {
 	lastProgressAt      time.Time
 }
 
-// Open waits for ENTITY_STATES up to Config.StartupAttempts times Config.StartupInterval, opens
-// its readers, ensures GRAPH_STATUS and registers the readiness gauges. It does its work under
-// ctx and starts nothing: the watch begins in Run. An absent bucket after the wait is a transient
-// error naming it; a wait that ctx ended returns ctx's error instead (context.Canceled or
-// context.DeadlineExceeded, which errs.IsTransient reports as transient).
+// Open looks for ENTITY_STATES up to Config.StartupAttempts times, Config.StartupInterval apart and
+// each lookup taking at most 5 s, opens its readers, ensures GRAPH_STATUS and registers the
+// readiness gauges. It does its work under ctx and starts nothing: the watch begins in Run. When
+// the lookups are used up the error is transient, names the bucket and wraps the last lookup's
+// error, which says whether the bucket is missing. A wait that ctx ended returns ctx's error
+// instead (context.Canceled or context.DeadlineExceeded, which errs.IsTransient reports as
+// transient), beside the last lookup's own when it had one.
 func Open(ctx context.Context, cfg Config) (*Follower, error) {
 	switch {
 	case ctx == nil:
@@ -194,12 +196,13 @@ func Open(ctx context.Context, cfg Config) (*Follower, error) {
 		_, err := kvcatalog.OpenCatalogReader(ctx, cfg.Client, graph.BucketEntityStates)
 		return err
 	}, resource.Config{StartupAttempts: attempts, StartupInterval: interval, Logger: logger})
-	if !wait.WaitForStartup(ctx) {
+	if err := wait.WaitForStartup(ctx); err != nil {
 		// A wait the context ended is a shutdown or an expired deadline, not a missing bucket.
-		if err := ctx.Err(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
 			return nil, errs.Wrap(err, "follower", "Open", "wait for ENTITY_STATES")
 		}
-		return nil, errs.WrapTransient(fmt.Errorf("bucket %s not available after the startup wait", graph.BucketEntityStates),
+		return nil, errs.WrapTransient(
+			fmt.Errorf("bucket %s not available after the startup wait: %w", graph.BucketEntityStates, err),
 			"follower", "Open", "wait for ENTITY_STATES")
 	}
 	reader, err := kvcatalog.OpenCatalogReader(ctx, cfg.Client, graph.BucketEntityStates)
@@ -242,7 +245,7 @@ func Open(ctx context.Context, cfg Config) (*Follower, error) {
 	}, nil
 }
 
-// Open's wait for ENTITY_STATES when Config leaves it zero, about 15 s in all: one default for every
+// Open's wait for ENTITY_STATES when Config leaves it zero, about 15 s in all while the server answers: one default for every
 // component that follows the bucket.
 const (
 	defaultStartupAttempts = 30

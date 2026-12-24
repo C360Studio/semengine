@@ -231,10 +231,19 @@ attempt `retryCfg` allows. Use it only for a non-graph operation whose contract 
 
 `(c *Client) WaitForBucket(ctx context.Context, name string, timeout time.Duration) (jetstream.KeyValue, error)`
 
-Returns the key-value bucket `name`, for a bucket another component creates at its own startup. `timeout` is a budget
-of lookups, not a deadline: one lookup at once, then `timeout / 500 ms` more (at least one), the first of them at
-once and each later one 500 ms after the one before. A `timeout` under one second therefore makes two lookups back to
-back. The wait also ends when `ctx` ends between lookups. When the bucket never appears, the error names it.
+Returns the key-value bucket `name`, for a bucket another component creates at its own startup. `timeout` is how long
+the wait may take; zero or less is refused as invalid. The bucket is looked up at once and then again 500 ms after each
+failed lookup, until `timeout` has passed or `ctx` ends. One lookup gets at most 5 s, so one the server does not answer
+is followed by another while time remains.
+
+When the wait fails, the error names the bucket and says why. Test it with `errors.Is`:
+
+- `context.DeadlineExceeded`: the time ran out. `context.Canceled`: `ctx` was cancelled.
+- `jetstream.ErrBucketNotFound`, `ErrNotConnected` or another error: what the last lookup failed with, beside the above.
+
+An error that ends in `last check: context deadline exceeded` means the server did not answer the last lookup. One cause
+is a missing permission: the server does not answer a request the user may not publish. Look for a `NATS error` log line
+with `permissions violation`, which the client writes for each refusal.
 
 #### `NewKVStore`
 

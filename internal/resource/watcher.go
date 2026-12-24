@@ -2,9 +2,15 @@ package resource
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 )
+
+// checkTimeout bounds one check, so a check whose request is never answered is followed by another
+// even when the wait's context has a later deadline.
+const checkTimeout = 5 * time.Second
 
 // Watcher waits, with bounded retries, for a resource to become available.
 type Watcher struct {
@@ -18,7 +24,7 @@ type Watcher struct {
 
 // Config holds configuration for a Watcher.
 type Config struct {
-	// StartupAttempts is the number of retries during WaitForStartup (default: 10)
+	// StartupAttempts is the number of checks WaitForStartup makes (default: 10)
 	StartupAttempts int
 
 	// StartupInterval is the delay between startup retries (default: 500ms)
@@ -59,41 +65,63 @@ func NewWatcher(name string, checkFn func(ctx context.Context) error, cfg Config
 	}
 }
 
-// WaitForStartup blocks until the resource is available or startup attempts exhausted.
-// Returns true if the resource is available, false once the attempts are used up
-// or ctx ends.
+// WaitForStartup blocks until the resource is available and returns nil, or returns why it is not
+// once the attempts are used up or ctx ends. Each check gets a context that ends after 5 s.
 //
-// A nil context returns false without calling the check.
-func (w *Watcher) WaitForStartup(ctx context.Context) bool {
+// When the attempts are used up the error is the last check's. When ctx ended it is ctx's error,
+// joined by the last check's when that check failed for a reason of its own; errors.Is matches both.
+//
+// A nil context is refused without calling the check.
+func (w *Watcher) WaitForStartup(ctx context.Context) error {
 	if ctx == nil {
-		return false
+		return errors.New("nil context")
 	}
 
-	for attempt := 1; attempt <= w.startupAttempts; attempt++ {
-		if err := w.checkFn(ctx); err == nil {
+	var reason error
+	attempt := 1
+wait:
+	for ; ; attempt++ {
+		err := w.check(ctx)
+		if err == nil {
 			w.logger.Info("resource available",
 				"resource", w.name,
 				"attempt", attempt)
-			return true
+			return nil
 		}
-
-		if attempt < w.startupAttempts {
-			select {
-			case <-ctx.Done():
-				w.logger.Debug("startup wait cancelled",
-					"resource", w.name,
-					"attempt", attempt)
-				return false
-			case <-time.After(w.startupInterval):
-				// Continue to next attempt
-			}
+		// A check that failed only because ctx ended says nothing about the resource, so it does
+		// not replace what an earlier check found.
+		if ctxErr := ctx.Err(); ctxErr == nil || !errors.Is(err, ctxErr) {
+			reason = err
+		}
+		if attempt >= w.startupAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			break wait
+		case <-time.After(w.startupInterval):
 		}
 	}
 
-	w.logger.Info("resource not available after startup attempts",
+	err := reason
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		err = ctxErr
+		if reason != nil {
+			err = fmt.Errorf("%w; last check: %w", ctxErr, reason)
+		}
+	}
+	w.logger.Info("resource not available",
 		"resource", w.name,
-		"attempts", w.startupAttempts)
-	return false
+		"attempts", attempt,
+		"error", err)
+	return err
+}
+
+// check runs the check once under its own time limit.
+func (w *Watcher) check(ctx context.Context) error {
+	checkCtx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	return w.checkFn(checkCtx)
 }
 
 // Name returns the resource name.

@@ -6,6 +6,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/url"
 	"strings"
@@ -1656,18 +1657,24 @@ func (m *Client) GetKeyValueBucket(ctx context.Context, name string) (jetstream.
 	return bucket, nil
 }
 
+// bucketLookupInterval is the pause between two of WaitForBucket's lookups.
+const bucketLookupInterval = 500 * time.Millisecond
+
 // WaitForBucket looks the KV bucket up until it exists, for a component that
 // depends on a bucket another component creates at its own startup.
 //
-// timeout is a budget of lookups, not a deadline. WaitForBucket looks once,
-// then hands timeout/500ms lookups (at least one) to a watcher, which makes
-// its first at once and waits 500 ms before each later one. So for a missing
-// bucket and a live ctx, a timeout under one second allows two lookups, one
-// after the other with no delay between them, and the call takes as long as
-// both together; the last lookup of a longer budget starts (attempts-1) x
-// 500 ms after the watcher's first, plus the time the lookups before it took.
-// Each lookup takes as long as the server's reply. The wait also ends when ctx
-// ends between lookups. Neither ends a lookup behind a write the server is not
+// timeout is how long the wait may take; zero or less is refused as invalid.
+// WaitForBucket looks at once and then again 500 ms after each failed lookup,
+// until timeout has passed or ctx ends. One lookup gets at most 5 s, so one the
+// server does not answer is followed by another while time remains.
+//
+// The error names the bucket. It matches context.DeadlineExceeded when the time
+// ran out, or ctx's error when ctx ended, and also the last lookup's own error,
+// such as jetstream.ErrBucketNotFound or ErrNotConnected. The server does not
+// answer a lookup the user has no permission for, so that lookup's error is
+// context.DeadlineExceeded; the refusal is in the client's "NATS error" log line.
+//
+// Neither timeout nor ctx ends a lookup behind a write the server is not
 // reading: each is a JetStream request, and such a write holds it until the
 // write completes or nats.go's write timeout (one minute by default,
 // WithWriteTimeout) ends it (measured at nats.go v1.55.0, ADR-112).
@@ -1675,19 +1682,13 @@ func (m *Client) WaitForBucket(ctx context.Context, name string, timeout time.Du
 	if ctx == nil {
 		return nil, nilContextError("WaitForBucket")
 	}
-	// Try immediately first
-	if bucket, err := m.GetKeyValueBucket(ctx, name); err == nil {
-		return bucket, nil
+	if timeout <= 0 {
+		return nil, errs.WrapInvalid(fmt.Errorf("timeout %s is not above zero", timeout),
+			"Client", "WaitForBucket", fmt.Sprintf("wait for bucket %q", name))
 	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
-	// Calculate retry attempts from timeout
-	interval := 500 * time.Millisecond
-	attempts := int(timeout / interval)
-	if attempts < 1 {
-		attempts = 1
-	}
-
-	// Use resource.Watcher for structured retry with logging
 	var result jetstream.KeyValue
 	watcher := resource.NewWatcher(name, func(checkCtx context.Context) error {
 		bucket, err := m.GetKeyValueBucket(checkCtx, name)
@@ -1697,15 +1698,13 @@ func (m *Client) WaitForBucket(ctx context.Context, name string, timeout time.Du
 		result = bucket
 		return nil
 	}, resource.Config{
-		StartupAttempts: attempts,
-		StartupInterval: interval,
+		StartupAttempts: math.MaxInt, // waitCtx ends the wait
+		StartupInterval: bucketLookupInterval,
 		Logger:          m.logger,
 	})
-
-	if !watcher.WaitForStartup(ctx) {
-		return nil, fmt.Errorf("bucket %q not available after %s", name, timeout)
+	if err := watcher.WaitForStartup(waitCtx); err != nil {
+		return nil, fmt.Errorf("wait for bucket %q (timeout %s): %w", name, timeout, err)
 	}
-
 	return result, nil
 }
 

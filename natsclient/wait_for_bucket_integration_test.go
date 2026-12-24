@@ -3,7 +3,7 @@
 package natsclient
 
 import (
-	"strings"
+	"context"
 	"testing"
 	"time"
 
@@ -46,37 +46,33 @@ func TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan(t *testing.T) {
 	require.Equal(t, bucket, got.kv.Bucket())
 }
 
-// TestWaitForBucket_ShortTimeoutMakesTwoLookups: a timeout is a budget of lookups, not a deadline.
-// 750 ms buys one lookup at once plus 750/500 = 1 watcher attempt, so a bucket that never appears
-// costs exactly two lookups, and the error names it. The test counts the lookups the client sent:
-// after WaitForBucket returns, it publishes a marker on the lookup subject from the same
-// connection, and NATS delivers one publisher's messages in order, so every lookup arrives before
-// the marker.
-func TestWaitForBucket_ShortTimeoutMakesTwoLookups(t *testing.T) {
+// TestWaitForBucket_MissingBucketSaysSo: when the wait ends after the server answered that the
+// bucket does not exist, the error names the bucket and matches the server's answer beside the
+// context's end. The second lookup is sent only once the first was answered, so the test cancels
+// after it sees the second. How a passed timeout reads is TestWaitForBucket_EndsWithItsTimeoutOrContext's.
+func TestWaitForBucket_MissingBucketSaysSo(t *testing.T) {
 	client := newFixtureClient(t).Client
-	ctx := t.Context()
 	const bucket = "NEVER_CREATED"
-	subject := "$JS.API.STREAM.INFO.KV_" + bucket
 
-	lookups, err := client.GetConnection().SubscribeSync(subject)
+	lookups, err := client.GetConnection().SubscribeSync("$JS.API.STREAM.INFO.KV_" + bucket)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lookups.Unsubscribe() })
 
-	kv, err := client.WaitForBucket(ctx, bucket, 750*time.Millisecond)
-	require.Error(t, err)
-	require.Nil(t, kv)
-	require.True(t, strings.Contains(err.Error(), `"NEVER_CREATED"`), "error %q does not name the bucket", err)
-
-	const marker = "lookup-count-marker"
-	require.NoError(t, client.GetConnection().Publish(subject, []byte(marker)))
-	count := 0
-	for {
-		msg, err := lookups.NextMsgWithContext(ctx)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.WaitForBucket(ctx, bucket, time.Hour)
+		done <- err
+	}()
+	for range 2 {
+		_, err := lookups.NextMsgWithContext(t.Context())
 		require.NoError(t, err)
-		if string(msg.Data) == marker {
-			break
-		}
-		count++
 	}
-	require.Equal(t, 2, count, "lookups for a 750 ms timeout: one at once plus one watcher attempt")
+	cancel()
+
+	err = <-done
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, jetstream.ErrBucketNotFound)
+	require.ErrorContains(t, err, `"NEVER_CREATED"`)
 }

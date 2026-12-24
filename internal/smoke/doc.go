@@ -13,5 +13,9 @@
 // and component health over HTTP. Every wait is ordered after the write it checks; a community
 // answer waits on its record's entity_revision, a word search on its reply's indexed_revision.
 //
+// TestPublishedMetricNames is apart from the stack above: it runs every component and service,
+// graph-embedding included, in the test's own process, and compares the metric names they register
+// with testdata/metric_names.txt.
+//
 // The package holds no production code; everything else is in integration-tagged test files.
 package smoke

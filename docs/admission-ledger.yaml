@@ -2413,8 +2413,8 @@
     stops no lane and drops no queued item (simplify-04a-12-dispatch D1); SubmitBlocking(ctx, key,
     work) takes the key, KeyOf removed (D2); Logger and MetricsRegistry are KeyedConfig fields,
     NewKeyedPool(ctx, cfg), KeyedDeps removed (D3); Process returns nothing (D4);
-    dispatch_queue_depth counts items accepted and not yet passed to Process, summed over pools of
-    one name (D5); NewKeyedPool registers metrics via metric.RegisterOrGet and returns registration
+    semengine_dispatch_queue_depth counts items accepted and not yet passed to Process, summed over
+    pools of one name (D5); NewKeyedPool registers metrics via metric.RegisterOrGet and returns registration
     refusals (setup-04a-02-ingest-kernel design D4, D5)
   dependencies_and_side_effects: >-
     metric (in-set); prometheus/client_golang; stdlib; one goroutine per lane and Shutdown's

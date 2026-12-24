@@ -2,13 +2,12 @@
 
 ## ADDED Requirements
 
-### Requirement: Heartbeat delivery refuses an ack policy other than explicit
+### Requirement: The heartbeat delivery check refuses an ack policy other than explicit
 
-`ValidateHeartbeatDeliveryPolicy` SHALL accept a `StreamConsumerConfig.AckPolicy` of `explicit` or empty, which means
-`explicit`, and SHALL refuse any other value, `all` and `none` included, with an error that names the value. A refused
-configuration SHALL yield no usable policy: `ConsumeDeliveryWithHeartbeat` SHALL run no work for the policy returned with
-the error. `SettleDelivery` and `SettleDeliveryWithRetry` receive no consumer configuration and SHALL NOT be promised to
-refuse one.
+`ValidateHeartbeatDeliveryPolicy` SHALL accept an ack policy of `explicit` or empty, which means `explicit`, and SHALL
+refuse any other value with an error that names it. `ConsumeDeliveryWithHeartbeat` SHALL run no work for the policy
+returned with the error. A consumer created from another configuration than the one checked is not detected.
+`SettleDelivery` and `SettleDeliveryWithRetry` receive no consumer configuration and check no ack policy.
 
 #### Scenario: A policy that cannot settle each message
 

@@ -52,8 +52,9 @@ first, by the milestone's order. #1100 shares no file.
 
 ## Goals / Non-Goals
 
-Goals: no heartbeat delivery policy exists for a consumer configured with anything but `explicit`. Non-goals: refusing
-`all` or `none` at consumer creation, changing the component checks, and new exported surface.
+Goals: no heartbeat delivery policy is built from a configuration whose ack policy is anything but `explicit` or empty.
+Non-goals: detecting a consumer created from another configuration, refusing `all` or `none` at consumer creation,
+changing the component checks, and new exported surface.
 
 ## Decisions
 
@@ -73,6 +74,7 @@ through `SettleDelivery` and passes `all` gets no error; only the comment warns 
 | Behaviour | Test |
 | --- | --- |
 | `all`, `none`, a misspelled name and `Explicit` are refused, naming the value; `explicit` and empty pass | rows in `TestValidateHeartbeatDeliveryPolicy` |
+| the policy returned with a refusal is the zero one, for which no work runs | the same test; `TestConsumeDeliveryWithHeartbeatPanicAndZeroPolicyFailClosed` |
 
 Each refusal is shown able to fail with `task mutate:check`. Named examples suffice: the input is one closed list, and
 every member and two names outside it are tested. The function's fuzz test leaves the policy empty and is unchanged.

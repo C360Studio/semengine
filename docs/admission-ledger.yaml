@@ -1186,8 +1186,8 @@
     (TestIntegration_AutoCreateRefusesUnknownStreamValues).
     Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
     StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
-    (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy and
-    refuse none; their comments say the consumer must be explicit.
+    (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so
+    they do not check it; their comments say the consumer must be explicit.
   dependencies_and_side_effects: >-
     metric, pkg/errs, pkg/retry, internal/resource, internal/kvwatch (in-set; no exported signature names it);
     storagereport's report consumer stops its STORAGE_REPORT watch through internal/kvwatch.Stop, which drains the

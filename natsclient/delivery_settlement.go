@@ -145,7 +145,8 @@ type HeartbeatDeliveryPolicy struct {
 }
 
 // ValidateHeartbeatDeliveryPolicy validates one delivery policy before the
-// caller acquires its consumer. cfg must be the same value used for acquisition.
+// caller acquires its consumer. cfg must be the same value used for acquisition;
+// a consumer created from another value is not detected.
 //
 // cfg.AckPolicy must be "explicit" or empty, which means explicit: heartbeat
 // delivery settles each message on its own. Under "all" or "none" the server can
@@ -280,7 +281,7 @@ type deliveryWorkResult struct {
 //
 // The message's consumer must have the ack policy "explicit". SettleDelivery
 // cannot check that: a message does not say its consumer's ack policy. With
-// "all" or "none" a message can be lost, so the caller refuses them at setup.
+// "all" or "none" a message can be lost, so the caller must refuse them.
 //
 // Retry here is a bare Nak, which asks for no delay; JetStream redelivers the
 // message (TestIntegrationSemanticRetryProducesDurableRedelivery), and how soon

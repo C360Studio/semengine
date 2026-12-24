@@ -9,7 +9,7 @@ Track: `design` (adds a Requirement to `transport-client`). Closes #1089. **Brea
 
 A component that finishes messages one by one needs the `explicit` ack policy. With `all`, finishing one message also
 finishes every earlier one, including one still being worked on. With `none`, the server counts a message as finished on
-delivery. Either way a failure or a restart loses messages; graph-ingest and objectstore did lose them (#1039, #1040).
+delivery. Either way a failure or a restart can lose messages; graph-ingest and objectstore did lose them (#1039, #1040).
 
 `natsclient.ValidateHeartbeatDeliveryPolicy` is the setup check for heartbeat delivery, which finishes each message on
 its own. It receives the consumer's configuration, ack policy included, checks only the timing, and accepts all three.

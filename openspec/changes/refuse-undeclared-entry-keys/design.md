@@ -94,9 +94,10 @@ Examples suffice: the rule is set membership over fixed lists of names, with no 
 
 A file or stored value outside the repositories read that carries such a key stops a boot on upgrade. The error names it.
 
-PR #1106 merges first; this branch then merges `main`, and code starts after that. #1107 also changes
-`config/manager.go` in other functions, `config/README.md`, `config/doc.go`, the `config` ledger row and other `config-manager` requirements;
-either order works. #1102, #1103, #1104 and #1105 change other rows of the ledger. #1100 shares no file.
+PR #1106 merges first; this branch then merges `main`, and code starts after that. PR #1107 also changes
+`config/manager.go` in other functions, `config/README.md`, `config/doc.go`, the `config` ledger row and other
+`config-manager` requirements; either order works. The open PRs #1102, #1103, #1104 and #1105 change other rows of the
+ledger. PR #1100 shares no file.
 
 ## Open Questions
 

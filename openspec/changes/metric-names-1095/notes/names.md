@@ -1,5 +1,7 @@
 # Published metric names at `c9e50318`
 
+These are the names before this change. #1101, merged since as `f14811fd`, touches no metric.
+
 194 names. 192 were read from the metrics registry of one process that started all twelve components, the default
 services, storage observability, the heartbeat and the message logger, and built one `pkg/buffer` buffer. The two
 `semengine_fusion_*` names are read from `pkg/fusion/metrics.go`. A search of every collector constructor in the
@@ -11,7 +13,7 @@ left out.
 | Names | Prefix | Where | What the second part is |
 | --- | --- | --- | --- |
 | 1 | `semengine_datamanager_` | `processor/graph-ingest/metrics.go:12` | nothing in this repository; this change fixes it |
-| 6 | `dispatch_` | `internal/dispatch/keyed_pool.go:363-394` | **no `semengine_` prefix**; the worker pool of graph-ingest and graph-index, told apart by the `pool` label |
+| 6 | `dispatch_` | `internal/dispatch/keyed_pool.go:363-394` | **no `semengine_` prefix**; this change adds it; the worker pool of graph-ingest and graph-index, told apart by the `pool` label |
 | 7 | `semengine_buffer_` | `pkg/buffer/metrics.go` | a shared library, owner in the `component` label |
 | 7 | `semengine_cache_` | `internal/cache` | a shared library, owner in the `component` label |
 | 2 | `semengine_fusion_` | `pkg/fusion/metrics.go` | a library a consumer runs |
@@ -26,13 +28,30 @@ The other 128 carry their component's name. Only the first two rows look like mi
 
 ## Who reads the names
 
-Snapshots of each `main` through the GitHub API on 2026-12-23: semsource `a10ac269`, semconnect `d0d06e00`, semteams
-`6d329c7f`, semboids `b152b66d`, semmachina `4812ac1d`, bbops `e9dd4c78`.
+Snapshots of each `main` through the GitHub API, confirmed current on 2026-12-24: semsource `beef8c91`,
+semconnect `d0d06e00`, semteams `6d329c7f`, semboids `b152b66d`, semmachina `4812ac1d`, bbops `e9dd4c78`.
 
 - The old counter name: semboids only (`cmd/sweep/main.go:498`, `cmd/sweep/main_test.go:14,140,141,204`,
   `scripts/qualification/load.py:43`, `scripts/qualification/test_review_guards.py:117`,
   `openspec/specs/ingest-telemetry/spec.md:96`, `docs/migration/semengine-port/README.md:102`).
-- The `dispatch_*` names: none of the six.
+- The `dispatch_*` names: no code, script, dashboard, alert or document in the six. Every file was searched for the six
+  names, and for names built from a `dispatch_` prefix. The only matches are two saved scrapes of a SemStreams backend
+  in semconnect (`openspec/changes/qualify-semstreams-beta151/evidence/operations/{pre,post}/raw/backend-metrics.prom`);
+  the script that saved them, `capture-phase.sh:79`, picks out only `semstreams_graph_ingest_*` names.
+- semteams has a Grafana dashboard on `semstreams_datamanager_*` names, which SemEngine never published.
+- Not searched: branches other than `main`, and dashboards or alerts kept outside these repositories.
+
+## Renamed by this change
+
+| Old name | New name |
+| --- | --- |
+| `semengine_datamanager_entities_updated_total` | `semengine_graph_ingest_entities_updated_total` |
+| `dispatch_queue_wait_seconds` | `semengine_dispatch_queue_wait_seconds` |
+| `dispatch_processing_duration_seconds` | `semengine_dispatch_processing_duration_seconds` |
+| `dispatch_queue_depth` | `semengine_dispatch_queue_depth` |
+| `dispatch_inflight` | `semengine_dispatch_inflight` |
+| `dispatch_submitted_total` | `semengine_dispatch_submitted_total` |
+| `dispatch_completed_total` | `semengine_dispatch_completed_total` |
 
 ## The list
 

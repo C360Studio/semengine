@@ -119,6 +119,11 @@ Every verb but `outgoing` reads index rows a request lists and leaves out a stor
 answering from the well-formed rows. Its `data.unreadable_records` says how many rows that request left out, `0` when
 none; each one is also logged and counted in `query_rows_skipped_total`. A row deleted after the listing is not counted.
 
+`incoming` reads one entity's rows with `natsclient.Client.KeysByPrefixDirect`, so its time follows the entity's links and
+not the size of the index. An entity with more than 1,024 rows, counting removed ones, is read by a listing, which walks
+the index. A NATS user limited to listed subjects must be allowed to publish to
+`$JS.API.DIRECT.GET.KV_INCOMING_INDEX`; without it `incoming` fails after 5 s.
+
 A successful reply is a `graph.QueryResponse`:
 
 ```json

@@ -925,6 +925,10 @@
     WatchFiltered (it took one offering ListKeysFiltered), completes as KeysByFilter does, and returns
     nil and no error when no key matches (TestIntegration_FilteredKeyListingsNoMatch).
     collectFilteredKeys and the ErrNoKeysFound and ErrKeyNotFound branches are removed.
+    Changed surface, batched-incoming-1016 (#1016): Client.KeysByPrefixDirect reads the live keys under a
+    prefix with one batched direct get and lists when the server declines, and newJetStreamMetrics also
+    registers semengine_nats_direct_read_fallbacks_total{reason} (13 collectors in all), which counts each
+    decline (TestKeysByPrefixDirectListsWhenDeclined).
     Changed surface, simplify-04a-17 (#133): IsKVTombstone, moved from graph/kvcatalog.
     Changed surface, graph-ingest-metering (#300 section B; owner answer 2026-10-18, question 3):
     ErrorCodeResponseTooLarge exports "response_too_large", the code SubscribeForRequests answers a

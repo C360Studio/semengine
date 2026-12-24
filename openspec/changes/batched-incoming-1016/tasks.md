@@ -4,21 +4,21 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 
 ## 0. Approval
 
-- [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
+- [x] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
 
 ## 1. The read (D1, D2, D3)
 
-- [ ] 1.1 `Client.KeysByPrefixDirect` in `natsclient`, taking the bucket's name: the request, its completeness checks and
+- [x] 1.1 `Client.KeysByPrefixDirect` in `natsclient`, taking the bucket's name: the request, its completeness checks and
   the fallback, through one JetStream handle and under one deadline. Check: the `transport-client` scenarios, two
   same-named buckets holding different keys among them. The model test is generated, because the law is
   equality with a map and puts, deletes, purges and re-puts interact; each named case also runs on its own first.
-- [ ] 1.2 `handleQueryIncoming` (`processor/graph-index/query.go:122`) calls it. Check: the `graph-index` scenarios; the
+- [x] 1.2 `handleQueryIncoming` (`processor/graph-index/query.go:122`) calls it. Check: the `graph-index` scenarios; the
   package's existing tests pass unchanged.
-- [ ] 1.3 Each new assertion is shown able to fail with `task mutate:check`; the results go in `notes/`.
+- [x] 1.3 Each new assertion is shown able to fail with `task mutate:check`; the results go in `notes/`.
 
 ## 2. What consumers read
 
-- [ ] 2.1 READMEs of `natsclient` (the method, and when to use the listing) and `processor/graph-index` (the permitted
+- [x] 2.1 READMEs of `natsclient` (the method, and when to use the listing) and `processor/graph-index` (the permitted
   subject), and the PR body's upgrade notes. Check: `task docs:check`.
 - [ ] 2.2 The whole-stack timing is run again on the final code and posted on the PR.
 

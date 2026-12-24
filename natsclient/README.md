@@ -242,6 +242,21 @@ back. The wait also ends when `ctx` ends between lookups. When the bucket never 
 
 Creates a KVStore instance for high-level KV operations.
 
+#### `KeysByPrefixDirect`
+
+`(c *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) ([]string, error)`
+
+Returns the live keys under `prefix` (ending in `.`) in the bucket of that name, in no promised order. It asks the
+server for them in one request, so it costs what the keys it returns cost. `KVStore.KeysByPrefix` walks the bucket and
+slows as the bucket grows. Use it for a prefix that usually holds few, small entries, since the reply carries their
+values; use the listing for the rest.
+
+- When the server declines, the call lists the bucket instead and logs the reason at debug level. nats-server 2.15.3
+  declines past 1,024 entries, counting the markers deleted ones leave, and nats-server 2.10 declines every such request.
+- A reply cut short is an error, never a partial list. The call takes at most 5 s, or less if `ctx` ends first.
+- A NATS user limited to listed subjects must be allowed to publish to `$JS.API.DIRECT.GET.KV_<bucket>`. The server
+  sends such a user no reply, so the call fails when its time is up, and the client logs the refused subject.
+
 #### `UpdateJSON`
 
 `(kv *KVStore) UpdateJSON(ctx context.Context, key string, updateFn func(map[string]any) error) error`

@@ -1,0 +1,226 @@
+package natsclient
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	natsserver "github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/require"
+)
+
+// directBucket is the bucket the scripted replies speak for.
+const directBucket = "DIRECT"
+
+// directServer is an embedded server that keeps its files under the test's directory, with a client
+// that logs to log.
+func directServer(t *testing.T, log *slog.Logger) *Client {
+	t.Helper()
+	// Own server: the replies are scripted by a subscriber on the server's own subject, which a server
+	// that also serves the bucket's direct reads would answer first.
+	server, err := natsserver.NewServer(&natsserver.Options{
+		Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true, JetStream: true, StoreDir: t.TempDir(),
+	})
+	require.NoError(t, err)
+	server.Start()
+	t.Cleanup(func() {
+		server.Shutdown()
+		server.WaitForShutdown()
+	})
+	require.True(t, server.ReadyForConnections(lifecycleBound), "embedded server not ready")
+	client, err := NewClient(server.ClientURL(), WithLogger(log))
+	require.NoError(t, err)
+	require.NoError(t, client.Connect(t.Context()))
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), lifecycleBound)
+		defer cancel()
+		require.NoError(t, client.Close(ctx))
+	})
+	return client
+}
+
+// script answers every direct read of directBucket with replies, in order, until the test ends.
+func script(t *testing.T, client *Client, replies ...nats.Header) {
+	t.Helper()
+	conn := client.GetConnection()
+	sub, err := conn.Subscribe("$JS.API.DIRECT.GET.KV_"+directBucket, func(request *nats.Msg) {
+		for _, header := range replies {
+			if err := conn.PublishMsg(&nats.Msg{Subject: request.Reply, Header: header}); err != nil {
+				t.Errorf("script a reply: %v", err)
+			}
+		}
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+}
+
+// fillWithoutDirect creates directBucket holding keys, on a stream that does not serve direct reads.
+func fillWithoutDirect(t *testing.T, client *Client, keys ...string) {
+	t.Helper()
+	kv, err := client.CreateKeyValueBucket(t.Context(), jetstream.KeyValueConfig{Bucket: directBucket})
+	require.NoError(t, err)
+	for _, key := range keys {
+		_, err := kv.Put(t.Context(), key, nil)
+		require.NoError(t, err)
+	}
+	js, err := client.JetStream()
+	require.NoError(t, err)
+	stream, err := js.Stream(t.Context(), "KV_"+directBucket)
+	require.NoError(t, err)
+	cfg := stream.CachedInfo().Config
+	cfg.AllowDirect = false
+	_, err = js.UpdateStream(t.Context(), cfg)
+	require.NoError(t, err)
+}
+
+// entry is the server's reply for key at sequence, sent after the one at previous; extra adds headers.
+func entry(key, sequence, previous string, extra ...string) nats.Header {
+	header := nats.Header{
+		"Nats-Subject": {"$KV." + directBucket + "." + key}, "Nats-Sequence": {sequence},
+		"Nats-Last-Sequence": {previous},
+	}
+	for i := 0; i < len(extra); i += 2 {
+		header[extra[i]] = []string{extra[i+1]}
+	}
+	return header
+}
+
+func status(code, text string) nats.Header {
+	return nats.Header{"Status": {code}, "Description": {text}}
+}
+
+// end is the server's end marker after the entry at last, with unsent entries left.
+func end(last, unsent string) nats.Header {
+	header := status("204", "EOB")
+	header["Nats-Last-Sequence"], header["Nats-Num-Pending"] = []string{last}, []string{unsent}
+	return header
+}
+
+// The whole reply the cut-short cases are cut from: a live entry, and the markers of a deleted, a
+// purged and an expired one.
+func TestKeysByPrefixDirectLeavesOutMarkers(t *testing.T) {
+	client := directServer(t, slog.New(slog.DiscardHandler))
+	script(t, client, entry("a.1", "3", "0"), entry("a.2", "4", "3", "KV-Operation", "DEL"),
+		entry("a.3", "7", "4", "KV-Operation", "PURGE"), entry("a.4", "9", "7", "Nats-Marker-Reason", "MaxAge"),
+		entry("a.5", "12", "9"), end("12", "0"))
+	keys, err := client.KeysByPrefixDirect(t.Context(), directBucket, "a.")
+	require.NoError(t, err)
+	require.Equal(t, []string{"a.1", "a.5"}, keys)
+}
+
+func TestKeysByPrefixDirectCutShort(t *testing.T) {
+	first, second := entry("a.1", "3", "0"), entry("a.2", "4", "3")
+	for _, tc := range []struct {
+		name    string
+		replies []nats.Header
+		wantErr string
+	}{
+		{"the first entry is lost", []nats.Header{second, end("4", "0")}, "reply lost entries"},
+		{"a later entry is lost", []nats.Header{first, entry("a.3", "7", "4"), end("7", "0")}, "reply lost entries"},
+		{"the last entry is lost", []nats.Header{first, end("4", "0")}, "reply lost entries"},
+		{"the server stopped early", []nats.Header{first, end("3", "1")}, "entries unsent"},
+		{"an entry of another bucket", []nats.Header{{"Nats-Subject": {"$KV.OTHER.a.1"}, "Nats-Sequence": {"3"},
+			"Nats-Last-Sequence": {"0"}}, end("3", "0")}, "outside bucket"},
+		{"no end marker", []nats.Header{first}, context.DeadlineExceeded.Error()},
+		{"no reply", nil, context.DeadlineExceeded.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := directServer(t, slog.New(slog.DiscardHandler))
+			script(t, client, tc.replies...)
+			ctx := t.Context()
+			if tc.wantErr == context.DeadlineExceeded.Error() {
+				// Own deadline: what the call does when its time runs out is what is tested.
+				bounded, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+				defer cancel()
+				ctx = bounded
+			}
+			keys, err := client.KeysByPrefixDirect(ctx, directBucket, "a.")
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Nil(t, keys)
+		})
+	}
+}
+
+// The bucket holds two keys and its stream does not serve direct reads, so each scripted reply is the
+// only one, and keys other than the script's can only come from a listing.
+func TestKeysByPrefixDirectListsWhenDeclined(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replies []nats.Header // nil: nothing serves the subject
+		reason  string        // in the debug line; empty: answered without a listing
+	}{
+		{"direct reads switched off", nil, "no responders"},
+		{"a server without the request", []nats.Header{status("408", "Empty Request")}, "408 Empty Request"},
+		{"too many entries", []nats.Header{status("413", "Too Many Results")}, "413 Too Many Results"},
+		{"an entry not found", []nats.Header{status("404", "Message Not Found")}, "404 Message Not Found"},
+		{"an entry not found after one was sent", []nats.Header{entry("a.9", "3", "0"), status("404", "Message Not Found")},
+			"404 Message Not Found"},
+		{"no entry after one was sent", []nats.Header{entry("a.9", "3", "0"), status("404", "No Results")},
+			"404 No Results"},
+		{"no entry", []nats.Header{status("404", "No Results")}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, logged := debugLog()
+			client := directServer(t, logger)
+			fillWithoutDirect(t, client, "a.1", "a.2", "b.1")
+			if tc.replies != nil {
+				script(t, client, tc.replies...)
+			}
+
+			keys, err := client.KeysByPrefixDirect(t.Context(), directBucket, "a.")
+			require.NoError(t, err)
+			// The call logs before it lists, on this goroutine, and nothing else logs until Close.
+			const line = `msg="KV direct read declined, listing instead"`
+			if tc.reason == "" {
+				require.Nil(t, keys)
+				require.NotContains(t, logged.String(), line)
+				return
+			}
+			require.ElementsMatch(t, []string{"a.1", "a.2"}, keys)
+			require.Contains(t, logged.String(), "level=DEBUG "+line)
+			require.Contains(t, logged.String(), tc.reason)
+		})
+	}
+}
+
+// cancelOnDecline is a log handler that ends a context when the client logs a declined direct read,
+// which it does after the direct read and before the listing.
+type cancelOnDecline struct {
+	slog.Handler
+	cancel context.CancelFunc
+}
+
+func (h cancelOnDecline) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h cancelOnDecline) Handle(_ context.Context, record slog.Record) error {
+	if strings.Contains(record.Message, "direct read declined") {
+		h.cancel()
+	}
+	return nil
+}
+
+func TestKeysByPrefixDirectListsUnderTheSameContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	client := directServer(t, slog.New(cancelOnDecline{slog.DiscardHandler, cancel}))
+	fillWithoutDirect(t, client, "a.1")
+
+	keys, err := client.KeysByPrefixDirect(ctx, directBucket, "a.")
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, keys)
+}
+
+func TestKeysByPrefixDirectRefusesABadPrefix(t *testing.T) {
+	client, err := NewClient("nats://127.0.0.1:1")
+	require.NoError(t, err)
+	for _, prefix := range []string{"a", "a..", strings.Repeat("a", MaxKVWildcardFilterBytes) + "."} {
+		keys, err := client.KeysByPrefixDirect(t.Context(), directBucket, prefix)
+		// An unconnected client that asked would answer "JetStream not initialized".
+		require.ErrorIs(t, err, errInvalidKVContractInput, "prefix %q", prefix)
+		require.Nil(t, keys)
+	}
+}

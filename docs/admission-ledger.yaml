@@ -2576,8 +2576,8 @@
     dropped (#29); (2) Dependencies.LifecycleManager dropped (#102, ruling D); (3) CreateComponent,
     SealComposition, and Snapshots take no internal/componentadmission access token (ruling C,
     design D14); and, in simplify-04a-09-component (#153, #189, #197): (4) the config check refuses
-    data after the first JSON value (D1); (5) SafeUnmarshal refuses a nil or non-pointer target and
-    decodes strictly, refusing unknown keys and trailing data (D2); (6) generated array item schemas
+    data after the first JSON value (D1); (5) SafeUnmarshal and the Validatable interface only it read are
+    removed, leaving DecodeConfig (16) the one configuration decoder (#1096); (6) generated array item schemas
     use int, float and bool (D3); (7) one Registry.Register(Registration) call replaces
     RegisterFactory, RegisterWithConfig and RegistrationConfig, Registration.Type is
     types.ComponentType checked by ComponentType.Validate, and the registry keeps its own copy (D4);
@@ -5663,9 +5663,10 @@
     a nil handler, an empty or built-in name and a lifecycle manager that is a nil pointer, registering nothing; a
     manager turns HandlerConfig.LifecycleActions on, none leaves it off, so Load refuses a lifecycle action. The
     configuration decodes strictly onto its defaults (pack_id, ports, rules_files, inline_rules,
-    enable_graph_integration, projection_contracts): a key it does not define, a repeated key, a key of other
-    capitals, trailing data, a missing or invalid pack_id, a null projection_contracts and every input port are
-    refused naming the cause; DeclarePorts refuses the same from the raw configuration and reads no file. Absent
+    enable_graph_integration, projection_contracts) through component.DecodeConfig: a key it does not define, a
+    repeated key, a key in another letter case (naming both spellings), trailing data, a missing or invalid
+    pack_id, a null projection_contracts and every input port are refused naming the cause; DeclarePorts refuses
+    the same from the raw configuration and reads no file. Absent
     ports, the pack has the graph_mutations output only. Construction reads each rules file once (an array for a
     first byte of [, source <path>[<i>]; else one object, source the path; inline rules inline_rules[<i>]), loads
     every rule, disabled ones included, derives the projection contracts and builds the handler set; the first

@@ -174,53 +174,6 @@ func ValidateFactoryConfig(rawConfig json.RawMessage) error {
 	return validator.ValidateConfig(rawConfig)
 }
 
-// SafeUnmarshal decodes a component configuration into target, a non-nil
-// pointer. It checks, in order: the target (nil, a nil pointer or a
-// non-pointer is refused), the configuration (ValidateFactoryConfig), then
-// decodes strictly, refusing a key the target does not define and data after
-// the first value. Empty input returns at once, leaving the target's defaults
-// and without calling Validate. After nonempty input decodes, a target that
-// implements Validatable is validated last. Every refusal but Validate's own
-// error is of the invalid class.
-func SafeUnmarshal(rawConfig json.RawMessage, target any) error {
-	if target == nil {
-		return errs.WrapInvalid(errors.New("target is nil"),
-			"ConfigValidator", "SafeUnmarshal", "target type check")
-	}
-	targetValue := reflect.ValueOf(target)
-	if targetValue.Kind() != reflect.Ptr {
-		return errs.WrapInvalid(
-			fmt.Errorf("target must be a pointer, got %T", target),
-			"ConfigValidator", "SafeUnmarshal", "target type check")
-	}
-	if targetValue.IsNil() {
-		return errs.WrapInvalid(fmt.Errorf("target is a nil %T", target),
-			"ConfigValidator", "SafeUnmarshal", "target type check")
-	}
-
-	if err := ValidateFactoryConfig(rawConfig); err != nil {
-		return errs.Wrap(err, "ConfigValidator", "SafeUnmarshal", "config validation")
-	}
-
-	// Empty config is valid - target will have defaults
-	if len(rawConfig) == 0 {
-		return nil
-	}
-
-	if err := decodeStrict(rawConfig, target); err != nil {
-		return errs.WrapInvalid(err, "ConfigValidator", "SafeUnmarshal", "JSON unmarshaling")
-	}
-
-	// Perform struct validation if target implements Validatable
-	if validatable, ok := target.(Validatable); ok {
-		if err := validatable.Validate(); err != nil {
-			return errs.Wrap(err, "ConfigValidator", "SafeUnmarshal", "struct validation")
-		}
-	}
-
-	return nil
-}
-
 // DecodeConfig decodes a component configuration into target, a non-nil
 // pointer, for a factory or port declarer that applies defaults and validates
 // after decoding. It refuses, with an error of the invalid class: a nil, nil
@@ -236,9 +189,7 @@ func SafeUnmarshal(rawConfig json.RawMessage, target any) error {
 //
 // DecodeConfig runs neither ValidateFactoryConfig, which CreateComponent and
 // Declare run before a factory or declarer sees the configuration, nor
-// Validate, which the caller runs once its defaults are applied. SafeUnmarshal
-// is the decode that does both, in the order that suits a target with no
-// defaults to apply.
+// Validate, which the caller runs once its defaults are applied.
 func DecodeConfig(rawConfig json.RawMessage, target any) error {
 	if target == nil {
 		return errs.WrapInvalid(errors.New("target is nil"), "component", "DecodeConfig", "target type check")
@@ -261,9 +212,4 @@ func DecodeConfig(rawConfig json.RawMessage, target any) error {
 		return errs.WrapInvalid(err, "component", "DecodeConfig", "decode")
 	}
 	return nil
-}
-
-// Validatable interface for configs that can self-validate
-type Validatable interface {
-	Validate() error
 }

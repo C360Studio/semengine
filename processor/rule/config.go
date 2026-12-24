@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 
 	"github.com/c360studio/semengine/component"
@@ -68,9 +67,6 @@ type config struct {
 // when the processor has none.
 var entityInputKeys = []string{"debounce_delay_ms", "startup_attempts", "startup_interval_ms"}
 
-// configKeys are the keys config declares, read from its JSON tags.
-var configKeys = jsonKeys(reflect.TypeOf(config{}))
-
 // defaultPorts are the ports of a configuration that gives none: the
 // graph_mutations output, through which reconcile actions write.
 func defaultPorts() *component.PortConfig {
@@ -89,7 +85,8 @@ func defaultPorts() *component.PortConfig {
 }
 
 // resolveConfig decodes raw and resolves its input and output ports. It
-// refuses a key config does not define, data after the configuration object,
+// refuses a key config does not define, a key config spells in other letter
+// case (naming both spellings), data after the configuration object,
 // a missing or invalid pack_id, a projection_contracts of null, a
 // max_live_deliveries below 1, an input port messageInput or checkEntityInput
 // refuses, a second entity input, and an entity key below 0 or given with no
@@ -101,7 +98,7 @@ func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 		return config{}, resolvedPorts{}, errs.WrapInvalid(err, processorName, "config", action)
 	}
 	var cfg config
-	if err := component.SafeUnmarshal(raw, &cfg); err != nil {
+	if err := component.DecodeConfig(raw, &cfg); err != nil {
 		return refuse(err, "decode")
 	}
 	var keys map[string]json.RawMessage
@@ -112,12 +109,6 @@ func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 			return refuse(err, "decode")
 		}
 		if err := json.Unmarshal(raw, &keys); err != nil {
-			return refuse(err, "decode")
-		}
-		// encoding/json matches a key without regard to case, so "PACK_ID"
-		// would pass the strict decode as pack_id; a key is the processor's
-		// only as config spells it.
-		if err := checkExactKeys(keys, configKeys); err != nil {
 			return refuse(err, "decode")
 		}
 		// A null decodes as an absent key would, but absent means "derive

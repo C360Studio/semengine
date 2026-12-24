@@ -312,7 +312,8 @@ func TestStoredNATSTokenFailsStart(t *testing.T) {
 }
 
 // startWithStoredNATS starts a Manager whose file has the given version and priorNATS, over a bucket
-// at version 1.0.0 whose nats key holds exactly the given bytes.
+// at version 1.0.0 whose nats key holds exactly the given bytes. A Manager that started is stopped
+// when the test ends.
 func startWithStoredNATS(t *testing.T, fileVersion, nats string) (*Manager, error) {
 	t.Helper()
 	ctx := testContext(t)
@@ -324,7 +325,11 @@ func startWithStoredNATS(t *testing.T, fileVersion, nats string) (*Manager, erro
 	putConfigValue(t, ctx, manager, "version", "1.0.0")
 	_, err = directKVStore(t, ctx, manager).Put(ctx, "nats", []byte(nats))
 	require.NoError(t, err)
-	return manager, manager.Start(ctx)
+	err = manager.Start(ctx)
+	if err == nil {
+		t.Cleanup(func() { stopManager(t, manager) })
+	}
+	return manager, err
 }
 
 // TestStoredUndeclaredNATSKeyFailsStart: a selected bucket's nats value that sets a key a document's
@@ -336,9 +341,6 @@ func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
 	for _, tc := range refusedNATSValues {
 		t.Run(tc.name, func(t *testing.T) {
 			manager, err := startWithStoredNATS(t, "1.0.0", tc.value)
-			if err == nil {
-				stopManager(t, manager)
-			}
 			require.ErrorContains(t, err, tc.want)
 			require.ErrorContains(t, err, "correct the stored value or, if both versions are semantic versions, "+
 				`set the file's "version" higher than the bucket's to push the file's settings, `+
@@ -350,7 +352,6 @@ func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
 	t.Run("a newer file overwrites it", func(t *testing.T) {
 		manager, err := startWithStoredNATS(t, "1.0.1", `{"urls":["nats://new.invalid:14222"],"extra":1}`)
 		require.NoError(t, err)
-		defer stopManager(t, manager)
 		store, err := manager.natsClient.GetKeyValueBucket(t.Context(), manager.bucketName)
 		require.NoError(t, err)
 		entry, err := store.Get(t.Context(), "nats")
@@ -369,7 +370,6 @@ func TestStartAppliesTheCheckedNATSValue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manager, err := startWithStoredNATS(t, "1.0.0", tc.value)
 			require.NoError(t, err)
-			defer stopManager(t, manager)
 			require.Equal(t, tc.want, manager.GetConfig().Get().NATS)
 		})
 	}

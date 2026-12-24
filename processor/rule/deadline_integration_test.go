@@ -43,6 +43,28 @@ func awaitDeadlines(t *testing.T, p *Processor, status string, n float64) {
 	require.NoError(t, err, "never counted %v %s deadlines", n, status)
 }
 
+// awaitSwept waits until the re-arm sweeps already asked for on p, the one
+// Start asks for included, have finished. A sweep that lists a rule's records
+// after a test's entry was saved arms that entry's deadline a second time.
+//
+// The sweeper takes everything asked for as one batch, and takes the next
+// batch only once that one is swept. So the first request, for a rule that
+// does not exist, is taken with the earlier sweeps or after them, and the
+// second is taken only when they are done.
+func awaitSwept(t *testing.T, p *Processor) {
+	t.Helper()
+	sweeper := p.run.sweeper
+	for range 2 {
+		sweeper.request("no-such-rule")
+		_, err := probe.Await(t.Context(), func(context.Context) (int, error) {
+			sweeper.mu.Lock()
+			defer sweeper.mu.Unlock()
+			return len(sweeper.requested), nil
+		}, func(untaken int) bool { return untaken == 0 })
+		require.NoError(t, err, "the sweeper never took the request")
+	}
+}
+
 // labels are the labels of the script runs for key, in order.
 func (r *entityRig) labels(key string) []string {
 	var labels []string
@@ -91,6 +113,7 @@ func (r *entityRig) deadlineStreamHandle(t *testing.T) jetstream.Stream {
 func TestDeadlineFires(t *testing.T) {
 	rig := newEntityRig(t)
 	p := rig.start(t, deadlineEntityRule("linger", "1s"))
+	awaitSwept(t, p)
 	id := drone("d1")
 	entered := time.Now()
 	rig.put(t, id, 3)

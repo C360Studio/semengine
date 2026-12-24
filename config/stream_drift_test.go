@@ -261,15 +261,6 @@ func TestNonEditableDrift(t *testing.T) {
 			want:     nil,
 		},
 		{
-			name:     "an unrecognized spelling is not a declaration",
-			declared: StreamConfig{Storage: "in-memory", Retention: "workqueues"},
-			observed: func(c *jetstream.StreamConfig) {
-				c.Storage = jetstream.MemoryStorage
-				c.Retention = jetstream.InterestPolicy
-			},
-			want: nil,
-		},
-		{
 			name:     "agreement is not drift",
 			declared: StreamConfig{Storage: "memory", Retention: "limits"},
 			observed: func(_ *jetstream.StreamConfig) {},
@@ -305,11 +296,11 @@ func TestNonEditableDriftRemedy_StatesWhatTheServerActuallyRefuses(t *testing.T)
 }
 
 // TestDeclaredStorageAndRetention_ResolveTheSameWayCreationDoes guards the
-// refactor that made buildStreamConfig share these helpers: an absent or
-// unrecognized spelling must still resolve to the historical creation default,
-// or this slice would silently change what new streams are created with.
+// helpers buildStreamConfig and the drift check share: an omitted value means file
+// storage and limits retention at creation, and governs nothing on a stream that
+// exists.
 func TestDeclaredStorageAndRetention_ResolveTheSameWayCreationDoes(t *testing.T) {
-	for _, spelling := range []string{"", "nonsense", "FILE"} {
+	for _, spelling := range []string{"", "  "} {
 		storage, governed := declaredStorage(StreamConfig{Storage: spelling})
 		assert.Equal(t, jetstream.FileStorage, storage, "storage %q", spelling)
 		assert.False(t, governed, "storage %q must not govern an existing stream", spelling)

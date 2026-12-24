@@ -32,7 +32,7 @@ gate file.
   included. `docs/boot.md` says to pass the pack ID as a constant. `configuration.md` § "The product side is pending" is
   corrected: semteams and semboids have both moved. Check: `task docs:check`, and a search for `rules\.<id>` finds only
   text about the old layout.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

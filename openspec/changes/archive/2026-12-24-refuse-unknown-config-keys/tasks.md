@@ -33,6 +33,7 @@ One pull request, #1106. Premises are at base `f14811fd`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-unknown-config-keys` in one documents-only commit, syncing the two spec
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1106#issuecomment-8049812147>.
+- [x] 2.2 Archive: `openspec archive refuse-unknown-config-keys` in one documents-only commit, syncing the two spec
   deltas. Check: `task spec:check`.

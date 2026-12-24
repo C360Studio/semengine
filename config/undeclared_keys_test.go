@@ -144,26 +144,26 @@ func assertSameJSON(t *testing.T, want string, got json.RawMessage) {
 // version, which repairs a failed Start only.
 func TestUpdateConfigRefusesUndeclaredNATSKey(t *testing.T) {
 	for want, value := range map[string]string{
-		"nats.extra":                `{"urls":["nats://new.invalid:4222"],"extra":1}`,
-		"nats.token":                `{"urls":["nats://new.invalid:4222"],"token":"x"}`,
-		"must be written nats.urls": `{"URLS":["nats://new.invalid:4222"]}`,
+		"nats.extra":                `{"urls":["nats://new.invalid:14222"],"extra":1}`,
+		"nats.token":                `{"urls":["nats://new.invalid:14222"],"token":"x"}`,
+		"must be written nats.urls": `{"URLS":["nats://new.invalid:14222"]}`,
 	} {
 		t.Run(want, func(t *testing.T) {
 			var log bytes.Buffer
 			cm := newReconcileTestManager()
 			cm.logger = slog.New(slog.NewTextHandler(&log, nil))
-			cm.handleUpdate("nats", []byte(`{"urls":["nats://old.invalid:4222"]}`), 1)
+			cm.handleUpdate("nats", []byte(`{"urls":["nats://old.invalid:14222"]}`), 1)
 
 			cm.handleUpdate("nats", []byte(value), 2)
 
-			assert.Equal(t, []string{"nats://old.invalid:4222"}, cm.GetConfig().Get().NATS.URLs)
+			assert.Equal(t, []string{"nats://old.invalid:14222"}, cm.GetConfig().Get().NATS.URLs)
 			assert.Contains(t, log.String(), "level=ERROR")
 			assert.Contains(t, log.String(), want)
 			assert.NotContains(t, log.String(), "version")
 
 			// The control: a value with declared keys only is applied.
-			cm.handleUpdate("nats", []byte(`{"urls":["nats://new.invalid:4222"]}`), 3)
-			assert.Equal(t, []string{"nats://new.invalid:4222"}, cm.GetConfig().Get().NATS.URLs)
+			cm.handleUpdate("nats", []byte(`{"urls":["nats://new.invalid:14222"]}`), 3)
+			assert.Equal(t, []string{"nats://new.invalid:14222"}, cm.GetConfig().Get().NATS.URLs)
 		})
 	}
 }

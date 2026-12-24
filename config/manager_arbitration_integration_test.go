@@ -317,12 +317,12 @@ func TestStoredNATSTokenFailsStart(t *testing.T) {
 //
 // spec: config-manager / Start fails closed on a stored value it cannot use
 func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
-	const stored = "nats://stored.invalid:4222"
+	const stored = "nats://stored.invalid:14222"
 	start := func(t *testing.T, fileVersion string, nats map[string]any) (*Manager, error) {
 		t.Helper()
 		ctx := testContext(t)
 		cfg := arbitrationConfig(fileVersion, nil, nil)
-		cfg.NATS.URLs = []string{"nats://file.invalid:4222"}
+		cfg.NATS.URLs = []string{"nats://file.invalid:14222"}
 		manager, err := NewConfigManager(cfg, fixtureClient(t), nil)
 		require.NoError(t, err)
 		seedDeclaredIdentity(t, ctx, manager)
@@ -345,7 +345,7 @@ func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 			require.ErrorContains(t, err, "correct the stored value")
 			require.ErrorContains(t, err, `set the file's "version" higher than the bucket's`)
-			require.Equal(t, []string{"nats://file.invalid:4222"}, manager.GetConfig().Get().NATS.URLs)
+			require.Equal(t, []string{"nats://file.invalid:14222"}, manager.GetConfig().Get().NATS.URLs)
 		})
 	}
 
@@ -356,7 +356,7 @@ func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
 		require.NoError(t, err)
 		entry, err := store.Get(t.Context(), "nats")
 		require.NoError(t, err)
-		require.JSONEq(t, `{"urls":["nats://file.invalid:4222"],"jetstream":{"enabled":false}}`, string(entry.Value()))
+		require.JSONEq(t, `{"urls":["nats://file.invalid:14222"],"jetstream":{"enabled":false}}`, string(entry.Value()))
 	})
 }
 

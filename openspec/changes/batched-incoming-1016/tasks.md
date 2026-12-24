@@ -9,8 +9,9 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 
 ## 1. The read (D1, D2, D3)
 
-- [ ] 1.1 `KVStore.KeysByPrefixDirect` in `natsclient`: the request, its completeness checks and the fallback, under the
-  store's operation timeout. Check: the `transport-client` scenarios. The model test is generated, because the law is
+- [ ] 1.1 `Client.KeysByPrefixDirect` in `natsclient`, taking the bucket's name: the request, its completeness checks and
+  the fallback, through one JetStream handle and under one deadline. Check: the `transport-client` scenarios, two
+  same-named buckets holding different keys among them. The model test is generated, because the law is
   equality with a map and puts, deletes, purges and re-puts interact; each named case also runs on its own first.
 - [ ] 1.2 `handleQueryIncoming` (`processor/graph-index/query.go:122`) calls it. Check: the `graph-index` scenarios; the
   package's existing tests pass unchanged.

@@ -6,7 +6,8 @@
 
 `incoming` SHALL read an entity's `INCOMING_INDEX` rows with one direct key read, so that its cost follows the entity's
 rows and not the bucket's. Where the server declines that read, as it does for an entity with more than 1,024 rows,
-deleted ones counted, `incoming` SHALL answer from a listing. Both SHALL give the same reply.
+deleted ones counted, `incoming` SHALL answer from a listing. For unchanged rows both paths SHALL
+give the same reply.
 
 #### Scenario: A small entity and a large one
 

@@ -45,17 +45,18 @@ One small read for the entities it fits, today's listing for the rest, the same 
 ### D1. `incoming` reads through a batched direct get (recommended)
 
 ```go
-// KeysByPrefixDirect returns the live keys under prefix.
-func (kv *KVStore) KeysByPrefixDirect(ctx context.Context, prefix string) ([]string, error)
+func (m *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) ([]string, error)
 ```
 
 - **A (recommended).** `handleQueryIncoming` calls it in place of `KeysByPrefix`, one line; the fallback of D3 is inside
-  it. The sort, the malformed-row rule and the reply stay.
+  it. The sort, the malformed-row rule and the reply stay. It takes a bucket name, not a store: a `KVStore` may wrap a
+  bucket opened on another client (`natsclient/kv.go:55`). The client's one JetStream handle gives the direct request
+  its connection and, only on a decline, opens the bucket to list, so both read one bucket. One 5 s limit covers both.
 - **B.** One listing per level, changing `fusion.RetrievalClient.Neighbors` to take a list. It still slows as the store
   grows, helps only the impact walk, and SemSource must change four places before it builds. If a list is wanted later,
   an optional interface can add it without a break, and a wrapper that hides it stays correct.
 
-### D2. Our own request code, not orbit.go (recommended; the owner's choice)
+### D2. Our own request code, not orbit.go (A, decided by the owner, 2026-12-24)
 
 `jetstreamext.GetLastMsgsFor` v0.4.0 (2026-11-17, Apache-2.0, before 1.0, so its API may change) builds with our pins
 and Go version. It adds two modules, itself and `natsext` v0.1.3, and moves no other. Both readers given the same replies:
@@ -68,7 +69,7 @@ and Go version. It adds two modules, itself and `natsext` v0.1.3, and moves no o
 | `404 Message Not Found`: a row could not be loaded | refused | success, no rows |
 | `413 Too Many Results` | refused | "not supported by server" |
 
-- **A (recommended).** About 65 lines. To be right it must: end only at the server's end marker; check that every row
+- **A (decided).** About 65 lines. To be right it must: end only at the server's end marker; check that every row
   names the row sent before it and that none is left unsent; tell `404 No Results` (empty) from `404 Message Not Found`;
   leave out markers. That is the awkward part, and it is all in one function. It is replaced when nats.go gains the call.
 - **B.** orbit.go with our checks around it: the deadline, the row before, the rows left. It cannot tell the two 404s

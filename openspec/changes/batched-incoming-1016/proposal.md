@@ -3,7 +3,8 @@
 Approved-by:
 
 Track: `design`. Adds spec requirements to two capabilities: `transport-client`, `graph-index`. Closes #1016. Milestone
-`v0.1.0-alpha.21`. Nothing breaks: no consumer code, request, reply, configuration or stored data changes.
+`v0.1.0-alpha.21`. Consumer code, graph requests, replies and stored data stay the same. Restricted publishers must
+allow `$JS.API.DIRECT.GET.KV_INCOMING_INDEX`.
 
 ## Decisions you are making by approving
 
@@ -13,11 +14,10 @@ Approving accepts the recommended option of each decision unless you name anothe
   question took 3 to 6 s on a store the size of SemSource's and takes under 1 s with a prototype. An entity with more
   than 1,024 links pointing at it is read as today. The other choice is the earlier design, one walk per level of the
   graph: slower, still slowing as the store grows, and it breaks SemSource's build.
-- **We write the request ourselves, about 65 lines in `natsclient`, instead of adding Synadia's `orbit.go`** (D2). This
-  goes against the standing rule that `natsclient` does not reinvent NATS, so it is yours to make. The reason: when an
-  answer is cut short or the account is not allowed to ask, orbit.go's call reports success with some or none of the
-  links. A caller would show an entity as unused when it is not. The other choice is orbit.go with checks around it,
-  which saves perhaps 30 lines and still leaves one such case open.
+- **Already decided: we write the request ourselves, about 65 lines in `natsclient`, instead of adding Synadia's
+  `orbit.go`** (D2). The owner, 2026-12-24: "yes, write our own request code in natsclient" (#1016). When an answer is
+  cut short or the account is not allowed to ask, orbit.go's call reports success with some or none of the links, so a
+  caller would show an entity as unused when it is not.
 - **When the server declines the request, the read is done today's way; when it does not answer, the read fails** (D3).
   A NATS account that forbids this one new request and allows today's gets no answer, so the read fails after 5 s. No
   consumer's NATS configuration restricts accounts today. The other choice, refusing on every decline, would stop
@@ -31,7 +31,8 @@ incoming edges one entity at a time, and each read walks the store. The owner ac
 
 ## What Changes
 
-- `natsclient` gains one method, `KVStore.KeysByPrefixDirect`: the live keys under a prefix, in one request.
+- `natsclient` gains one method, `Client.KeysByPrefixDirect`: the live keys under a prefix of a named bucket, in one
+  request.
 - graph-index's `incoming` query calls it in place of `KeysByPrefix`.
 
 ## Non-goals

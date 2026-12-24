@@ -37,14 +37,21 @@ import (
 // links it: a changed line there is a change consumers must be told about.
 const metricNamesFile = "testdata/metric_names.txt"
 
-// The components and services stackConfig leaves out. With them, every component and every service
-// that registers metrics runs. A new component or service with metrics is added here, or its names
-// go unchecked.
+// builtInServices are the services service.RegisterAll registers. Its registry cannot be listed, so a
+// service added there is added here, and to otherServices unless it is on by default.
+var builtInServices = []string{"component-manager", "heartbeat", "log-forwarder", "max-delivery-observer",
+	"message-logger", "metrics", "metrics-forwarder", "storage-observability"}
+
+// The components and services stackConfig leaves out and no default turns on. With them, every
+// component package and every built-in service runs. A new component package is added to
+// componentFactories or registered in startEverything, or its names go unchecked.
 const (
 	otherServices = `
     "storage-observability": {"enabled": true, "config": {}},
     "heartbeat": {"enabled": true, "config": {}},
-    "message-logger": {"enabled": true, "config": {}},`
+    "message-logger": {"enabled": true, "config": {}},
+    "metrics-forwarder": {"enabled": true, "config": {}},
+    "log-forwarder": {"enabled": true, "config": {}},`
 	otherComponents = `
     "graph-embedding": {"type": "processor", "name": "graph-embedding", "enabled": true,
       "config": {"coalesce_ms": 100}},
@@ -76,8 +83,8 @@ func (oneEmbedder) Dimensions() int { return 1 }
 func (oneEmbedder) Model() string   { return "one" }
 func (oneEmbedder) Close() error    { return nil }
 
-// TestPublishedMetricNames: the names registered by a process that runs every component and service
-// are exactly those of metricNamesFile, so a metric cannot be lost, renamed or added without a
+// TestPublishedMetricNames: the names registered by a process that runs every component and
+// built-in service are exactly those of metricNamesFile, so a metric cannot be lost, renamed or added without a
 // change to that file.
 func TestPublishedMetricNames(t *testing.T) {
 	content, err := os.ReadFile(metricNamesFile)
@@ -134,7 +141,7 @@ func registeredNames(t *testing.T, registry *metric.MetricsRegistry) []string {
 }
 
 // startEverything boots stackConfig with the other components and services in this process, on
-// registry, and builds the two things only a consumer's code builds: a pkg/buffer buffer and a
+// registry, checks that each registered component and built-in service runs, and builds the two things only a consumer's code builds: a pkg/buffer buffer and a
 // pkg/fusion engine. The test's end stops it all.
 func startEverything(t *testing.T, registry *metric.MetricsRegistry) {
 	t.Helper()
@@ -168,16 +175,16 @@ func startEverything(t *testing.T, registry *metric.MetricsRegistry) {
 	cfg, err := config.NewLoader().LoadFromBytes([]byte(raw))
 	must("load configuration", err)
 
-	client := natsfixture.Open(t, url, func(ctx context.Context, url string) (*natsclient.Client, func(context.Context) error, error) {
+	// Open owns the close before the client connects, so a failed connect or wait still closes it.
+	client := natsfixture.Open(t, url, func(_ context.Context, url string) (*natsclient.Client, func(context.Context) error, error) {
 		client, err := natsclient.NewClient(url, natsclient.WithMetrics(registry))
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := client.Connect(ctx); err != nil {
-			return nil, nil, err
-		}
-		return client, client.Close, client.WaitForConnection(ctx)
+		return client, client.Close, nil
 	})
+	must("connect to NATS", client.Connect(t.Context()))
+	must("wait for the NATS connection", client.WaitForConnection(t.Context()))
 	configManager, err := config.NewConfigManager(cfg, client, logger)
 	must("config manager", err)
 	must("start the config manager", configManager.Start(t.Context()))
@@ -212,6 +219,7 @@ func startEverything(t *testing.T, registry *metric.MetricsRegistry) {
 	}))
 	stopAtEnd("stop the services", manager.StopAll)
 	must("start the services", manager.StartAll(t.Context()))
+	requireEverythingRuns(t, manager, components, effective)
 
 	_, err = buffer.NewCircularBuffer[int](1, buffer.WithMetrics[int](registry, "metric_names"))
 	must("build a buffer", err)
@@ -219,4 +227,31 @@ func startEverything(t *testing.T, registry *metric.MetricsRegistry) {
 	must("fusionnats.New", err)
 	_, err = fusion.NewEngine(retrieval, nil, logger, fusion.WithMetrics(registry))
 	must("build a fusion engine", err)
+}
+
+// requireEverythingRuns fails the test unless each built-in service runs and each registered
+// component factory has a started instance: one left out would leave its metric names unchecked.
+func requireEverythingRuns(t *testing.T, manager *service.Manager, components *component.Registry, cfg *config.Config) {
+	t.Helper()
+	for _, name := range builtInServices {
+		if svc, ok := manager.GetService(name); !ok || svc.Status() != service.StatusRunning {
+			t.Errorf("the built-in service %s does not run, so its metric names are not checked", name)
+		}
+	}
+	found, _ := manager.GetService("component-manager")
+	componentManager, ok := found.(*service.ComponentManager)
+	if !ok {
+		t.Fatalf("component-manager is %T", found)
+	}
+	started := map[string]bool{}
+	for instance, status := range componentManager.GetComponentStatus() {
+		if status.State == component.StateStarted {
+			started[cfg.Components[instance].Name] = true
+		}
+	}
+	for factory := range components.ListFactories() {
+		if !started[factory] {
+			t.Errorf("no started component of factory %s, so its metric names are not checked", factory)
+		}
+	}
 }

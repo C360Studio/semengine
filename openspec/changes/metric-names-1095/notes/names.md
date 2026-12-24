@@ -5,8 +5,9 @@ These are the names before this change. #1101, merged since as `f14811fd`, touch
 194 names. 192 were read from the metrics registry of one process that started all twelve components, the default
 services, storage observability, the heartbeat and the message logger, and built one `pkg/buffer` buffer. The two
 `semengine_fusion_*` names are read from `pkg/fusion/metrics.go`. A search of every collector constructor in the
-non-test Go files found no name missing here. The `go_*` and `process_*` names are the Prometheus library's and are
-left out.
+non-test Go files found no name missing here. The metrics forwarder and the log forwarder were not started for this
+reading; the test starts both, and they add no name. The `go_*` and `process_*` names are the Prometheus library's and
+are left out.
 
 ## Names outside `semengine_<component>_`
 

@@ -61,8 +61,8 @@ func TestConfigManagerRefusesAmbiguousSelection(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			m, err := NewConfigManager("first-pack", nil)
 			require.NoError(t, err)
-			// Own deadline: a selection wrongly accepted waits for a family no
-			// configuration manager serves; a refusal comes before any wait.
+			// A refusal comes before any wait.
+			// Own deadline: a selection wrongly accepted waits for a family no configuration manager serves
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			requireRefusal(t, m.Start(ctx, c.selection), append(slices.Clone(c.want), "exactly one rule processor")...)

@@ -23,7 +23,7 @@ One pull request, #1105. Premises are at `main` `f14811fd`. No task changes a ga
   verdicts in `notes/1.md`.
 - [x] 1.6 The pull request body carries the release note: the seven old and new names, no overlap period, the semboids
   lines to change. Check: the body.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

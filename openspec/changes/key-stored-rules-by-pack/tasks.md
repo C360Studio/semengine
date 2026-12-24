@@ -33,6 +33,13 @@ gate file.
   corrected: semteams and semboids have both moved. Check: `task docs:check`, and a search for `rules\.<id>` finds only
   text about the old layout.
 - [x] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.8 Review round 1. `NewKeyFamily` refuses a prefix over 511 bytes or 63 tokens, so its watch filter is always valid
+  (D3). `MIGRATION.md`: each command of the move runs only if the one before it succeeded, forward and back. Check, seen
+  to fail first: `TestNewKeyFamilyPrefix`; also `TestKeyFamilyLongestMember`, and the runs of the move in `notes/1.md`.
+- [x] 1.9 Review round 2. `MIGRATION.md`: the move saves each rule under fixed file names in a directory of its own, never
+  under the key, and the rollback lists its keys. The warning of `Names` no longer says that the watch never delivers the
+  key. Check: the published commands run with four kinds of ID (`notes/1.md`), and `TestKeyFamilyLongestMember` for the
+  warning.
 
 ## 2. Review and archive
 

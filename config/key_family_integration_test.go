@@ -268,7 +268,8 @@ func TestKeyFamilyParentNames(t *testing.T) {
 
 // At the longest prefix, a member with the longest name is stored, delivered,
 // listed and read back. A longer name, which only a writer outside the family
-// can store, is delivered but neither listed nor readable.
+// can store, is delivered but neither listed nor readable. Names warns about
+// it as it does about a key with two tokens after the prefix.
 //
 // spec: config-manager / A registered key family is delivered to its owner
 func TestKeyFamilyLongestMember(t *testing.T) {
@@ -278,7 +279,8 @@ func TestKeyFamilyLongestMember(t *testing.T) {
 
 	prefix := strings.Repeat("a", 255) + "." + strings.Repeat("b", 255)
 	family, entries := collectingFamily(t, prefix)
-	manager, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, nil, WithKeyFamily(family))
+	warnings := &skippedKeyWarnings{}
+	manager, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, slog.New(warnings), WithKeyFamily(family))
 	require.NoError(t, err)
 	require.NoError(t, manager.Start(ctx))
 	defer stopManager(t, manager)
@@ -289,10 +291,13 @@ func TestKeyFamilyLongestMember(t *testing.T) {
 	_, err = mustStore(t, manager).Put(ctx, prefix+"."+tooLong, []byte("w"))
 	require.NoError(t, err)
 	require.Equal(t, KeyFamilyEntry{Name: tooLong, Value: []byte("w"), Operation: KeyFamilyPut}, <-entries)
+	_, err = mustStore(t, manager).Put(ctx, prefix+".two.tokens", []byte("d"))
+	require.NoError(t, err)
 
 	names, err := family.Names(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []string{longest}, names)
+	require.ElementsMatch(t, []string{prefix + "." + tooLong, prefix + ".two.tokens"}, warnings.snapshot())
 	value, err := family.Get(ctx, longest)
 	require.NoError(t, err)
 	require.Equal(t, []byte("v"), value)

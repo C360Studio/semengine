@@ -277,8 +277,8 @@ func (f *KeyFamily) Delete(ctx context.Context, name string) error {
 }
 
 // Names lists the family's current member names. A key under "<prefix>."
-// with more than one token after it is not a member, because the family's
-// watch never delivers it, so Names omits it too, and logs a Warn naming it.
+// whose remainder is not one KV literal token, because it has several tokens
+// or is too long, is not a member: Names omits it and logs a Warn naming it.
 func (f *KeyFamily) Names(ctx context.Context) ([]string, error) {
 	if err := requireContext(ctx, "Names"); err != nil {
 		return nil, err
@@ -309,7 +309,7 @@ func (f *KeyFamily) Names(ctx context.Context) ([]string, error) {
 			// surface to count it on.
 			logger.Warn("Configuration key under a key family is not a member; skipped",
 				"key", key, "family", f.prefix,
-				"reason", "a member is one KV literal token after the prefix; the family's watch never delivers this key",
+				"reason", "a member name is one KV literal token after the prefix",
 				"error", err)
 			continue
 		}

@@ -131,31 +131,45 @@ on the old key, not on the refused rule.
 pack owns the rule, use that pack's ID.
 
 1. Stop every copy of the old program. One left running can write an old key again, which stops a later start.
-2. Move each rule with the `nats` command. The bucket is `semengine_config_<org>_<stem>`, where `<stem>` is the
-   `platform.id` your configuration file declares, before the engine adds any suffix. List the keys to move:
+2. Move each rule with the `nats` command, connected as a user that may read and write the bucket. The bucket is
+   `semengine_config_<org>_<stem>`, where `<org>` is the `platform.org` and `<stem>` the `platform.id` your configuration
+   file declares, before the engine adds any suffix. List the keys to move:
 
    ```bash
    BUCKET=semengine_config_acme_prod
    nats kv ls "$BUCKET" | grep -E '^rules\.[^.]+$'
    ```
 
-   Then, for each one, set `FROM` and `TO` and run the move. This is rule `battery-low` of pack `semteams`:
+   Then, for each one, set `FROM` and `TO` and run the move, in the same shell and in a directory where the backups can
+   stay. This is rule `battery-low` of pack `semteams`:
 
    ```bash
    FROM=rules.battery-low
    TO=rules.semteams.battery-low
-   nats kv get "$BUCKET" "$FROM" --raw > "$FROM.part" && mv "$FROM.part" "$FROM.json" &&
-     nats kv create "$BUCKET" "$TO" < "$FROM.json" &&
-     nats kv del "$BUCKET" "$FROM" --force && echo "moved $FROM to $TO"
+   DIR=$(mktemp -d ./rule-XXXXXXXX) && echo "$FROM" > "$DIR/key" &&
+     nats kv get "$BUCKET" "$FROM" --raw > "$DIR/value" &&
+     nats kv create "$BUCKET" "$TO" < "$DIR/value" &&
+     nats kv del "$BUCKET" "$FROM" --force && echo "moved $FROM to $TO, backup in $DIR"
    ```
 
    Each command runs only if the one before it succeeded, so the old key is deleted only once the new one is stored. If
-   you do not see `moved`, stop and fix the error before the next rule. `key exists` means `TO` already holds a rule:
-   compare the two, then delete the one you do not want. Keep the `.json` files.
+   you do not see `moved`, stop and fix the error before the next rule. `key exists` means `TO` already holds a rule,
+   perhaps from an earlier run that could not delete `FROM`. Compare the two. To keep the one in `TO`, delete `FROM`; to
+   keep the one in `FROM`, delete `TO` and run the move again.
+
+   Each run makes its own backup directory: the file `key` names the key that was moved, and `value` holds its value. If
+   the run failed at `nats kv get`, `value` is not a backup.
 
 3. Start the new release.
 
-**To go back to an earlier release,** stop every copy of the new one. Then move the current rules of the one pack the old
-program reloads, and leave other packs' keys alone. Use the same move with the keys swapped, for example
-`FROM=rules.semteams.battery-low` and `TO=rules.battery-low`, and again stop if you do not see `moved`. An earlier release
-ignores the new keys without a message, so if you skip this it runs the rules in your files only.
+**To go back to an earlier release,** stop every copy of the new one. Then move back the current rules of the one pack the
+old program reloads, and leave other packs' keys alone. With `BUCKET` set as above, list that pack's keys, here for pack
+`semteams`:
+
+```bash
+nats kv ls "$BUCKET" | grep -E '^rules\.semteams\.[^.]+$'
+```
+
+Run the same move for each, with the keys swapped: `FROM=rules.semteams.battery-low` and `TO=rules.battery-low`. Again,
+stop if you do not see `moved`. Then start the earlier release. It ignores the new keys without a message, so if you skip
+this it runs the rules in your files only.

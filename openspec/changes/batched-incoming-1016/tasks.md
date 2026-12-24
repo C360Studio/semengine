@@ -5,7 +5,6 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 ## 0. Approval
 
 - [ ] 0.1 The owner fills `Approved-by:`, or, with `hold_my_beer` on, a judge writes `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The read (D1, D2, D3)
 

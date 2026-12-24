@@ -1,6 +1,7 @@
 # Proposal: batched-incoming-1016
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:52577a2c82f2
 
 Track: `design`. Adds spec requirements to two capabilities: `transport-client`, `graph-index`. Closes #1016. Milestone
 `v0.1.0-alpha.21`. Consumer code, graph requests, replies and stored data stay the same. Restricted publishers must

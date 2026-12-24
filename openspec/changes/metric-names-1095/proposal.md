@@ -1,6 +1,7 @@
 # Proposal: metric-names-1095
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:e75f4a335922
 
 Track: `quick`. It adds no spec Requirement; one Requirement of `keyed-dispatch` changes the metric name it states.
 Closes #1095. **Breaking.** No gate file changes.

@@ -25,5 +25,5 @@ Track: `design` (`design.md`). One PR. Gate per code task: `task verify` on a cl
 ## 3. Verify and land
 
 - [x] 3.1 `task verify` passes on a clean tree at the last code commit; the PR records the commit and result.
-- [ ] 3.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
-- [ ] 3.3 Archive the change (`openspec archive batched-incoming-1016`) in one documents-only commit.
+- [x] 3.2 Another agent's approving review record names the head; `reviewed-by:` is in the PR body.
+- [x] 3.3 Archive the change (`openspec archive batched-incoming-1016`) in one documents-only commit.

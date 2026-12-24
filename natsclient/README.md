@@ -231,16 +231,48 @@ attempt `retryCfg` allows. Use it only for a non-graph operation whose contract 
 
 `(c *Client) WaitForBucket(ctx context.Context, name string, timeout time.Duration) (jetstream.KeyValue, error)`
 
-Returns the key-value bucket `name`, for a bucket another component creates at its own startup. `timeout` is a budget
-of lookups, not a deadline: one lookup at once, then `timeout / 500 ms` more (at least one), the first of them at
-once and each later one 500 ms after the one before. A `timeout` under one second therefore makes two lookups back to
-back. The wait also ends when `ctx` ends between lookups. When the bucket never appears, the error names it.
+Returns the key-value bucket `name`, for a bucket another component creates at its own startup. `timeout` is how long
+the wait may take; zero or less is refused as invalid. The bucket is looked up at once and then again 500 ms after each
+failed lookup, until `timeout` has passed or `ctx` ends. Each lookup's context ends after 5 s, so one the server does not
+answer is followed by another while time remains. A lookup behind a write the server is not reading is held as every
+other call is (see the overview), so it can outlast the 5 s, `timeout` and `ctx`.
+
+When the wait fails, the error names the bucket and says why. Test it with `errors.Is`:
+
+- `context.DeadlineExceeded`: the time ran out. `context.Canceled`: `ctx` was cancelled.
+- `jetstream.ErrBucketNotFound`, `ErrNotConnected` or another error: what the last lookup failed with, beside the above.
+
+An error that ends in `last check: context deadline exceeded` means the server did not answer the last lookup. One cause
+is a missing permission: the server does not answer a request the user may not publish. Look for a `NATS error` log line
+with `permissions violation`, which the client writes for each refusal.
 
 #### `NewKVStore`
 
 `(c *Client) NewKVStore(bucket jetstream.KeyValue, opts ...func(*KVOptions)) *KVStore`
 
 Creates a KVStore instance for high-level KV operations.
+
+#### `KeysByPrefixDirect`
+
+`(c *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) ([]string, error)`
+
+Returns the live keys under `prefix` (ending in `.`) in the bucket of that name, in no promised order. It asks the
+server for them in one request, so it costs what the keys it returns cost. `KVStore.KeysByPrefix` walks the bucket and
+slows as the bucket grows. Use it for a prefix that usually holds few, small entries, since the reply carries their
+values; use the listing for the rest.
+
+- When the server declines, the call lists the bucket instead. nats-server 2.15.3 declines past 1,024 entries, counting
+  the markers deleted ones leave, and nats-server 2.10 declines every such request. The reason is logged at debug level,
+  and a client built with `WithMetrics` counts it on `semengine_nats_direct_read_fallbacks_total`, labelled `reason`
+  (`too_many_results`, `no_responders` or `other`). A count that keeps rising under `too_many_results` means the prefix
+  holds too many entries for this call to help.
+- A reply cut short is an error, never a partial list. The complete set of keys must arrive within 5 s, or before `ctx`
+  ends if that is sooner, or the call fails. After a listing, the call can return later than that: it first stops the
+  listing's watcher, which that limit does not cover (`TestKVStoreFilteredStopIsSynchronous`). For a user who may not
+  publish to `$JS.API.CONSUMER.DELETE.KV_<bucket>.>` it returned its keys 5 s late, measured with nats-server 2.15.3 and
+  nats.go 1.56.0.
+- A NATS user limited to listed subjects must be allowed to publish to `$JS.API.DIRECT.GET.KV_<bucket>`. The server
+  sends such a user no reply, so the call fails when its time is up, and the client logs the refused subject.
 
 #### `UpdateJSON`
 

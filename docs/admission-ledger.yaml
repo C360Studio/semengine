@@ -362,8 +362,11 @@
   destination: internal/resource
   contract: >-
     WaitForStartup retries up to StartupAttempts at StartupInterval and stops on ctx; Name, and
-    the StartupAttempts and StartupInterval defaults as at the pin; WaitForStartup returns false on a
-    nil context without calling the check
+    the StartupAttempts and StartupInterval defaults as at the pin. In bucket-wait-reason (#1092):
+    WaitForStartup returns an error, where the pin returned a bool: the last check's error once the
+    attempts are used up, or ctx's error joined with the last check's own; the log line carries it; each
+    check's context ends after 5 s, and a check that does not return then holds the wait; a nil
+    context is refused without calling the check
   dependencies_and_side_effects: stdlib only; starts no goroutine
   known_risks: >-
     no context roots; StartBackgroundCheck and Stop removed along with their cancel/wg fields (no
@@ -373,7 +376,7 @@
     production caller here or in a consumer
   proving_tests: >-
     internal/resource/watcher_test.go (synctest-based unit tests of WaitForStartup, including
-    TestWatcher_WaitForStartup_NilContextRefused)
+    TestWatcher_WaitForStartup_NilContextRefused and TestWatcher_WaitForStartup_UnansweredCheck)
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -925,6 +928,10 @@
     WatchFiltered (it took one offering ListKeysFiltered), completes as KeysByFilter does, and returns
     nil and no error when no key matches (TestIntegration_FilteredKeyListingsNoMatch).
     collectFilteredKeys and the ErrNoKeysFound and ErrKeyNotFound branches are removed.
+    Changed surface, batched-incoming-1016 (#1016): Client.KeysByPrefixDirect reads the live keys under a
+    prefix with one batched direct get and lists when the server declines, and newJetStreamMetrics also
+    registers semengine_nats_direct_read_fallbacks_total{reason} (13 collectors in all), which counts each
+    decline (TestKeysByPrefixDirectListsWhenDeclined).
     Changed surface, simplify-04a-17 (#133): IsKVTombstone, moved from graph/kvcatalog.
     Changed surface, graph-ingest-metering (#300 section B; owner answer 2026-10-18, question 3):
     ErrorCodeResponseTooLarge exports "response_too_large", the code SubscribeForRequests answers a
@@ -1184,6 +1191,10 @@
     spells work queue workqueue (was work_queue), and a Storage or Retention name outside the accepted ones is an
     invalid-input error before the stream lookup, not a file or limits stream
     (TestIntegration_AutoCreateRefusesUnknownStreamValues).
+    Changed surface, bucket-wait-reason (#1092): WaitForBucket's timeout is how long the wait may take, not a count
+    of lookups, and zero or less is refused, class invalid; each lookup's context ends after 5 s, and a lookup
+    behind a write the server is not reading outlasts that and timeout (ADR-112); the error names the bucket
+    and matches context.DeadlineExceeded or the caller's context error, and the last lookup's own error.
     Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
     StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
     (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so
@@ -1879,8 +1890,9 @@
     TestWaitConsumerHandlersContextEndsFirst, TestWaitConsumerHandlersRefusesUnknownHandle,
     TestWaitConsumerHandlersAfterClose and TestWaitConsumerHandlersRefusesNilContext; each red against a mutant
     recorded in that change's notes/4.1.md.
-    WaitForBucket (#930): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan
-    and TestWaitForBucket_ShortTimeoutMakesTwoLookups.
+    WaitForBucket (#930, #1092): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan,
+    TestWaitForBucket_MissingBucketSaysSo and TestWaitForBucket_RefusesATimeoutThatAllowsNoWait;
+    wait_for_bucket_test.go, TestWaitForBucket_EndsWithItsTimeoutOrContext.
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -2417,8 +2429,8 @@
     stops no lane and drops no queued item (simplify-04a-12-dispatch D1); SubmitBlocking(ctx, key,
     work) takes the key, KeyOf removed (D2); Logger and MetricsRegistry are KeyedConfig fields,
     NewKeyedPool(ctx, cfg), KeyedDeps removed (D3); Process returns nothing (D4);
-    dispatch_queue_depth counts items accepted and not yet passed to Process, summed over pools of
-    one name (D5); NewKeyedPool registers metrics via metric.RegisterOrGet and returns registration
+    semengine_dispatch_queue_depth counts items accepted and not yet passed to Process, summed over
+    pools of one name (D5); NewKeyedPool registers metrics via metric.RegisterOrGet and returns registration
     refusals (setup-04a-02-ingest-kernel design D4, D5)
   dependencies_and_side_effects: >-
     metric (in-set); prometheus/client_golang; stdlib; one goroutine per lane and Shutdown's
@@ -2576,8 +2588,8 @@
     dropped (#29); (2) Dependencies.LifecycleManager dropped (#102, ruling D); (3) CreateComponent,
     SealComposition, and Snapshots take no internal/componentadmission access token (ruling C,
     design D14); and, in simplify-04a-09-component (#153, #189, #197): (4) the config check refuses
-    data after the first JSON value (D1); (5) SafeUnmarshal refuses a nil or non-pointer target and
-    decodes strictly, refusing unknown keys and trailing data (D2); (6) generated array item schemas
+    data after the first JSON value (D1); (5) SafeUnmarshal and the Validatable interface only it read are
+    removed, leaving DecodeConfig (16) the one configuration decoder (#1096); (6) generated array item schemas
     use int, float and bool (D3); (7) one Registry.Register(Registration) call replaces
     RegisterFactory, RegisterWithConfig and RegistrationConfig, Registration.Type is
     types.ComponentType checked by ComponentType.Validate, and the registry keeps its own copy (D4);
@@ -3857,7 +3869,10 @@
     (*Follower).QueryPosition, a query handler's first step before its read (QueryReady, then the indexed revision,
     then the min_revision refusal, then the damaged count under one filter), and Position.Reply, which answers in
     graph.QueryResponse with the follower's status key as producer, the position's revision, and the larger of the
-    damaged count before and after the read; a Position QueryPosition did not make is refused internal
+    damaged count before and after the read; a Position QueryPosition did not make is refused internal. In
+    bucket-wait-reason (#1092): Open's error after a failed wait wraps the last lookup's, so a missing bucket carries
+    code index_not_ready and the owner, and each lookup's context ends after 5 s; a lookup behind a write the server
+    is not reading outlasts that (ADR-112)
   dependencies_and_side_effects: >-
     component, graph, graph/kvcatalog, graph/readiness, internal/damage, internal/resource, internal/revlag, metric, natsclient,
     pkg/errs (in-set); nats.go/jetstream; one KV watch on ENTITY_STATES, status reads on its stream, writes to GRAPH_STATUS,
@@ -5663,9 +5678,10 @@
     a nil handler, an empty or built-in name and a lifecycle manager that is a nil pointer, registering nothing; a
     manager turns HandlerConfig.LifecycleActions on, none leaves it off, so Load refuses a lifecycle action. The
     configuration decodes strictly onto its defaults (pack_id, ports, rules_files, inline_rules,
-    enable_graph_integration, projection_contracts): a key it does not define, a repeated key, a key of other
-    capitals, trailing data, a missing or invalid pack_id, a null projection_contracts and every input port are
-    refused naming the cause; DeclarePorts refuses the same from the raw configuration and reads no file. Absent
+    enable_graph_integration, projection_contracts) through component.DecodeConfig: a key it does not define, a
+    repeated key, a key in another letter case (naming both spellings), trailing data, a missing or invalid
+    pack_id, a null projection_contracts and every input port are refused naming the cause; DeclarePorts refuses
+    the same from the raw configuration and reads no file. Absent
     ports, the pack has the graph_mutations output only. Construction reads each rules file once (an array for a
     first byte of [, source <path>[<i>]; else one object, source the path; inline rules inline_rules[<i>]), loads
     every rule, disabled ones included, derives the projection contracts and builds the handler set; the first

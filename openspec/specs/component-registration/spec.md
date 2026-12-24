@@ -123,39 +123,13 @@ The registration SHALL be the one place a factory reports its configuration sche
 
 ### Requirement: The configuration check reads the whole input
 
-`component.ValidateFactoryConfig`, which `Registry.CreateComponent`, `Registry.Declare` and `component.SafeUnmarshal`
-call, SHALL refuse with an invalid-class error a configuration in which anything other than whitespace follows the
-first JSON value.
+`component.ValidateFactoryConfig`, which `Registry.CreateComponent` and `Registry.Declare` call, SHALL refuse with an
+invalid-class error a configuration in which anything other than whitespace follows the first JSON value.
 
 #### Scenario: A configuration object pasted twice
 
 - **WHEN** a component is created from the configuration `{} {"s":"x"}`
 - **THEN** creation fails with an invalid-class error, and the factory is never called
-
-### Requirement: SafeUnmarshal refuses a nil target
-
-`component.SafeUnmarshal` SHALL refuse a nil target, or a nil pointer, with an invalid-class error, whether or not the
-configuration is empty, and SHALL NOT panic.
-
-#### Scenario: A nil target
-
-- **WHEN** `SafeUnmarshal` is called with a valid configuration and a nil target
-- **THEN** it returns an invalid-class error and does not panic
-
-#### Scenario: A nil target with an empty configuration
-
-- **WHEN** `SafeUnmarshal` is called with an empty configuration and a nil target
-- **THEN** it returns an invalid-class error
-
-### Requirement: SafeUnmarshal refuses a key the target does not define
-
-`component.SafeUnmarshal` SHALL refuse, with an invalid-class error naming the key, a configuration key the target
-struct does not define.
-
-#### Scenario: A key the target does not define
-
-- **WHEN** `SafeUnmarshal` decodes `{"prot":7}` into a struct whose only field is tagged `port`
-- **THEN** it returns an invalid-class error naming `prot`
 
 ### Requirement: Admission snapshots are declaration values
 
@@ -443,9 +417,9 @@ definitions included; those keep their decoder's behaviour.
 ### Requirement: Components refuse a top-level key in another letter case
 
 graph-lexical, graph-index, graph-embedding, graph-index-spatial, graph-index-temporal, graph-clustering, graph-query,
-graph-ingest, graph-gateway, the object store and the websocket output SHALL refuse, at construction and at port
-declaration, a configuration key that matches one of their ordinary fields only in letter case, within the boundary
-`DecodeConfig` checks, with an invalid-class error naming both spellings.
+graph-ingest, graph-gateway, the object store, the websocket output and the rule processor SHALL refuse, at construction
+and at port declaration, a configuration key that matches one of their ordinary fields only in letter case, within the
+boundary `DecodeConfig` checks, with an invalid-class error naming both spellings.
 
 #### Scenario: A component refuses a key in another letter case
 
@@ -453,7 +427,7 @@ declaration, a configuration key that matches one of their ordinary fields only 
 - **THEN** both fail with an invalid-class error naming `Workers` and `workers`
 - **AND** the tests that verify this are `TestConfigRefusesKeyInAnotherCase` in graph-lexical, graph-index,
   graph-embedding, graph-index-spatial, graph-index-temporal, graph-clustering, graph-query, graph-ingest,
-  graph-gateway, objectstore and websocket
+  graph-gateway, objectstore, websocket and rule
 
 ### Requirement: A JetStream port declares only a startable delivery policy
 

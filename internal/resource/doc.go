@@ -12,10 +12,11 @@
 //	    },
 //	    resource.Config{StartupAttempts: 10, StartupInterval: 500 * time.Millisecond},
 //	)
-//	if !watcher.WaitForStartup(ctx) {
-//	    return fmt.Errorf("required resource %s unavailable", watcher.Name())
+//	if err := watcher.WaitForStartup(ctx); err != nil {
+//	    return fmt.Errorf("wait for %s: %w", watcher.Name(), err)
 //	}
 //
-// WaitForStartup returns false when ctx ends, between attempts, and for a nil
-// ctx, without calling the check.
+// The error says why the last check failed and, when ctx ended the wait, matches ctx's error too.
+// WaitForStartup sees ctx end between checks and passes it to the check, and refuses a nil ctx
+// without calling the check.
 package resource

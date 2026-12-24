@@ -273,7 +273,7 @@ runs two on one registry.
 
 | Metric | Type | Labels |
 | --- | --- | --- |
-| `semengine_datamanager_entities_updated_total` | counter | |
+| `semengine_graph_ingest_entities_updated_total` | counter | |
 | `semengine_graph_ingest_indexing_profile_default_total` | counter | `message_type` |
 | `semengine_graph_ingest_mutation_rejections_total` | counter | `subject`, `reason` |
 | `semengine_graph_ingest_graph_mutation_outcomes_total` | counter | `operation`, `outcome` |
@@ -294,7 +294,7 @@ runs two on one registry.
 
 The readiness gauges of `graph/readiness` (`readiness`, `lag`, `staleness_seconds`, `bootstrap_complete`,
 `readiness_state` and `status_publish_failures_total`, under the `graph_ingest` subsystem) and the ingest pool's
-`dispatch_*` collectors are registered on the same registry.
+`semengine_dispatch_*` collectors are registered on the same registry.
 
 `readiness` is 1 when the latest heartbeat observation reports caught-up coverage, otherwise 0, and it may
 remain 0 under continuous load. `staleness_seconds` is the age of the producer's view at that observation: 0 when
@@ -333,7 +333,7 @@ input messages and are not counted. `ErrorRate` is `ErrorCount` divided by the i
 messages counted; an append counts an error for each subject it cannot write, an absent one included, so the rate can
 exceed 1.
 
-`semengine_datamanager_entities_updated_total` counts every write that changed an entry: a create, a reconcile that
+`semengine_graph_ingest_entities_updated_total` counts every write that changed an entry: a create, a reconcile that
 applied, a stream merge, a container born by hierarchy inference, and each subject an append applied. A delete is not
 counted; deletes show on `graph_mutation_outcomes_total{operation="entity.delete"}`.
 

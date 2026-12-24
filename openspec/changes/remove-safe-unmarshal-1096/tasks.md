@@ -21,7 +21,7 @@ One pull request, #1103. Premises are at base `c9e50318`. No task changes a gate
   `git grep -nE 'SafeUnmarshal|component\.Validatable' -- '*.go'` prints nothing.
 - [x] 1.4 The new rule test and the added `TestDecodeConfig` case shown able to fail with `task mutate:check`. Check: the
   verdicts, posted on the pull request.
-  Evidence: https://github.com/C360Studio/semengine/pull/1103#issuecomment-8034430808
+  Evidence: <https://github.com/C360Studio/semengine/pull/1103#issuecomment-8034430808>
 
 ## 2. Records
 

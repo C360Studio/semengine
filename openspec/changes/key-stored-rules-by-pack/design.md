@@ -115,6 +115,8 @@ filter keeps packs apart, with no history to explore.
 `processor/rule/MIGRATION.md` gains the constructor change, the semteams test that stays green for the wrong reason, and
 these steps, with `nats` commands first run against the pinned server:
 
-1. Stop every copy of the old program. The bucket, which the error cannot name, is `semengine_config_<org>_<id>`.
+1. Stop every copy of the old program. Use `semengine_config_<org>_<stem>`, where `<stem>` is the file's declared
+   `platform.id` before the engine adds any suffix.
 2. Save each `rules.<id>` value to a file, copy it to `rules.<pack_id>.<id>`, delete the old key, and start alpha.21.
-3. To go back, stop alpha.21 and put each current value back under `rules.<id>` before starting the older release.
+3. To go back, stop every copy of alpha.21. Move only the current rules of the one pack the older program reloads
+   from `rules.<pack_id>.<id>` back to `rules.<id>`. Leave other packs' keys alone. Then start the older release.

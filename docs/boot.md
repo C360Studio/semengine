@@ -85,7 +85,9 @@ named from the declared `platform.org` and stem, and decides which copy wins:
   [config/README.md](../config/README.md#the-configuration-manager).
 
 A program that stores rules in the configuration bucket and applies them to a running rule processor (see step 9)
-builds a `rule.ConfigManager` first, with `rule.NewConfigManager(logger)`, and passes its key family here:
+builds a `rule.ConfigManager` first, with `rule.NewConfigManager("<pack_id>", logger)`, one for each pack that reloads.
+Write the pack ID as a constant equal to the pack's `pack_id`: the effective configuration is known only after `Start`,
+which is too late to register a family. It passes each key family here:
 `config.NewConfigManager(cfg, client, logger, config.WithKeyFamily(rules.KeyFamily()))`. The family has to be
 registered before `Start`, because `Start` opens the watch of each registered family. Without it, step 9's call
 waits for a set that never arrives.
@@ -213,16 +215,19 @@ Between step 8 and step 10:
 - `manager.UseHTTPMiddleware(...)`: before `StartAll` (`service/service_manager_http.go:44`).
 - `service.ConfigureRulePackMutations(manager)`: after `ConfigureFromServices` and before `StartAll`; without it, no
   rule-pack component receives its mutation client (`service/rule_pack_bind.go:76-79`).
-- `rules.Start(ctx, []*rule.Processor{p})`, only for a program that registered the rule config manager's key family at
-  step 3: after the configuration manager's `Start` (step 3) and `ConfigureFromServices` (step 8, which builds the rule
-  processor `p`), and before `StartAll`, so the processor has the stored rules before its own `Start`. It waits under
-  `ctx` for the stored rules to be read completely, applies them and returns. It takes exactly one processor. If a
-  write to the `rules` keys ran while this process was starting, it fails and names two sequence numbers: restart the
-  process to take a fresh snapshot (see [config/README.md](../config/README.md#key-families)). A stored rule the
-  processor refuses fails it too, naming the rule. A failed `Start` rolls back what it began. After a successful one,
-  call `Stop` if a later boot step fails: `Stop` is what ends its worker. `main` gets the `*rule.Processor` from the
-  composition with `service.ComponentsImplementing[*rule.Processor](manager)` after step 8; it returns each built
-  processor in start order.
+- `rules.Start(ctx, processors)`, only for a program that registered the rule config manager's key family at step 3:
+  after the configuration manager's `Start` (step 3) and `ConfigureFromServices` (step 8, which builds the rule
+  processors), and before `StartAll`, so the processor has the stored rules before its own `Start`. It waits under `ctx`
+  for the stored rules to be read completely, applies them and returns. Give it every rule processor: it binds the one
+  that runs its pack, and fails, naming the packs, when none or several do. It fails too when the bucket holds rules
+  stored with no pack ID by an earlier release, listing each key and the one it needs ([how to move
+  them](../processor/rule/MIGRATION.md#from-an-earlier-semengine-release)). If a write to the pack's stored rules ran
+  while this process was starting, it fails and names two sequence numbers: restart the process to take a fresh snapshot
+  (see [config/README.md](../config/README.md#key-families)). A stored rule the processor refuses fails it too, naming
+  the rule. A failed `Start` rolls back what it began. After a successful one, call `Stop` if a later boot step fails:
+  `Stop` is what ends its worker. `main` gets the processors from the composition with
+  `service.ComponentsImplementing[*rule.Processor](manager)` after step 8; it returns each built processor in start
+  order.
 
   Reading the rules directly (`Processor.Rules`, `ApplyRules`) needs no config manager and no step of its own.
 
@@ -298,13 +303,13 @@ if err := manager.StartAll(ctx); err != nil { // 10
 defer stopServices(manager) // 11, first
 ```
 
-A program that stores rules adds three lines to the sketch: `rules, err := rule.NewConfigManager(logger)` and
+A program that stores rules adds three lines to the sketch: `rules, err := rule.NewConfigManager("<pack_id>", logger)` and
 `config.WithKeyFamily(rules.KeyFamily())` in step 3, and a call in step 9. The call, and teardown that stops it before
 the services, look like this:
 
 ```go
-// 9, after ConfigureFromServices has built p, the *rule.Processor, and before StartAll
-if err := rules.Start(ctx, []*rule.Processor{p}); err != nil {
+// 9, after ConfigureFromServices has built the processors, and before StartAll
+if err := rules.Start(ctx, service.ComponentsImplementing[*rule.Processor](manager)); err != nil {
     return err // a failed Start rolled back what it began
 }
 if err := manager.StartAll(ctx); err != nil { // 10
@@ -320,9 +325,7 @@ defer func() { // 11: the rule config manager first, then the services
 
 `stopRules` stands for `rules.Stop` with a context that has not ended, like the others. If `StartAll` fails, or any
 later boot step you add after `rules.Start` fails, call it before returning: `rules.Start` has already started its
-worker. The pending consumer changes (semteams' target discovery and boot ordering)
-are described in
-[processor/rule/docs/examples.md](../processor/rule/docs/examples.md#not-yet-qualified-by-the-products-that-use-it).
+worker.
 
 `closeClient`, `stopManager` and `stopServices` stand for a call with a context that has not ended; the smoke test
 calls them `stop`.
@@ -344,6 +347,7 @@ calls them `stop`.
 | Step 8, `deps.BootConfig` from the file, where the IDs are equal | the file's components and TLS settings run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
 | Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |
-| Step 9, a write to the `rules` keys while the process starts | `rules.Start` fails, naming two sequences | boot error |
+| Step 9, a write to the pack's stored rules while the process starts | `rules.Start` fails, naming two sequences | boot error |
+| Step 9, the bucket holds rules stored with no pack ID | `rules.Start` fails, listing each key and the one it needs | boot error |
 | Step 11, rule config manager stopped after the services | a stored change can reach a stopping processor and is refused | nowhere |
 | Step 8, default ports in use twice | the second process fails to bind | boot error |

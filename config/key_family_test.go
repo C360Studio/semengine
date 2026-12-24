@@ -18,27 +18,37 @@ func TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys(t *testing.T) {
 	cfg := &Config{Platform: PlatformConfig{Org: "acme", ID: "dep"}}
 	noop := func(KeyFamilyEntry) {}
 
-	for _, prefix := range []string{"services", "components", "platform", "nats", "model_registry", "platform_identity"} {
+	for _, prefix := range []string{
+		"services", "components", "platform", "nats", "model_registry", "platform_identity",
+		"services.x", "components.x", "platform.x", "nats.x", "model_registry.x", "platform_identity.x", "services.x.y",
+	} {
 		family, err := NewKeyFamily(prefix, noop)
 		require.NoError(t, err)
 		_, err = NewConfigManager(cfg, new(natsclient.Client), nil, WithKeyFamily(family))
 		require.ErrorContains(t, err, "is a key the config manager owns", prefix)
 	}
 
-	rules, err := NewKeyFamily("rules", noop)
-	require.NoError(t, err)
-	_, err = NewConfigManager(cfg, new(natsclient.Client), nil, WithKeyFamily(rules))
-	require.NoError(t, err)
+	// Only the first token counts: a later one may spell the Manager's keys.
+	for _, prefix := range []string{"rules", "rules.a", "rules.services"} {
+		family, err := NewKeyFamily(prefix, noop)
+		require.NoError(t, err)
+		_, err = NewConfigManager(cfg, new(natsclient.Client), nil, WithKeyFamily(family))
+		require.NoError(t, err, prefix)
+	}
 
-	_, err = NewConfigManager(cfg, new(natsclient.Client), nil, nil)
+	_, err := NewConfigManager(cfg, new(natsclient.Client), nil, nil)
 	require.ErrorContains(t, err, "option cannot be nil")
 }
 
-// A family's prefix is one KV literal token: its watch is "<prefix>.*".
-func TestNewKeyFamilyRefusesAPrefixThatIsNotOneToken(t *testing.T) {
+// A family's prefix is one KV literal key, of one token or several.
+func TestNewKeyFamilyPrefix(t *testing.T) {
 	t.Parallel()
 	noop := func(KeyFamilyEntry) {}
-	for _, prefix := range []string{"", "a.b", "a*", ">", "a b"} {
+	for _, prefix := range []string{"a", "a.b", "a.b.c"} {
+		_, err := NewKeyFamily(prefix, noop)
+		require.NoError(t, err, prefix)
+	}
+	for _, prefix := range []string{"", "a*", "a.*", ">", "a.>", "a b", "a.b c", ".a", "a.", "a..b"} {
 		_, err := NewKeyFamily(prefix, noop)
 		require.Error(t, err, prefix)
 		require.True(t, errs.IsInvalid(err), "prefix %q: %v", prefix, err)
@@ -69,6 +79,16 @@ func TestBoundKeyFamilyRefusesBeforeAnyStoreAccess(t *testing.T) {
 		requireInvalid(t, family.Create(nilCtx, "a", []byte(`"a"`)))
 		requireInvalid(t, family.Delete(nilCtx, "a"))
 		_, err = family.Names(nilCtx)
+		requireInvalid(t, err)
+		nested, err := NewKeyFamily("rules.a", func(KeyFamilyEntry) {})
+		require.NoError(t, err)
+		nested.bind(&natsclient.KVStore{}, slog.Default())
+		_, err = nested.ParentNames(nilCtx)
+		requireInvalid(t, err)
+	})
+
+	t.Run("a prefix with no parent", func(t *testing.T) {
+		_, err := family.ParentNames(context.Background())
 		requireInvalid(t, err)
 	})
 

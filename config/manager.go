@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -899,6 +900,13 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 
 	case "nats":
 		// Update NATS config
+		if key == "nats" {
+			checked, err := checkedNATSValue(value)
+			if err != nil {
+				return err
+			}
+			value = checked
+		}
 		if err := decodeConfigValue(value, &currentConfig.NATS); err != nil {
 			return fmt.Errorf("parse NATS config: %w", err)
 		}
@@ -1593,11 +1601,6 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 		if err != nil {
 			return fmt.Errorf("read %q of config bucket %q: %w", key, cm.bucketName, err)
 		}
-		if key == "nats" {
-			if err := rejectStoredNATSKeys(entry.Value); err != nil {
-				return fmt.Errorf("stored %q of config bucket %q: %w", key, cm.bucketName, err)
-			}
-		}
 		entries = append(entries, kvWrite{key, entry.Value})
 	}
 
@@ -1610,9 +1613,16 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 		current.Components = make(ComponentConfigs)
 		for _, entry := range entries {
 			err := applyConfigKey(current, entry.key, entry.value)
-			if err != nil && !errors.Is(err, errNoConfigChange) {
-				return fmt.Errorf("apply stored %q of config bucket %q: %w", entry.key, cm.bucketName, err)
+			if err == nil || errors.Is(err, errNoConfigChange) {
+				continue
 			}
+			err = fmt.Errorf("apply stored %q of config bucket %q: %w", entry.key, cm.bucketName, err)
+			if entry.key == "nats" {
+				err = fmt.Errorf("%w; correct the stored value or, if both versions are semantic versions, set the "+
+					"file's \"version\" higher than the bucket's to push the file's settings, which can overwrite "+
+					"other stored settings too", err)
+			}
+			return err
 		}
 		return nil
 	}); err != nil {
@@ -1623,12 +1633,26 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 	return nil
 }
 
-// rejectStoredNATSKeys refuses a stored nats value that sets a key
-// configuration loading refuses, in any letter case, as loading does.
-func rejectStoredNATSKeys(value []byte) error {
-	var nats any
-	if err := json.Unmarshal(value, &nats); err != nil {
-		return fmt.Errorf("parse NATS config: %w", err)
+// checkedNATSValue refuses a stored nats value that sets a key configuration
+// loading refuses in a document's nats section, with loading's error. It returns
+// the value it checked, re-encoded, and the caller applies that one: decoding the
+// stored bytes into the settings would merge a section written twice, and so
+// apply a key of the first one, which the check never saw.
+func checkedNATSValue(value []byte) ([]byte, error) {
+	var single json.RawMessage
+	if err := decodeConfigValue(value, &single); err != nil {
+		return nil, fmt.Errorf("parse NATS config: %w", err)
 	}
-	return rejectUnappliedNATSKeys(map[string]any{"nats": nats})
+	// As in loading, each number stays as written: a float64 would round a large
+	// integer, and would fail on 1e400 before the check could name its key.
+	dec := json.NewDecoder(bytes.NewReader(single))
+	dec.UseNumber()
+	var nats any
+	if err := dec.Decode(&nats); err != nil {
+		return nil, fmt.Errorf("parse NATS config: %w", err)
+	}
+	if err := rejectKeys(map[string]any{"nats": nats}); err != nil {
+		return nil, err
+	}
+	return json.Marshal(nats)
 }

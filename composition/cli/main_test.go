@@ -246,6 +246,7 @@ func TestCLIExitCodes(t *testing.T) {
 	errPath := writeConfig(t, "errors.json", configWithError)
 	okPath := writeConfig(t, "edges.json", configWithEdges)
 	malformed := writeConfig(t, "malformed.json", "{not json")
+	undeclared := writeConfig(t, "undeclared.json", `{"platform":{"org":"acme","id":"p1"},"tier":"edge"}`)
 	missing := filepath.Join(t.TempDir(), "missing.json")
 
 	const usage = "composition verbs:"
@@ -264,6 +265,8 @@ func TestCLIExitCodes(t *testing.T) {
 		{"validate with two paths", []string{"validate", okPath, okPath}, registry, usage},
 		{"validate a missing file", []string{"validate", missing}, registry, load},
 		{"validate a malformed file", []string{"validate", malformed}, registry, load},
+		{"validate a file with an undeclared key", []string{"validate", undeclared}, registry,
+			load + undeclared + ": failed to load " + undeclared + ": config keys not declared: tier."},
 		{"validate with --mermaid", []string{"validate", "--mermaid", okPath}, registry, usage},
 		{"graph without a path", []string{"graph", "--mermaid"}, registry, usage},
 		{"graph with an unknown word", []string{"graph", okPath, "--dot"}, registry, usage},

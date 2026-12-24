@@ -260,8 +260,9 @@ is.
 
 `DecodeConfig` does not run `ValidateFactoryConfig`, the check of a configuration's size, nesting depth, array length,
 string and key length, control characters, numbers a `float64` cannot hold, and data after the first JSON value:
-`CreateComponent` and `Declare` have run it before a factory or declarer sees the configuration. Nor does it run the
-target's own `Validate`, which the caller runs once its defaults are applied.
+`CreateComponent` and `Declare` run it before they call a factory or declarer. Code that decodes a configuration outside
+the registry calls `ValidateFactoryConfig` first. Nor does `DecodeConfig` run the target's own `Validate`, which the
+caller runs once its defaults are applied.
 
 The letter-case check follows struct fields, pointers and map values only. Inside a slice or array, an embedded
 struct's promoted fields, or a value that decodes itself (a port definition under `ports`, for example), a key in

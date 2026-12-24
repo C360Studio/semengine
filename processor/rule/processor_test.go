@@ -482,6 +482,10 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		{"pack_id too long", `{"pack_id": "` + strings.Repeat("p", 247) + `"}`, []string{"pack_id", "247"}},
 		{"null projection_contracts", `{"pack_id": "p", "projection_contracts": null}`, []string{"projection_contracts", "null"}},
 		{"data after the object", `{"pack_id": "p"} {"pack_id": "q"}`, []string{"after"}},
+		{"a string past the configuration check's limit", configJSON(t, map[string]any{
+			"rules_files": []string{strings.Repeat("a", component.MaxStringLength+1)}}), []string{"string length"}},
+		{"a key in another case beside a number no float64 holds", `{"PACK_ID": "p", "inline_rules": [{"value": 1e400}]}`,
+			[]string{"1e400"}},
 		{"not an object", `["pack_id"]`, nil},
 		{"empty", ``, []string{"pack_id"}},
 	}

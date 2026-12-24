@@ -188,8 +188,8 @@ func ValidateFactoryConfig(rawConfig json.RawMessage) error {
 // matches a field name in any letter case, as it always has.
 //
 // DecodeConfig runs neither ValidateFactoryConfig, which CreateComponent and
-// Declare run before a factory or declarer sees the configuration, nor
-// Validate, which the caller runs once its defaults are applied.
+// Declare run before they call a factory or declarer and any other caller runs
+// itself, nor Validate, which the caller runs once its defaults are applied.
 func DecodeConfig(rawConfig json.RawMessage, target any) error {
 	if target == nil {
 		return errs.WrapInvalid(errors.New("target is nil"), "component", "DecodeConfig", "target type check")

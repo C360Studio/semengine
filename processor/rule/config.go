@@ -85,17 +85,22 @@ func defaultPorts() *component.PortConfig {
 }
 
 // resolveConfig decodes raw and resolves its input and output ports. It
-// refuses a key config does not define, a key config spells in other letter
-// case (naming both spellings), data after the configuration object,
-// a missing or invalid pack_id, a projection_contracts of null, a
-// max_live_deliveries below 1, an input port messageInput or checkEntityInput
-// refuses, a second entity input, and an entity key below 0 or given with no
-// entity input, all classified invalid. It reads no file: it is the one
-// derivation the port declarer and construction share, and reading the rules
-// files is construction's alone.
+// refuses what component.ValidateFactoryConfig refuses, data after the
+// configuration object included, a key config does not define, a key config
+// spells in other letter case (naming both spellings), a missing or invalid
+// pack_id, a projection_contracts of null, a max_live_deliveries below 1, an
+// input port messageInput or checkEntityInput refuses, a second entity input,
+// and an entity key below 0 or given with no entity input, all classified
+// invalid. It reads no file: it is the one derivation the port declarer and
+// construction share, and reading the rules files is construction's alone.
 func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 	refuse := func(err error, action string) (config, resolvedPorts, error) {
 		return config{}, resolvedPorts{}, errs.WrapInvalid(err, processorName, "config", action)
+	}
+	// The registry has made this check before it calls the declarer or the
+	// factory; a direct caller of DeclarePorts has not.
+	if err := component.ValidateFactoryConfig(raw); err != nil {
+		return refuse(err, "check")
 	}
 	var cfg config
 	if err := component.DecodeConfig(raw, &cfg); err != nil {

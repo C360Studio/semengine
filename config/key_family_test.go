@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/c360studio/semengine/natsclient"
@@ -40,7 +41,8 @@ func TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys(t *testing.T) {
 	require.ErrorContains(t, err, "option cannot be nil")
 }
 
-// A family's prefix is one KV literal key, of one token or several.
+// A family's prefix is one KV literal key, of one token or several, short
+// enough that its watch filter and its longest member's key are both valid.
 func TestNewKeyFamilyPrefix(t *testing.T) {
 	t.Parallel()
 	noop := func(KeyFamilyEntry) {}
@@ -52,6 +54,31 @@ func TestNewKeyFamilyPrefix(t *testing.T) {
 		_, err := NewKeyFamily(prefix, noop)
 		require.Error(t, err, prefix)
 		require.True(t, errs.IsInvalid(err), "prefix %q: %v", prefix, err)
+	}
+
+	longestName := strings.Repeat("n", 512)
+	for name, prefix := range map[string]string{
+		"63 tokens":               strings.Repeat("a.", 62) + "a",
+		"511 bytes in one token":  strings.Repeat("a", 511),
+		"511 bytes in two tokens": strings.Repeat("a", 255) + "." + strings.Repeat("b", 255),
+		"511 bytes and 63 tokens": strings.Repeat("a.", 62) + strings.Repeat("a", 387),
+	} {
+		family, err := NewKeyFamily(prefix, noop)
+		require.NoError(t, err, name)
+		require.NoError(t, natsclient.ValidateKVWildcardFilter(family.pattern()), name)
+		_, err = family.key(longestName)
+		require.NoError(t, err, name)
+	}
+	for name, prefix := range map[string]string{
+		"64 tokens":               strings.Repeat("a.", 63) + "a",
+		"512 bytes in one token":  strings.Repeat("a", 512),
+		"512 bytes in two tokens": strings.Repeat("a", 256) + "." + strings.Repeat("b", 255),
+		"a filter of 1024 bytes":  strings.Repeat("b", 512) + "." + strings.Repeat("c", 509),
+		"a filter of 1025 bytes":  strings.Repeat("b", 512) + "." + strings.Repeat("c", 510),
+	} {
+		_, err := NewKeyFamily(prefix, noop)
+		require.ErrorContains(t, err, "at most 511 bytes and 63 tokens", name)
+		require.True(t, errs.IsInvalid(err), "%s: %v", name, err)
 	}
 }
 

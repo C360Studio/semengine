@@ -61,7 +61,9 @@ refuses a nil processor, no match, or several, naming the packs given. So a prog
 
 ### D3. A key prefix of several tokens
 
-`NewKeyFamily` accepts a prefix that `natsclient.ValidateKVLiteralKey` accepts. The configuration manager checks the
+`NewKeyFamily` accepts a literal key of at most 511 bytes and 63 tokens, so the watch filter and every valid member's key
+are within the limits. A key another program writes with a longer name still reaches the handler; `Load` refuses it as a
+rule ID. The configuration manager checks the
 prefix's **first token** against its own keys, so `services.x` is refused as `services` is. A family `rules` and a family
 `rules.a` do not overlap: `rules.*` does not match `rules.a.b`.
 
@@ -97,9 +99,10 @@ filter keeps packs apart, with no history to explore.
 
 | Test | Shows |
 | --- | --- |
-| `TestNewKeyFamilyPrefix` (replaces the one-token test) | several tokens accepted; empty, wildcard, empty position and space refused |
+| `TestNewKeyFamilyPrefix` (replaces the one-token test) | several tokens accepted; empty, wildcard, empty position, space, 512 bytes and 64 tokens refused |
 | `TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys` | also refuses `services.x` and each other owned first token |
 | `TestNestedKeyFamiliesAreSeparate` (integration) | two families under one parent: each receives only its own members, and a write to one leaves the other's last sequence unchanged |
+| `TestKeyFamilyLongestMember` (integration) | at the longest prefix, a 512-byte name is stored, delivered, listed and read |
 | `TestKeyFamilyParentNames` (integration) | lists `rules.x`, not a deleted key, `rules.a.x` or a key outside `rules.` |
 | `TestNewConfigManagerTakesEveryPackID` | a 246-byte pack ID works, and with a 512-byte rule ID gives a valid key; IDs `ValidateID` refuses are refused |
 | `TestConfigManagerRefusesAmbiguousSelection` | no match, two matches and nil are refused, naming packs; one match among two packs binds |
@@ -117,6 +120,7 @@ these steps, with `nats` commands first run against the pinned server:
 
 1. Stop every copy of the old program. Use `semengine_config_<org>_<stem>`, where `<stem>` is the file's declared
    `platform.id` before the engine adds any suffix.
-2. Save each `rules.<id>` value to a file, copy it to `rules.<pack_id>.<id>`, delete the old key, and start alpha.21.
+2. Save each `rules.<id>` value to a file, create `rules.<pack_id>.<id>` from it, delete the old key, and start alpha.21.
+   Each command runs only if the one before it succeeded, here and in step 3.
 3. To go back, stop every copy of alpha.21. Move only the current rules of the one pack the older program reloads
    from `rules.<pack_id>.<id>` back to `rules.<id>`. Leave other packs' keys alone. Then start the older release.

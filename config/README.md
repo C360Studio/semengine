@@ -285,7 +285,8 @@ its key changes, and closes when `Stop` runs.
 ### Key families
 
 A key family gives another owner its own keys, `<prefix>.<name>`, in the same bucket. The prefix is one token or several,
-such as `rules.semteams`; the name is one token:
+such as `rules.semteams`; the name is one token. A prefix has at most 511 bytes and 63 tokens, which leaves room for the
+longest name (512 bytes) in a key; `NewKeyFamily` refuses a longer prefix:
 
 ```go
 rules, err := config.NewKeyFamily("rules.semteams", func(e config.KeyFamilyEntry) {
@@ -298,7 +299,9 @@ mgr, err := config.NewConfigManager(cfg, client, logger, config.WithKeyFamily(ru
 ```
 
 After `Start`, the handler receives every entry present when the watch opened (`Initial` is true), then each put and
-delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits for it. The family's `Get`, `Put`,
+delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits for it. `Name` is not checked: a key some
+other program wrote to the bucket can hold a name that the family's own calls refuse, such as one over 512 bytes, and
+the handler receives it. The family's `Get`, `Put`,
 `Create`, `Delete` and `Names` reach only `rules.semteams.*` keys, and return an error until `Start` has succeeded. The
 `Manager` never decodes a family's values. `NewConfigManager` refuses a prefix whose first token the `Manager` uses
 itself (`services`, `components`, `platform`, `nats`, `model_registry`, `platform_identity`).

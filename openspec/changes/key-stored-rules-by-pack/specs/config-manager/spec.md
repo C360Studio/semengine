@@ -19,7 +19,9 @@ a prefix of one token before any bucket access, and SHALL return the not-acquire
 
 ### Requirement: A registered key family is delivered to its owner
 
-A key family's prefix SHALL be one NATS KV literal key of one or more tokens. `NewConfigManager` SHALL accept
+A key family's prefix SHALL be one NATS KV literal key of one or more tokens, and `NewKeyFamily` SHALL refuse one over 511
+bytes or 63 tokens, so that the watch filter and the key of every valid member name are valid. The handler SHALL receive
+the name of a key written outside the family unchecked. `NewConfigManager` SHALL accept
 `WithKeyFamily(family)` and SHALL refuse a nil family or a prefix whose first token is a key the Manager owns.
 Start SHALL read the family's last stream sequence, then open the family's watch `<prefix>.*` before publishing its
 handles, and SHALL fail when it cannot do either.
@@ -29,6 +31,13 @@ handles, and SHALL fail when it cannot do either.
 - **WHEN** `NewConfigManager` is given `WithKeyFamily` with a nil family, or with a prefix whose first token the
   Manager owns, such as `services` or `services.x`
 - **THEN** it refuses; `TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys` verifies the prefix the Manager owns
+
+#### Scenario: The longest prefix
+
+- **WHEN** a prefix has 511 bytes, and another 512, or one has 63 tokens, and another 64
+- **THEN** the first of each pair is accepted, and a member with a 512-byte name is stored, delivered and listed; the
+  second is refused, classified invalid
+- **AND** the tests that verify this are `TestNewKeyFamilyPrefix` and `TestKeyFamilyLongestMember`
 
 #### Scenario: Two families under one parent
 

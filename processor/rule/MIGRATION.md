@@ -132,19 +132,30 @@ pack owns the rule, use that pack's ID.
 
 1. Stop every copy of the old program. One left running can write an old key again, which stops a later start.
 2. Move each rule with the `nats` command. The bucket is `semengine_config_<org>_<stem>`, where `<stem>` is the
-   `platform.id` your configuration file declares, before the engine adds any suffix. For rule `battery-low` of pack
-   `semteams`:
+   `platform.id` your configuration file declares, before the engine adds any suffix. List the keys to move:
 
    ```bash
    BUCKET=semengine_config_acme_prod
-   nats kv ls "$BUCKET" | grep -E '^rules\.[^.]+$'                      # the keys to move
-   nats kv get "$BUCKET" rules.battery-low --raw > battery-low.json    # keep this file
-   nats kv put "$BUCKET" rules.semteams.battery-low < battery-low.json
-   nats kv del "$BUCKET" rules.battery-low --force
+   nats kv ls "$BUCKET" | grep -E '^rules\.[^.]+$'
    ```
+
+   Then, for each one, set `FROM` and `TO` and run the move. This is rule `battery-low` of pack `semteams`:
+
+   ```bash
+   FROM=rules.battery-low
+   TO=rules.semteams.battery-low
+   nats kv get "$BUCKET" "$FROM" --raw > "$FROM.part" && mv "$FROM.part" "$FROM.json" &&
+     nats kv create "$BUCKET" "$TO" < "$FROM.json" &&
+     nats kv del "$BUCKET" "$FROM" --force && echo "moved $FROM to $TO"
+   ```
+
+   Each command runs only if the one before it succeeded, so the old key is deleted only once the new one is stored. If
+   you do not see `moved`, stop and fix the error before the next rule. `key exists` means `TO` already holds a rule:
+   compare the two, then delete the one you do not want. Keep the `.json` files.
 
 3. Start the new release.
 
 **To go back to an earlier release,** stop every copy of the new one. Then move the current rules of the one pack the old
-program reloads from `rules.<pack_id>.<id>` back to `rules.<id>`, and leave other packs' keys alone. An earlier release
+program reloads, and leave other packs' keys alone. Use the same move with the keys swapped, for example
+`FROM=rules.semteams.battery-low` and `TO=rules.battery-low`, and again stop if you do not see `moved`. An earlier release
 ignores the new keys without a message, so if you skip this it runs the rules in your files only.

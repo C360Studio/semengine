@@ -192,7 +192,7 @@ func (m *ConfigManager) refuseRulesWithoutPack(ctx context.Context) error {
 		moves = append(moves, rulesPrefix+name+" -> "+m.key(name))
 	}
 	return errs.WrapInvalid(fmt.Errorf(
-		"the configuration bucket holds rules stored without a pack, which are no longer read; for each, copy the value to the key of the pack that owns it, delete the old key and start again (keys for pack %q: %s)",
+		"the configuration bucket holds rules stored without a pack, which are no longer read; for each, copy the value to the key of the pack that owns it, delete the old key once the copy is stored, and start again (keys for pack %q: %s)",
 		m.packID, strings.Join(moves, ", ")), configManagerName, "Start", "refuse rules stored without a pack")
 }
 

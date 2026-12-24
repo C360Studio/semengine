@@ -42,7 +42,9 @@ const (
 
 // KeyFamilyEntry is one entry of a key family, delivered to its handler.
 type KeyFamilyEntry struct {
-	// Name is the member name: the key with "<prefix>." removed.
+	// Name is the member name: the key with "<prefix>." removed. It is not
+	// checked: a key written outside the family can hold a name the family's
+	// own calls refuse, such as one over natsclient.MaxKVLiteralTokenBytes.
 	Name string
 	// Value is the entry's value. It is empty for a delete.
 	Value []byte
@@ -84,7 +86,9 @@ type KeyFamily struct {
 // NewKeyFamily builds a family for the keys "<prefix>.<name>".
 //
 // prefix is one NATS KV literal key of one or more tokens
-// (natsclient.ValidateKVLiteralKey), such as "rules.semteams". Every member
+// (natsclient.ValidateKVLiteralKey), such as "rules.semteams", of at most 511
+// bytes and 63 tokens. That leaves room for the longest member name, so the
+// family's watch filter and every member's key are valid. Every member
 // name is one literal token (natsclient.ValidateKVLiteralToken): the family's
 // watch is "<prefix>.*", which matches exactly one token after the prefix, so
 // a member name holding a "." would be stored but never delivered. For the
@@ -94,9 +98,13 @@ type KeyFamily struct {
 // NOT block: the Manager's Stop waits for that goroutine. A handler that has
 // real work to do should signal a goroutine it owns.
 func NewKeyFamily(prefix string, handle func(KeyFamilyEntry)) (*KeyFamily, error) {
-	if err := natsclient.ValidateKVLiteralKey(prefix); err != nil {
+	// The longest member's key has as many tokens as the watch filter and more
+	// bytes, so when it is valid the filter is too.
+	longest := prefix + "." + strings.Repeat("n", natsclient.MaxKVLiteralTokenBytes)
+	if err := natsclient.ValidateKVLiteralKey(longest); err != nil {
 		return nil, errs.WrapInvalid(err, "KeyFamily", "NewKeyFamily",
-			fmt.Sprintf("key family prefix %q must be a KV literal key", prefix))
+			fmt.Sprintf("key family prefix %q must be a KV literal key of at most %d bytes and %d tokens, to leave room for a member name",
+				prefix, natsclient.MaxKVLiteralKeyBytes-natsclient.MaxKVLiteralTokenBytes-1, natsclient.MaxKVLiteralKeyTokens-1))
 	}
 	if handle == nil {
 		return nil, errs.WrapInvalid(errs.ErrInvalidConfig, "KeyFamily", "NewKeyFamily",

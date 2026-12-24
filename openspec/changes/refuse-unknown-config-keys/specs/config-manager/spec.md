@@ -38,7 +38,8 @@ an unapplied key in any letter case, a key in another letter case, or an undecla
 ### Requirement: A refused stored nats value names its repair
 
 When Start fails because a stored `nats` value sets a key `config-loading` refuses, the error SHALL say how to repair it:
-correct the stored value, or raise the file's `version` so that the file's configuration is written over the bucket's.
+correct the stored value or, if the versions compare, set the file's `version` higher than the bucket's to push the
+file's settings, which can overwrite other stored settings too.
 
 #### Scenario: The operator reads the repair at the failed boot
 

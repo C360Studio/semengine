@@ -42,10 +42,10 @@ Approving accepts the recommended option of each decision unless you name anothe
   top-level key moves it under that key, and its program can read it from the loaded configuration. Other options: let
   each program tell the loader which extra keys to accept, so files stay as they are but the offline check can disagree
   with boot; or give no place at all, which is smaller, since nothing found reads semteams' key, but changes your ruling.
-- **An unknown connection setting already stored in the bucket stops the next boot, named** (recommended). It triggers
-  only when someone other than the engine wrote it. The error says how to repair it: correct the stored value, or raise
-  the file's version. The value never changes the connection, already open when the bucket is read, only what the
-  program's configuration reports. The other option ignores it, as today, with a warning.
+- **If boot selects the bucket, an unknown setting in its `nats` value stops boot, named** (recommended). The error
+  says to correct that value or, if the versions compare, use a newer file version to push the file's settings.
+  The connection is already open. The stored value affects only what the program reports. The other option is
+  to warn and ignore the key.
 - **The same stored setting written while the process runs is logged as an error and not applied** (recommended). Today
   its known parts are applied and the rest dropped. The other option leaves that and refuses only at the next boot.
 - **Keys other tools add by habit, such as a schema link or a comment key, are refused too** (recommended). A consumer

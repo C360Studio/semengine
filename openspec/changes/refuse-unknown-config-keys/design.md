@@ -76,9 +76,9 @@ engine use of `product`, and unknown keys inside `streams`, `archival_streams`, 
   It checks only the types in one list: `Config`, `platform.Config`, `NATSConfig`, `JetStreamConfig`. The loader calls it
   on the document, `applyConfigKey` on a stored `nats`. #1108 then adds types and calls, not a second walk.
 - **D3. A stored `nats` value gets every check the loader runs on a `nats` section.** The check moves from `syncFromKV`
-  into the `nats` case of `applyConfigKey`, so Start and the watch share it. Start fails, naming the key, and adds the
-  repair: correct the stored value, or raise the file's `version`, which writes the file's configuration over the
-  bucket's. The watch logs the error it logs today for a value that does not decode, without that repair, and keeps the
+  into `applyConfigKey` for the exact bucket key `nats`, so Start and the watch share it. Start names the refused key
+  and says to correct the stored value or, if the versions compare, use a file version higher than the bucket's to
+  push the file's settings. The watch logs the error as for a decode failure, without that repair, and keeps the
   previous value. A key in another letter case is now refused there too; today it is decoded into the field.
   - Rejected: *refuse at Start only* (a bad value written at run time is part-applied, then stops the next boot); *warn
     and ignore* (keeps the silent drop this change removes, one step later).
@@ -92,7 +92,7 @@ product's `main`). The offline check does not read the bucket, so only Start rep
 | --- | --- |
 | `nats` with an undeclared key, bucket selected | Start fails naming the key and the repair |
 | the same, but the file's `version` is newer | the file's `nats` overwrites it; Start succeeds |
-| `platform` with an undeclared key | never read; no effect |
+| `platform` with an undeclared key | fetched during sync but never applied |
 | a top-level bucket key SemEngine does not know | ignored, as today |
 
 ## Tests

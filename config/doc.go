@@ -48,12 +48,16 @@
 //     or nats.jetstream, null included. One error names every such key and the
 //     names declared beside it.
 //
-// An unknown key inside an entry of streams, archival_streams, components or
-// model_registry, or anywhere inside security, is still ignored.
+// When one object repeats a key, only the last value counts: the earlier ones
+// are dropped, their keys unchecked.
 //
-// A product's own data goes under the top-level key product: any JSON value,
-// returned as Config.Product, which SemEngine never reads. It is empty when the
-// key is absent or null.
+// An unknown key is still ignored inside an entry of streams or
+// archival_streams, in a components entry outside its config object, and
+// anywhere inside security or model_registry.
+//
+// A product's own data goes under the top-level key product: any JSON value
+// within the document's size and nesting limits, returned as Config.Product,
+// which SemEngine never reads. It is empty when the key is absent or null.
 //
 // # Environment overrides
 //

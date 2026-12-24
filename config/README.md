@@ -130,15 +130,18 @@ Loading fails, and returns no `Config`, when:
 - A key differs from the key `Config` declares only in letter case, such as `"NATS"` or `"Enabled"` inside a
   `services` entry (above). When the document also sets one of the refused keys above, the error names that key
   instead.
-
 - The document sets a key SemEngine does not declare at the top level or inside `platform`, `nats` or `nats.jetstream`,
   whatever its value, `null` included. That covers a misspelling such as `stream` for `streams`, and keys other tools
   add, such as `$schema` or `_comment`. One error names every such key and the names declared beside it. Correct the
-  name, delete the key, or, only for your product's own data, move it under `product`. Any refusal above is reported
-  first.
+  name, delete the key, or, only for your product's own data, move it under `product`. A key refused by
+  name or for its letter case (above) is reported first; a value that does not fit its field, and a refused environment
+  variable, only after every such key is gone.
 
-An unknown key inside an entry of `streams`, `archival_streams`, `components` or `model_registry`, or anywhere inside
-`security`, is still ignored, in the file and in the configuration bucket.
+When one object repeats a key, only the last value counts: the earlier ones are dropped, their keys unchecked.
+
+An unknown key is still ignored inside an entry of `streams` or `archival_streams`, in a `components` entry outside its
+`config` object, and anywhere inside `security` or `model_registry`. The same holds for the `components` and
+`model_registry` values in the configuration bucket.
 
 ### Which files LoadFile reads
 
@@ -273,9 +276,9 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
   identity record);
 - the bucket cannot be listed or read;
 - a stored `services`, `components`, `nats` or `model_registry` entry does not decode;
-- a stored `nats` entry sets a key loading refuses in the `nats` section (see "What loading refuses"). Correct the
-  stored value, or, if both versions are semantic versions, set the file's `version` higher than the bucket's: the file
-  is then written over the bucket, which can overwrite other stored settings too;
+- the value stored under the key `nats` sets a key loading refuses in the `nats` section (see "What loading
+  refuses"). Correct the stored value, or, if both versions are semantic versions, set the file's `version` higher than
+  the bucket's: the file is then written over the bucket, which can overwrite other stored settings too;
 - writing the file to the bucket fails;
 - any watch does not open.
 

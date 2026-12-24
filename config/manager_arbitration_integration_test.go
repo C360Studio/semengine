@@ -343,8 +343,9 @@ func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manager, err := start(t, "1.0.0", tc.nats)
 			require.ErrorContains(t, err, tc.want)
-			require.ErrorContains(t, err, "correct the stored value")
-			require.ErrorContains(t, err, `set the file's "version" higher than the bucket's`)
+			require.ErrorContains(t, err, "correct the stored value or, if both versions are semantic versions, "+
+				`set the file's "version" higher than the bucket's to push the file's settings, `+
+				"which can overwrite other stored settings too")
 			require.Equal(t, []string{"nats://file.invalid:14222"}, manager.GetConfig().Get().NATS.URLs)
 		})
 	}

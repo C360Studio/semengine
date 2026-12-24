@@ -77,6 +77,41 @@ func TestLoad_NamesAMoreSpecificRefusalFirst(t *testing.T) {
 	}
 }
 
+// TestLoad_ChecksTheLastOfARepeatedKey: a section written twice counts once, with
+// its last value, so an undeclared key is refused in that one only.
+func TestLoad_ChecksTheLastOfARepeatedKey(t *testing.T) {
+	const good, bad = `"nats":{"urls":["nats://last.invalid:14222"]}`, `"nats":{"extra":1}`
+	for _, path := range loadPaths {
+		t.Run(path.name, func(t *testing.T) {
+			cfg, err := path.load(t, `{"platform":{"org":"acme","id":"p1"},`+bad+`,`+good+`}`)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"nats://last.invalid:14222"}, cfg.NATS.URLs)
+
+			_, err = path.load(t, `{"platform":{"org":"acme","id":"p1"},`+good+`,`+bad+`}`)
+			require.ErrorContains(t, err, "config keys not declared: nats.extra.")
+		})
+	}
+}
+
+// TestLoad_ProductCountsTowardNesting: the document itself is one of the 100
+// levels it may nest, so product may hold 99 and not 100.
+func TestLoad_ProductCountsTowardNesting(t *testing.T) {
+	for _, path := range loadPaths {
+		t.Run(path.name, func(t *testing.T) {
+			document := func(levels int) string {
+				return `{"platform":{"org":"acme","id":"p1"},"product":` +
+					strings.Repeat("[", levels) + strings.Repeat("]", levels) + `}`
+			}
+			_, err := path.load(t, document(99))
+			require.NoError(t, err)
+
+			cfg, err := path.load(t, document(100))
+			require.ErrorContains(t, err, "nesting too deep")
+			assert.Nil(t, cfg)
+		})
+	}
+}
+
 // TestLoad_CarriesProductData: whatever a product puts under product reaches it
 // as Config.Product, through a Clone too, and is not written to the bucket. A
 // null is the same as leaving the key out.

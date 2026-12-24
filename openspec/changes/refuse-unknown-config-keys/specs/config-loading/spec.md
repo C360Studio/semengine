@@ -5,9 +5,9 @@
 ### Requirement: An undeclared key is refused
 
 `LoadFile` and `LoadFromBytes` SHALL refuse a document that holds, at the top level or inside `platform`, `nats` or
-`nats.jetstream`, a key `Config` does not declare there, whatever its value. One error SHALL name every such key by its
-dotted path. When the document also sets a removed or unapplied key, or a key in another letter case, that key's own
-refusal SHALL be returned instead.
+`nats.jetstream`, a key `Config` does not declare there, whatever its value. When one object repeats a key, only its last
+value is checked. One error SHALL name every such key by its dotted path. When the document also sets a removed or
+unapplied key, or a key in another letter case, that key's own refusal SHALL be returned instead.
 
 #### Scenario: A misspelt section
 
@@ -27,6 +27,12 @@ refusal SHALL be returned instead.
 - **THEN** it writes the loader's error to standard error, writes nothing to standard output and returns `ExitUsage`
 - **AND** the test that verifies this is `TestCLIExitCodes`
 
+#### Scenario: A repeated section
+
+- **WHEN** `LoadFromBytes` reads a document that sets `nats` twice and only the first value sets `extra`
+- **THEN** it loads with the second value
+- **AND** the test that verifies this is `TestLoad_ChecksTheLastOfARepeatedKey`
+
 ### Requirement: The refusal lists the declared names
 
 The error for an undeclared key SHALL list the names declared at each level that holds one. For the top level it SHALL
@@ -40,10 +46,10 @@ say to correct the name and that only a product's own data goes under `product`.
 
 ### Requirement: A product's own data goes under product
 
-`LoadFile` and `LoadFromBytes` SHALL accept any JSON value under the top-level key `product` and return it as
-`Config.Product`, equal as JSON to the value in the document, except that `null` SHALL mean the key is absent and leave
-`Config.Product` empty. SemEngine SHALL NOT check the keys inside it, and the
-configuration manager SHALL NOT write it to the configuration bucket.
+`LoadFile` and `LoadFromBytes` SHALL accept any JSON value under the top-level key `product`, within the document's
+size and nesting limits, and return it as `Config.Product`, equal as JSON to the value in the document, except that
+`null` SHALL mean the key is absent and leave `Config.Product` empty. SemEngine SHALL NOT check the keys inside it, and
+the configuration manager SHALL NOT write it to the configuration bucket.
 
 #### Scenario: A product reads its own value
 
@@ -56,6 +62,12 @@ configuration manager SHALL NOT write it to the configuration bucket.
 - **WHEN** `LoadFromBytes` reads a document with `"product": null`
 - **THEN** it returns no error and `Config.Product` is empty, as when the key is absent
 - **AND** the test that verifies this is `TestLoad_CarriesProductData`
+
+#### Scenario: Data nested past the document's limit
+
+- **WHEN** `LoadFromBytes` reads a document whose `product` value takes it past 100 levels of nesting
+- **THEN** it returns an error and no `Config`
+- **AND** the test that verifies this is `TestLoad_ProductCountsTowardNesting`
 
 ## REMOVED Requirements
 

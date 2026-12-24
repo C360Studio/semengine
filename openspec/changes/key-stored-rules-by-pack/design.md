@@ -2,13 +2,12 @@
 
 ## Context
 
-Premises are at base `c9e50318`.
+Premises are at base `c9e50318`; the code cited is the same at `f14811fd`.
 
 - The key has no pack: `rulesFamily = "rules"` (`processor/rule/config_manager.go:21`, marked as a limit at `:38`).
-  `NewConfigManager(logger)` builds the family. `Start` refuses any selection but one processor and waits for the initial
-  set (`:114-131`).
+  `NewConfigManager(logger)` builds the family. `Start` takes exactly one processor and awaits the initial set (`:120-136`).
 - A key family's watch is `<prefix>.*`, so it delivers keys with exactly one token after the prefix
-  (`config/key_family.go:174`). `NewKeyFamily` accepts one token as the prefix (`:101`).
+  (`config/key_family.go:164`). `NewKeyFamily` accepts one token as the prefix (`:93`).
 - The initial-set check compares the last stream sequence on the family's own pattern (`config/manager.go:558-578`), so
   a family with a narrower prefix is not disturbed by writes outside it.
 - The configuration manager looks the whole prefix up in a map of its own first tokens (`config/manager.go:160`,
@@ -30,13 +29,14 @@ Premises are at base `c9e50318`.
 | bbops | `e9dd4c78` | alpha.17.1 | no |
 | semconnect | `d0d06e00` | SemStreams beta.160 | no |
 
-**Open pull requests.** None plans to change a code file this one changes; #1106 (the configuration loader) has no
-design yet. #1101 to #1104 share `docs/admission-ledger.yaml`, and #1101 `config/README.md`. Any merge order works.
+**Open pull requests.** #1106 also changes `config/manager.go`, in other functions (`applyConfigKey`, `syncFromKV`),
+`config/README.md`, `config/doc.go` and other `config-manager` requirements. It ignores unknown bucket keys, which does
+not conflict with D4. #1102 to #1106 share the ledger, #1105 `docs/contract.md`. Any merge order works.
 
 ## Goals / Non-Goals
 
-Two packs of one program both reload from stored rules, and an upgrade drops no stored rule silently. Not here: moving
-rules between packs, and any change to what a reload does.
+Two packs of one program both reload from stored rules, and an upgrade drops no stored rule silently. Not here:
+moving rules between packs, and compatibility code.
 
 ## Decisions
 
@@ -47,19 +47,17 @@ rules between packs, and any change to what a reload does.
 name `rules.<pack_id>.<id>`.
 
 - **Recommended: one per pack.** The server's subject filter keeps packs apart, so no code routes by pack, and each pack
-  has its own initial-set check. Cost: a program with two packs builds, registers, starts and
-  stops two config managers, and must know the pack ID before the configuration manager starts.
+  has its own initial-set check. Cost: a program with two packs builds, registers, starts and stops two config managers.
 - *One for all packs.* It finds the packs at `Start`. Cost: four methods gain a pack argument, the worker tracks which
   packs changed, key families need members of several tokens, and one pack's write during a boot fails every pack.
 
-Adopter seam: doing nothing gives a compile error at `NewConfigManager`. A wrong pack ID fails `Start`, naming the packs.
+Adopter seam: doing nothing gives a compile error. The program passes the ID as a constant, because the effective
+configuration is known only after the family is registered. If they disagree, `Start` names both.
 
 ### D2. `Start` binds the processor of its pack
 
 `Start(ctx, processors)` keeps its signature. It picks the one processor whose pack ID is the config manager's, and
-refuses a nil processor, no match, or more than one match, naming the packs given. Each config manager can then be
-given `service.ComponentsImplementing[*rule.Processor](manager)` unfiltered. The other option, exactly one processor,
-makes a two-pack program filter them itself.
+refuses a nil processor, no match, or several, naming the packs given. So a program passes every rule processor.
 
 ### D3. A key prefix of several tokens
 
@@ -82,20 +80,20 @@ manager's pack, and says to copy the value and delete the old key; with several 
 | Read both layouts | starts | the second layout stays, which the owner's decision avoids |
 | Ignore, with a warning | starts with the file's rules | a rule someone turned off runs again |
 
-Limits, which the guide states: an old key written after `Start` (by hand, or by an older version still running) is seen
-at the next start; a program with no rule config manager does not check; an older engine ignores the new keys.
+The check runs at start only. An old key written later, by hand or by an older copy still running, stops the *next*
+start, so stopping every old copy is an upgrade step. A program with no rule config manager does not check.
 
 ### D5. Another pack's keys
 
 They never reach a config manager: its watch, reads and writes are limited to `rules.<pack_id>.*`. Rules under a pack no
 config manager was built for stay in the bucket, unused and unreported. Renaming a pack therefore leaves its stored
-rules behind, as it already leaves its `RULE_STATE` records, keyed `<pack ID>.<rule ID>.<entity key>`. A warning at each
-start needs a listing of every pack's keys and cannot tell a renamed pack from one another program runs.
+rules behind, as it already leaves its `RULE_STATE` records. A warning at each start needs a listing of every pack's
+keys and cannot tell a renamed pack from one another program runs.
 
 ## Tests
 
-Each is seen to fail first. Examples suffice: `TestValidateIDEveryByte` covers the pack ID alphabet byte by byte, and a
-subject filter keeps packs apart, with no history to explore.
+Each is seen to fail first. Examples suffice: `TestValidateIDEveryByte` covers the pack ID alphabet, and a subject
+filter keeps packs apart, with no history to explore.
 
 | Test | Shows |
 | --- | --- |
@@ -110,11 +108,13 @@ subject filter keeps packs apart, with no history to explore.
 
 ## Risks / Trade-offs
 
-- A semteams deployment with stored rules stops at its first start on alpha.21, by intent. The error and the upgrade
-  notes give the remedy, and no stored rule has been changed when it stops.
-- The pack ID is now in the configuration and the program, and the two can disagree. `Start` then fails, naming both.
+- An older engine watches `rules.*`, so after a rollback it never sees a moved key and silently runs the file's rules.
 
 ## Migration Plan
 
-`processor/rule/MIGRATION.md` gains a section: the constructor change, and how to list, copy and delete old keys with the
-`nats` command. The commands are run against the pinned server before they are written down.
+`processor/rule/MIGRATION.md` gains the constructor change, the semteams test that stays green for the wrong reason, and
+these steps, with `nats` commands first run against the pinned server:
+
+1. Stop every copy of the old program. The bucket, which the error cannot name, is `semengine_config_<org>_<id>`.
+2. Save each `rules.<id>` value to a file, copy it to `rules.<pack_id>.<id>`, delete the old key, and start alpha.21.
+3. To go back, stop alpha.21 and put each current value back under `rules.<id>` before starting the older release.

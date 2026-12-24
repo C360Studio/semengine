@@ -273,7 +273,7 @@ Collectors register on the injected `metric.MetricsRegistry`, never on Prometheu
 
 The follower adds `readiness`, `lag`, `staleness_seconds`, `bootstrap_complete`, `readiness_state`,
 `status_publish_failures_total`, `indexed_revision` and `target_revision` under the same prefix, and the lane pool its
-`dispatch_*` collectors. A second graph-index on one registry writes the collectors the first registered.
+`semengine_dispatch_*` collectors. A second graph-index on one registry writes the collectors the first registered.
 
 `readiness` is 1 when the latest heartbeat observation reports caught-up coverage, otherwise 0, and it may
 remain 0 under continuous load. `staleness_seconds` is the age of the producer's view at that observation: 0 when

@@ -1184,6 +1184,10 @@
     spells work queue workqueue (was work_queue), and a Storage or Retention name outside the accepted ones is an
     invalid-input error before the stream lookup, not a file or limits stream
     (TestIntegration_AutoCreateRefusesUnknownStreamValues).
+    Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
+    StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
+    (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy and
+    refuse none; their comments say the consumer must be explicit.
   dependencies_and_side_effects: >-
     metric, pkg/errs, pkg/retry, internal/resource, internal/kvwatch (in-set; no exported signature names it);
     storagereport's report consumer stops its STORAGE_REPORT watch through internal/kvwatch.Stop, which drains the

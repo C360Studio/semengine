@@ -1,6 +1,7 @@
 # Proposal: refuse-undeclared-entry-keys
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:c24ab481c91a
 
 Track: `design` (adds Requirements). Closes #1108. Milestone `v0.1.0-alpha.21`. **Breaking.** No gate file changes.
 

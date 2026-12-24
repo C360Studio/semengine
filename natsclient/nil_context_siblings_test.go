@@ -243,6 +243,7 @@ func TestExportedNilContextRefusedOnEveryOtherEntry(t *testing.T) {
 		}},
 		{"KVStore.Watch", func(ctx context.Context) error { _, err := kv.Watch(ctx, "k"); return err }},
 		// Retention and bucket helpers
+		{"KeysByPrefixDirect", func(ctx context.Context) error { _, err := c.KeysByPrefixDirect(ctx, "NILCTX_KV", "k."); return err }},
 		{"BucketRetention", func(ctx context.Context) error { _, _, err := BucketRetention(ctx, bucket); return err }},
 		{"BucketLastSeq", func(ctx context.Context) error { _, err := BucketLastSeq(ctx, bucket); return err }},
 		{"FilteredKeys", func(ctx context.Context) error { _, err := FilteredKeys(ctx, bucket, "k"); return err }},

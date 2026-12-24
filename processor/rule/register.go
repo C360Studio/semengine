@@ -68,11 +68,12 @@ func RegisterWith(registry *component.Registry, ext Extensions) error {
 
 // DeclarePorts is the rule processor's component.PortDeclarer: the ports the
 // processor built from rawConfig reports. It refuses what the raw
-// configuration alone shows is wrong, as construction does (an unknown key,
-// data after the object, a missing or invalid pack_id, a projection_contracts
-// of null, a max_live_deliveries below 1, an input port that is not a nats
-// or jetstream input, a jetstream input acknowledging none or all or with an
-// unlimited max_ack_pending), and reads no rules file.
+// configuration alone shows is wrong, as construction does (what
+// component.ValidateFactoryConfig refuses, data after the object included, an
+// unknown key, a missing or invalid pack_id, a projection_contracts of null, a
+// max_live_deliveries below 1, an input port that is not a nats or jetstream
+// input, a jetstream input acknowledging none or all or with an unlimited
+// max_ack_pending), and reads no rules file.
 func DeclarePorts(rawConfig json.RawMessage, _ string) (component.PortConfig, error) {
 	_, ports, err := resolveConfig(rawConfig)
 	if err != nil {

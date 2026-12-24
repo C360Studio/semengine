@@ -76,9 +76,9 @@ work takes one of three shapes" states for `Shutdown`.
 
 ### Requirement: The queue-depth gauge counts waiting items
 
-With `KeyedConfig.MetricsRegistry` set, the gauge `dispatch_queue_depth{pool=<Name>}` SHALL equal the number of items
-accepted and not yet passed to `Process`, summed over every pool of that `Name` on the registry, whenever no submit or
-lane pickup is in progress. The pool SHALL run no metrics sampler goroutine.
+With `KeyedConfig.MetricsRegistry` set, the gauge `semengine_dispatch_queue_depth{pool=<Name>}` SHALL equal the number
+of items accepted and not yet passed to `Process`, summed over every pool of that `Name` on the registry, whenever no
+submit or lane pickup is in progress. The pool SHALL run no metrics sampler goroutine.
 
 #### Scenario: A busy lane with items waiting
 

@@ -1,7 +1,7 @@
 # Proposal: refuse-unknown-config-keys
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:67393fd7feaf
+Judged-by: codex (gpt-6.3-astra, high) sha256:808249150617
 
 Track: `design` (adds Requirements). Closes #1086. Milestone `v0.1.0-alpha.21`. **Breaking.** No gate file changes.
 

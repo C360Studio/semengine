@@ -11,14 +11,16 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/metric"
 )
 
 // directBucket is the bucket the scripted replies speak for.
 const directBucket = "DIRECT"
 
 // directServer is an embedded server that keeps its files under the test's directory, with a client
-// that logs to log.
-func directServer(t *testing.T, log *slog.Logger) *Client {
+// that logs to log and counts on registry.
+func directServer(t *testing.T, log *slog.Logger, registry *metric.MetricsRegistry) *Client {
 	t.Helper()
 	// Own server: the replies are scripted by a subscriber on the server's own subject, which a server
 	// that also serves the bucket's direct reads would answer first.
@@ -32,7 +34,7 @@ func directServer(t *testing.T, log *slog.Logger) *Client {
 		server.WaitForShutdown()
 	})
 	require.True(t, server.ReadyForConnections(lifecycleBound), "embedded server not ready")
-	client, err := NewClient(server.ClientURL(), WithLogger(log))
+	client, err := NewClient(server.ClientURL(), WithLogger(log), WithMetrics(registry))
 	require.NoError(t, err)
 	require.NoError(t, client.Connect(t.Context()))
 	t.Cleanup(func() {
@@ -100,16 +102,39 @@ func end(last, unsent string) nats.Header {
 	return header
 }
 
-// The whole reply the cut-short cases are cut from: a live entry, and the markers of a deleted, a
-// purged and an expired one.
+// directFallbacks is what registry's fallback counter holds, by reason.
+func directFallbacks(t *testing.T, registry *metric.MetricsRegistry) map[string]float64 {
+	t.Helper()
+	families, err := registry.PrometheusRegistry().Gather()
+	require.NoError(t, err)
+	counts := map[string]float64{}
+	for _, family := range families {
+		if family.GetName() != "semengine_nats_direct_read_fallbacks_total" {
+			continue
+		}
+		for _, m := range family.GetMetric() {
+			require.Len(t, m.GetLabel(), 1)
+			require.Equal(t, "reason", m.GetLabel()[0].GetName())
+			counts[m.GetLabel()[0].GetValue()] = m.GetCounter().GetValue()
+		}
+	}
+	return counts
+}
+
+// A whole reply: live entries, the markers of removed ones, and live entries whose headers name an
+// operation or a reason that is not a removal.
 func TestKeysByPrefixDirectLeavesOutMarkers(t *testing.T) {
-	client := directServer(t, slog.New(slog.DiscardHandler))
+	registry := metric.NewMetricsRegistry()
+	client := directServer(t, slog.New(slog.DiscardHandler), registry)
 	script(t, client, entry("a.1", "3", "0"), entry("a.2", "4", "3", "KV-Operation", "DEL"),
 		entry("a.3", "7", "4", "KV-Operation", "PURGE"), entry("a.4", "9", "7", "Nats-Marker-Reason", "MaxAge"),
-		entry("a.5", "12", "9"), end("12", "0"))
+		entry("a.5", "10", "9", "Nats-Marker-Reason", "Purge"), entry("a.6", "11", "10", "Nats-Marker-Reason", "Remove"),
+		entry("a.7", "12", "11", "KV-Operation", "PUT"), entry("a.8", "15", "12", "Nats-Marker-Reason", "Unknown"),
+		entry("a.9", "16", "15"), end("16", "0"))
 	keys, err := client.KeysByPrefixDirect(t.Context(), directBucket, "a.")
 	require.NoError(t, err)
-	require.Equal(t, []string{"a.1", "a.5"}, keys)
+	require.Equal(t, []string{"a.1", "a.7", "a.8", "a.9"}, keys)
+	require.Empty(t, directFallbacks(t, registry), "a direct answer is no fallback")
 }
 
 func TestKeysByPrefixDirectCutShort(t *testing.T) {
@@ -129,7 +154,7 @@ func TestKeysByPrefixDirectCutShort(t *testing.T) {
 		{"no reply", nil, context.DeadlineExceeded.Error()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client := directServer(t, slog.New(slog.DiscardHandler))
+			client := directServer(t, slog.New(slog.DiscardHandler), nil)
 			script(t, client, tc.replies...)
 			ctx := t.Context()
 			if tc.wantErr == context.DeadlineExceeded.Error() {
@@ -151,21 +176,23 @@ func TestKeysByPrefixDirectListsWhenDeclined(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		replies []nats.Header // nil: nothing serves the subject
-		reason  string        // in the debug line; empty: answered without a listing
+		answer  string        // in the debug line; empty: answered without a listing
+		reason  string        // the fallback is counted under
 	}{
-		{"direct reads switched off", nil, "no responders"},
-		{"a server without the request", []nats.Header{status("408", "Empty Request")}, "408 Empty Request"},
-		{"too many entries", []nats.Header{status("413", "Too Many Results")}, "413 Too Many Results"},
-		{"an entry not found", []nats.Header{status("404", "Message Not Found")}, "404 Message Not Found"},
+		{"direct reads switched off", nil, "no responders", "no_responders"},
+		{"a server without the request", []nats.Header{status("408", "Empty Request")}, "408 Empty Request", "other"},
+		{"too many entries", []nats.Header{status("413", "Too Many Results")}, "413 Too Many Results", "too_many_results"},
+		{"an entry not found", []nats.Header{status("404", "Message Not Found")}, "404 Message Not Found", "other"},
 		{"an entry not found after one was sent", []nats.Header{entry("a.9", "3", "0"), status("404", "Message Not Found")},
-			"404 Message Not Found"},
+			"404 Message Not Found", "other"},
 		{"no entry after one was sent", []nats.Header{entry("a.9", "3", "0"), status("404", "No Results")},
-			"404 No Results"},
-		{"no entry", []nats.Header{status("404", "No Results")}, ""},
+			"404 No Results", "other"},
+		{"no entry", []nats.Header{status("404", "No Results")}, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, logged := debugLog()
-			client := directServer(t, logger)
+			registry := metric.NewMetricsRegistry()
+			client := directServer(t, logger, registry)
 			fillWithoutDirect(t, client, "a.1", "a.2", "b.1")
 			if tc.replies != nil {
 				script(t, client, tc.replies...)
@@ -175,14 +202,16 @@ func TestKeysByPrefixDirectListsWhenDeclined(t *testing.T) {
 			require.NoError(t, err)
 			// The call logs before it lists, on this goroutine, and nothing else logs until Close.
 			const line = `msg="KV direct read declined, listing instead"`
-			if tc.reason == "" {
+			if tc.answer == "" {
 				require.Nil(t, keys)
+				require.Empty(t, directFallbacks(t, registry))
 				require.NotContains(t, logged.String(), line)
 				return
 			}
 			require.ElementsMatch(t, []string{"a.1", "a.2"}, keys)
 			require.Contains(t, logged.String(), "level=DEBUG "+line)
-			require.Contains(t, logged.String(), tc.reason)
+			require.Contains(t, logged.String(), tc.answer)
+			require.Equal(t, map[string]float64{tc.reason: 1}, directFallbacks(t, registry))
 		})
 	}
 }
@@ -206,7 +235,7 @@ func (h cancelOnDecline) Handle(_ context.Context, record slog.Record) error {
 func TestKeysByPrefixDirectListsUnderTheSameContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	client := directServer(t, slog.New(cancelOnDecline{slog.DiscardHandler, cancel}))
+	client := directServer(t, slog.New(cancelOnDecline{slog.DiscardHandler, cancel}), nil)
 	fillWithoutDirect(t, client, "a.1")
 
 	keys, err := client.KeysByPrefixDirect(ctx, directBucket, "a.")

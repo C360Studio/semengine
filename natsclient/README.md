@@ -251,9 +251,16 @@ server for them in one request, so it costs what the keys it returns cost. `KVSt
 slows as the bucket grows. Use it for a prefix that usually holds few, small entries, since the reply carries their
 values; use the listing for the rest.
 
-- When the server declines, the call lists the bucket instead and logs the reason at debug level. nats-server 2.15.3
-  declines past 1,024 entries, counting the markers deleted ones leave, and nats-server 2.10 declines every such request.
-- A reply cut short is an error, never a partial list. The call takes at most 5 s, or less if `ctx` ends first.
+- When the server declines, the call lists the bucket instead. nats-server 2.15.3 declines past 1,024 entries, counting
+  the markers deleted ones leave, and nats-server 2.10 declines every such request. The reason is logged at debug level,
+  and a client built with `WithMetrics` counts it on `semengine_nats_direct_read_fallbacks_total`, labelled `reason`
+  (`too_many_results`, `no_responders` or `other`). A count that keeps rising under `too_many_results` means the prefix
+  holds too many entries for this call to help.
+- A reply cut short is an error, never a partial list. The complete set of keys must arrive within 5 s, or before `ctx`
+  ends if that is sooner, or the call fails. After a listing, the call can return later than that: it first stops the
+  listing's watcher, which that limit does not cover (`TestKVStoreFilteredStopIsSynchronous`). For a user who may not
+  publish to `$JS.API.CONSUMER.DELETE.KV_<bucket>.>` it returned its keys 5 s late, measured with nats-server 2.15.3 and
+  nats.go 1.56.0.
 - A NATS user limited to listed subjects must be allowed to publish to `$JS.API.DIRECT.GET.KV_<bucket>`. The server
   sends such a user no reply, so the call fails when its time is up, and the client logs the refused subject.
 

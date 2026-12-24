@@ -51,7 +51,7 @@ func (m *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) 
 - **A (recommended).** `handleQueryIncoming` calls it in place of `KeysByPrefix`, one line; the fallback of D3 is inside
   it. The sort, the malformed-row rule and the reply stay. It takes a bucket name, not a store: a `KVStore` may wrap a
   bucket opened on another client (`natsclient/kv.go:55`). The client's one JetStream handle gives the direct request
-  its connection and, only on a decline, opens the bucket to list, so both read one bucket. One 5 s limit covers both.
+  its connection and, only on a decline, opens the bucket to list, so both read one bucket. One 5 s limit covers both reads.
 - **B.** One listing per level, changing `fusion.RetrievalClient.Neighbors` to take a list. It still slows as the store
   grows, helps only the impact walk, and SemSource must change four places before it builds. If a list is wanted later,
   an optional interface can add it without a break, and a wrapper that hides it stays correct.
@@ -79,7 +79,7 @@ and Go version. It adds two modules, itself and `natsext` v0.1.3, and moves no o
 
 | The server | Then | Seen |
 | --- | --- | --- |
-| Declines: `413`, any other error status, or no responder | today's listing, logged at debug | 413; 408 on nats-server 2.10.29; no responder with direct get off |
+| Declines: `413`, any other error status, or no responder | today's listing, logged at debug and counted by reason | 413; 408 on nats-server 2.10.29; no responder with direct get off |
 | Answers part of the rows, or nothing before the deadline | error, no keys | a forbidden subject; a dropped connection |
 
 - **A (recommended).** One rule for every decline, since the listing is right in each case or fails with its own error.

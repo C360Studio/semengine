@@ -13,7 +13,7 @@ Each one has a warning, a metric or both, named in its entry, so you can see it 
 ### Which organisations' entities a rule sees
 
 The configuration key `entity_watch_buckets` limited the entity watch to a key pattern. It is gone: the processor
-refuses it, naming the key (the strict decode at `processor/rule/config.go:111`). Deleting it is not the whole
+refuses it, naming the key (the strict decode at `processor/rule/config.go:106`). Deleting it is not the whole
 change. The entity input now watches every key of `ENTITY_STATES`, and there is no filter for the processor as a
 whole. Each rule's `entity.pattern` is the only thing that decides which entities that rule sees.
 

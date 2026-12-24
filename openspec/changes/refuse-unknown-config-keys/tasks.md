@@ -27,7 +27,7 @@ One pull request, #1106. Premises are at base `f14811fd`. No task changes a gate
   `product` (`null` means absent; the size and nesting limits count its contents), and how to repair a stored value. One
   sentence says that unknown keys inside `streams`, `archival_streams`, `security`, `components` and `model_registry` are
   still ignored; #1108 removes it. Check: `task docs:check`.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

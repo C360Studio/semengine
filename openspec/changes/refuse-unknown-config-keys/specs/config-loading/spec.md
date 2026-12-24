@@ -27,16 +27,34 @@ refusal SHALL be returned instead.
 - **THEN** it writes the loader's error to standard error, writes nothing to standard output and returns `ExitUsage`
 - **AND** the test that verifies this is `TestCLIExitCodes`
 
+### Requirement: The refusal lists the declared names
+
+The error for an undeclared key SHALL list the names declared at each level that holds one. For the top level it SHALL
+say to correct the name and that only a product's own data goes under `product`.
+
+#### Scenario: The right name is in the error
+
+- **WHEN** `LoadFromBytes` reads a document that sets top-level `stream`
+- **THEN** the error lists `streams` among the names declared at the top level
+- **AND** the test that verifies this is `TestLoad_RefusesUndeclaredKeys`
+
 ### Requirement: A product's own data goes under product
 
 `LoadFile` and `LoadFromBytes` SHALL accept any JSON value under the top-level key `product` and return it as
-`Config.Product`, equal as JSON to the value in the document. SemEngine SHALL NOT check the keys inside it, and the
+`Config.Product`, equal as JSON to the value in the document, except that `null` SHALL mean the key is absent and leave
+`Config.Product` empty. SemEngine SHALL NOT check the keys inside it, and the
 configuration manager SHALL NOT write it to the configuration bucket.
 
 #### Scenario: A product reads its own value
 
 - **WHEN** `LoadFromBytes` reads a document with `"product": {"tier": "edge"}`
 - **THEN** decoding the returned `Config.Product` gives an object whose `tier` is `edge`
+- **AND** the test that verifies this is `TestLoad_CarriesProductData`
+
+#### Scenario: A null product
+
+- **WHEN** `LoadFromBytes` reads a document with `"product": null`
+- **THEN** it returns no error and `Config.Product` is empty, as when the key is absent
 - **AND** the test that verifies this is `TestLoad_CarriesProductData`
 
 ## REMOVED Requirements

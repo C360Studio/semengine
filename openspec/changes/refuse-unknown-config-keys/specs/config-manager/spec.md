@@ -35,6 +35,17 @@ an unapplied key in any letter case, a key in another letter case, or an undecla
 
 ## ADDED Requirements
 
+### Requirement: A refused stored nats value names its repair
+
+When Start fails because a stored `nats` value sets a key `config-loading` refuses, the error SHALL say how to repair it:
+correct the stored value, or raise the file's `version` so that the file's configuration is written over the bucket's.
+
+#### Scenario: The operator reads the repair at the failed boot
+
+- **WHEN** the selected bucket's `nats` value sets `"extra"`
+- **THEN** the error Start returns names both repairs
+- **AND** the test that verifies this is `TestStoredUndeclaredNATSKeyFailsStart`
+
 ### Requirement: A watched nats value is checked before it is applied
 
 When a watched `nats` value sets a key `config-loading` refuses in a document's `nats` section, the Manager SHALL log an

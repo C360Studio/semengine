@@ -361,7 +361,7 @@ func normalizeJetStreamPort(config Portable) (Portable, error) {
 	if err := validateOptionalEnum("storage", port.Storage, "file", "memory"); err != nil {
 		return nil, err
 	}
-	if err := validateOptionalEnum("retention", port.RetentionPolicy, "limits", "interest", "work_queue"); err != nil {
+	if err := validateOptionalEnum("retention", port.RetentionPolicy, "limits", "interest", "workqueue"); err != nil {
 		return nil, err
 	}
 	if err := validateOptionalEnum("deliver_policy", port.DeliverPolicy, "all", "last", "last_per_subject", "new"); err != nil {
@@ -407,7 +407,7 @@ func validateOptionalEnum(field, value string, allowed ...string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("field %q has unsupported value %q", field, value)
+	return fmt.Errorf("field %q has unsupported value %q, want one of %s", field, value, strings.Join(allowed, ", "))
 }
 
 func normalizeKVWatchPort(config Portable) (Portable, error) {

@@ -75,7 +75,7 @@ func TestOpenRefusesMissingInputs(t *testing.T) {
 // fake clock passes the interval between the attempts; no nats.go connection runs in it.
 func TestOpenReportsWhyTheWaitFailed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client, err := natsclient.NewClient("nats://127.0.0.1:0")
+		client, err := natsclient.NewClient("nats://unused")
 		if err != nil {
 			t.Fatal(err)
 		}

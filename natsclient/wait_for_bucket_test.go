@@ -31,7 +31,7 @@ func TestWaitForBucket_EndsWithItsTimeoutOrContext(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				client, err := NewClient("nats://127.0.0.1:0")
+				client, err := NewClient("nats://unused")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -70,7 +70,7 @@ func TestWaitForBucket_EndsWithItsTimeoutOrContext(t *testing.T) {
 // TestWaitForBucket_RefusesATimeoutThatAllowsNoWait: zero and negative timeouts are refused as
 // invalid before any lookup, so the client's own state is not in the error.
 func TestWaitForBucket_RefusesATimeoutThatAllowsNoWait(t *testing.T) {
-	client, err := NewClient("nats://127.0.0.1:0")
+	client, err := NewClient("nats://unused")
 	if err != nil {
 		t.Fatal(err)
 	}

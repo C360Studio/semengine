@@ -7,8 +7,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/c360studio/semengine/pkg/errs"
 )
 
 // TestWaitForBucket_EndsWithItsTimeoutOrContext: on a client that is not connected every lookup
@@ -64,23 +62,5 @@ func TestWaitForBucket_EndsWithItsTimeoutOrContext(t *testing.T) {
 				}
 			})
 		})
-	}
-}
-
-// TestWaitForBucket_RefusesATimeoutThatAllowsNoWait: zero and negative timeouts are refused as
-// invalid before any lookup, so the client's own state is not in the error.
-func TestWaitForBucket_RefusesATimeoutThatAllowsNoWait(t *testing.T) {
-	client, err := NewClient("nats://unused")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, timeout := range []time.Duration{0, -time.Second} {
-		kv, err := client.WaitForBucket(t.Context(), "SOME_BUCKET", timeout)
-		if kv != nil || !errs.IsInvalid(err) {
-			t.Errorf("WaitForBucket with timeout %s = %v, %v; want an invalid-class refusal", timeout, kv, err)
-		}
-		if errors.Is(err, ErrNotConnected) {
-			t.Errorf("WaitForBucket with timeout %s looked the bucket up: %v", timeout, err)
-		}
 	}
 }

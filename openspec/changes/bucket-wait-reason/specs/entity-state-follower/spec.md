@@ -6,9 +6,10 @@
 
 `follower.Open` SHALL look for `ENTITY_STATES` at most `StartupAttempts` times, `StartupInterval` apart, then return a
 transient error naming the bucket and the last lookup's error, or the context's error when the context ended the wait,
-holding nothing. A zero `StartupAttempts` SHALL mean 30 attempts and a zero `StartupInterval` 500 ms. It SHALL refuse a
-missing input or a negative wait, class invalid, before any wait. The gauges' subsystem SHALL be derived from the
-status key.
+holding nothing. Each lookup's context SHALL end after 5 s. A lookup behind a write the server is not reading is held
+as every other call is, and may outlast those 5 s and `Open`'s context. A zero `StartupAttempts` SHALL mean 30 attempts
+and a zero `StartupInterval` 500 ms. It SHALL refuse a missing input or a negative wait, class invalid, before any
+wait. The gauges' subsystem SHALL be derived from the status key.
 
 #### Scenario: A missing input
 
@@ -29,7 +30,7 @@ status key.
 
 #### Scenario: The server does not answer a lookup
 
-- **WHEN** a lookup gets no answer for 5 s, as when the server denies it, and attempts remain
+- **WHEN** a lookup that no held write delays gets no answer for 5 s, as when the server denies it, and attempts remain
 - **THEN** that lookup ends and `Open` makes the next one, also when `Open`'s context has a later deadline
 
 #### Scenario: The context ends during the wait

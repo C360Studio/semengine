@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -143,21 +144,20 @@ func TestWatcher_WaitForStartup_UnansweredCheck(t *testing.T) {
 		return ctx.Err()
 	}
 	for _, tc := range []struct {
-		name       string
-		checks     []func(context.Context) error
-		wantTook   time.Duration
-		wantReason error
-		notWant    error
+		name     string
+		checks   []func(context.Context) error
+		wantTook time.Duration
+		wantErr  string // the whole text: errors.Is cannot tell a check's timeout from the wait's
 	}{
 		{"the next check succeeds", []func(context.Context) error{
 			unanswered, func(context.Context) error { return nil },
-		}, 5500 * time.Millisecond, nil, context.DeadlineExceeded},
+		}, 5500 * time.Millisecond, "<nil>"},
 		{"an unanswered check is the latest reason", []func(context.Context) error{
 			func(context.Context) error { return notReady }, unanswered, unanswered,
-		}, 8 * time.Second, context.DeadlineExceeded, notReady},
+		}, 8 * time.Second, "context deadline exceeded; last check: context deadline exceeded"},
 		{"the wait's end hides no earlier reason", []func(context.Context) error{
 			unanswered, func(context.Context) error { return notReady }, unanswered,
-		}, 8 * time.Second, notReady, context.Canceled},
+		}, 8 * time.Second, "context deadline exceeded; last check: not ready"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -178,11 +178,8 @@ func TestWatcher_WaitForStartup_UnansweredCheck(t *testing.T) {
 				if checks != len(tc.checks) {
 					t.Errorf("checks = %d, want %d", checks, len(tc.checks))
 				}
-				if !errors.Is(err, tc.wantReason) {
-					t.Errorf("WaitForStartup = %v, want one matching %v", err, tc.wantReason)
-				}
-				if errors.Is(err, tc.notWant) {
-					t.Errorf("WaitForStartup = %v, want none matching %v", err, tc.notWant)
+				if got := fmt.Sprint(err); got != tc.wantErr {
+					t.Errorf("WaitForStartup = %q, want %q", got, tc.wantErr)
 				}
 			})
 		})

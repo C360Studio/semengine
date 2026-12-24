@@ -162,11 +162,14 @@ type Follower struct {
 	lastProgressAt      time.Time
 }
 
-// Open looks for ENTITY_STATES up to Config.StartupAttempts times, Config.StartupInterval apart and
-// each lookup taking at most 5 s, opens its readers, ensures GRAPH_STATUS and registers the
-// readiness gauges. It does its work under ctx and starts nothing: the watch begins in Run. When
-// the lookups are used up the error is transient, names the bucket and wraps the last lookup's
-// error, which says whether the bucket is missing. A wait that ctx ended returns ctx's error
+// Open looks for ENTITY_STATES up to Config.StartupAttempts times, Config.StartupInterval apart,
+// opens its readers, ensures GRAPH_STATUS and registers the readiness gauges. Each lookup's context
+// ends after 5 s, so an unanswered lookup is followed by another; a lookup behind a write the server
+// is not reading is held past that, and past ctx, until the write ends (ADR-112).
+//
+// Open does its work under ctx and starts nothing: the watch begins in Run. When the lookups are
+// used up the error is transient, names the bucket and wraps the last lookup's error, which says
+// whether the bucket is missing. A wait that ctx ended returns ctx's error
 // instead (context.Canceled or context.DeadlineExceeded, which errs.IsTransient reports as
 // transient), beside the last lookup's own when it had one.
 func Open(ctx context.Context, cfg Config) (*Follower, error) {

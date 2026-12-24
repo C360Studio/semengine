@@ -233,8 +233,9 @@ attempt `retryCfg` allows. Use it only for a non-graph operation whose contract 
 
 Returns the key-value bucket `name`, for a bucket another component creates at its own startup. `timeout` is how long
 the wait may take; zero or less is refused as invalid. The bucket is looked up at once and then again 500 ms after each
-failed lookup, until `timeout` has passed or `ctx` ends. One lookup gets at most 5 s, so one the server does not answer
-is followed by another while time remains.
+failed lookup, until `timeout` has passed or `ctx` ends. Each lookup's context ends after 5 s, so one the server does not
+answer is followed by another while time remains. A lookup behind a write the server is not reading is held as every
+other call is (see the overview), so it can outlast the 5 s, `timeout` and `ctx`.
 
 When the wait fails, the error names the bucket and says why. Test it with `errors.Is`:
 

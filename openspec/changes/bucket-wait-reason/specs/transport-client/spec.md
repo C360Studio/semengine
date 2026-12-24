@@ -4,10 +4,11 @@
 
 ### Requirement: A wait for a bucket ends at its timeout
 
-`WaitForBucket` SHALL look the bucket up at once and then every 500 ms until it exists, `timeout` has passed or the
-caller's context ends. One lookup SHALL get at most 5 s, so an unanswered lookup is followed by another while time
-remains. A `timeout` of zero or less SHALL be refused with an invalid-class error before any lookup. A lookup behind a
-write the server is not reading is held as every other call is, and may outlast `timeout`.
+`WaitForBucket` SHALL look the bucket up at once and then 500 ms after each failed lookup, until it exists, `timeout`
+has passed or the caller's context ends. Each lookup's context SHALL end after 5 s, so an unanswered lookup is followed
+by another while time remains. A `timeout` of zero or less SHALL be refused with an invalid-class error before any
+lookup. A lookup behind a write the server is not reading is held as every other call is, and may outlast those 5 s and
+`timeout`.
 
 #### Scenario: The bucket appears during the wait
 
@@ -22,7 +23,7 @@ write the server is not reading is held as every other call is, and may outlast 
 #### Scenario: A timeout that allows no wait
 
 - **WHEN** `WaitForBucket` is called with a timeout of zero or a negative one
-- **THEN** it returns an invalid-class error and sends no lookup
+- **THEN** it returns an invalid-class error and sends no lookup, whether or not the bucket exists
 
 ### Requirement: A failed wait for a bucket says why
 

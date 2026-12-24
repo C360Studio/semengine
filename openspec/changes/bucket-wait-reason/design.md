@@ -61,22 +61,25 @@ graph-ingest and objectstore, and the follower's `StartupAttempts` and `StartupI
   earlier reason. The final log line carries the error. Not chosen: a `LastError` method beside the bool, which a caller
   can forget to read, as both did here.
 - **D2. `timeout` is a deadline and the signature stays.** `WaitForBucket` derives one context from `timeout` and lets
-  only that end the watcher, looking at once and then every 500 ms. The extra first lookup goes. Its error names the
-  bucket and wraps D1's, so `context.DeadlineExceeded` marks a wait that ran out and `context.Canceled` a cancelled one.
-  `RequestClassified` and `RequestWithRetryClassified` already take a context and a timeout. Not chosen: dropping the
-  parameter. It costs semboids twelve edits, and a caller whose context has no deadline then waits forever.
+  only that end the watcher, looking at once and then 500 ms after each failed lookup. The extra first lookup goes. Its
+  error names the bucket and wraps D1's, so `context.DeadlineExceeded` marks a wait that ran out and `context.Canceled`
+  a cancelled one. `RequestClassified` and `RequestWithRetryClassified` already take a context and a timeout. Not
+  chosen: dropping the parameter. It costs semboids twelve edits, and a caller whose context has no deadline then waits
+  forever.
 - **D3. A timeout of zero or less is refused,** class invalid, before any lookup. Its deadline would already have passed,
   so even an existing bucket would be reported as a wait that ran out.
-- **D4. Each check gets at most 5 s,** set in the watcher for both callers. That is the limit nats.go already sets under
-  a context with no deadline, so only a wait whose context has one changes. Without it, D2 would turn a lost reply into
-  a wait that never looks again.
+- **D4. Each check's context ends after 5 s,** set in the watcher for both callers. That is the limit nats.go already
+  sets under a context with no deadline, so only a wait whose context has one changes. Without it, D2 would turn a lost
+  reply into a wait that never looks again.
 - **D5. `follower.Open` keeps its text, class and count.** The transient error now wraps the last lookup's. For a missing
   bucket that is the catalog's not-ready error, so `Open`'s error gains its code, `index_not_ready`, and the owner's
   name. The spec sentence changes from a time to a count of lookups. Not chosen: a deadline of attempts times interval.
 
 What a developer who opens none of this must know: nothing new. The timeout they pass is the time they wait.
 
-A lookup behind a write the server is not reading is still not ended by a deadline (ADR-112). The comment keeps saying so.
+A lookup behind a write the server is not reading is still not ended by a deadline (ADR-112): not by the 5 s, by
+`timeout` or by the caller's context, in either wait. Both comments, both spec deltas, the README and the ledger rows
+say so.
 
 ## How it is proved
 
@@ -85,7 +88,7 @@ A lookup behind a write the server is not reading is still not ended by a deadli
 | last reason returned and logged; the context's error with the earlier reason; an ended check does not hide it | `internal/resource/watcher_test.go`, fake clock |
 | an unanswered check is ended after 5 s and tried again | the same, with a check that blocks on its context |
 | the wait ends at exactly `timeout`; the error matches `ErrNotConnected` and `DeadlineExceeded`, or `Canceled` | new unit test, unconnected client, fake clock |
-| zero and negative timeouts refused | the same file |
+| zero and negative timeouts refused, no lookup sent, bucket there or not | integration test counting lookup requests |
 | a missing bucket's error names it and matches `ErrBucketNotFound` | replaces `TestWaitForBucket_ShortTimeoutMakesTwoLookups` |
 | `Open`'s error carries the lookup's reason and stays transient | `TestFollowerOpenRefusesAbsentBucket`, and a row with an unconnected client |
 

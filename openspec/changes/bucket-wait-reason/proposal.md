@@ -21,7 +21,9 @@ take 5 s. Measured: a call given 1.5 s, on a server that denies the lookup, retu
   last lookup's error. `WaitForBucket` also reports that the caller's context ended, as `follower.Open` already does.
   The log line carries the same reason.
 - **`WaitForBucket`'s `timeout` becomes the time the wait may take.** A timeout of zero or less is refused.
-- **One lookup gets at most 5 s,** in both waits, so an unanswered one is tried again and does not use up the wait.
+- **Each lookup's context ends after 5 s,** in both waits, so an unanswered one is tried again and does not use up the
+  wait. One exception stays, as for every client call: a lookup behind a write the server is not reading waits for that
+  write, past the 5 s and the timeout (ADR-112).
 
 ## What a permission error looks like
 
@@ -48,9 +50,9 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A caller that gives a timeout of zero or less is refused at once** (recommended). Today it gets two lookups. The
   other option makes one lookup and gives up.
 - **A component waiting for the entity store at start keeps its count of 30 lookups** (recommended). The wait is about
-  15 s when the server answers, and up to about 165 s when it does not. The spec promises 15 s, which is not true
-  today; this change corrects the sentence. The other option ends that wait at 15 s, so a component on a slow server
-  fails its start sooner than now.
+  15 s when the server answers, and up to about 165 s when it does not, longer behind a held write. The spec promises
+  15 s, which is not true today; this change corrects the sentence. The other option ends that wait at 15 s, so a
+  component on a slow server fails its start sooner than now.
 
 ## Impact
 

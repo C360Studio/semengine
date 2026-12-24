@@ -1665,8 +1665,8 @@ const bucketLookupInterval = 500 * time.Millisecond
 //
 // timeout is how long the wait may take; zero or less is refused as invalid.
 // WaitForBucket looks at once and then again 500 ms after each failed lookup,
-// until timeout has passed or ctx ends. One lookup gets at most 5 s, so one the
-// server does not answer is followed by another while time remains.
+// until timeout has passed or ctx ends. Each lookup's context ends after 5 s, so
+// one the server does not answer is followed by another while time remains.
 //
 // The error names the bucket. It matches context.DeadlineExceeded when the time
 // ran out, or ctx's error when ctx ended, and also the last lookup's own error,
@@ -1674,7 +1674,7 @@ const bucketLookupInterval = 500 * time.Millisecond
 // answer a lookup the user has no permission for, so that lookup's error is
 // context.DeadlineExceeded; the refusal is in the client's "NATS error" log line.
 //
-// Neither timeout nor ctx ends a lookup behind a write the server is not
+// Neither timeout, ctx nor those 5 s end a lookup behind a write the server is not
 // reading: each is a JetStream request, and such a write holds it until the
 // write completes or nats.go's write timeout (one minute by default,
 // WithWriteTimeout) ends it (measured at nats.go v1.55.0, ADR-112).

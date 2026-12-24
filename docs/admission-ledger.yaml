@@ -1195,6 +1195,10 @@
     of lookups, and zero or less is refused, class invalid; each lookup's context ends after 5 s, and a lookup
     behind a write the server is not reading outlasts that and timeout (ADR-112); the error names the bucket
     and matches context.DeadlineExceeded or the caller's context error, and the last lookup's own error.
+    Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
+    StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
+    (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so
+    they do not check it; their comments say the consumer must be explicit.
   dependencies_and_side_effects: >-
     metric, pkg/errs, pkg/retry, internal/resource, internal/kvwatch (in-set; no exported signature names it);
     storagereport's report consumer stops its STORAGE_REPORT watch through internal/kvwatch.Stop, which drains the
@@ -1886,9 +1890,9 @@
     TestWaitConsumerHandlersContextEndsFirst, TestWaitConsumerHandlersRefusesUnknownHandle,
     TestWaitConsumerHandlersAfterClose and TestWaitConsumerHandlersRefusesNilContext; each red against a mutant
     recorded in that change's notes/4.1.md.
-    WaitForBucket (#930, #1092): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan
-    and TestWaitForBucket_MissingBucketSaysSo; wait_for_bucket_test.go, TestWaitForBucket_EndsWithItsTimeoutOrContext
-    and TestWaitForBucket_RefusesATimeoutThatAllowsNoWait.
+    WaitForBucket (#930, #1092): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan,
+    TestWaitForBucket_MissingBucketSaysSo and TestWaitForBucket_RefusesATimeoutThatAllowsNoWait;
+    wait_for_bucket_test.go, TestWaitForBucket_EndsWithItsTimeoutOrContext.
   owner: setup-04a-01-floor developer
   disposition: adapt
 

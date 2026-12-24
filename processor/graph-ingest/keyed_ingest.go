@@ -239,7 +239,7 @@ func (c *Component) processIngest(ctx context.Context, lane int, work ingestWork
 			return c.applyIngest(applyCtx, lane, input)
 		})
 	if err != nil {
-		// Start checked the port's pair before it created the consumer, so the policy is
+		// Start checked the same configuration before it created the consumer, so the policy is
 		// refused only once the lane context has ended, at Stop, which ends it after the
 		// pool's Shutdown returns or runs out of time. Ending
 		// it stops no lane, so every input still queued reaches here. Nothing is applied;

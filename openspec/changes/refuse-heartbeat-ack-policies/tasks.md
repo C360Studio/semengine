@@ -17,7 +17,7 @@ One pull request, #1102. Premises are at base `c9e50318`. No task changes a gate
 - [x] 1.3 Each refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.4 The pull request body carries the release note: what is refused, that the durable consumer must be replaced,
   and the settlement calls the refusal does not reach. Check: the body.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

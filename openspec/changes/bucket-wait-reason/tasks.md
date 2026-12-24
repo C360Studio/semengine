@@ -22,7 +22,7 @@ One pull request, #1104. Premises are at base `c9e50318`. No task changes a gate
 - [x] 1.5 Each new assertion shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.6 The pull request body carries the release note: the timeout's new meaning and the refused values. Check: the
   body.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `ead0e5e8`.
 
 ## 2. Review and archive
 

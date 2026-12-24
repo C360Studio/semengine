@@ -45,7 +45,9 @@ func directServer(t *testing.T, log *slog.Logger, registry *metric.MetricsRegist
 	return client
 }
 
-// script answers every direct read of directBucket with replies, in order, until the test ends.
+// script answers every direct read of directBucket with replies, in order, until the test ends. The
+// read may return at a reply that is not the last, so the cleanup waits for the callback, which
+// reports on t: the closed handler runs after it has returned (nats.go v1.56.0, Conn.waitForMsgs).
 func script(t *testing.T, client *Client, replies ...nats.Header) {
 	t.Helper()
 	conn := client.GetConnection()
@@ -57,7 +59,12 @@ func script(t *testing.T, client *Client, replies ...nats.Header) {
 		}
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = sub.Unsubscribe() })
+	done := make(chan struct{})
+	sub.SetClosedHandler(func(string) { close(done) })
+	t.Cleanup(func() {
+		require.NoError(t, sub.Unsubscribe())
+		<-done
+	})
 }
 
 // fillWithoutDirect creates directBucket holding keys, on a stream that does not serve direct reads.

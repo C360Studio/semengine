@@ -35,5 +35,11 @@ One pull request, #1103. Premises are at base `c9e50318`. No task changes a gate
 
 ## 4. Review and archive
 
-- [ ] 4.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 4.2 Archive with the spec delta applied, in one documents-only commit. Check: `task spec:check`.
+- [x] 4.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1103#issuecomment-8039312399>, round 2, at `ff31c32c`.
+- [x] 4.2 Round 1 (<https://github.com/C360Studio/semengine/pull/1103#issuecomment-8038079530>) asked for one change:
+  `resolveConfig` in `processor/rule/config.go` runs `component.ValidateFactoryConfig` before it decodes, so a direct
+  call of `rule.DeclarePorts` refuses what the registry refuses. Check: the two cases added to
+  `TestDeclarePortsMatchesConstruction` and the two seeds added to `FuzzDeclarePorts`; what failed before the fix, and
+  the mutation and fuzz results, are in [notes/4.2.md](notes/4.2.md).
+- [x] 4.3 Archive with the spec delta applied, in one documents-only commit. Check: `task spec:check`.

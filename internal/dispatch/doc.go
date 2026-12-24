@@ -74,11 +74,13 @@
 //
 // With KeyedConfig.MetricsRegistry set, the pool registers six
 // collectors labelled pool=<Name> through metric.RegisterOrGet:
-// dispatch_queue_wait_seconds, dispatch_processing_duration_seconds,
-// dispatch_queue_depth, dispatch_inflight, dispatch_submitted_total and
-// dispatch_completed_total. Two pools with the same Name on one
-// registry share these collectors. dispatch_queue_depth counts the
-// items accepted and not yet passed to Process: it rises when
+// semengine_dispatch_queue_wait_seconds,
+// semengine_dispatch_processing_duration_seconds,
+// semengine_dispatch_queue_depth, semengine_dispatch_inflight,
+// semengine_dispatch_submitted_total and
+// semengine_dispatch_completed_total. Two pools with the same Name on one
+// registry share these collectors. semengine_dispatch_queue_depth counts
+// the items accepted and not yet passed to Process: it rises when
 // SubmitBlocking accepts an item and falls when a lane picks it up, so
 // it sums the waiting items of every pool of that Name. A registration
 // the registry refuses makes NewKeyedPool return the error. With no

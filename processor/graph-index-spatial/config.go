@@ -35,8 +35,8 @@ func queriesPort() component.PortDefinition {
 	}
 }
 
-// Validate implements component.Validatable. It only checks; a Config that has not had its
-// defaults applied has no ports and is refused.
+// Validate refuses a configuration the component cannot run, naming the setting. It
+// only checks; a Config that has not had its defaults applied has no ports and is refused.
 func (c *Config) Validate() error {
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")

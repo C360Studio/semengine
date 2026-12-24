@@ -11,7 +11,7 @@ type JetStreamPort struct {
 	StreamName      string   `json:"stream_name"`              // e.g., "ENTITY_EVENTS"
 	Subjects        []string `json:"subjects"`                 // e.g., ["events.graph.entity.>"]
 	Storage         string   `json:"storage,omitempty"`        // "file" or "memory" when declared
-	RetentionPolicy string   `json:"retention,omitempty"`      // "limits", "interest", or "work_queue" when declared
+	RetentionPolicy string   `json:"retention,omitempty"`      // "limits", "interest", or "workqueue" when declared
 	RetentionDays   int      `json:"retention_days,omitempty"` // Declared message retention in days
 	MaxSizeGB       int      `json:"max_size_gb,omitempty"`    // Declared maximum stream size in GiB
 	Replicas        int      `json:"replicas,omitempty"`       // Declared replica count

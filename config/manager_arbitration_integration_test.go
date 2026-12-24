@@ -311,6 +311,55 @@ func TestStoredNATSTokenFailsStart(t *testing.T) {
 	}
 }
 
+// TestStoredUndeclaredNATSKeyFailsStart: a selected bucket's nats value that sets a key a document's
+// nats section may not set fails Start, naming the key and both repairs, and changes nothing. A newer
+// file is the second repair: its nats value overwrites the stored one.
+//
+// spec: config-manager / Start fails closed on a stored value it cannot use
+func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
+	const stored = "nats://stored.invalid:4222"
+	start := func(t *testing.T, fileVersion string, nats map[string]any) (*Manager, error) {
+		t.Helper()
+		ctx := testContext(t)
+		cfg := arbitrationConfig(fileVersion, nil, nil)
+		cfg.NATS.URLs = []string{"nats://file.invalid:4222"}
+		manager, err := NewConfigManager(cfg, fixtureClient(t), nil)
+		require.NoError(t, err)
+		seedDeclaredIdentity(t, ctx, manager)
+		putConfigValue(t, ctx, manager, "version", "1.0.0")
+		putConfigValue(t, ctx, manager, "nats", nats)
+		return manager, manager.Start(ctx)
+	}
+
+	for _, tc := range []struct {
+		name string
+		nats map[string]any
+		want string
+	}{
+		{"undeclared", map[string]any{"urls": []string{stored}, "extra": 1}, "nats.extra"},
+		{"undeclared in jetstream", map[string]any{"jetstream": map[string]any{"extra": 1}}, "nats.jetstream.extra"},
+		{"another letter case", map[string]any{"URLS": []string{stored}}, "config key nats.URLS must be written nats.urls"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := start(t, "1.0.0", tc.nats)
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, "correct the stored value")
+			require.ErrorContains(t, err, `set the file's "version" higher than the bucket's`)
+			require.Equal(t, []string{"nats://file.invalid:4222"}, manager.GetConfig().Get().NATS.URLs)
+		})
+	}
+
+	t.Run("a newer file overwrites it", func(t *testing.T) {
+		manager, err := start(t, "1.0.1", map[string]any{"urls": []string{stored}, "extra": 1})
+		require.NoError(t, err)
+		store, err := manager.natsClient.GetKeyValueBucket(t.Context(), manager.bucketName)
+		require.NoError(t, err)
+		entry, err := store.Get(t.Context(), "nats")
+		require.NoError(t, err)
+		require.JSONEq(t, `{"urls":["nats://file.invalid:4222"],"jetstream":{"enabled":false}}`, string(entry.Value()))
+	})
+}
+
 // TestPushEncodingFailureFailsStart: a push whose value cannot be encoded fails Start, naming the
 // entry, and writes nothing the push would have written. encoding/json refuses to marshal a
 // json.RawMessage that is not valid JSON; this test drives that refusal. The driver is a service,

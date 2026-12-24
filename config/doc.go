@@ -43,9 +43,17 @@
 //   - has a key that differs from a declared key only in letter case, such as
 //     "NATS" or nats "URLs": the error names the key as written and as
 //     declared, for example "config key nats.URLs must be written nats.urls".
-//     When the document also sets one of the keys above, that refusal wins.
+//     When the document also sets one of the keys above, that refusal wins;
+//   - sets any other key not declared at the top level or inside platform, nats
+//     or nats.jetstream, null included. One error names every such key and the
+//     names declared beside it.
 //
-// Other unknown keys are accepted and ignored.
+// An unknown key inside an entry of streams, archival_streams, components or
+// model_registry, or anywhere inside security, is still ignored.
+//
+// A product's own data goes under the top-level key product: any JSON value,
+// returned as Config.Product, which SemEngine never reads. It is empty when the
+// key is absent or null.
 //
 // # Environment overrides
 //

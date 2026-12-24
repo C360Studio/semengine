@@ -899,6 +899,11 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 
 	case "nats":
 		// Update NATS config
+		if key == "nats" {
+			if err := rejectStoredNATSKeys(value); err != nil {
+				return err
+			}
+		}
 		if err := decodeConfigValue(value, &currentConfig.NATS); err != nil {
 			return fmt.Errorf("parse NATS config: %w", err)
 		}
@@ -1593,11 +1598,6 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 		if err != nil {
 			return fmt.Errorf("read %q of config bucket %q: %w", key, cm.bucketName, err)
 		}
-		if key == "nats" {
-			if err := rejectStoredNATSKeys(entry.Value); err != nil {
-				return fmt.Errorf("stored %q of config bucket %q: %w", key, cm.bucketName, err)
-			}
-		}
 		entries = append(entries, kvWrite{key, entry.Value})
 	}
 
@@ -1610,9 +1610,16 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 		current.Components = make(ComponentConfigs)
 		for _, entry := range entries {
 			err := applyConfigKey(current, entry.key, entry.value)
-			if err != nil && !errors.Is(err, errNoConfigChange) {
-				return fmt.Errorf("apply stored %q of config bucket %q: %w", entry.key, cm.bucketName, err)
+			if err == nil || errors.Is(err, errNoConfigChange) {
+				continue
 			}
+			err = fmt.Errorf("apply stored %q of config bucket %q: %w", entry.key, cm.bucketName, err)
+			if entry.key == "nats" {
+				err = fmt.Errorf("%w; correct the stored value or, if both versions are semantic versions, set the "+
+					"file's \"version\" higher than the bucket's to push the file's settings, which can overwrite "+
+					"other stored settings too", err)
+			}
+			return err
 		}
 		return nil
 	}); err != nil {
@@ -1624,11 +1631,11 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 }
 
 // rejectStoredNATSKeys refuses a stored nats value that sets a key
-// configuration loading refuses, in any letter case, as loading does.
+// configuration loading refuses in a document's nats section, with loading's error.
 func rejectStoredNATSKeys(value []byte) error {
 	var nats any
-	if err := json.Unmarshal(value, &nats); err != nil {
+	if err := decodeConfigValue(value, &nats); err != nil {
 		return fmt.Errorf("parse NATS config: %w", err)
 	}
-	return rejectUnappliedNATSKeys(map[string]any{"nats": nats})
+	return rejectKeys(map[string]any{"nats": nats})
 }

@@ -19,6 +19,24 @@ import (
 
 var unmarshalerType = reflect.TypeFor[json.Unmarshaler]()
 
+// Fields returns the type of each field of the struct type t that encoding/json
+// decodes, by its JSON name. An embedded struct's promoted fields are not listed.
+func Fields(t reflect.Type) map[string]reflect.Type {
+	fields := map[string]reflect.Type{}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if !f.IsExported() || name == "-" {
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		fields[name] = f.Type
+	}
+	return fields
+}
+
 // Check walks value, a document decoded into any, beside t, the type it will be
 // decoded into, and returns an error naming the first key (in sorted order at each
 // level) that matches a field name only in another letter case, with both
@@ -43,19 +61,9 @@ func Check(value any, t reflect.Type, path string, walk ...reflect.Type) error {
 	if !ok || (t.Kind() != reflect.Map && t.Kind() != reflect.Struct) {
 		return nil
 	}
-	fields := map[string]reflect.Type{}
+	var fields map[string]reflect.Type
 	if t.Kind() == reflect.Struct {
-		for i := range t.NumField() {
-			f := t.Field(i)
-			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-			if !f.IsExported() || name == "-" {
-				continue
-			}
-			if name == "" {
-				name = f.Name
-			}
-			fields[name] = f.Type
-		}
+		fields = Fields(t)
 	}
 	for _, key := range slices.Sorted(maps.Keys(obj)) {
 		next := key

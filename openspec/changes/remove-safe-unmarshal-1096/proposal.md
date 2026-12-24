@@ -1,6 +1,7 @@
 # Proposal: remove-safe-unmarshal-1096
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:9fc68d5e1bf1
 
 Track: `quick` (no Requirement is added and one capability, `component-registration`, changes). Closes #1096.
 Milestone `v0.1.0-alpha.21`. **Breaking.** No gate file changes.

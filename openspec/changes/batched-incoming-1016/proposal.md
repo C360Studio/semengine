@@ -2,51 +2,44 @@
 
 Approved-by:
 
-Track: `design`. Adds spec requirements to four capabilities: `fusion`, `graph-index`, `graph-query`,
-`transport-client`. Closes #1016. Milestone `v0.1.0-alpha.21`. Breaks consumers of `fusion.RetrievalClient`.
+Track: `design`. Adds spec requirements to two capabilities: `transport-client`, `graph-index`. Closes #1016. Milestone
+`v0.1.0-alpha.21`. Nothing breaks: no consumer code, request, reply, configuration or stored data changes.
 
 ## Decisions you are making by approving
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **An impact question reads each level of the graph in one lookup instead of one lookup per entity** (D1). On a store
-  the size of SemSource's, reading 200 entities drops from 5.0 s to 0.22 s. The time still grows with the store. The
-  other choice is a lookup whose time does not grow with the store, about 0.05 s for the same 200, and which would
-  break no consumer. It is only right if deleted rows leave nothing behind in the store, so it means changing how rows
-  are deleted and cleaning existing stores first, and a mistake there shows removed links as live. It can still come
-  later without another break.
-- **SemSource's build stops until it changes its two filters** (D2). The one existing way to read links now takes a
-  list of entities. Every program that wraps or supplies that read fails to compile at the exact lines to change, and
-  its filter then covers the lookup for a whole level. The other choices add a second way to read links: SemSource
-  would build cleanly and show links its filters are there to hide, or would build cleanly and stay slow.
-- **The two existing request types accept a list of entities** (D3). Requests for one entity work as before. The other
-  choice adds two new request types.
-- **When a lookup for a whole level fails, it is tried again in halves** (D4). One entity with too many links to
-  answer then costs only its own links, as today. When everything is failing, this can send up to twice as many
-  requests as today. The other choice drops the whole level from the count and marks the answer as partial.
+- **Reading what points at an entity becomes a lookup instead of a walk through the store** (D1). A 200-entity impact
+  question took 3 to 6 s on a store the size of SemSource's and takes under 1 s with a prototype. An entity with more
+  than 1,024 links pointing at it is read as today. The other choice is the earlier design, one walk per level of the
+  graph: slower, still slowing as the store grows, and it breaks SemSource's build.
+- **We write the request ourselves, about 65 lines in `natsclient`, instead of adding Synadia's `orbit.go`** (D2). This
+  goes against the standing rule that `natsclient` does not reinvent NATS, so it is yours to make. The reason: when an
+  answer is cut short or the account is not allowed to ask, orbit.go's call reports success with some or none of the
+  links. A caller would show an entity as unused when it is not. The other choice is orbit.go with checks around it,
+  which saves perhaps 30 lines and still leaves one such case open.
+- **When the server declines the request, the read is done today's way; when it does not answer, the read fails** (D3).
+  A NATS account that forbids this one new request and allows today's gets no answer, so the read fails after 5 s. No
+  consumer's NATS configuration restricts accounts today. The other choice, refusing on every decline, would stop
+  reads on NATS servers older than 2.11.
 
 ## Why
 
 SemSource's impact question takes about 7 s on a 66,000-entity graph (C360Studio/semsource#730). The walk reads
-incoming edges one entity at a time, and each read costs more as the index grows. SemSource is waiting on this, and
-alpha.21 is the last release meant to break consumers.
+incoming edges one entity at a time, and each read walks the store. The owner accepted this direction on 2026-12-24
+"if it's a clean and pragmatic way to improve reads for certain use cases" (#1016).
 
 ## What Changes
 
-- `fusion.RetrievalClient.Neighbors` takes a list of IDs and returns edges by ID; the impact walk calls it once per
-  level.
-- `graph.query.relationships` (incoming) and `graph.index.query.incoming` accept `entity_ids`, up to 256, served by one
-  listing. Each incoming row now also names the entity it points at.
-- `KVStore.KeysByFilter` accepts several filters.
-- `pkg/fusion/MIGRATION.md` and the upgrade notes say what a consumer changes.
+- `natsclient` gains one method, `KVStore.KeysByPrefixDirect`: the live keys under a prefix, in one request.
+- graph-index's `incoming` query calls it in place of `KeysByPrefix`.
 
 ## Non-goals
 
-Other walks that read one entity at a time (`design.md`, Who else could use it); the walk's one entity read per
-affected node; leaving stale entities out of the count (#899); prefix paging (#1017).
+Moving any other reader (`design.md` names those that would gain); a list of entities in one request; the walk's one
+entity read per affected node; clearing deleted rows from the index (#1110); #899; #1017.
 
 ## Impact
 
-`pkg/fusion`, `pkg/fusion/fusionnats`, `graph`, `processor/graph-index`, `processor/graph-query`, `natsclient`.
-SemSource must change four places before it can take this release (`design.md`, What SemSource changes). SemTeams and
-SemMachina need no change. No stored data changes. No gate file is touched.
+`natsclient`, `processor/graph-index`. No new dependency. A restricted NATS account needs one more permitted subject
+(`design.md`, D3). No gate file is touched.

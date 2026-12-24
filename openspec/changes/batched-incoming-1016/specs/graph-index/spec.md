@@ -2,28 +2,19 @@
 
 ## ADDED Requirements
 
-### Requirement: Incoming answers several entities from one listing
+### Requirement: Incoming reads an entity's rows without walking the index
 
-`incoming` SHALL take exactly one of `entity_id` and `entity_ids`, and SHALL refuse both, neither, an empty list, more
-than `graph.MaxIncomingEntities` (256) IDs, or an ID that is not an entity ID with `invalid_request`, before any read.
-A repeated ID SHALL count once. It SHALL read all the entities' rows in one listing. Each row SHALL carry
-`to_entity_id`, the entity it points at, and rows SHALL be sorted by `to_entity_id`, then `from_entity_id`, then
-`predicate`, each once.
+`incoming` SHALL read an entity's `INCOMING_INDEX` rows with one direct key read, so that its cost follows the entity's
+rows and not the bucket's. Where the server declines that read, as it does for an entity with more than 1,024 rows,
+deleted ones counted, `incoming` SHALL answer from a listing. Both SHALL give the same reply.
 
-#### Scenario: A list answers what single requests answer
+#### Scenario: A small entity and a large one
 
-- **WHEN** a real index holds rows for several targets, and one request names them all, one twice, with an entity
-  nothing points at
-- **THEN** its rows equal the rows of one request per entity put together, and no other target's row is present
-  (`TestIncomingListMatchesSingleRequests`)
+- **WHEN** a running graph-index is asked for the incoming edges of an entity with 3 rows, then of one with 1,025
+- **THEN** both replies hold every edge in order, and the server created a listing consumer on `INCOMING_INDEX` for the
+  second only (`TestIntegration_IncomingListsOnlyLargeEntities`)
 
-#### Scenario: The largest request
+#### Scenario: Removed edges
 
-- **WHEN** a request names 256 entities whose IDs are 256 bytes long, on a real server
-- **THEN** it answers every one's rows; a request for 257 is refused `invalid_request`
-  (`TestIncomingListAtItsLimit`)
-
-#### Scenario: A request that names its entities twice over
-
-- **WHEN** a request holds both `entity_id` and `entity_ids`, or neither, or an empty `entity_ids`
-- **THEN** it is refused `invalid_request` and nothing is listed (`TestIncomingRefusesBadEntityList`)
+- **WHEN** some of an entity's incoming edges are removed through graph-ingest and the index has applied it
+- **THEN** `incoming` answers the edges that remain (`TestIntegration_IncomingLeavesOutRemovedEdges`)

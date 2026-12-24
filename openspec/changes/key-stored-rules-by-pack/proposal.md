@@ -1,6 +1,7 @@
 # Proposal: key-stored-rules-by-pack
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:622054bc44c3
 
 Track: `design` (adds Requirements, and touches `rule-config`, `config-manager` and `rule-definitions`). Closes #1087.
 Milestone `v0.1.0-alpha.21`. **Breaking.** No gate file changes.

@@ -31,8 +31,9 @@ its processor is built. The paragraph in `processor/rule/docs/operations.md` tha
 
 ## Who breaks
 
-A query that matches the exact label set, or joins on it, changes its answer. One that filters on the labels it had, or
-sums over all series, does not. A program with one pack sees the same counts with one more label.
+Queries and joins that depend on the exact label set can break. Filters on the old labels still match, but can return
+one series per pack where they used to return one combined series. Summing across packs preserves the old total.
+A program with one pack sees the same counts with one more label.
 
 Every file on the `main` of the six consumers was searched for the three names; commits are in `notes/consumers.md`.
 

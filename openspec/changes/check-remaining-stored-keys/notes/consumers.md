@@ -1,9 +1,9 @@
 # Notes: consumers searched
 
-Searched on 2026-12-25 at the head of each `main`, in Go, Python, shell, TypeScript, JavaScript, Svelte, YAML, Makefile
-and Markdown files, for the bucket's name, `config.BucketName` and quoted keys that start `nats.`, `model_registry.` or
-`services.`; all text files were searched for `nats kv put`. Every `Put`, `Create` and `Update` call in a Go file that names the
-bucket, and every call of `PutComponentToKV`, was then read.
+Searched on 2026-12-25 at the head of each `main`, in Go, Python, shell, TypeScript, JavaScript, Svelte, YAML,
+Makefile and Markdown files, for the bucket's name, `config.BucketName` and quoted keys that start `nats.`,
+`model_registry.` or `services.`; all text files were searched for `nats kv put`. Every `Put`, `Create` and `Update`
+call in a Go file that names the bucket, and every call of `PutComponentToKV`, was then read.
 
 | Repository | Commit | Writes to the configuration bucket |
 | --- | --- | --- |

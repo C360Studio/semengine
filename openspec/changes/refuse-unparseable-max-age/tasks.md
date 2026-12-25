@@ -27,7 +27,7 @@ One pull request. Premises are at `main` `e9f769f3`. No task changes a gate file
 - [x] 1.5 The refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.6 `config/README.md` § Streams, `config/doc.go` § Streams, the `config` row of `docs/admission-ledger.yaml`.
   Check: `task docs:check`.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree (at `ccf337f0`; only this file changed after it).
 
 ## 2. Review and archive
 

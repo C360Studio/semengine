@@ -166,9 +166,34 @@ const (
 	envConfigVersion = "SMOKE_CONFIG_VERSION"
 )
 
-// exitPortTaken is the child's exit code when StartAll failed because an address was in use; every
-// other failure of the child exits 1.
+// exitPortTaken is the child's exit code when all that failed is that a port it listens on was
+// taken (onlyPortTaken); every other failure of the child exits 1.
 const exitPortTaken = 3
+
+// onlyPortTaken reports whether err has one cause and it is a listener's "address already in use".
+// Two causes joined are never that: a component's own start failure, or a failed stop after the
+// start, must fail the test rather than be started past.
+func onlyPortTaken(err error) bool {
+	listening := false
+	for err != nil {
+		if op, ok := err.(*net.OpError); ok {
+			listening = op.Op == "listen"
+		}
+		if err == syscall.EADDRINUSE {
+			return listening
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			causes := joined.Unwrap()
+			if len(causes) != 1 {
+				return false
+			}
+			err = causes[0]
+			continue
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
+}
 
 // stackHelper is the prochost helper that runs the composition root.
 const stackHelper = "smoke-stack"
@@ -220,7 +245,7 @@ func TestHelperProcess(t *testing.T) {
 	prochost.Helper(stackHelper, func() {
 		if err := runStack(t.Context()); err != nil {
 			fmt.Fprintf(prochost.Stderr(), "smoke stack: %v\n", err)
-			if errors.Is(err, syscall.EADDRINUSE) {
+			if onlyPortTaken(err) {
 				os.Exit(exitPortTaken)
 			}
 			os.Exit(1)
@@ -490,11 +515,11 @@ func restartStack(t *testing.T, o observer, url string, previous stack, env ...s
 }
 
 // startStackOn boots a child running c on the ports p, from configuration version 1.0.<patch>; env
-// adds to what the child is passed, as envIngestConfig and envHold. When the child could not bind a
-// port because another process had taken it, a second child is tried once on fresh ports. The first
-// one may have written its ports to the configuration bucket, so the second one's version is
-// higher, which makes the configuration manager take the ports from the file. Any other failed
-// start, and a second taken port, fail the test.
+// adds to what the child is passed, as envIngestConfig and envHold. When all that
+// failed is that another process had taken one of the child's ports, a second child is tried once on
+// fresh ports. The first one may have written its ports to the configuration bucket, so the second
+// one's version is higher, which makes the configuration manager take the ports from the file. Any
+// other failed start, and a second taken port, fail the test.
 func startStackOn(t *testing.T, o observer, url string, c composition, p ports, patch int, env ...string) stack {
 	t.Helper()
 	s, status := bootStack(t, o, url, c, p, patch, env...)

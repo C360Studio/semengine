@@ -1,26 +1,30 @@
 # Tasks: refuse-unparseable-max-age
 
-One pull request. Premises are at #1129's head `8397ef14`. No task changes a gate file.
+One pull request. Premises are at `main` `e9f769f3`. No task changes a gate file.
 
 ## 0. Approval
 
 - [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 
-- [ ] 1.1 #1129 has merged and `main` is merged into this branch; every premise below is checked again there.
-  Hold: #1129 merges
-- [ ] 1.2 `config`: `unknownStreamValues` (`config/stream_drift.go:120`) also reports a nonempty `max_age` that
-  `parseDurationWithDays` refuses, so `planStreams` (`config/stream_bounds.go:494`) lists it before port mismatches and
-  missing bounds. The first line of that error names the age too. Check, seen to fail first: an archival stream with
-  `soon`, `106752d` and a value of only spaces is refused by `Validate`, and by `EnsureStreams` before any JetStream
-  call; an archival stream with no age, `7d`, `0s` or `-5h` is accepted.
-- [ ] 1.3 Tests whose expected error changes, because the age is now reported by its own error: `unparseable max_age is
-  not a declaration` (`config/stream_bounds_test.go:133`), and in `config/port_policy_test.go` the out-of-range ages on
-  an output port, an input port, at `EnsureStreams` and on a stream with no port. Each still proves a refusal. Check:
-  `go test ./config`.
-- [ ] 1.4 `composition`: the offline check reports `config_invalid` naming the stream and the value for an archival
-  stream. Check: seen to fail before 1.2.
+- [x] 1.1 #1129 has merged (`e9f769f3`) and `main` is merged into this branch; every premise was checked again there and
+  the proposal revised. Check: the table in `notes/consumers.md`.
+- [ ] 1.2 `config`: `unknownStreamValues` (`config/stream_drift.go:120`) also reports what `unparseableMaxAge` (`:134`)
+  returns, for every stream; the first line of the error in `planStreams` (`config/stream_bounds.go:502`) names the age
+  too, and its archival pass (`:514-530`) goes, keeping the exemption it sets on each declaration. Check, seen to fail
+  first: an ordinary stream with `soon`, `106752d` and one space is refused by `Validate` with its value, does not match
+  `ErrStreamBoundsUndeclared`, and is refused by `EnsureStreams` before any JetStream call; the same with a port that
+  sets `retention_days`, ordinary and archival; one error lists a bad age beside an unknown `retention`. An
+  ordinary stream with no age, `0s` or `-5h` still matches `ErrStreamBoundsUndeclared`.
+- [ ] 1.3 Tests whose expected error changes: `unparseable max_age is not a declaration` (`config/stream_bounds_test.go`)
+  and, in `config/port_policy_test.go`, the out-of-range ages on an output port, an input port, at `EnsureStreams` and on
+  a stream with no port, and the first line that `an entry's unknown value is reported by its own error alone` expects.
+  Each still proves a refusal. `TestArchivalStream_UnparseableAgeIsRefusedBeforeAnyJetStreamCall` passes unchanged.
+  Check: `go test ./config`.
+- [ ] 1.4 `composition`: the offline check reports `config_invalid` naming the stream and the value for an ordinary
+  stream. Check: seen to fail before 1.2; `TestArchivalAgeRefused` passes unchanged.
 - [ ] 1.5 The refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [ ] 1.6 `config/README.md` § Streams, `config/doc.go` § Streams, the `config` row of `docs/admission-ledger.yaml`.
   Check: `task docs:check`.

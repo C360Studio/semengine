@@ -43,8 +43,8 @@ the shared default of `component.GetConsumerConfig`; an outage of the whole brok
 
 ## Decisions
 
-- **D1. The wait depends on the delivery count.** 5 s after the first, 30 s after later ones. The count is the
-  message's own, so it survives a restart and needs no state. It also counts deliveries that ended without an answer.
+- **D1. The wait depends on the delivery count.** When another delivery is allowed, wait 5 s after the first and
+  30 s after later ones. Use the count in the delivery metadata. Graph-ingest keeps no retry counter across restarts.
   Not chosen: the consumer's `BackOff`. The settlement helper takes the shortest entry as the ack wait its in-progress
   signals must beat (`delivery_settlement.go:206-229`), and it would change the consumer on the server.
 - **D2. The last delivery is sent back plainly.** A delay there gives no further delivery; it only postpones the parked
@@ -70,6 +70,6 @@ count against a limit, so named examples at each boundary suffice; no generated 
 
 ## Risks
 
-- About 29 inputs a second that can never succeed fill 1,000 slots for 35 s and stall the port. `max_ack_pending` raises
-  the limit; the README says so.
+- With 1,000 slots and the default waits, about 29 permanently failing inputs a second can stall the port.
+  Document how `max_ack_pending` and server policy affect the available slots in the README.
 - A server restart while an input waits was not measured. When that input returns is not promised here.

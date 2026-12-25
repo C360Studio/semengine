@@ -11,7 +11,9 @@ server gives it up without a further wait. An input sent back because graph-inge
 
 #### Scenario: Storage is briefly unavailable
 
-- **WHEN** the storage an input needs is unavailable at its first delivery and available again before its second
+- **WHEN** an input's first delivery under the default settings fails only because storage is unavailable, the broker
+  accepts the delayed negative acknowledgement before the acknowledgement wait expires, and storage recovers
+  before the second delivery without a broker restart
 - **THEN** the input is delivered again no sooner than 5 seconds later, is applied, and is not parked
 
 #### Scenario: A second failure

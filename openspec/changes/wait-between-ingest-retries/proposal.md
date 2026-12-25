@@ -19,7 +19,7 @@ After a failed application that a retry can fix, graph-ingest asks for the input
 
 | Failed delivery | Next delivery comes after |
 | --- | --- |
-| the first | 5 seconds |
+| the first, if another is allowed | 5 seconds |
 | any later one that is not the last | 30 seconds |
 | the last one `max_deliver` allows | none; the server parks it at once, as today |
 
@@ -31,9 +31,9 @@ port stretches that: each delivery above three adds 30 seconds, so 20 gives abou
 - **Nothing to edit.** No configuration key, Go name or stored data changes, and the consumer on the server is untouched.
 - **An input that can never succeed**, for example one for an entity whose stored value is damaged, is parked after
   35 seconds, not at once. Until then graph-ingest reports a backlog, so it does not report ready.
-- **Waiting inputs take up room.** The server hands out at most 1,000 unfinished inputs unless `max_ack_pending` says
-  otherwise. When 1,000 are waiting, other inputs wait too. In an outage that helps: the rest keep their three
-  deliveries. But about 29 failing inputs a second for damaged entities would hold up healthy ones.
+- **Waiting inputs take up room.** Each holds a slot until it finishes. At the consumer's limit, other inputs wait
+  with their deliveries still available. For example, with 1,000 slots and the default waits, about 29 failing
+  inputs a second for damaged entities could hold up healthy ones.
 - **More inputs are applied late.** A newer input of the same entity can be applied while an older one waits. The README's
   "Inputs applied late" lists the few cases where that ends differently.
 
@@ -46,9 +46,9 @@ processor keeps its own wait of 5 seconds between three deliveries.
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **Wait 5 seconds, then 30** (recommended). A brief fault costs 5 seconds, and a server restart or a new storage leader
-  has 35 seconds. The other option is 30 seconds each time: it covers 60 seconds, but every brief fault delays its
-  input by 30.
+- **Wait 5 seconds, then 30** (recommended). A brief fault costs 5 seconds. With the broker running, the two waits
+  give storage about 35 seconds to recover. Waiting 30 seconds each time covers 60 seconds but delays even a brief
+  fault by 30 seconds.
 - **Keep three deliveries by default** (recommended). An operator who needs more raises `max_deliver`. The other option
   is a larger default for graph-ingest alone, for example five (95 seconds). Inputs that can never succeed would then
   hold their room almost three times as long.

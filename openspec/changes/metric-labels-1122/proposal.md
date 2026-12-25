@@ -1,6 +1,7 @@
 # Proposal: metric-labels-1122
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:e5ea5e029ff2
 
 Track: `quick`. It adds or changes no spec Requirement: no spec states the metric list, `docs/contract.md` does.
 Closes #1122. Nothing breaks: no metric, type or label changes. No gate file changes.

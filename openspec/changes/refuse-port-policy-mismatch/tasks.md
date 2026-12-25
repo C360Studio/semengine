@@ -1,0 +1,27 @@
+# Tasks: refuse-port-policy-mismatch
+
+One pull request, #1129. Premises are at base `be825038`. No task changes a gate file.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The change
+
+- [ ] 1.1 `config`: `resolveStreamDeclarations` compares each port with the declaration that decides
+  (`config/stream_bounds.go:237-239` drops the port's policy today), outputs then inputs, and `planStreams` refuses with
+  one error (D1 to D6). Check, seen to fail first: the four `config` tests in `design.md`.
+- [ ] 1.2 `composition`: `TestPortPolicyMismatchRefused`. Check: seen to fail before 1.1.
+- [ ] 1.3 Each refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
+- [ ] 1.4 `config/README.md` § Streams (`:378`, `:390`): the entry decides, the five fields and what each is compared with,
+  and what to do when refused; `config/doc.go`, the field comments in `component/port_jetstream.go:11-17`, and the
+  `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
+- [ ] 1.5 Check: `task verify` passes on a clean tree.
+
+## 2. Review and archive
+
+- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
+- [ ] 2.2 Archive: `openspec archive refuse-port-policy-mismatch` in one documents-only commit, syncing the spec delta.
+  Check: `task spec:check`.

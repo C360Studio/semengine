@@ -3143,11 +3143,17 @@
     when the two are equal and nothing removes a message without a write on this bucket (no age or TTL limit). A
     failed first read fails Start. KeyFamilyEntry.Initial keeps its meaning. Not covered: removing messages outside
     the key-value API (stream purge or rmm), an operator act the docs name. The pin has no such wait. The probe
-    (P13-P17, notes/probe-boot-cut.md of the change) measured nats.go v1.55.0 and the pinned server image
+    (P13-P17, notes/probe-boot-cut.md of the change) measured nats.go v1.55.0 and the pinned server image. Changed by
+    key-stored-rules-by-pack: a key family's prefix is a KV literal key of one or more tokens, at most 511 bytes and 63
+    tokens so that its watch filter and every member's key are valid, NewConfigManager compares
+    its first token with the Manager's own keys, and KeyFamily.ParentNames(ctx) lists the names of the keys one token
+    below the prefix's parent
   proving_tests: >-
     config/*_test.go, config/*_integration_test.go; PR 12: key_family_wait_test.go (TestKeyFamilyWaitInitialWatchLost,
     TestKeyFamilyWaitInitialHonoursItsContext) and key_family_wait_integration_test.go
-    (TestKeyFamilyWaitInitialBacklogWitness, TestKeyFamilyWaitInitialStableFamily, TestKeyFamilyWaitInitialEmpty)
+    (TestKeyFamilyWaitInitialBacklogWitness, TestKeyFamilyWaitInitialStableFamily, TestKeyFamilyWaitInitialEmpty);
+    key-stored-rules-by-pack: TestNewKeyFamilyPrefix, TestNestedKeyFamiliesAreSeparate, TestKeyFamilyParentNames,
+    TestKeyFamilyLongestMember
   owner: "setup-04a-03-boot-config-manager developer"
   disposition: adapt
 - source_path: config/stream_bounds.go
@@ -5776,8 +5782,10 @@
     the timer, an unchanged schedule keeps its entry, a tick of a rule ID queued or running skips another of that ID
     across an edit or a remove and re-add, and an obsolete callback admits nothing. semengine_rule_reloads_total
     {pack_id,outcome} counts each attempted activation, applied or refused, once. ConfigManager
-    (NewConfigManager(logger), KeyFamily, Start(ctx, processors), Stop, SaveRule, DeleteRule, GetRule, ListRules)
-    applies the rules stored under rules.<id> to exactly one processor, on internal/lifecycleguard: Start waits for
+    (NewConfigManager(packID, logger), KeyFamily, Start(ctx, processors), Stop, SaveRule, DeleteRule, GetRule,
+    ListRules) applies the rules stored under rules.<pack_id>.<id> to the one processor of processors that runs its
+    pack, on internal/lifecycleguard (keyed by pack since key-stored-rules-by-pack, which also makes Start refuse a
+    bucket holding rules.<id> keys, naming each and its key in that pack): Start waits for
     KeyFamily.WaitInitial, applies the file and inline rules overlaid by the stored ones (stored-only IDs appended in
     ID order, nothing written at boot) before the processor starts, and refuses an initial set the processor refuses,
     naming the member; its worker applies each later change from the delivered values, with no read of the bucket,
@@ -5956,18 +5964,17 @@
     and nothing is written at boot), the per-rule apply that left half a set live (F1), and the deletion of a cron
     rule's schedule record on removal or retype (F12; records follow the rule ID). Changed from the pin: the apply
     is the whole set or nothing (F1); the run context is the ConfigManager's own, ended only by Stop (F2); the
-    lifecycle is internal/lifecycleguard (F3); the manager binds exactly one pack and refuses any other selection
-    (F4; shortcut: one hot-reloading pack per deployment, key by pack when a product runs two); the initial set comes
+    lifecycle is internal/lifecycleguard (F3); a manager binds the one processor of its pack and refuses any
+    other selection (F4; one manager per pack, keyed by pack since key-stored-rules-by-pack); the initial set comes
     from KeyFamily.WaitInitial, which fails startup rather than start from a snapshot a concurrent write may have
     changed, where the pin listed the family and a key overwritten during the listing could be left out, removing a
     live rule until the next change (F6). Ruled departure from the issue and from ADR-094's per-revision
     contract: no activation receipt, per-revision outcome, activation bucket or dependent status read; the direct
     result, the manager's log and the reloads counter are the outcome (Q4). Declared, not prevented: SaveRule or
     DeleteRule returning nil says the change is stored, not that it was accepted; a stored rule that boots and later
-    meets a changed handler set fails the next boot; a rules write while the process starts fails the boot and a
+    meets a changed handler set fails the next boot; a write to the pack's rules during their first read fails the boot and a
     restart takes a fresh snapshot; removing messages from the configuration stream outside the key-value API is not
-    detected. Consumers not yet qualified: semboids' move from its rule-control binding to Rules and ApplyRules, and
-    semteams' target discovery and boot ordering for stored rules. The probe of the boot check (P13-P17) measured
+    detected. Rules stored for a pack with no manager stay in the bucket, unused and unlogged. The probe of the boot check (P13-P17) measured
     nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
@@ -6062,7 +6069,8 @@
     TestApplyFirstCronRule, TestApplyCronReplaceWhileHeld), config_manager_test.go and
     config_manager_integration_test.go (TestConfigManagerAppliesStoredRules, TestConfigManagerRefusedInitialSet,
     TestConfigManagerRefusesAmbiguousSelection, TestConfigManagerLiveChange, TestConfigManagerInvalidMemberRetried,
-    TestSaveRuleChecksTheDefinition, TestConfigManagerLifecycleSuite); notes/2.1.md and 3.1.md of change
+    TestSaveRuleChecksTheDefinition, TestConfigManagerLifecycleSuite, TestNewConfigManagerTakesEveryPackID,
+    TestConfigManagersKeepPacksApart, TestConfigManagerRefusesRulesWithoutAPack); notes/2.1.md and 3.1.md of change
     rule-core-12-hot-reload record failing-first output, and probe-boot-cut.md the boot check's measurements
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;

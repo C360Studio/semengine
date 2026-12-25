@@ -150,9 +150,10 @@
 // cron rule applied to a running processor starts the timer.
 // semengine_rule_reloads_total counts each attempt as applied or refused.
 //
-// A ConfigManager applies the rules stored in the configuration bucket under
-// "rules.<id>" to one processor: register its KeyFamily with the
-// configuration manager, call its Start after the configuration manager's and
+// A ConfigManager applies the rules stored in the configuration bucket for one
+// pack, under "rules.<pack_id>.<id>", to the processor that runs the pack; a
+// program builds one for each pack that reloads. Register its KeyFamily with
+// the configuration manager, call its Start after the configuration manager's and
 // before the processor's, and stop it before the processor.
 // docs/examples.md shows both.
 package rule

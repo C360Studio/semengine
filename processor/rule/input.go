@@ -320,8 +320,10 @@ func (in *streamInput) deliver(ctx context.Context, msg jetstream.Msg) {
 			return in.process(workCtx, msg, data)
 		})
 	if err != nil {
-		// Start checked the same configuration, so only an ended context
-		// refuses the policy; nothing has run.
+		// Start checked a jetstream port's configuration by these rules, and
+		// the deadline input's is fixed, explicit with the default timing,
+		// which they accept. So only an ended context refuses the policy;
+		// nothing has run.
 		in.p.interrupt(in.run, in.port, msg, err)
 		return
 	}

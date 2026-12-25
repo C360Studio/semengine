@@ -154,8 +154,8 @@ protection uses the generation read before the bind".
   rule's next action runs, and the rule's record is saved, so that action does not run again for the same change.
   Nothing retries it. If an action must happen, your program has to watch that counter or the Error log.
 - **Changing rules while running:** `Processor.ApplyRules` replaces the live rules, and a `rule.ConfigManager` applies
-  rules stored in the configuration bucket under `rules.<id>` as they change. Work already accepted finishes under the
-  rules it started with.
+  one pack's rules, stored in the configuration bucket under `rules.<pack_id>.<id>`, as they change. Work already
+  accepted finishes under the rules it started with.
 - **Run one copy of a pack** that has an entity input, a `nats` input or an enabled cron rule. Each running copy
   evaluates its rules on its own, so with a second copy an action can run twice
   ([How many copies of a pack to run](../processor/rule/docs/configuration.md#how-many-copies-of-a-pack-to-run)).

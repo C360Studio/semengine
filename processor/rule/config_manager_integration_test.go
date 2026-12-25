@@ -34,10 +34,15 @@ func deploymentConfig() *semconfig.Config {
 }
 
 // startConfig starts a configuration manager of the deployment on client
-// with family registered, stopped, under a bound, when the test ends.
-func startConfig(t *testing.T, client *natsclient.Client, family *semconfig.KeyFamily) {
+// with each of families registered, stopped, under a bound, when the test
+// ends.
+func startConfig(t *testing.T, client *natsclient.Client, families ...*semconfig.KeyFamily) {
 	t.Helper()
-	manager, err := semconfig.NewConfigManager(deploymentConfig(), client, nil, semconfig.WithKeyFamily(family))
+	options := make([]semconfig.ManagerOption, 0, len(families))
+	for _, family := range families {
+		options = append(options, semconfig.WithKeyFamily(family))
+	}
+	manager, err := semconfig.NewConfigManager(deploymentConfig(), client, nil, options...)
 	require.NoError(t, err)
 	require.NoError(t, manager.Start(t.Context()))
 	t.Cleanup(func() {
@@ -49,19 +54,26 @@ func startConfig(t *testing.T, client *natsclient.Client, family *semconfig.KeyF
 	})
 }
 
-// storeRules stores each rule under `rules.<id>` through a configuration
-// manager of the deployment that it stops before returning, so the rules are
-// what a later start finds already stored.
+// storeRules stores each rule for testPackID, as a later start finds it.
 func storeRules(t *testing.T, client *natsclient.Client, rules map[string]string) {
 	t.Helper()
-	family, err := semconfig.NewKeyFamily(rulesFamily, func(semconfig.KeyFamilyEntry) {})
+	withFamily(t, client, "rules."+testPackID, func(family *semconfig.KeyFamily) {
+		for id, rule := range rules {
+			require.NoError(t, family.Put(t.Context(), id, []byte(rule)))
+		}
+	})
+}
+
+// withFamily runs use on the key family prefix, through a configuration
+// manager of the deployment that it stops before returning.
+func withFamily(t *testing.T, client *natsclient.Client, prefix string, use func(*semconfig.KeyFamily)) {
+	t.Helper()
+	family, err := semconfig.NewKeyFamily(prefix, func(semconfig.KeyFamilyEntry) {})
 	require.NoError(t, err)
 	manager, err := semconfig.NewConfigManager(deploymentConfig(), client, nil, semconfig.WithKeyFamily(family))
 	require.NoError(t, err)
 	require.NoError(t, manager.Start(t.Context()))
-	for id, rule := range rules {
-		require.NoError(t, family.Put(t.Context(), id, []byte(rule)))
-	}
+	use(family)
 	require.NoError(t, manager.Stop(t.Context()))
 }
 
@@ -75,22 +87,36 @@ func startRuleConfig(t *testing.T, client *natsclient.Client, p *Processor) *Con
 	return m
 }
 
-// newRuleConfig builds a rule config manager and starts a configuration
-// manager with its family; both stop when the test ends, the rule config
-// manager first.
+// newRuleConfig is newRuleConfigs for testPackID alone.
 func newRuleConfig(t *testing.T, client *natsclient.Client) *ConfigManager {
 	t.Helper()
-	m, err := NewConfigManager(nil)
-	require.NoError(t, err)
-	startConfig(t, client, m.KeyFamily())
+	return newRuleConfigs(t, client, testPackID)[0]
+}
+
+// newRuleConfigs builds a rule config manager for each of packIDs and starts
+// one configuration manager with their families; all stop when the test ends,
+// the rule config managers first.
+func newRuleConfigs(t *testing.T, client *natsclient.Client, packIDs ...string) []*ConfigManager {
+	t.Helper()
+	managers := make([]*ConfigManager, 0, len(packIDs))
+	families := make([]*semconfig.KeyFamily, 0, len(packIDs))
+	for _, packID := range packIDs {
+		m, err := NewConfigManager(packID, nil)
+		require.NoError(t, err)
+		managers = append(managers, m)
+		families = append(families, m.KeyFamily())
+	}
+	startConfig(t, client, families...)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := m.Stop(ctx); err != nil {
-			t.Errorf("stop the rule config manager: %v", err)
+		for _, m := range managers {
+			if err := m.Stop(ctx); err != nil {
+				t.Errorf("stop the rule config manager: %v", err)
+			}
 		}
 	})
-	return m
+	return managers
 }
 
 // actionLabels is the label of each definition's first on_enter action.
@@ -117,9 +143,9 @@ func awaitLabels(t *testing.T, p *Processor, want ...string) {
 }
 
 // Requirement: rule-config/"Stored rules overlay file rules", scenario
-// "Override, add and revert". The bucket holds rules.a, the file rule a
-// edited, and rules.b, a new ID; the processor starts running the stored a
-// and b, and runs both on a message; once rules.a is deleted it runs the
+// "Override, add and revert". The bucket holds the pack's a, the file rule a
+// edited, and b, a new ID; the processor starts running the stored a
+// and b, and runs both on a message; once the stored a is deleted it runs the
 // file's a and the stored b. Starting writes nothing to the family.
 func TestConfigManagerAppliesStoredRules(t *testing.T) {
 	rig := newRig(t)
@@ -153,7 +179,7 @@ func TestConfigManagerRefusedInitialSet(t *testing.T) {
 
 	err := m.Start(t.Context(), []*Processor{p})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "rules.bad")
+	assert.Contains(t, err.Error(), "rules."+testPackID+".bad")
 	assert.Contains(t, err.Error(), "no_such_action")
 	assert.Equal(t, []string{"a"}, liveIDs(p))
 	assert.Equal(t, 1.0, reloads(p, reloadRefused))
@@ -207,10 +233,10 @@ func TestConfigManagerInvalidMemberRetried(t *testing.T) {
 	assert.Equal(t, []string{"a"}, liveIDs(p), "the last accepted set stays active")
 	assert.Equal(t, before, reloads(p, reloadApplied))
 	// The worker logs a refusal after counting it, so the third refusal's
-	// line is awaited itself: the first two name rules.p, the third rules.q.
+	// line is awaited itself: the first two name p, the third q.
 	refusals := awaitRefusals(t, rig.log, 3)
-	assert.Contains(t, refusals[2], "rules.q", "the refusal names the member still invalid")
-	assert.NotContains(t, refusals[2], "rules.p")
+	assert.Contains(t, refusals[2], "rules."+testPackID+".q", "the refusal names the member still invalid")
+	assert.NotContains(t, refusals[2], "rules."+testPackID+".p")
 
 	require.NoError(t, family.Put(t.Context(), "q", []byte(scriptRule("q", "q", ""))))
 	awaitLabels(t, p, "a", "p", "q")
@@ -345,9 +371,80 @@ func TestConfigManagerLifecycleSuite(t *testing.T) {
 		return configOwner{m: newRuleConfig(t, rig.client), p: rig.build(t, testPackID, ports, nil, scriptRule("a", "a", ""))}
 	}
 	mustFail := func() lifecycletest.Owner {
-		m, err := NewConfigManager(nil)
+		m, err := NewConfigManager(testPackID, nil)
 		require.NoError(t, err)
 		return configOwner{m: m}
 	}
 	lifecycletest.Run(t, factory, mustFail, lifecycletest.Promise{})
+}
+
+// Requirement: rule-config/"Stored rules are keyed by pack", scenario "The
+// same rule ID in two packs", and "Start binds exactly one pack", scenario
+// "Processors of two packs". Rule a is stored for packs p and q. Each config
+// manager, given both processors, binds its own pack's, which runs its own
+// stored a; a rule saved for p changes neither q's rules nor its reloads.
+func TestConfigManagersKeepPacksApart(t *testing.T) {
+	rig := newRig(t)
+	for _, pack := range []string{"p", "q"} {
+		withFamily(t, rig.client, "rules."+pack, func(family *semconfig.KeyFamily) {
+			require.NoError(t, family.Put(t.Context(), "a", []byte(scriptRule("a", pack+"-stored", ""))))
+		})
+	}
+	ports := []map[string]any{streamPort("in", "rule.input.a", nil)}
+	p := rig.build(t, "p", ports, nil, scriptRule("a", "p-file", ""))
+	q := rig.build(t, "q", ports, nil, scriptRule("a", "q-file", ""))
+	managers := newRuleConfigs(t, rig.client, "p", "q")
+	for _, m := range managers {
+		require.NoError(t, m.Start(t.Context(), []*Processor{p, q}))
+	}
+	require.Equal(t, []string{"p-stored"}, actionLabels(t, p.Rules()))
+	require.Equal(t, []string{"q-stored"}, actionLabels(t, q.Rules()))
+	require.Equal(t, 1.0, reloads(q, reloadApplied))
+
+	require.NoError(t, managers[0].SaveRule(t.Context(), "b", decoded(t, scriptRule("b", "p-new", ""))[0]))
+	awaitLabels(t, p, "p-stored", "p-new")
+	// A write of q's own follows p's on the server, so had q's watch delivered
+	// p's rule, it would be in q's set, and counted, by the time c is.
+	require.NoError(t, managers[1].SaveRule(t.Context(), "c", decoded(t, scriptRule("c", "q-new", ""))[0]))
+	awaitLabels(t, q, "q-stored", "q-new")
+	awaitReloads(t, q, reloadApplied, 2)
+	assert.Zero(t, reloads(q, reloadRefused))
+	assert.Equal(t, []string{"p-stored", "p-new"}, actionLabels(t, p.Rules()))
+}
+
+// Requirement: rule-config/"Rules stored without a pack stop the start",
+// scenario "A bucket from an earlier release". The bucket holds a and b with
+// no pack in the key. Start fails naming each and the key it should have,
+// applies nothing and leaves the bucket as it was; once both are moved, a new
+// config manager starts with them.
+func TestConfigManagerRefusesRulesWithoutAPack(t *testing.T) {
+	rig := newRig(t)
+	old := map[string]string{"a": scriptRule("a", "a-stored", ""), "b": scriptRule("b", "b-stored", "")}
+	withFamily(t, rig.client, "rules", func(family *semconfig.KeyFamily) {
+		for id, rule := range old {
+			require.NoError(t, family.Put(t.Context(), id, []byte(rule)))
+		}
+	})
+	ports := []map[string]any{streamPort("in", "rule.input.a", nil)}
+	p := rig.build(t, testPackID, ports, nil, scriptRule("a", "a-file", ""))
+	refused := newRuleConfig(t, rig.client)
+	requireRefusal(t, refused.Start(t.Context(), []*Processor{p}),
+		"rules.a -> rules."+testPackID+".a", "rules.b -> rules."+testPackID+".b")
+	assert.Equal(t, []string{"a-file"}, actionLabels(t, p.Rules()))
+	assert.Zero(t, reloads(p, reloadApplied)+reloads(p, reloadRefused), "nothing was applied")
+	names, err := refused.KeyFamily().Names(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, names, "a refused start writes nothing")
+
+	withFamily(t, rig.client, "rules", func(family *semconfig.KeyFamily) {
+		for id, rule := range old {
+			value, err := family.Get(t.Context(), id)
+			require.NoError(t, err)
+			assert.Equal(t, rule, string(value), "a refused start leaves the old key")
+			require.NoError(t, family.Delete(t.Context(), id))
+		}
+	})
+	storeRules(t, rig.client, old)
+	startRuleConfig(t, rig.client, p)
+	assert.Equal(t, []string{"a-stored", "b-stored"}, actionLabels(t, p.Rules()))
 }

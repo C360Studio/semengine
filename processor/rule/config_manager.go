@@ -14,17 +14,21 @@ import (
 	semconfig "github.com/c360studio/semengine/config"
 	"github.com/c360studio/semengine/internal/lifecycleguard"
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/rulepack"
 )
 
-// rulesFamily is the configuration bucket's key family stored rules live
-// under: one member per rule ID, `rules.<id>`, holding the rule's JSON.
-const rulesFamily = "rules"
+// rulesPrefix begins the configuration bucket's keys for stored rules. Each
+// pack has a key family `rules.<pack_id>` with one member per rule ID, holding
+// the rule's JSON.
+const rulesPrefix = "rules."
 
 // configManagerName names the config manager in its errors and logs.
 const configManagerName = "rule-config-manager"
 
-// ConfigManager applies the rules stored in the configuration bucket under
-// `rules.<id>` to one rule processor, live. The processor's file and inline
+// ConfigManager applies the rules stored in the configuration bucket for one
+// pack, under `rules.<pack_id>.<id>`, to the rule processor that runs the
+// pack, live. It never sees another pack's rules; a program builds one config
+// manager for each pack that reloads. The processor's file and inline
 // rules are the baseline; a stored rule replaces the baseline rule with its
 // ID, and a stored rule with a new ID is added after the baseline, in ID
 // order. Nothing is written at startup, so deleting a stored rule exposes the
@@ -34,9 +38,8 @@ const configManagerName = "rule-config-manager"
 // (semconfig.WithKeyFamily(m.KeyFamily())), and call Start after the
 // configuration manager's Start and before the processor's; stop it before
 // the processor.
-//
-// shortcut: one hot-reloading pack per deployment (the "rules" prefix); key by pack when a product runs two.
 type ConfigManager struct {
+	packID string
 	family *semconfig.KeyFamily
 	logger *slog.Logger
 	// lifecycle admits one Start and makes Stop the only stop.
@@ -59,15 +62,20 @@ type ConfigManager struct {
 	done   chan struct{}
 }
 
-// NewConfigManager builds the config manager and its `rules` key family,
-// logging through logger, or the default logger when it is nil.
-func NewConfigManager(logger *slog.Logger) (*ConfigManager, error) {
+// NewConfigManager builds the config manager of pack packID and its key
+// family `rules.<pack_id>`, logging through logger, or the default logger when
+// it is nil. It refuses a pack ID a processor's configuration refuses
+// (rulepack.ValidateID).
+func NewConfigManager(packID string, logger *slog.Logger) (*ConfigManager, error) {
+	if err := rulepack.ValidateID(packID); err != nil {
+		return nil, errs.WrapInvalid(err, configManagerName, "NewConfigManager", "check the pack ID")
+	}
 	if logger == nil {
 		logger = slog.Default()
 	}
-	m := &ConfigManager{logger: logger.With("component", configManagerName), desired: map[string][]byte{},
+	m := &ConfigManager{packID: packID, logger: logger.With("component", configManagerName), desired: map[string][]byte{},
 		changed: make(chan struct{}, 1)}
-	family, err := semconfig.NewKeyFamily(rulesFamily, m.record)
+	family, err := semconfig.NewKeyFamily(rulesPrefix+packID, m.record)
 	if err != nil {
 		return nil, err
 	}
@@ -75,8 +83,11 @@ func NewConfigManager(logger *slog.Logger) (*ConfigManager, error) {
 	return m, nil
 }
 
-// KeyFamily returns the `rules` key family, for semconfig.WithKeyFamily.
+// KeyFamily returns the pack's key family, for semconfig.WithKeyFamily.
 func (m *ConfigManager) KeyFamily() *semconfig.KeyFamily { return m.family }
+
+// key is the bucket key of the pack's stored rule id, its source in errors.
+func (m *ConfigManager) key(id string) string { return rulesPrefix + m.packID + "." + id }
 
 // record is the family's handler. It runs on the configuration manager's
 // watch goroutine and must not block, so it only records the entry and
@@ -95,14 +106,17 @@ func (m *ConfigManager) record(entry semconfig.KeyFamilyEntry) {
 	}
 }
 
-// Start binds the config manager to the one processor of processors and
-// applies the stored rules to it before it starts. It refuses a nil or ended
-// ctx, a second call, and any selection other than exactly one processor,
-// naming the packs given. It then waits under ctx for the family's complete
-// initial set (semconfig.KeyFamily.WaitInitial); a failed wait fails Start
-// before anything is applied. It builds the candidate from the processor's
+// Start binds the config manager to the processor among processors that runs
+// its pack, and applies the pack's stored rules to it before it starts; pass
+// every rule processor of the program. It refuses a nil or ended ctx, a second
+// call, a nil processor, and a selection in which none or several run the
+// pack, naming the packs given. It then waits under ctx for the family's
+// complete initial set (semconfig.KeyFamily.WaitInitial); a failed wait fails
+// Start before anything is applied. So does a key `rules.<id>`, which names no
+// pack: nothing would read it, so its rule would silently stop applying. The
+// error lists each one with its key in m's pack. Start then builds the candidate from the processor's
 // file and inline rules and the latest stored bytes per member, decoding each
-// as `rules.<id>` and refusing one whose rule ID is not its member name, and
+// as `rules.<pack_id>.<id>` and refusing one whose rule ID is not its member name, and
 // applies it (Processor.ApplyRules' checks); a refusal fails Start naming its
 // cause, and the member when it is one member's, and leaves the processor's
 // rules as they were. Each candidate counts one reload, applied or refused.
@@ -117,22 +131,15 @@ func (m *ConfigManager) Start(ctx context.Context, processors []*Processor) erro
 }
 
 func (m *ConfigManager) start(ctx context.Context, processors []*Processor) error {
-	if len(processors) != 1 || processors[0] == nil {
-		packs := make([]string, 0, len(processors))
-		for _, p := range processors {
-			if p == nil {
-				packs = append(packs, "<nil>")
-				continue
-			}
-			packs = append(packs, fmt.Sprintf("%q", p.packID))
-		}
-		return errs.WrapInvalid(fmt.Errorf(
-			"stored rules are applied to exactly one rule processor, and %d were given (packs: %s): select the one pack that reloads",
-			len(processors), strings.Join(packs, ", ")), configManagerName, "Start", "select the pack")
+	p, err := m.selectProcessor(processors)
+	if err != nil {
+		return err
 	}
-	p := processors[0]
 	if err := m.family.WaitInitial(ctx); err != nil {
 		return errs.Wrap(err, configManagerName, "Start", "wait for the stored rules")
+	}
+	if err := m.refuseRulesWithoutPack(ctx); err != nil {
+		return err
 	}
 	if err := m.apply(p); err != nil {
 		return err
@@ -144,6 +151,49 @@ func (m *ConfigManager) start(ctx context.Context, processors []*Processor) erro
 	m.mu.Unlock()
 	go m.run(runCtx, p, done)
 	return nil
+}
+
+// selectProcessor returns the one processor of processors that runs m's pack.
+func (m *ConfigManager) selectProcessor(processors []*Processor) (*Processor, error) {
+	var selected *Processor
+	matches, missing := 0, false
+	packs := make([]string, 0, len(processors))
+	for _, p := range processors {
+		if p == nil {
+			missing = true
+			packs = append(packs, "<nil>")
+			continue
+		}
+		packs = append(packs, fmt.Sprintf("%q", p.packID))
+		if p.packID == m.packID {
+			selected = p
+			matches++
+		}
+	}
+	if missing || matches != 1 {
+		return nil, errs.WrapInvalid(fmt.Errorf(
+			"the stored rules of pack %q are applied to exactly one rule processor, and %d of the %d given run it (packs: %s)",
+			m.packID, matches, len(processors), strings.Join(packs, ", ")), configManagerName, "Start", "select the processor")
+	}
+	return selected, nil
+}
+
+// refuseRulesWithoutPack fails when the bucket holds a key `rules.<id>`.
+func (m *ConfigManager) refuseRulesWithoutPack(ctx context.Context) error {
+	names, err := m.family.ParentNames(ctx)
+	if err != nil {
+		return errs.Wrap(err, configManagerName, "Start", "look for rules stored without a pack")
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	moves := make([]string, 0, len(names))
+	for _, name := range names {
+		moves = append(moves, rulesPrefix+name+" -> "+m.key(name))
+	}
+	return errs.WrapInvalid(fmt.Errorf(
+		"the configuration bucket holds rules stored without a pack, which are no longer read; for each, copy the value to the key of the pack that owns it, delete the old key once the copy is stored, and start again (keys for pack %q: %s)",
+		m.packID, strings.Join(moves, ", ")), configManagerName, "Start", "refuse rules stored without a pack")
 }
 
 // run is the worker: on each signal it applies the current desired set,
@@ -175,7 +225,7 @@ func (m *ConfigManager) apply(p *Processor) error {
 	}
 	desired := maps.Clone(m.desired)
 	m.mu.Unlock()
-	defs, err := overlay(p.boot, desired)
+	defs, err := m.overlay(p.boot, desired)
 	if err != nil {
 		p.metrics.reloads.WithLabelValues(p.packID, reloadRefused).Inc()
 		return err
@@ -185,13 +235,13 @@ func (m *ConfigManager) apply(p *Processor) error {
 
 // overlay is boot, the processor's file and inline rules, each replaced by
 // the stored rule with its ID, followed by the stored rules with new IDs in
-// ID order. Each stored value is decoded as `rules.<name>`; the least member
+// ID order. Each stored value is decoded as its key (key); the least member
 // name that does not decode, or whose rule ID is not its name, is refused.
-func overlay(boot []sourcedDefinition, desired map[string][]byte) ([]sourcedDefinition, error) {
+func (m *ConfigManager) overlay(boot []sourcedDefinition, desired map[string][]byte) ([]sourcedDefinition, error) {
 	stored := make(map[string]sourcedDefinition, len(desired))
 	names := slices.Sorted(maps.Keys(desired))
 	for _, name := range names {
-		source := rulesFamily + "." + name
+		source := m.key(name)
 		def, err := DecodeDefinition(desired[name], source)
 		if err != nil {
 			return nil, errs.WrapInvalid(err, configManagerName, "apply", "decode a stored rule")
@@ -255,7 +305,7 @@ func (m *ConfigManager) bound(ctx context.Context, method string) (*Processor, e
 	return m.processor, nil
 }
 
-// SaveRule stores def under `rules.<id>`. It refuses a nil ctx, a call before
+// SaveRule stores def under `rules.<pack_id>.<id>`. It refuses a nil ctx, a call before
 // Start, an id other than def.ID, and a rule the processor's set check
 // refuses (its Load with the handler set, an enabled rule no input feeds, a
 // projection obligation the bindings do not cover), naming the rule, before
@@ -273,7 +323,7 @@ func (m *ConfigManager) SaveRule(ctx context.Context, id string, def Definition)
 		return errs.WrapInvalid(fmt.Errorf("rule %q is saved under ID %q: a stored rule's ID is its member name", def.ID, id),
 			configManagerName, "SaveRule", "check the rule")
 	}
-	source := rulesFamily + "." + id
+	source := m.key(id)
 	copied, err := copyDefinition(def, source)
 	if err != nil {
 		return errs.WrapInvalid(err, configManagerName, "SaveRule", "check the rule")
@@ -288,7 +338,7 @@ func (m *ConfigManager) SaveRule(ctx context.Context, id string, def Definition)
 	return m.family.Put(ctx, id, data)
 }
 
-// DeleteRule deletes the stored rule `rules.<id>`, exposing the file or
+// DeleteRule deletes the stored rule `rules.<pack_id>.<id>`, exposing the file or
 // inline rule with that ID, if any.
 func (m *ConfigManager) DeleteRule(ctx context.Context, id string) error {
 	if _, err := m.bound(ctx, "DeleteRule"); err != nil {
@@ -328,7 +378,7 @@ func (m *ConfigManager) listRules(ctx context.Context, method string) (map[strin
 	m.mu.Lock()
 	desired := maps.Clone(m.desired)
 	m.mu.Unlock()
-	defs, err := overlay(p.boot, desired)
+	defs, err := m.overlay(p.boot, desired)
 	if err != nil {
 		return nil, errs.Wrap(err, configManagerName, method, "read the desired rules")
 	}

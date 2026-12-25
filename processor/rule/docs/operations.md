@@ -322,12 +322,18 @@ active` at Error, with the cause and, when one stored rule is at fault, its name
 running. The next change to any stored rule tries the current whole set again, so a still-invalid rule keeps the set
 refused until it is corrected or deleted. A stored rule that is refused at boot fails `Start` instead.
 
-**One pack.** The `ConfigManager` serves exactly one processor, because stored rules live under the one `rules` key
-prefix; a deployment that runs two rule packs cannot reload both from stored rules.
+**One config manager per pack.** Each `ConfigManager` serves one pack, whose stored rules live under
+`rules.<pack_id>.<id>`. A stored rule for another pack never reaches it, and rules for a pack with no config manager stay
+in the bucket unused, with no log line.
 
-**The first read of stored rules.** `ConfigManager.Start` fails, before applying anything, if a write to the `rules`
-keys ran while the process was starting. The error names two sequence numbers; start the process again to read a fresh
-snapshot. See [config/README.md](../../../config/README.md#key-families).
+**Rules stored without a pack.** `ConfigManager.Start` fails, before applying anything, if the bucket holds a key
+`rules.<id>`. The error lists each one with the key it would have in this config manager's pack; if another
+pack owns the rule, use that pack's ID. Move them as [MIGRATION.md](../MIGRATION.md#from-an-earlier-semengine-release)
+shows, then start again.
+
+**The first read of stored rules.** `ConfigManager.Start` fails, before applying anything, if a write to the pack's
+stored rules landed while the configuration manager was first reading them. The error names two sequence numbers; start
+the process again to read a fresh snapshot. See [config/README.md](../../../config/README.md#key-families).
 
 ## Not available yet
 

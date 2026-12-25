@@ -153,11 +153,14 @@
 // registry each time its key changes.
 //
 // A key family (NewKeyFamily, WithKeyFamily) hands another owner the keys
-// "<prefix>.<name>" in the same bucket: its handler receives the entries
+// "<prefix>.<name>" in the same bucket, the prefix being one token or several
+// and the name one: its handler receives the entries
 // present when Start opened its watch, then each put and delete, and its Get,
-// Put, Create, Delete and Names reach only those keys. The Manager never
-// decodes a family's values. A prefix the Manager uses itself (services,
-// components, platform, nats, model_registry, platform_identity) is refused.
+// Put, Create, Delete and Names reach only those keys. ParentNames lists the
+// keys one token below the prefix's parent. The Manager never decodes a
+// family's values. A prefix whose first token the Manager uses itself
+// (services, components, platform, nats, model_registry, platform_identity) is
+// refused.
 //
 // KeyFamily.WaitInitial returns nil once the handler has received the family's
 // complete initial set, deletes included, with no write to the family in

@@ -21,8 +21,8 @@ One pull request, #1131. Premises are at `main` `be825038`. No task changes a ga
 - [ ] 1.4 Each of the four label values shown able to fail the tests with `task mutate:check`. Check: the verdicts in
   `notes/1.md`.
 - [ ] 1.5 Documents: `processor/rule/docs/operations.md:128-130,137-140`,
-  `processor/rule/docs/state-tracking.md:169,182`, `processor/rule/MIGRATION.md` (a v0.1.0-alpha.22 section) and the `processor/rule` row of
-  `docs/admission-ledger.yaml` (`:5680`, `:5713`). Check: `task docs:check`, and a search for the three names finds no
+  `processor/rule/docs/state-tracking.md:169,182`, `processor/rule/MIGRATION.md` (a v0.1.0-alpha.22 section)
+  and the `processor/rule` row of `docs/admission-ledger.yaml` (`:5680`, `:5713`). Check: `task docs:check`, and a search for the three names finds no
   old label set outside archived changes, the MIGRATION table and `openspec/specs`, which the archive updates.
 - [ ] 1.6 The pull request body carries the release note: old and new labels, no overlap period, how to keep an old
   total. Check: the body.

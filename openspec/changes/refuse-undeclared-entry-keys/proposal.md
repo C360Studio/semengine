@@ -17,7 +17,7 @@ the file loads, validates and runs with TLS off.
   entry, and anywhere in `security` or `model_registry`. The error is #1086's: every such key, and the names declared
   beside it.
 - A `components.<name>` or `model_registry` value stored in the configuration bucket gets the same check, as `nats` does.
-- Not checked: a component's own `config` and an endpoint's `options`, which belong to the component and the provider,
+- Not checked: a component's own `config` and an endpoint's `options`, whose keys belong to the component and the provider,
   and `product`. A `services` entry already refuses an unknown key.
 
 ## Who breaks
@@ -31,7 +31,7 @@ the file loads, validates and runs with TLS off.
 | semsource, semmachina | none | nothing. Each decodes `model_registry` from its own file format, so a misspelt key there is still ignored until its own loader checks it |
 
 Read on 2026-12-24 at the commits in `design.md`. No consumer file has a `security` or `archival_streams` section; an
-operator who wrote one elsewhere must correct the key the error names, and TLS then starts as written.
+operator who wrote one elsewhere must correct the key the error names, and the setting then takes effect.
 
 Already decided with #1086 and not asked again: comment keys are refused here too.
 

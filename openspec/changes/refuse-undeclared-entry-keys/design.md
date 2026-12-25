@@ -2,7 +2,8 @@
 
 ## Context
 
-Issue #1108. The code this extends is PR #1106 at `9a7a10f0`, not yet on `main`; every `file:line` is at that commit.
+Issue #1108. The code this extends is PR #1106, read at `9a7a10f0`; every `file:line` is at that commit. It merged as
+`4ec7e3db`, where `rejectStoredNATSKeys` is `checkedNATSValue` and returns the value it checked, to be applied.
 
 - `undeclaredKeys` (`config/config.go:808`) walks the raw document beside `Config`, through pointers, map values and the
   fields of the types in `closedTypes` (`:764`). It stops at a type that is not listed. `rejectKeys` (`:448`) runs it
@@ -46,8 +47,10 @@ The other integration tests were not run with it.
 
 ## Goals / Non-Goals
 
-Goals: no key SemEngine declares a place for is dropped in silence, in a file or in the bucket. Non-goals: keys inside a
-component's `config` (each ported component refuses its own), inside `options`, and unknown bucket keys (#1086, D4).
+Goals: an undeclared key in one of the five sections is refused by name, in a file and in a stored `components.<name>` or
+`model_registry` value. Non-goals: keys inside a component's `config` (each ported component refuses its own) and inside
+`options`, and how `options` values decode; the earlier values of a repeated key, which are dropped as today; a stored
+`model_registry.<name>`, which the engine never writes; and unknown bucket keys (#1086, D4).
 
 ## Decisions
 
@@ -61,16 +64,17 @@ component's `config` (each ported component refuses its own), inside `options`, 
   - *Cost:* the names are listed once for each entry with a bad key, so semteams' first error repeats the endpoint names
     four times. Accepted: it is read once, and one entry is the usual case.
 - **D2. A stored `components.<name>` or `model_registry` value gets every check the loader runs on that section.**
-  `rejectStoredNATSKeys` becomes one function that takes the bucket key and wraps the value under it, so the error
-  reads `components.udp.confg`. `applyConfigKey` calls it for `nats`, `model_registry` (exact keys) and
-  `components.<name>`, after the empty value that means deletion. A key in another letter case is refused there too;
-  today it is decoded into the field.
+  `checkedNATSValue` becomes one function that takes the bucket key and wraps the value under it, so the error reads
+  `components.udp.confg`. As for `nats`, the value that was checked is the one applied. `applyConfigKey` calls it for
+  `nats`, `model_registry` (exact keys) and `components.<name>`, after the empty value that means deletion. A key in
+  another letter case is refused there too; today it is decoded into the field.
   - Rejected: *warn and ignore* (keeps the silent drop); *refuse at Start only* (part-applies the value now and stops
     the next boot later).
   - *Cost:* a key a future release stores stops an older release started on the same bucket, as with `nats` today.
-- **D3. The repair text loses its `nats` condition** and covers every stored value Start cannot apply, a `services` entry
-  and a value that does not decode included. It says: correct the stored value or, if the file has this entry too and
-  both versions are semantic versions, set the file's `version` higher than the bucket's.
+- **D3. The repair text loses its `nats` condition** and covers every stored value Start cannot apply, a `services`
+  entry and a value that does not decode or does not pass validation included. A key `services` or `components` with no
+  name gets no repair text, as neither repair helps it. The text says: correct the stored value or, if the file has this
+  entry too and both versions are semantic versions, set the file's `version` higher than the bucket's.
 
 | Stored in the bucket | At Start |
 | --- | --- |
@@ -83,10 +87,10 @@ component's `config` (each ported component refuses its own), inside `options`, 
 | Behaviour | Test |
 | --- | --- |
 | an undeclared key in each of the fourteen types, both loaders; a misspelt `server` and `enabled` by name | rows in `TestLoad_RefusesUndeclaredKeys` |
-| any key inside a component's `config` and an endpoint's `options` loads | `TestLoad_LeavesFreeFormValuesUnchecked` |
+| an unknown key inside a component's `config` and an endpoint's `options` is not refused; `config` keeps its numbers | `TestLoad_LeavesFreeFormValuesUnchecked` |
 | every struct reachable from `Config` is on the list | `TestClosedTypesCoverConfig` |
-| stored values: undeclared, other letter case, newer file; the repair, for a stored service too | `TestStoredUndeclaredNATSKeyFailsStart`, renamed `TestStoredUndeclaredKeyFailsStart`, with rows added |
-| a watched value changes nothing | `TestUpdateConfigRefusesUndeclaredNATSKey`, renamed `TestUpdateConfigRefusesUndeclaredKey`, with rows added |
+| stored values: undeclared, other letter case, newer file; the repair, for a stored service too | `TestStoredUndeclaredKeyFailsStart` |
+| a watched value changes nothing | `TestUpdateConfigRefusesUndeclaredKey` |
 
 Examples suffice: the rule is set membership over fixed lists of names, with no interacting inputs.
 
@@ -94,10 +98,9 @@ Examples suffice: the rule is set membership over fixed lists of names, with no 
 
 A file or stored value outside the repositories read that carries such a key stops a boot on upgrade. The error names it.
 
-PR #1106 merges first; this branch then merges `main`, and code starts after that. PR #1107 also changes
-`config/manager.go` in other functions, `config/README.md`, `config/doc.go`, the `config` ledger row and other
-`config-manager` requirements; either order works. The open PRs #1102, #1103, #1104 and #1105 change other rows of the
-ledger. PR #1100 shares no file.
+PR #1106 and PR #1107 merged first, and this branch has merged `main` with both. PR #1107 changed `config/manager.go` in
+other functions, `config/README.md`, `config/doc.go`, the `config` ledger row and other `config-manager` requirements.
+PRs #1102, #1103, #1104 and #1105 change other rows of the ledger. PR #1100 shares no file.
 
 ## Open Questions
 

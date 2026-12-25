@@ -335,8 +335,8 @@ func TestUndeclaredKeysWalksPointersAndMapValues(t *testing.T) {
 }
 
 // TestLoad_LeavesFreeFormValuesUnchecked: a component's config and an endpoint's
-// options belong to the component and the provider, so any key in them loads and
-// arrives as written.
+// options belong to the component and the provider, so a key SemEngine does not
+// know loads there. The config stays raw JSON, with each number as written.
 func TestLoad_LeavesFreeFormValuesUnchecked(t *testing.T) {
 	const config = `{"unknown":{"Enabled":1e400},"serial":9007199254740993}`
 	for _, path := range loadPaths {
@@ -384,9 +384,9 @@ func TestClosedTypesCoverConfig(t *testing.T) {
 const registryEndpoints = `"endpoints":{"e":{"provider":"ollama","model":"m","max_tokens":7}}`
 
 // storedRegistry is the registry with registryEndpoints and e as its default.
-func storedRegistry(maxTokens int) *model.Registry {
+func storedRegistry() *model.Registry {
 	return &model.Registry{
-		Endpoints: map[string]*model.EndpointConfig{"e": {Provider: "ollama", Model: "m", MaxTokens: maxTokens}},
+		Endpoints: map[string]*model.EndpointConfig{"e": {Provider: "ollama", Model: "m", MaxTokens: 7}},
 		Defaults:  model.DefaultsConfig{Model: "e"},
 	}
 }
@@ -415,6 +415,10 @@ var refusedStoredValues = []struct{ name, key, value, want string }{
 	{"repeated registry section with a refused last value", "model_registry",
 		`{` + registryEndpoints + `,"defaults":{"model":"e"},"defaults":{"modle":"e"}}`,
 		"config keys not declared: model_registry.defaults.modle."},
+	// A float64 would round this fraction to 1, which an int field of any size accepts.
+	{"registry fraction in an integer field", "model_registry",
+		`{"endpoints":{"e":{"provider":"ollama","model":"m","max_tokens":1.0000000000000001}},"defaults":{"model":"e"}}`,
+		"parse model_registry config: json: cannot unmarshal number 1.0000000000000001"},
 	{"data after a registry", "model_registry", `{"defaults":{"model":"e"},` + registryEndpoints + `} {}`,
 		"parse model_registry config"},
 }
@@ -435,14 +439,10 @@ var appliedStoredValues = []struct {
 		component: types.ComponentConfig{Type: "input", Name: "new", Config: json.RawMessage(`{"b":2}`)}},
 	{name: "repeated registry section with a refused first value", key: "model_registry",
 		value:    `{` + registryEndpoints + `,"defaults":{"CAPABILITY":"old"},"defaults":{"model":"e"}}`,
-		registry: storedRegistry(7)},
+		registry: storedRegistry()},
 	{name: "repeated registry section with declared keys", key: "model_registry",
 		value:    `{` + registryEndpoints + `,"defaults":{"capability":"old"},"defaults":{"model":"e"}}`,
-		registry: storedRegistry(7)},
-	{name: "registry integer no float64 holds", key: "model_registry",
-		value: `{"endpoints":{"e":{"provider":"ollama","model":"m","max_tokens":9007199254740993}},` +
-			`"defaults":{"model":"e"}}`,
-		registry: storedRegistry(9007199254740993)},
+		registry: storedRegistry()},
 }
 
 // priorEntries sets the component and the registry a stored value would replace.

@@ -119,10 +119,11 @@ func (f firing) counter(t failer, name string, labels map[string]string) float64
 				continue
 			}
 			for _, pair := range m.GetLabel() {
-				if pair.GetName() == "pack_id" && pair.GetValue() == testPackID {
-					continue
+				want, ok := labels[pair.GetName()]
+				if pair.GetName() == "pack_id" {
+					want, ok = testPackID, true
 				}
-				if labels[pair.GetName()] != pair.GetValue() {
+				if !ok || want != pair.GetValue() {
 					continue series
 				}
 			}

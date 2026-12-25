@@ -7,7 +7,7 @@
 When a JetStream port in an enabled component's configuration sets `retention`, `storage`, `replicas`, `retention_days`
 or `max_size_gb` and the configuration declares its stream elsewhere, `Config.Validate` and `Config.ValidateDocument`
 SHALL refuse a declaration that has another value or omits it. One error SHALL name every such stream, component, port,
-field and value.
+field and value, and SHALL say to remove the field from the port to keep the declared policy.
 
 #### Scenario: The entry has another value or none
 
@@ -19,7 +19,9 @@ field and value.
 
 - **WHEN** an input port sets `retention: "workqueue"` for a stream whose entry omits `retention`
 - **THEN** `Validate` refuses the configuration
-- **AND** an input port whose stream the configuration does not declare is accepted
+- **AND** it refuses the same input port when only an output of a component later in name order declares the stream, with
+  another value
+- **AND** an input port that names a stream the configuration does not declare is accepted
 - **AND** the test that verifies this is `TestConfigValidate_RefusesInputPortPolicyMismatch`
 
 #### Scenario: The offline check reports it

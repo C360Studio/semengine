@@ -12,12 +12,12 @@ One pull request, #1129. Premises are at base `be825038`. No task changes a gate
 
 - [ ] 1.1 `config`: `resolveStreamDeclarations` compares each port with the declaration that decides
   (`config/stream_bounds.go:237-239` drops the port's policy today), outputs then inputs, and `planStreams` refuses with
-  one error (D1 to D6). Check, seen to fail first: the four `config` tests in `design.md`.
+  one error (D1 to D7). Check, seen to fail first: the four `config` tests in `design.md`.
 - [ ] 1.2 `composition`: `TestPortPolicyMismatchRefused`. Check: seen to fail before 1.1.
 - [ ] 1.3 Each refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
-- [ ] 1.4 `config/README.md` § Streams (`:378`, `:390`): the entry decides, the five fields and what each is compared with,
-  and what to do when refused; `config/doc.go`, the field comments in `component/port_jetstream.go:11-17`, and the
-  `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
+- [ ] 1.4 `config/README.md` § Streams (`:378`, `:390`): the entry decides, the five fields and what each is compared
+  with, and both ways out when refused, with their limits (D7); `config/doc.go`, the field comments in
+  `component/port_jetstream.go:11-17`, and the `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
 - [ ] 1.5 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive

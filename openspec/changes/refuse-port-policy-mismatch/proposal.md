@@ -32,11 +32,13 @@ in Go code, on a stream it creates itself; this check does not read that. Config
 
 An operator who is refused has two ways out:
 
-- **Keep the stream as it is:** remove the field from the port. This is always safe.
-- **Get what the port says:** write the value in the `streams` entry. If the stream already exists with another
-  `retention` or `storage`, boot then fails and names the difference; `config/README.md` says how to change it, and
-  draining and creating the stream again deletes the messages left in it. A shorter `max_age` or smaller `max_bytes` is
-  applied at boot and deletes what is outside it. `replicas` applies only when the stream is created.
+- **Keep the declared stream policy:** remove the conflicting field from the port, as the error says.
+- **Get what the port says:** write the value in the `streams` entry. Change the stream declaration only where operator
+  overrides are allowed: the framework's `MAX_DELIVERY_EVENTS` stream refuses an entry. Archival streams remain
+  unlimited in age and size, whatever the entry says. If the stream already exists with another `retention` or
+  `storage`, boot then fails and names the difference; `config/README.md` says how to change it, and draining and
+  creating the stream again deletes the messages left in it. A shorter `max_age` or smaller `max_bytes` is applied at
+  boot and deletes what is outside it. `replicas` applies only when the stream is created.
 
 ## Decisions you are making by approving
 

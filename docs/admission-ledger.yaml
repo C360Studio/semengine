@@ -2684,7 +2684,10 @@
     refused naming the remedy, where the pin required the ENTITY_STATES output in configuration (spec
     component-registration; feat-875-declare-catalog-buckets, #875); (11) every query verb decodes its request with
     graph.DecodeQueryRequest, refusing an unknown key by name; entity, batch, prefix and prefixIDs accept and ignore
-    min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887)
+    min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887); (12) an input whose
+    application fails is sent back with a wait of 5 s on its first delivery and 30 s on a later one, and with none
+    on the last delivery its consumer allows or while stopping, where the pin sent it back at once
+    (spec graph-ingest-recovery; wait-between-ingest-retries, #859)
   dependencies_and_side_effects: >-
     component, graph, graph/inference, graph/kvcatalog, graph/readiness, internal/cache,
     internal/damage, internal/dispatch, internal/graphmutation, message, metric, natsclient,
@@ -2717,6 +2720,7 @@
     entity_writes_seam_test.go, write_modes_test.go, hierarchy_birth_test.go,
     metrics_registry_test.go, config_strict_test.go, failed_start_callbacks_integration_test.go,
     query_refusal_codes_test.go (TestQueryRequestsDecodeStrictly),
+    keyed_ingest_test.go (TestIngestRetryWaits), retry_wait_integration_test.go,
     poison_scoping_test.go, mutation_port_contract_test.go (TestConfigValidateMutationProviderRefusals),
     commit_ambiguity_integration_test.go,
     unconfirmed_write_integration_test.go, dataflow_integration_test.go

@@ -291,6 +291,7 @@ func (l *inputLane) deliver(submitCtx context.Context, msg jetstream.Msg) {
 		seq:         meta.Sequence.Stream,
 		generation:  l.generation,
 		deliveredAt: meta.Timestamp,
+		delivered:   meta.NumDelivered,
 		subject:     l.subject,
 		importLane:  l.importLane,
 	}

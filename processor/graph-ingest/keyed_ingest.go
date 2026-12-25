@@ -38,6 +38,8 @@ type ingestWork struct {
 	// consume closure, which read it, so the application, which holds no message,
 	// can age the readiness view.
 	deliveredAt time.Time
+	// delivered is how many times the server has delivered this message, this delivery included.
+	delivered uint64
 	// subject is the arrival port's filter subject — the lane label the
 	// authority rejection is metered under, so an operator reading
 	// mutation_rejections can see WHICH port a refused write came in on.
@@ -222,6 +224,35 @@ func (c *Component) buildIngestPool(poolCtx context.Context) error {
 	return nil
 }
 
+// How long an input whose application failed waits before the server delivers it again. The first wait is short so that
+// a brief fault costs little; the later one is longer so that the few deliveries a consumer allows outlast an outage.
+const (
+	firstRetryWait = 5 * time.Second
+	laterRetryWait = 30 * time.Second
+)
+
+// retryPolicy says how an input whose application fails on this delivery is sent back. On the last delivery the
+// consumer allows there is no wait: no delivery follows it, and a wait would only hold the input's place among the
+// consumer's unfinished messages and put off the server's notice that it gave the input up.
+func (w ingestWork) retryPolicy() (natsclient.DeliveryRetryPolicy, error) {
+	if limit := w.consumer.MaxDeliver; limit > 0 && w.delivered >= uint64(limit) {
+		return natsclient.ImmediateDeliveryRetry(), nil
+	}
+	if w.delivered <= 1 {
+		return natsclient.DelayedDeliveryRetry(firstRetryWait)
+	}
+	return natsclient.DelayedDeliveryRetry(laterRetryWait)
+}
+
+// deliveryPolicy builds the input's delivery policy, under which apply runs.
+func (w ingestWork) deliveryPolicy(ctx context.Context, apply natsclient.DeliveryWork) (natsclient.HeartbeatDeliveryPolicy, error) {
+	retry, err := w.retryPolicy()
+	if err != nil {
+		return natsclient.HeartbeatDeliveryPolicy{}, err
+	}
+	return natsclient.ValidateHeartbeatDeliveryPolicy(ctx, w.consumer, w.heartbeat, retry, apply)
+}
+
 // processIngest is the keyed pool's per-item handler (buildIngestPool's Process
 // calls it and logs a returned error at Debug), run on lane `lane`'s goroutine
 // with the lane context, the pool context. It runs the
@@ -233,18 +264,16 @@ func (c *Component) processIngest(ctx context.Context, lane int, work ingestWork
 	// The application holds the input without its message: only the helper settles it.
 	input := work
 	input.msg = nil
-	policy, err := natsclient.ValidateHeartbeatDeliveryPolicy(ctx, work.consumer, work.heartbeat,
-		natsclient.ImmediateDeliveryRetry(),
-		func(applyCtx context.Context, _ []byte) (natsclient.DeliveryDecision, error) {
-			return c.applyIngest(applyCtx, lane, input)
-		})
+	policy, err := work.deliveryPolicy(ctx, func(applyCtx context.Context, _ []byte) (natsclient.DeliveryDecision, error) {
+		return c.applyIngest(applyCtx, lane, input)
+	})
 	if err != nil {
 		// Start checked the same configuration before it created the consumer, so the policy is
 		// refused only once the lane context has ended, at Stop, which ends it after the
 		// pool's Shutdown returns or runs out of time. Ending
 		// it stops no lane, so every input still queued reaches here. Nothing is applied;
-		// the input is negatively acknowledged, the shutdown disposition, and delivered
-		// again.
+		// the input is negatively acknowledged with no wait, the shutdown disposition, and
+		// delivered again.
 		c.logger.Warn("graph-ingest: input not applied, its delivery policy was refused; redelivering",
 			slog.String("entity_id", work.entityID), slog.Any("error", err))
 		result := natsclient.SettleDelivery(work.msg, natsclient.DeliveryDecisionRetry, err)
@@ -271,7 +300,7 @@ func (c *Component) processIngest(ctx context.Context, lane int, work ingestWork
 // updated AFTER side effects and BEFORE the ack. An input below the record is applied late and
 // stamps nothing. It settles nothing: work carries no
 // message. It returns the settlement it calls for: Terminate for an input that can
-// never apply, Retry (a plain Nak) for a failure a redelivery can outlive, Ack for a
+// never apply, Retry for a failure a redelivery can outlive (retryPolicy gives the wait), Ack for a
 // dropped redelivery or an applied input. It never returns Quarantine.
 func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) (natsclient.DeliveryDecision, error) {
 	// Validate and prepare the complete Graphable candidate before its identity
@@ -346,8 +375,8 @@ func (c *Component) applyIngest(ctx context.Context, lane int, work ingestWork) 
 			// merge into is poisoned, which is the environment's fault and
 			// repairable (delete + recreate). Nak so the valid data survives
 			// the repair window and applies on redelivery, bounded by the
-			// consumer's existing MaxDeliver; backoff is the consumer's
-			// delivery policy. A structurally-invalid CANDIDATE (its own
+			// consumer's MaxDeliver; retryPolicy gives the wait before each.
+			// A structurally-invalid CANDIDATE (its own
 			// fault, can never succeed) stays Term'd. The inventory record and
 			// once-per-entity ERROR happened in the write seam's callback
 			// (decodeStoredForWrite or classifyStoredStateRMWError), so a

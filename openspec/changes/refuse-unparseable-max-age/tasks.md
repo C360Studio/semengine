@@ -4,7 +4,7 @@ One pull request. Premises are at `main` `e9f769f3`. No task changes a gate file
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
 
 ## 1. The change
 

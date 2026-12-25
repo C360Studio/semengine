@@ -1,6 +1,7 @@
 # Proposal: refuse-port-policy-mismatch
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:f5f4562d83e8
 
 Track: `design` (adds two Requirements to `config-loading`). Closes #1118. Milestone `v0.1.0-alpha.22`. **Breaking.**
 No gate file changes.

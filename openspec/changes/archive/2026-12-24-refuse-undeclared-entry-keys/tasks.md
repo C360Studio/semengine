@@ -24,6 +24,7 @@ One pull request, #1111. Premises are at `9a7a10f0`, the head of #1106. No task 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-undeclared-entry-keys` in one documents-only commit, syncing the two spec
+- [x] 2.1 Another agent's review approves the head. Check: the record,
+  <https://github.com/C360Studio/semengine/pull/1111#issuecomment-8052187113>, at `4bc23c1c`.
+- [x] 2.2 Archive: `openspec archive refuse-undeclared-entry-keys` in one documents-only commit, syncing the two spec
   deltas. Check: `task spec:check`.

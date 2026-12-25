@@ -128,6 +128,19 @@ func unknownStreamValues(cfg StreamConfig) []string {
 	return unknown
 }
 
+// unparseableMaxAge describes a max_age the declaration carries that is not a
+// duration, or returns "" when it is one or is left out. A value of only spaces
+// is not an omitted one: creation refuses it too.
+func unparseableMaxAge(cfg StreamConfig) string {
+	if cfg.MaxAge == "" {
+		return ""
+	}
+	if _, err := parseDurationWithDays(cfg.MaxAge); err != nil {
+		return fmt.Sprintf(`max_age %q, want a duration such as "24h" or "7d", at most "106751d"`, cfg.MaxAge)
+	}
+	return ""
+}
+
 // nonEditableDrift returns every GOVERNED field whose live value diverges from
 // the declaration and that the provisioner will not change on a live stream.
 //

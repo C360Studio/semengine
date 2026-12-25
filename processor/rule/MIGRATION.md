@@ -113,6 +113,29 @@ These stop the build, the boot or the rule load with a message naming what to ch
 
 ## From an earlier SemEngine release
 
+### v0.1.0-alpha.22: three metrics gain the `pack_id` label
+
+This affects you if a dashboard, an alert or a script reads one of these. Names and what is counted stay the same.
+
+| Metric | Labels before | Labels now |
+| --- | --- | --- |
+| `semengine_rule_action_capped_total` | `rule_id`, `action_type` | `pack_id`, `rule_id`, `action_type` |
+| `semengine_rule_action_failures_total` | `action_type`, `class` | `pack_id`, `action_type`, `class` |
+| `semengine_rule_events_published_total` | `event_type` | `pack_id`, `event_type` |
+
+The old label sets are gone at once; there is no release that has both. A query or a join on the exact label set can
+break. A filter on the old labels still matches, but returns one series for each pack where it used to return their
+total, so an alert that compares each series with a limit can stop firing. To get the old series back, add up the packs
+and keep every other label, such as `job` and `instance`:
+
+```text
+sum without (pack_id) (semengine_rule_action_capped_total)
+sum without (pack_id) (semengine_rule_action_failures_total)
+sum without (pack_id) (semengine_rule_events_published_total)
+```
+
+A program with one pack reads the same counts, with one more label.
+
 ### v0.1.0-alpha.21: stored rules are keyed by pack
 
 This affects you only if your program builds a `rule.ConfigManager`. A stored rule's key was `rules.<id>`; it is now

@@ -2684,7 +2684,10 @@
     refused naming the remedy, where the pin required the ENTITY_STATES output in configuration (spec
     component-registration; feat-875-declare-catalog-buckets, #875); (11) every query verb decodes its request with
     graph.DecodeQueryRequest, refusing an unknown key by name; entity, batch, prefix and prefixIDs accept and ignore
-    min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887)
+    min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887); (12) an input whose
+    application fails is sent back with a wait of 5 s on its first delivery and 30 s on a later one, and with none
+    on the last delivery its consumer allows or while stopping, where the pin sent it back at once
+    (spec graph-ingest-recovery; wait-between-ingest-retries, #859)
   dependencies_and_side_effects: >-
     component, graph, graph/inference, graph/kvcatalog, graph/readiness, internal/cache,
     internal/damage, internal/dispatch, internal/graphmutation, message, metric, natsclient,
@@ -2717,6 +2720,7 @@
     entity_writes_seam_test.go, write_modes_test.go, hierarchy_birth_test.go,
     metrics_registry_test.go, config_strict_test.go, failed_start_callbacks_integration_test.go,
     query_refusal_codes_test.go (TestQueryRequestsDecodeStrictly),
+    keyed_ingest_test.go (TestIngestRetryWaits), retry_wait_integration_test.go,
     poison_scoping_test.go, mutation_port_contract_test.go (TestConfigValidateMutationProviderRefusals),
     commit_ambiguity_integration_test.go,
     unconfirmed_write_integration_test.go, dataflow_integration_test.go
@@ -3098,7 +3102,12 @@
     on standard error), so it reads no file and writes nothing; Validate is ValidateDocument then the host checks;
     both visit component entries in instance-name order (port-composition, #347, #348). A streams entry
     whose storage or retention is not an accepted name is refused by ValidateDocument and EnsureStreams, where the
-    pin created a file or limits stream (refuse-unknown-stream-values, #1088)
+    pin created a file or limits stream (refuse-unknown-stream-values, #1088). A stream policy field (retention,
+    storage, replicas, retention_days, max_size_gb) that a configured JetStream port sets and the stream's declaration
+    does not carry with the same value is refused there too, where the pin dropped the port's value without a word
+    (refuse-port-policy-mismatch, #1118). A duration written in days is refused above 106751 days, where the pin wrapped
+    it to another duration, and an archival stream's max_age that is not a duration is refused before any stream is
+    created (#1118)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard (all in tree), internal/kvwatch (in-set; no exported signature names it), nats.go
@@ -3119,15 +3128,17 @@
     undeclared key at the top level, inside platform, nats, security or model_registry, or inside a streams,
     archival_streams or components entry (outside a component's config and an endpoint's options) is refused, where
     the pin ignored it; a product's own data goes under the top-level key product (Config.Product), and the values
-    under the bucket keys nats, model_registry and components.<name> are checked the same way at Start and on the
-    watch (#1086, #1108). Retained: gulf_mexico default region, framework streams for writers not yet ported. Manager (change 3, config part 2):
+    under the bucket keys nats, model_registry, services.<name> and components.<name> are checked the same way at
+    Start and on the watch (#1086, #1108, #1120). Start ignores a key such as nats.<x> or model_registry.<x> and logs
+    a warning naming it (#1120). Retained: gulf_mexico default region, framework streams for writers not yet ported.
+    Manager (change 3, config part 2):
     OnChange and Update unexported, PushToKV dropped; Stop takes a context and Start is one-shot, a run context
     created in Start and ended in Stop, so ending Start's context stops nothing (Q1); Stop closes the subscriber
     channels before it waits, stops the watchers concurrently on a goroutine it waits on under its context, and
     logs a failed watcher stop at WARN without returning it (Q4); KV selection replaces components as well as
     services (#17), and service and component names must be one KV token after spaces map to '_', a spaced name
     is re-keyed to its key name at Start and two names sharing a key are refused (Q2); Start fails closed on bucket
-    I/O, decode, a failed push and any watch that does not open, and a stored nats, model_registry or component value is refused like loading
+    I/O, decode, a failed push and any watch that does not open, and a stored nats, model_registry, service or component value is refused like loading
     (Q3); the push writes version last; the bucket-wide revision watermark is a per-key applied revision, so a
     write to one key no longer suppresses another key's event; a key family's values are not decoded as Manager
     configuration. Validation (port-composition): with both a document fault and a missing TLS file, Validate names
@@ -5676,11 +5687,12 @@
     exit or a recovery, a held call saves nothing, and nothing re-checks a key when its window ends.
     fire_every_n_events is per key in MatchCount, counts entries and while_true, never resets, and an entry it
     stops is not recorded. An action's firing cap counts attempts before the run, failed ones included, never
-    resets, and 0 means none (#702). A skip at the cap moves semengine_rule_action_capped_total, logs a Warn and, on
-    the first skip per rule, cap key and entity, adds one rule.action.capped statement `<rule ID>:<cap key>`
+    resets, and 0 means none (#702). A skip at the cap moves
+    semengine_rule_action_capped_total{pack_id,rule_id,action_type}, logs a Warn and, on the first skip per rule, cap key
+    and entity, adds one rule.action.capped statement `<rule ID>:<cap key>`
     through the triple writer, noted in ReportedCaps. A failed action is logged, counted in
-    semengine_rule_action_failures_total{action_type,class} and the list goes on; a `when` that cannot be evaluated
-    is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
+    semengine_rule_action_failures_total{pack_id,action_type,class} and the list goes on; a `when` that cannot be
+    evaluated is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
     `when` the rule's path can never fill, a `when` on a $state. field other than $state.iteration and
     $state.max_iterations, and a negative cooldown, and checks the cooldown for every rule type, cron included.
     NewHandlers with a product's handlers fires the semboids steering pack (#25). Added by rule-core-08-processor
@@ -5712,7 +5724,7 @@
     error matches errs.ErrRevisionMismatch, is classified invalid, never transient, and satisfies
     natsclient.IsKVConflictError. Metrics on the component's registry through RegisterOrGet, none without one:
     semengine_rule_active_rules{pack_id} (enabled rules, set at Start, deleted at Stop) and
-    semengine_rule_events_published_total{event_type} (action_publish per message a publish action sent); the
+    semengine_rule_events_published_total{pack_id,event_type} (action_publish per message a publish action sent); the
     executor's firing counters register on the same registry. DebugStatus returns {rules_loaded, rules_enabled},
     fixed at construction. The rule.action.capped predicate is vocabulary.RuleActionCapped, declared in the
     vocabulary package's init, so a cap statement is refused only for a reason the triple writer gives. Added by

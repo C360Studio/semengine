@@ -15,7 +15,8 @@ import (
 // the KV writer, the triple writer exactly when the handler set writes
 // triples, the predicate reconciler exactly when the set holds projection
 // contracts, and the lifecycle manager exactly when the set has lifecycle
-// actions on; and the registry its counters register on, nil for none.
+// actions on; and the registry its counters register on, nil for none, with
+// the ID of the pack they count for.
 type executorDeps struct {
 	publisher  publisher
 	kv         kvWriter
@@ -23,6 +24,7 @@ type executorDeps struct {
 	reconciler projection.PredicateReconciler
 	lifecycle  LifecycleManager
 	registry   *metric.MetricsRegistry
+	packID     string
 	// deadlines publishes the timer of each entry of a rule with a
 	// deadline; nil for a processor with no entity input, whose rules have
 	// no entries to time.

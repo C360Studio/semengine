@@ -382,8 +382,8 @@ func TestOrdinaryLaneWriteErrorCountsOnce(t *testing.T) {
 		}
 		synctest.Wait()
 
-		if got := settledAs(msg); got != "nak" {
-			t.Errorf("the input whose write failed was settled %s, want nak", got)
+		if got := settledAs(msg); got != "nak after 5s" {
+			t.Errorf("the input whose write failed was settled %s, want nak after 5s", got)
 		}
 		if got := c.Health().ErrorCount - errorsBefore; got != 1 {
 			t.Errorf("Health's error count rose by %d, want 1", got)

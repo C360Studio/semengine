@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"reflect"
 	"slices"
@@ -563,13 +564,19 @@ func (l *Loader) deepMergeMaps(base, override map[string]any) map[string]any {
 	return result
 }
 
-// parseDurationWithDays parses durations that may include days (e.g., "14d")
+// parseDurationWithDays parses durations that may include days (e.g., "14d").
+// A day count a time.Duration cannot hold is refused, because the multiplication
+// would wrap to an unrelated duration.
 func parseDurationWithDays(s string) (time.Duration, error) {
 	if strings.HasSuffix(s, "d") {
 		days := strings.TrimSuffix(s, "d")
 		n, err := strconv.Atoi(days)
 		if err != nil {
 			return 0, err
+		}
+		const maxDays = int(math.MaxInt64 / (24 * time.Hour))
+		if n > maxDays || n < -maxDays {
+			return 0, fmt.Errorf("day count %d is outside the supported range of %d days", n, maxDays)
 		}
 		return time.Duration(n) * 24 * time.Hour, nil
 	}

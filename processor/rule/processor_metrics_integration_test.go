@@ -5,6 +5,7 @@ package rule
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,14 +48,43 @@ func gathered(t *testing.T, metrics *metric.MetricsRegistry, family, label strin
 	return series
 }
 
-// packOf is a configuration of pack packID holding two disabled rules, the
-// second publishing to a subject no port declares.
+// seriesOf is each series of the counter family on metrics by its whole label
+// set, written name=value in name order and joined by commas.
+func seriesOf(t *testing.T, metrics *metric.MetricsRegistry, family string) map[string]float64 {
+	t.Helper()
+	families, err := metrics.PrometheusRegistry().Gather()
+	require.NoError(t, err)
+	series := map[string]float64{}
+	for _, f := range families {
+		if f.GetName() != family {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			labels := make([]string, 0, len(m.GetLabel()))
+			for _, l := range m.GetLabel() {
+				labels = append(labels, l.GetName()+"="+l.GetValue())
+			}
+			slices.Sort(labels)
+			series[strings.Join(labels, ",")] = m.GetCounter().GetValue()
+		}
+	}
+	return series
+}
+
+// packOf is a configuration of pack packID holding three disabled rules: the
+// second publishes to a subject no port declares, and the third, x, publishes
+// there at most once and has an action whose guard cannot be evaluated.
 func packOf(t *testing.T, packID string) string {
 	t.Helper()
 	declareTestPredicates()
 	raw, err := json.Marshal(map[string]any{"pack_id": packID, "inline_rules": []any{
 		rawRule(t, entityRule("first", false)),
 		rawRule(t, ruleWithAction("announce", `{"type": "publish", "subject": "rule.metrics.announced"}`)),
+		rawRule(t, `{"id": "x", "type": "expression", "enabled": false,
+		  "conditions": [{"field": "$message.name", "operator": "eq", "value": "text"}],
+		  "on_enter": [{"type": "publish", "subject": "rule.metrics.announced", "max_iterations": 1},
+		    {"type": "update_kv", "bucket": "unused", "key": "unused", "payload": {},
+		     "when": [{"field": "$message.name", "operator": "length_eq", "value": "abc"}]}]}`),
 	}})
 	require.NoError(t, err)
 	return string(raw)
@@ -69,24 +99,49 @@ func publishOnce(t *testing.T, p *Processor) {
 	require.NoError(t, p.executor.run(t.Context(), r.def.ID, r.onEnter[0], &ExecutionContext{EntityID: droneID(t)}))
 }
 
+// enterX fires p's rule x as n entries of one key, through the executor Start
+// built: the first publishes, each later one is skipped at the cap, and the
+// guard fails at every one.
+func enterX(t *testing.T, p *Processor, n int) {
+	t.Helper()
+	r := p.set.Load().rules[2]
+	require.Equal(t, "x", r.def.ID)
+	var st FireState
+	for i := range n {
+		publish := actionSkippedCap
+		if i == 0 {
+			publish = actionRan
+		}
+		got := p.executor.fire(t.Context(), r, fireEntry, &st, &ExecutionContext{MessageData: map[string]any{"name": "text"}}, fireAt)
+		require.Equal(t, []actionStatus{publish, actionGuardFailed}, statuses(got))
+	}
+}
+
 // Requirement: rule-processor/"Metrics are on the injected registry, per
-// pack", scenario "Two packs, one registry". Both packs build and start on one
+// pack", scenarios "Two packs, one registry" and "Two packs with the same rule
+// ID". Both packs build and start on one
 // registry. Each has its own active-rules series from Start until its Stop,
 // valued at its enabled rules (none: no enabled rule is accepted yet). The
-// publish counter has one series. Both executors hold the one pair of firing
+// publish counter has both its series for each pack from construction. Both
+// executors hold the one pair of firing
 // counters the registry holds under the executor's keys, which a second
-// registration under those keys is handed back.
+// registration under those keys is handed back. Each pack then does a
+// different amount of work with its own rule x, and every series of the three
+// counters holds one pack's count.
 func TestMetricsTwoPacksOneRegistry(t *testing.T) {
 	client := natsfixture.Open(t, shared.Reset(t), openClient)
 	metrics := metric.NewMetricsRegistry()
 	a := onServerWithMetrics(t, client, metrics, Register, packOf(t, "pack-a"))
 	b := onServerWithMetrics(t, client, metrics, Register, packOf(t, "pack-b"))
 	assert.Empty(t, gathered(t, metrics, activeRulesFamily, "pack_id"), "no series before Start")
+	assert.Equal(t, map[string]float64{
+		"event_type=action_publish,pack_id=pack-a": 0, "event_type=rule_event,pack_id=pack-a": 0,
+		"event_type=action_publish,pack_id=pack-b": 0, "event_type=rule_event,pack_id=pack-b": 0,
+	}, seriesOf(t, metrics, eventsPublishedFamily))
 
 	require.NoError(t, a.Start(t.Context()))
 	require.NoError(t, b.Start(t.Context()))
 	assert.Equal(t, map[string]float64{"pack-a": 0, "pack-b": 0}, gathered(t, metrics, activeRulesFamily, "pack_id"))
-	assert.Equal(t, map[string]float64{"action_publish": 0, "rule_event": 0}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
 
 	held, err := newFireMetrics(metrics)
 	require.NoError(t, err)
@@ -99,9 +154,21 @@ func TestMetricsTwoPacksOneRegistry(t *testing.T) {
 		assert.Same(t, want, pair[1], "pack-b's executor holds the registered %s", name)
 	}
 
-	publishOnce(t, a)
+	enterX(t, a, 2)
+	enterX(t, b, 3)
 	publishOnce(t, b)
-	assert.Equal(t, map[string]float64{"action_publish": 2, "rule_event": 0}, gathered(t, metrics, eventsPublishedFamily, "event_type"))
+	assert.Equal(t, map[string]float64{
+		"event_type=action_publish,pack_id=pack-a": 1, "event_type=rule_event,pack_id=pack-a": 0,
+		"event_type=action_publish,pack_id=pack-b": 2, "event_type=rule_event,pack_id=pack-b": 0,
+	}, seriesOf(t, metrics, eventsPublishedFamily))
+	assert.Equal(t, map[string]float64{
+		"action_type=publish,pack_id=pack-a,rule_id=x": 1,
+		"action_type=publish,pack_id=pack-b,rule_id=x": 2,
+	}, seriesOf(t, metrics, cappedTotal))
+	assert.Equal(t, map[string]float64{
+		"action_type=update_kv,class=fatal,pack_id=pack-a": 2,
+		"action_type=update_kv,class=fatal,pack_id=pack-b": 3,
+	}, seriesOf(t, metrics, failuresTotal))
 
 	require.NoError(t, a.Stop(t.Context()))
 	assert.Equal(t, map[string]float64{"pack-b": 0}, gathered(t, metrics, activeRulesFamily, "pack_id"))

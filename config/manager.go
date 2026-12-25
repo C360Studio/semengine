@@ -880,8 +880,12 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 			delete(currentConfig.Components, componentName)
 		} else {
 			// Parse component config
+			checked, err := checkedValue(key, value)
+			if err != nil {
+				return err
+			}
 			var compConfig types.ComponentConfig
-			if err := decodeConfigValue(value, &compConfig); err != nil {
+			if err := decodeConfigValue(checked, &compConfig); err != nil {
 				return fmt.Errorf("parse component config: %w", err)
 			}
 			if currentConfig.Components == nil {
@@ -901,7 +905,7 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 	case "nats":
 		// Update NATS config
 		if key == "nats" {
-			checked, err := checkedNATSValue(value)
+			checked, err := checkedValue(key, value)
 			if err != nil {
 				return err
 			}
@@ -915,6 +919,13 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 		if len(value) == 0 {
 			currentConfig.ModelRegistry = nil
 		} else {
+			if key == "model_registry" {
+				checked, err := checkedValue(key, value)
+				if err != nil {
+					return err
+				}
+				value = checked
+			}
 			var registry model.Registry
 			if err := decodeConfigValue(value, &registry); err != nil {
 				return fmt.Errorf("parse model_registry config: %w", err)
@@ -1608,6 +1619,8 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 	// it was. Services and components are whole-entry desired next-boot state, so
 	// the bucket's services.* and components.* keys replace the file maps instead
 	// of overlaying them. Other top-level sections overlay the file's.
+	// Mutate then validates the result, so a value that decodes can still fail here.
+	repairable := true
 	if err := cm.config.Mutate(func(current *Config) error {
 		current.Services = make(types.ServiceConfigs)
 		current.Components = make(ComponentConfigs)
@@ -1616,43 +1629,51 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 			if err == nil || errors.Is(err, errNoConfigChange) {
 				continue
 			}
-			err = fmt.Errorf("apply stored %q of config bucket %q: %w", entry.key, cm.bucketName, err)
-			if entry.key == "nats" {
-				err = fmt.Errorf("%w; correct the stored value or, if both versions are semantic versions, set the "+
-					"file's \"version\" higher than the bucket's to push the file's settings, which can overwrite "+
-					"other stored settings too", err)
-			}
-			return err
+			// These two name no entry, so neither repair below helps.
+			repairable = entry.key != "services" && entry.key != "components"
+			return fmt.Errorf("apply stored %q: %w", entry.key, err)
 		}
 		return nil
 	}); err != nil {
-		return err
+		err = fmt.Errorf("config bucket %q: %w", cm.bucketName, err)
+		if !repairable {
+			return err
+		}
+		return fmt.Errorf("%w; correct the stored value or, if the file has this entry too and both versions are "+
+			"semantic versions, set the file's \"version\" higher than the bucket's to push the file's settings, "+
+			"which can overwrite other stored settings too", err)
 	}
 
 	cm.logger.Info("Synced configuration from KV", "keys", len(keys))
 	return nil
 }
 
-// checkedNATSValue refuses a stored nats value that sets a key configuration
-// loading refuses in a document's nats section, with loading's error. It returns
-// the value it checked, re-encoded, and the caller applies that one: decoding the
-// stored bytes into the settings would merge a section written twice, and so
-// apply a key of the first one, which the check never saw.
-func checkedNATSValue(value []byte) ([]byte, error) {
+// checkedValue refuses a value stored under the bucket key nats, model_registry
+// or components.<name> that sets a key configuration loading refuses in that
+// section of a document, with loading's error. It returns the value it checked,
+// re-encoded, and the caller applies that one: decoding the stored bytes into the
+// settings would merge a section written twice, and so apply a key of the first
+// one, which the check never saw.
+func checkedValue(key string, value []byte) ([]byte, error) {
 	var single json.RawMessage
 	if err := decodeConfigValue(value, &single); err != nil {
-		return nil, fmt.Errorf("parse NATS config: %w", err)
+		return nil, fmt.Errorf("parse %s config: %w", key, err)
 	}
 	// As in loading, each number stays as written: a float64 would round a large
 	// integer, and would fail on 1e400 before the check could name its key.
 	dec := json.NewDecoder(bytes.NewReader(single))
 	dec.UseNumber()
-	var nats any
-	if err := dec.Decode(&nats); err != nil {
-		return nil, fmt.Errorf("parse NATS config: %w", err)
+	var stored any
+	if err := dec.Decode(&stored); err != nil {
+		return nil, fmt.Errorf("parse %s config: %w", key, err)
 	}
-	if err := rejectKeys(map[string]any{"nats": nats}); err != nil {
+	section, name, named := strings.Cut(key, ".")
+	document := map[string]any{section: stored}
+	if named {
+		document[section] = map[string]any{name: stored}
+	}
+	if err := rejectKeys(document); err != nil {
 		return nil, err
 	}
-	return json.Marshal(nats)
+	return json.Marshal(stored)
 }

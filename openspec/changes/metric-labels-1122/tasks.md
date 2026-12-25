@@ -16,8 +16,8 @@ One pull request. Premises are at `main` `2ea57aca`. No task changes a gate file
   each on a metric with no value yet, and on a changed constant label. Check: the verdicts in `notes/1.md`.
 - [x] 1.4 Documents: `docs/contract.md:208-210`, `metric/README.md:82-87,178-196`, `metric/doc.go:43-57` and
   `internal/smoke/doc.go:16-18`. Check: `task docs:check`, and a search shows no engine code writing the six metrics.
-- [ ] 1.5 The pull request body carries the release note: labels and types are now promised, and the six metrics.
-- [ ] 1.6 Check: `task verify` passes on a clean tree.
+- [x] 1.5 The pull request body carries the release note: labels and types are now promised, and the six metrics.
+- [x] 1.6 Check: `task verify` passes on a clean tree, at `bba0ae28`.
 
 ## 2. Review and archive
 

@@ -14,8 +14,8 @@
 // answer waits on its record's entity_revision, a word search on its reply's indexed_revision.
 //
 // TestPublishedMetricNames is apart from the stack above: it runs every component and built-in
-// service, graph-embedding included, in the test's own process, and compares the metric names they
-// register with testdata/metric_names.txt.
+// service, graph-embedding included, in the test's own process, and compares the name, type and
+// label names of each metric they register with testdata/metric_names.txt.
 //
 // The package holds no production code; everything else is in integration-tagged test files.
 package smoke

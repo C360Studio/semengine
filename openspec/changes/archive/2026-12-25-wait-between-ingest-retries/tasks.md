@@ -24,6 +24,7 @@ One pull request, #1132. Premises are at base `be825038`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive wait-between-ingest-retries` in one documents-only commit, syncing the spec delta.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. Approved at `f1fddb0a`:
+  <https://github.com/C360Studio/semengine/pull/1132#issuecomment-8074476258>
+- [x] 2.2 Archive: `openspec archive wait-between-ingest-retries` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

@@ -311,6 +311,70 @@ func TestStoredNATSTokenFailsStart(t *testing.T) {
 	}
 }
 
+// startWithStoredNATS starts a Manager whose file has the given version and priorNATS, over a bucket
+// at version 1.0.0 whose nats key holds exactly the given bytes. A Manager that started is stopped
+// when the test ends.
+func startWithStoredNATS(t *testing.T, fileVersion, nats string) (*Manager, error) {
+	t.Helper()
+	ctx := testContext(t)
+	cfg := arbitrationConfig(fileVersion, nil, nil)
+	cfg.NATS = priorNATS()
+	manager, err := NewConfigManager(cfg, fixtureClient(t), nil)
+	require.NoError(t, err)
+	seedDeclaredIdentity(t, ctx, manager)
+	putConfigValue(t, ctx, manager, "version", "1.0.0")
+	_, err = directKVStore(t, ctx, manager).Put(ctx, "nats", []byte(nats))
+	require.NoError(t, err)
+	err = manager.Start(ctx)
+	if err == nil {
+		t.Cleanup(func() { stopManager(t, manager) })
+	}
+	return manager, err
+}
+
+// TestStoredUndeclaredNATSKeyFailsStart: a selected bucket's nats value that sets a key a document's
+// nats section may not set fails Start, naming the key and both repairs, and changes nothing. A newer
+// file is the second repair: its nats value overwrites the stored one.
+//
+// spec: config-manager / Start fails closed on a stored value it cannot use
+func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
+	for _, tc := range refusedNATSValues {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := startWithStoredNATS(t, "1.0.0", tc.value)
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, "correct the stored value or, if both versions are semantic versions, "+
+				`set the file's "version" higher than the bucket's to push the file's settings, `+
+				"which can overwrite other stored settings too")
+			require.Equal(t, priorNATS(), manager.GetConfig().Get().NATS)
+		})
+	}
+
+	t.Run("a newer file overwrites it", func(t *testing.T) {
+		manager, err := startWithStoredNATS(t, "1.0.1", `{"urls":["nats://new.invalid:14222"],"extra":1}`)
+		require.NoError(t, err)
+		store, err := manager.natsClient.GetKeyValueBucket(t.Context(), manager.bucketName)
+		require.NoError(t, err)
+		entry, err := store.Get(t.Context(), "nats")
+		require.NoError(t, err)
+		require.JSONEq(t, `{"urls":["nats://prior.invalid:14222"],"jetstream":{"enabled":false,"max_memory":7}}`,
+			string(entry.Value()))
+	})
+}
+
+// TestStartAppliesTheCheckedNATSValue: what Start applies from a selected bucket is the nats value it
+// checked, over the file's settings.
+//
+// spec: config-manager / Start fails closed on a stored value it cannot use
+func TestStartAppliesTheCheckedNATSValue(t *testing.T) {
+	for _, tc := range appliedNATSValues {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := startWithStoredNATS(t, "1.0.0", tc.value)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, manager.GetConfig().Get().NATS)
+		})
+	}
+}
+
 // TestPushEncodingFailureFailsStart: a push whose value cannot be encoded fails Start, naming the
 // entry, and writes nothing the push would have written. encoding/json refuses to marshal a
 // json.RawMessage that is not valid JSON; this test drives that refusal. The driver is a service,

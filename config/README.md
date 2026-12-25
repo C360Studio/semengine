@@ -107,6 +107,10 @@ The sections:
   is passed to that service or component unread. A component entry needs `type` (one of `input`, `processor`,
   `output`, `storage`, `gateway`) and `name` (the factory that builds it).
 - `streams`: JetStream streams to create, keyed by stream name (see "Streams" below).
+- `product`: the place for your product's own data, any JSON value: `"product": {"tier": "edge"}`. SemEngine carries it
+  to your program as `Config.Product`, a `json.RawMessage`, and never reads it. `Config.Product` is empty when the key
+  is absent or `null`, so check its length before you decode it. It counts toward the size and nesting limits below. It
+  is not stored in the configuration bucket: the file supplies it on every boot.
 
 ### What loading refuses
 
@@ -126,8 +130,18 @@ Loading fails, and returns no `Config`, when:
 - A key differs from the key `Config` declares only in letter case, such as `"NATS"` or `"Enabled"` inside a
   `services` entry (above). When the document also sets one of the refused keys above, the error names that key
   instead.
+- The document sets a key SemEngine does not declare at the top level or inside `platform`, `nats` or `nats.jetstream`,
+  whatever its value, `null` included. That covers a misspelling such as `stream` for `streams`, and keys other tools
+  add, such as `$schema` or `_comment`. One error names every such key and the names declared beside it. Correct the
+  name, delete the key, or, only for your product's own data, move it under `product`. A key refused by
+  name or for its letter case (above) is reported first; a value that does not fit its field, and a refused environment
+  variable, only after every such key is gone.
 
-Other unknown keys at the top level, or inside `platform` or `nats`, are accepted and ignored.
+When one object repeats a key, only the last value counts: the earlier ones are dropped, their keys unchecked.
+
+An unknown key is still ignored inside an entry of `streams` or `archival_streams`, in a `components` entry outside its
+`config` object, and anywhere inside `security` or `model_registry`. The same holds for the `components` and
+`model_registry` values in the configuration bucket.
 
 ### Which files LoadFile reads
 
@@ -262,7 +276,9 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
   identity record);
 - the bucket cannot be listed or read;
 - a stored `services`, `components`, `nats` or `model_registry` entry does not decode;
-- a stored `nats` entry sets a key loading refuses (see "What loading refuses");
+- the value stored under the key `nats` sets a key loading refuses in the `nats` section (see "What loading
+  refuses"). Correct the stored value, or, if both versions are semantic versions, set the file's `version` higher than
+  the bucket's: the file is then written over the bucket, which can overwrite other stored settings too;
 - writing the file to the bucket fails;
 - any watch does not open.
 
@@ -271,7 +287,8 @@ seconds of its own. When the rollback succeeds the `Manager` holds nothing. When
 `Start`'s error and the rest of the cleanup is kept for `Stop`, which is why the example above installs its bounded
 `Stop` before calling `Start`.
 
-A change written to the bucket while the `Manager` runs that does not decode is logged and skipped.
+A change written to the bucket while the `Manager` runs that does not decode, or a `nats` value that sets a key loading
+refuses, is logged as an error and none of it is applied.
 
 ### Next-boot writes
 

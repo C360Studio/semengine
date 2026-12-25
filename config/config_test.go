@@ -163,9 +163,6 @@ func TestLoader_Validation(t *testing.T) {
 				"platform": {
 					"id": "platform1",
 					"type": "vessel"
-				},
-				"object_store": {
-					"bucket_name": "test"
 				}
 			}`,
 			wantError: "platform.org is required",
@@ -176,9 +173,6 @@ func TestLoader_Validation(t *testing.T) {
 				"platform": {
 					"org": "c360",
 					"type": "vessel"
-				},
-				"object_store": {
-					"bucket_name": "test"
 				}
 			}`,
 			wantError: "platform.id is required",
@@ -197,9 +191,6 @@ func TestLoader_Validation(t *testing.T) {
 						"name": "",
 						"enabled": true
 					}
-				},
-				"object_store": {
-					"bucket_name": "test"
 				}
 			}`,
 			wantError: "component factory name cannot be empty",

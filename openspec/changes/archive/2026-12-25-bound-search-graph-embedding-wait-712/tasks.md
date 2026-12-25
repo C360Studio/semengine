@@ -24,6 +24,7 @@ One pull request. Premises are at `main` `be825038`. No task changes a gate file
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive bound-search-graph-embedding-wait-712` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. Approved at `9f5d4037`:
+  <https://github.com/C360Studio/semengine/pull/1133#issuecomment-8075280289>.
+- [x] 2.2 Archive: `openspec archive bound-search-graph-embedding-wait-712` in one documents-only commit. Check:
   `task spec:check`.

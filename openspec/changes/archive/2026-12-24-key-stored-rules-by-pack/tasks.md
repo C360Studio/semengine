@@ -43,6 +43,7 @@ gate file.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive key-stored-rules-by-pack` in one documents-only commit, syncing the three spec
+- [x] 2.1 Another agent's review approves the head. Check:
+  <https://github.com/C360Studio/semengine/pull/1107#issuecomment-8050304112>.
+- [x] 2.2 Archive: `openspec archive key-stored-rules-by-pack` in one documents-only commit, syncing the three spec
   deltas and `rule-config`'s Purpose, which names `rules.<id>`. Check: `task spec:check`.

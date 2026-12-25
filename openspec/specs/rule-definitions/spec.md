@@ -220,7 +220,7 @@ rule type, enabled or not.
 
 `Load` SHALL return a rule only when every condition and every action `when` has compiled and every action has passed
 the check of its type's handler in the handler set given to `Load`. Otherwise it SHALL return an error classified
-invalid that names the rule ID, the source (a file path, `inline_rules[<index>]`, or `rules.<id>@<revision>`), the
+invalid that names the rule ID, the source (a file path, `inline_rules[<index>]`, or `rules.<pack_id>.<id>`), the
 position (such as `on_enter[1].when[0]`) and the cause. A disabled rule SHALL be checked the same way. Nothing SHALL
 skip a refused rule and continue.
 

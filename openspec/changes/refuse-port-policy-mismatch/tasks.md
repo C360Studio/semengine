@@ -18,7 +18,7 @@ One pull request, #1129. Premises are at base `be825038`. No task changes a gate
 - [x] 1.4 `config/README.md` § Streams (`:378`, `:390`): the entry decides, the five fields and what each is compared
   with, and both ways out when refused, with their limits (D7); `config/doc.go`, the field comments in
   `component/port_jetstream.go:11-17`, and the `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `0e0ab9ef`.
 
 ## 2. Review and archive
 

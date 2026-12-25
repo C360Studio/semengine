@@ -150,7 +150,7 @@ func newTestExecutor(t *testing.T, h Handlers) testExecutor {
 func newTestExecutorWith(t *testing.T, h Handlers, registry *metric.MetricsRegistry) testExecutor {
 	t.Helper()
 	te := testExecutor{publisher: &standInPublisher{}, kv: &standInKV{}}
-	deps := executorDeps{publisher: te.publisher, kv: te.kv, registry: registry}
+	deps := executorDeps{publisher: te.publisher, kv: te.kv, registry: registry, packID: testPackID}
 	if h.tripleWrites {
 		te.triples = &standInTriples{}
 		deps.triples = te.triples

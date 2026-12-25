@@ -5676,11 +5676,12 @@
     exit or a recovery, a held call saves nothing, and nothing re-checks a key when its window ends.
     fire_every_n_events is per key in MatchCount, counts entries and while_true, never resets, and an entry it
     stops is not recorded. An action's firing cap counts attempts before the run, failed ones included, never
-    resets, and 0 means none (#702). A skip at the cap moves semengine_rule_action_capped_total, logs a Warn and, on
-    the first skip per rule, cap key and entity, adds one rule.action.capped statement `<rule ID>:<cap key>`
+    resets, and 0 means none (#702). A skip at the cap moves
+    semengine_rule_action_capped_total{pack_id,rule_id,action_type}, logs a Warn and, on the first skip per rule, cap key
+    and entity, adds one rule.action.capped statement `<rule ID>:<cap key>`
     through the triple writer, noted in ReportedCaps. A failed action is logged, counted in
-    semengine_rule_action_failures_total{action_type,class} and the list goes on; a `when` that cannot be evaluated
-    is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
+    semengine_rule_action_failures_total{pack_id,action_type,class} and the list goes on; a `when` that cannot be
+    evaluated is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
     `when` the rule's path can never fill, a `when` on a $state. field other than $state.iteration and
     $state.max_iterations, and a negative cooldown, and checks the cooldown for every rule type, cron included.
     NewHandlers with a product's handlers fires the semboids steering pack (#25). Added by rule-core-08-processor
@@ -5712,7 +5713,7 @@
     error matches errs.ErrRevisionMismatch, is classified invalid, never transient, and satisfies
     natsclient.IsKVConflictError. Metrics on the component's registry through RegisterOrGet, none without one:
     semengine_rule_active_rules{pack_id} (enabled rules, set at Start, deleted at Stop) and
-    semengine_rule_events_published_total{event_type} (action_publish per message a publish action sent); the
+    semengine_rule_events_published_total{pack_id,event_type} (action_publish per message a publish action sent); the
     executor's firing counters register on the same registry. DebugStatus returns {rules_loaded, rules_enabled},
     fixed at construction. The rule.action.capped predicate is vocabulary.RuleActionCapped, declared in the
     vocabulary package's init, so a cap statement is refused only for a reason the triple writer gives. Added by

@@ -26,5 +26,6 @@ One pull request, #1130. Premises are at `main` `be825038`. No task changes a ga
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive check-remaining-stored-keys` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1130#issuecomment-8069485924>.
+- [x] 2.2 Archive: `openspec archive check-remaining-stored-keys` in one documents-only commit. Check: `task spec:check`.

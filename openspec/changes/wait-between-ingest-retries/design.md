@@ -64,8 +64,8 @@ An operator who opens none of this gets the longer survival. One who alerts on p
 | the stop paths still send back at once | the existing tests, made to tell a plain Nak from a delayed one |
 | an input whose storage is gone at its first delivery, and back before its second, is applied and not parked | integration, on the real 5 s wait |
 
-The integration test takes at least 5 s: the wait is the behaviour, and there is no test-only way to shorten it. The 30 s
-wait is proved by the value handed to the server; the probe shows the server keeps such a value. The input is a delivery
+The integration test takes at least 5 s: the wait is the behaviour, and there is no test-only way to shorten it. The
+30 s wait is proved by the value handed to the server; the probe shows the server keeps such a value. The input is a delivery
 count against a limit, so named examples at each boundary suffice; no generated check.
 
 ## Risks

@@ -1,6 +1,7 @@
 # Proposal: refuse-unparseable-max-age
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:1146c02ef306
 
 Track: `quick`. It adds no spec Requirement; two Requirements of `config-loading` that cover unknown `storage` and
 `retention` values also cover `max_age`. Closes #1135. Milestone `v0.1.0-alpha.22`. No gate file changes.

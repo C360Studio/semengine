@@ -391,9 +391,11 @@ streams at all.
 
 A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
 or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
-Any other value, such as `work_queue` or `Memory`, is refused by
-`Validate` and `EnsureStreams` with an error that lists each stream, field and value; it is never replaced by the
-default. An omitted value applies only when the stream is created, and is not compared with a stream that exists.
+Any other value, such as `work_queue` or `Memory`, is refused by `Validate` and `EnsureStreams` with an error that
+lists each stream, field and value; it is never replaced by the default. The same error lists a `max_age`
+that is not a duration, such as `soon` or `106752d`, on every stream, archival or not. It does not match `ErrStreamBoundsUndeclared`; a `max_age` that is omitted, zero or negative does, on a stream
+that is not archival. An omitted `storage` or `retention` applies only when the stream is created, and is not compared
+with a stream that exists.
 
 A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
 create nothing when another declaration decides the stream, so each one a port sets must have the same value there:

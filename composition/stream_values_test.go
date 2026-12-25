@@ -11,22 +11,33 @@ import (
 	"github.com/c360studio/semengine/types"
 )
 
-// TestUnknownStreamValueRefused: the offline check reports a stream retention the engine does not
-// know, naming the stream and the value, and accepts the known spelling.
+// TestUnknownStreamValueRefused: the offline check reports a stream retention the engine does not know,
+// and a max_age that is not a duration, naming the stream and the value, and accepts the known spelling.
 func TestUnknownStreamValueRefused(t *testing.T) {
-	for retention, want := range map[string]int{"work_queue": 1, "workqueue": 0} {
-		t.Run(retention, func(t *testing.T) {
+	for _, tt := range []struct{ name, retention, age, want string }{
+		{"work_queue", "work_queue", "1h", `retention "work_queue"`},
+		{"workqueue", "workqueue", "1h", ""},
+		{"age soon", "", "soon", `max_age "soon"`},
+		{"age 7d", "", "7d", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			cfg := compositionOf(nil)
 			cfg.Streams = config.StreamConfigs{"WORK": {
-				Subjects: []string{"work.>"}, MaxAge: "1h", MaxBytes: 1024, Discard: config.StreamDiscardNew,
-				Retention: retention,
+				Subjects: []string{"work.>"}, MaxAge: tt.age, MaxBytes: 1024, Discard: config.StreamDiscardNew,
+				Retention: tt.retention,
 			}}
 			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
-			if len(got) != want {
-				t.Fatalf("config_invalid = %+v; want %d", got, want)
+			if tt.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("config_invalid = %+v; want none", got)
+				}
+				return
 			}
-			if want == 1 && (!strings.Contains(got[0].Message, `"WORK"`) || !strings.Contains(got[0].Message, `"work_queue"`)) {
-				t.Fatalf("message = %q; want the stream and the value", got[0].Message)
+			if len(got) != 1 {
+				t.Fatalf("config_invalid = %+v; want one", got)
+			}
+			if !strings.Contains(got[0].Message, `"WORK"`) || !strings.Contains(got[0].Message, tt.want) {
+				t.Fatalf("message = %q; want the stream and %s", got[0].Message, tt.want)
 			}
 		})
 	}

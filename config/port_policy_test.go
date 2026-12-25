@@ -88,13 +88,6 @@ func TestConfigValidate_RefusesPortPolicyMismatch(t *testing.T) {
 		{"age different", map[string]any{"retention_days": 2},
 			entryWith(func(c *StreamConfig) { c.MaxAge = "1h" }),
 			`retention_days 2, but config.streams["WORK"] has max_age "1h"`},
-		// Two days plus and minus 2^48 days: as nanoseconds in an int64 each wraps to exactly two days.
-		{"age far above the range", map[string]any{"retention_days": 2},
-			entryWith(func(c *StreamConfig) { c.MaxAge = "281474976710658d" }),
-			`retention_days 2, but config.streams["WORK"] has max_age "281474976710658d"`},
-		{"age far below the range", map[string]any{"retention_days": 2},
-			entryWith(func(c *StreamConfig) { c.MaxAge = "-281474976710654d" }),
-			`retention_days 2, but config.streams["WORK"] has max_age "-281474976710654d"`},
 		{"age omitted", map[string]any{"retention_days": 2},
 			entryWith(func(c *StreamConfig) { c.MaxAge = "" }),
 			`retention_days 2, but config.streams["WORK"] has no max_age`},
@@ -167,7 +160,7 @@ func TestConfigValidate_RefusesPortPolicyMismatch(t *testing.T) {
 		err := cfg.Validate()
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown stream storage or retention")
+		assert.Contains(t, err.Error(), "unknown stream storage, retention or max_age")
 		assert.NotContains(t, err.Error(), policyRemedy)
 	})
 
@@ -196,22 +189,6 @@ func TestConfigValidate_RefusesInputPortPolicyMismatch(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, []string{`- stream "WORK", component "reader" input port "port": ` +
 			`retention "workqueue", but config.streams["WORK"] has no retention`}, refusalLines(err))
-	})
-
-	t.Run("against an entry whose age is out of range", func(t *testing.T) {
-		for _, age := range []string{"281474976710658d", "-281474976710654d"} {
-			cfg := guardTestConfig()
-			entry := boundedStreamConfig("work.>")
-			entry.MaxAge = age
-			cfg.Streams["WORK"] = entry
-			cfg.Components["reader"] = policyComponent(t, "inputs", "WORK", map[string]any{"retention_days": 2})
-
-			err := cfg.Validate()
-
-			require.Error(t, err)
-			assert.Equal(t, []string{`- stream "WORK", component "reader" input port "port": ` +
-				`retention_days 2, but config.streams["WORK"] has max_age "` + age + `"`}, refusalLines(err))
-		}
 	})
 
 	t.Run("against an output of a component later in name order", func(t *testing.T) {
@@ -315,9 +292,10 @@ func TestEnsureStreams_PortPolicyMismatchFailsBeforeAnyJetStreamCall(t *testing.
 		name   string
 		entry  StreamConfig
 		policy map[string]any
+		want   string
 	}{
-		{"omitted retention", boundedStreamConfig("work.>"), map[string]any{"retention": "workqueue"}},
-		{"age out of range", outOfRange, map[string]any{"retention_days": 2}},
+		{"omitted retention", boundedStreamConfig("work.>"), map[string]any{"retention": "workqueue"}, policyRemedy},
+		{"age out of range", outOfRange, map[string]any{"retention_days": 2}, `max_age "281474976710658d", want a duration`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := guardTestConfig()
@@ -328,7 +306,7 @@ func TestEnsureStreams_PortPolicyMismatchFailsBeforeAnyJetStreamCall(t *testing.
 
 			require.Error(t, err)
 			assert.True(t, errs.IsFatal(err), "a configuration error is not retryable: %v", err)
-			assert.Contains(t, err.Error(), policyRemedy)
+			assert.Contains(t, err.Error(), tt.want)
 			assert.NotContains(t, err.Error(), jetStreamReached)
 		})
 	}
@@ -355,7 +333,7 @@ func TestParseDurationWithDays_RefusesDaysOutOfRange(t *testing.T) {
 		entry := boundedStreamConfig("work.>")
 		entry.MaxAge = "281474976710658d"
 		cfg.Streams["WORK"] = entry
-		require.ErrorIs(t, cfg.Validate(), ErrStreamBoundsUndeclared)
+		require.ErrorContains(t, cfg.Validate(), `max_age "281474976710658d", want a duration`)
 	})
 
 	t.Run("a duplicates window falls back to the server default", func(t *testing.T) {

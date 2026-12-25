@@ -58,7 +58,8 @@ var (
 
 	// ErrStreamBoundsUndeclared is returned when an ordinary stream carries no
 	// explicitly declared finite MaxAge, finite MaxBytes, or discard policy and
-	// is not admitted by an archival declaration.
+	// is not admitted by an archival declaration. Validation refuses a MaxAge that
+	// is written but is not a duration with another error, which names the value.
 	//
 	// It is natsclient's value rather than a second one of the same name. The same
 	// requirement is enforced at two seams — this declarative path and
@@ -477,10 +478,10 @@ func logAt(logger *slog.Logger, level slog.Level, msg string, args ...any) {
 // planStreams resolves every ordinary stream this configuration would provision
 // and enforces the bounds contract on it, returning the declarations to create
 // and validation's list of the archival streams, sorted by stream name. A storage
-// or retention value the engine does not know is refused first, then a port's
-// stream policy the declaration does not carry, on every stream: an archival
-// declaration exempts a stream from bounds only. An archival stream's max_age
-// must still be a duration when it has one.
+// or retention value the engine does not know, or a max_age that is not a
+// duration, is refused first, then a port's stream policy the declaration does
+// not carry, on every stream: an archival declaration exempts a stream from
+// bounds only.
 func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []ArchivalStreamStatus, error) {
 	decls, err := resolveStreamDeclarations(cfg, logger)
 	if err != nil {
@@ -499,7 +500,7 @@ func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []Archi
 		}
 	}
 	if len(unknown) > 0 {
-		return nil, nil, fmt.Errorf("unknown stream storage or retention:\n%s", strings.Join(unknown, "\n"))
+		return nil, nil, fmt.Errorf("unknown stream storage, retention or max_age:\n%s", strings.Join(unknown, "\n"))
 	}
 
 	var mismatches []string
@@ -511,27 +512,9 @@ func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []Archi
 			strings.Join(mismatches, "\n"), portPolicyRemedy)
 	}
 
-	// An archival stream owes no bounds, so missingBounds never reads its max_age,
-	// but creation parses it. Refused here, it cannot fail after the streams before
-	// it were created or changed.
-	var badAges []string
-	for i := range decls {
-		decls[i].exemption = exemptions[decls[i].name]
-		if decls[i].exemption != exemptArchival {
-			continue
-		}
-		if value := unparseableMaxAge(decls[i].cfg); value != "" {
-			badAges = append(badAges, fmt.Sprintf("  - stream %q (declared by %s): %s",
-				decls[i].name, decls[i].source, value))
-		}
-	}
-	if len(badAges) > 0 {
-		return nil, nil, fmt.Errorf("an archival stream's max_age is not a duration; it applies no age, so leave it out:\n%s",
-			strings.Join(badAges, "\n"))
-	}
-
 	var undeclared []string
 	for i := range decls {
+		decls[i].exemption = exemptions[decls[i].name]
 		if miss := missingBounds(decls[i]); len(miss) > 0 {
 			undeclared = append(undeclared, fmt.Sprintf("  - stream %q (declared by %s): missing %s",
 				decls[i].name, decls[i].source, strings.Join(miss, ", ")))

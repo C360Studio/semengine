@@ -1,6 +1,7 @@
 # Proposal: bound-search-graph-embedding-wait-712
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:2f3dc75477d7
 
 Track: `quick`. It adds no spec Requirement; one Requirement of `graph-query` changes the wait it states. Closes #712.
 Milestone `v0.1.0-alpha.22`. **Breaking.** No gate file changes.

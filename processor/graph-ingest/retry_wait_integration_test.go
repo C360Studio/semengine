@@ -52,16 +52,20 @@ func TestIntegration_InputOutlivesABriefStorageOutage(t *testing.T) {
 	require.NoError(t, err)
 
 	// An input leaves the consumer's unfinished messages when it is acknowledged and also when the server gives it up,
-	// so the entity below tells the two apart. While it waits for its next delivery it is unfinished.
-	awaitSettlement(ctx, t, nil, "the input's settlement",
+	// so this wait ends either way. While the input waits for its next delivery it is unfinished.
+	delivery := awaitSettlement(ctx, t, nil, "the input's settlement",
 		func(ctx context.Context) (ingestDelivery, error) { return ingestConsumer(ctx, js) },
 		func(d ingestDelivery) bool { return d.DeliveredStream >= seq && d.AckPending == 0 })
 	settledAfter := time.Since(published)
+	// The entity below cannot show that the input was acknowledged: an input can be given up after its entity was
+	// written. The acknowledgement floor can, because this is the consumer's only input and giving it up leaves the
+	// floor behind it.
+	require.GreaterOrEqual(t, delivery.AckFloor, seq, "the input was parked, not acknowledged: %+v", delivery)
 
 	entities, err := js.KeyValue(ctx, graph.BucketEntityStates)
 	require.NoError(t, err)
 	_, err = entities.Get(ctx, entityID)
-	require.NotErrorIs(t, err, jetstream.ErrKeyNotFound, "the input was given up, not applied")
+	require.NotErrorIs(t, err, jetstream.ErrKeyNotFound, "the input was acknowledged, but not applied")
 	require.NoError(t, err)
 	requirePublishedStatementOnce(t, graphState(ctx, t, entities)[entityID])
 	require.GreaterOrEqual(t, settledAfter, wait, "the input came back sooner than the wait it must ask for")

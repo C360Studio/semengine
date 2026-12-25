@@ -182,7 +182,9 @@ that needs repair, is sent back to the server and delivered again after a wait:
 `max_deliver` on the input port sets how many deliveries an input gets; the default is 3. An input that keeps failing
 is therefore given up about 35 seconds after its first failure, plus the time the attempts themselves take. Each
 delivery above three adds 30 seconds: `"max_deliver": 20` keeps an input for about nine minutes. The waits themselves
-are fixed. An input the server gave up is *parked*: it is not applied until someone publishes it again.
+are fixed. An input the server gave up is *parked*: the server does not deliver that message to graph-ingest again. Its
+effects may already be visible, because an attempt can store the entity and fail afterwards. If it still has to be
+applied, publish it again once the cause is gone.
 [The delivery contract](../../docs/contract.md#delivery-and-parked-input) says how a parked input is reported.
 
 While an input waits:

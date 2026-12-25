@@ -1,6 +1,7 @@
 # Proposal: wait-between-ingest-retries
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:2461df95ca61
 
 Track: `design` (adds a Requirement to `graph-ingest-recovery`). Closes #859. **Breaking**: a default. No gate file changes.
 

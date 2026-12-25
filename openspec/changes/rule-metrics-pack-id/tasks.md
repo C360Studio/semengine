@@ -24,9 +24,9 @@ One pull request, #1131. Premises are at `main` `be825038`. No task changes a ga
   `processor/rule` row of `docs/admission-ledger.yaml` (`:5680`, `:5713`). Check: `task docs:check`, and a search for
   the three names finds no old label set outside archived changes, this change, the MIGRATION table and
   `openspec/specs`, which the archive updates.
-- [ ] 1.6 The pull request body carries the release note: old and new labels, no overlap period, how to keep an old
+- [x] 1.6 The pull request body carries the release note: old and new labels, no overlap period, how to keep an old
   total. Check: the body.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree, at `59fc41f7`; only this file changed after it.
 
 ## 2. Review and archive
 

@@ -276,7 +276,7 @@ func guardHolds(ctx context.Context, a loadedAction, ec *ExecutionContext) (bool
 // on: the failure is reported, not retried.
 func (e *actionExecutor) reportFailure(ctx context.Context, r *Rule, a loadedAction, ec *ExecutionContext, err error) {
 	class := errs.Classify(err).String()
-	e.metrics.failures.WithLabelValues(a.Type, class).Inc()
+	e.metrics.failures.WithLabelValues(e.deps.packID, a.Type, class).Inc()
 	slog.Default().ErrorContext(ctx, "rule action failed",
 		slog.String("rule_id", r.def.ID),
 		slog.String("action_type", a.Type),
@@ -294,7 +294,7 @@ func (e *actionExecutor) reportFailure(ctx context.Context, r *Rule, a loadedAct
 // tried again at the next skip. With triple writes off, or a key that is not
 // an entity ID, nothing is written and the Warn says why.
 func (e *actionExecutor) reportCap(ctx context.Context, r *Rule, a loadedAction, st *FireState, key string, count, limit int) {
-	e.metrics.capped.WithLabelValues(r.def.ID, a.Type).Inc()
+	e.metrics.capped.WithLabelValues(e.deps.packID, r.def.ID, a.Type).Inc()
 	attrs := []any{
 		slog.String("rule_id", r.def.ID),
 		slog.String("action_type", a.Type),
@@ -325,7 +325,7 @@ func (e *actionExecutor) writeCapFact(ctx context.Context, r *Rule, a loadedActi
 	}
 	if err := e.deps.triples.add(ctx, r.def.ID, key, vocabulary.RuleActionCapped, r.def.ID+":"+a.key); err != nil {
 		class := errs.Classify(err).String()
-		e.metrics.failures.WithLabelValues(capFactLabel, class).Inc()
+		e.metrics.failures.WithLabelValues(e.deps.packID, capFactLabel, class).Inc()
 		slog.Default().ErrorContext(ctx, "rule could not write that an action is capped",
 			slog.String("rule_id", r.def.ID),
 			slog.String("cap_key", a.key),
@@ -341,10 +341,10 @@ func (e *actionExecutor) writeCapFact(ctx context.Context, r *Rule, a loadedActi
 
 // fireMetrics are the firing counters.
 type fireMetrics struct {
-	// capped counts skips at the firing cap, by rule and action type.
+	// capped counts skips at the firing cap, by pack, rule and action type.
 	capped *prometheus.CounterVec
 	// failures counts failed actions, broken guards and failed cap-fact
-	// writes, by action type (cap_fact for the last) and error class.
+	// writes, by pack, action type (cap_fact for the last) and error class.
 	failures *prometheus.CounterVec
 }
 
@@ -357,15 +357,15 @@ func newFireMetrics(registry *metric.MetricsRegistry) (fireMetrics, error) {
 			Namespace: "semengine",
 			Subsystem: "rule",
 			Name:      "action_capped_total",
-			Help:      "Rule actions skipped because their firing count reached the cap, by rule and action type",
-		}, []string{"rule_id", "action_type"}),
+			Help:      "Rule actions skipped because their firing count reached the cap, by pack, rule and action type",
+		}, []string{"pack_id", "rule_id", "action_type"}),
 		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "semengine",
 			Subsystem: "rule",
 			Name:      "action_failures_total",
 			Help: "Rule actions that failed or whose when guard could not be evaluated, and failed " +
-				"rule.action.capped writes (action_type cap_fact), by action type and error class",
-		}, []string{"action_type", "class"}),
+				"rule.action.capped writes (action_type cap_fact), by pack, action type and error class",
+		}, []string{"pack_id", "action_type", "class"}),
 	}
 	if registry == nil {
 		return m, nil

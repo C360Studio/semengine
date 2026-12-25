@@ -23,8 +23,8 @@ const (
 type processorMetrics struct {
 	// activeRules is each running pack's number of enabled rules, by pack ID.
 	activeRules *prometheus.GaugeVec
-	// published counts the messages publish actions sent, and ruleEvents
-	// the rule-event notifications.
+	// published counts the messages this pack's publish actions sent, and
+	// ruleEvents its rule-event notifications.
 	published  prometheus.Counter
 	ruleEvents prometheus.Counter
 	// messages counts the messages each pack read, by input port and by
@@ -65,11 +65,11 @@ type processorMetrics struct {
 	deadlines *prometheus.CounterVec
 }
 
-// newProcessorMetrics builds the collectors and, given a registry, registers
+// newProcessorMetrics builds the collectors for the pack packID and, given a registry, registers
 // them on it, keeping the collectors it returns, so processors of several
 // packs on one registry share them. Given none, it registers nothing: the
 // collectors still count, and nothing gathers them.
-func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, error) {
+func newProcessorMetrics(registry *metric.MetricsRegistry, packID string) (processorMetrics, error) {
 	activeRules := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "semengine",
 		Subsystem: "rule",
@@ -80,9 +80,9 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 		Namespace: "semengine",
 		Subsystem: "rule",
 		Name:      "events_published_total",
-		Help: "Messages the rule processor sent, by event type (action_publish: a publish action's message; " +
+		Help: "Messages the rule processor sent, by pack and event type (action_publish: a publish action's message; " +
 			"rule_event: a rule-event notification)",
-	}, []string{"event_type"})
+	}, []string{"pack_id", "event_type"})
 	messages := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: "semengine",
 		Subsystem: "rule",
@@ -208,10 +208,10 @@ func newProcessorMetrics(registry *metric.MetricsRegistry) (processorMetrics, er
 			return processorMetrics{}, err
 		}
 	}
-	// The series exist from construction, so a scrape reads 0 messages
-	// rather than no answer.
-	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(eventTypeActionPublish),
-		ruleEvents: published.WithLabelValues(eventTypeRuleEvent), messages: messages, firings: firings,
+	// The pack's published series exist from construction, so a scrape reads
+	// 0 messages rather than no answer.
+	return processorMetrics{activeRules: activeRules, published: published.WithLabelValues(packID, eventTypeActionPublish),
+		ruleEvents: published.WithLabelValues(packID, eventTypeRuleEvent), messages: messages, firings: firings,
 		failures: failures, unreadable: unreadable, entityUpdates: entityUpdates, entityFailures: entityFailures,
 		cronTicks: cronTicks, cronFailures: cronFailures, cronMissed: cronMissed, cronNextTick: cronNextTick,
 		reloads: reloads, deadlines: deadlines}, nil

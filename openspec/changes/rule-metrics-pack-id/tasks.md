@@ -4,7 +4,7 @@ One pull request, #1131. Premises are at `main` `be825038`. No task changes a ga
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
 
 ## 1. The change
 
@@ -17,12 +17,13 @@ One pull request, #1131. Premises are at `main` `be825038`. No task changes a ga
   `evaluate_test.go` and `evaluate_integration_test.go` name the pack.
 - [ ] 1.3 The publish counter carries `pack_id` (`processor/rule/metrics.go:79-85`), and its two series exist at 0 for
   each pack once the processor is built (`metrics.go:217-219`, called at `processor.go:175`). Check: 1.1.
-- [ ] 1.4 Each of the four label values shown able to fail the tests with `task mutate:check`. Check: the verdicts in
+- [ ] 1.4 Each of the five label values shown able to fail the tests with `task mutate:check`. Check: the verdicts in
   `notes/1.md`.
 - [ ] 1.5 Documents: `processor/rule/docs/operations.md:128-130,137-140`,
-  `processor/rule/docs/state-tracking.md:169,182`, `processor/rule/MIGRATION.md` (a v0.1.0-alpha.22 section)
-  and the `processor/rule` row of `docs/admission-ledger.yaml` (`:5680`, `:5713`). Check: `task docs:check`, and a search for the three names finds no
-  old label set outside archived changes, the MIGRATION table and `openspec/specs`, which the archive updates.
+  `processor/rule/docs/state-tracking.md:169,182`, `processor/rule/MIGRATION.md` (a v0.1.0-alpha.22 section) and the
+  `processor/rule` row of `docs/admission-ledger.yaml` (`:5680`, `:5713`). Check: `task docs:check`, and a search for
+  the three names finds no old label set outside archived changes, this change, the MIGRATION table and
+  `openspec/specs`, which the archive updates.
 - [ ] 1.6 The pull request body carries the release note: old and new labels, no overlap period, how to keep an old
   total. Check: the body.
 - [ ] 1.7 Check: `task verify` passes on a clean tree.

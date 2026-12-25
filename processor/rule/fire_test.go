@@ -100,8 +100,9 @@ func (f firing) load(t *testing.T, rule string) *Rule {
 	return loaded
 }
 
-// counter reads the counter name with exactly labels from the registry as a
-// scrape would, 0 when it has no such series.
+// counter reads pack testPackID's series of the counter name, with exactly
+// labels besides pack_id, from the registry as a scrape would, 0 when it has
+// no such series.
 func (f firing) counter(t failer, name string, labels map[string]string) float64 {
 	t.Helper()
 	families, err := f.registry.PrometheusRegistry().Gather()
@@ -114,10 +115,13 @@ func (f firing) counter(t failer, name string, labels map[string]string) float64
 		}
 	series:
 		for _, m := range family.GetMetric() {
-			if len(m.GetLabel()) != len(labels) {
+			if len(m.GetLabel()) != len(labels)+1 {
 				continue
 			}
 			for _, pair := range m.GetLabel() {
+				if pair.GetName() == "pack_id" && pair.GetValue() == testPackID {
+					continue
+				}
 				if labels[pair.GetName()] != pair.GetValue() {
 					continue series
 				}
@@ -797,7 +801,7 @@ func TestCapReported(t *testing.T) {
 		require.NoError(t, err)
 		registry := metric.NewMetricsRegistry()
 		executor, err := newActionExecutor(h, executorDeps{publisher: &standInPublisher{}, kv: &standInKV{},
-			triples: writer, registry: registry})
+			triples: writer, registry: registry, packID: testPackID})
 		require.NoError(t, err)
 		f := firing{testExecutor: testExecutor{actionExecutor: executor}, handlers: h, steps: steps, registry: registry}
 		r := f.load(t, capped)
@@ -884,7 +888,7 @@ func TestFailedActionContinues(t *testing.T) {
 	t.Run("two executors on one registry count into one counter", func(t *testing.T) {
 		f := newFiring(t, HandlerConfig{})
 		second, err := newActionExecutor(f.handlers, executorDeps{publisher: &standInPublisher{}, kv: &standInKV{},
-			registry: f.registry})
+			registry: f.registry, packID: testPackID})
 		require.NoError(t, err)
 		r := f.load(t, list(`[{"type": "test_step", "label": "a", "result": "fail"}]`))
 		var stA, stB FireState

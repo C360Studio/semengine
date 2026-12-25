@@ -270,7 +270,7 @@ func checkFireHistory(t failer, m modelRule, ops []modelOp) modelSeen {
 	registry := metric.NewMetricsRegistry()
 	triples := &standInTriples{}
 	executor, err := newActionExecutor(h, executorDeps{publisher: &standInPublisher{}, kv: &standInKV{},
-		triples: triples, registry: registry})
+		triples: triples, registry: registry, packID: testPackID})
 	if err != nil {
 		t.Fatalf("executor: %v", err)
 	}

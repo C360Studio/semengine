@@ -3,8 +3,11 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -385,11 +388,11 @@ func TestStartAppliesTheCheckedNATSValue(t *testing.T) {
 	}
 }
 
-// TestStoredUndeclaredKeyFailsStart: a selected bucket's component or model registry value that sets a
+// TestStoredUndeclaredKeyFailsStart: a selected bucket's service, component or model registry value that sets a
 // key a document may not set there fails Start, naming the key and both repairs, and changes nothing. A
 // newer file repairs an entry it has. It leaves one it lacks in the bucket, for the next Start to refuse.
 //
-// spec: config-manager / Stored component and model registry keys are checked
+// spec: config-manager / Stored service, component and model registry keys are checked
 func TestStoredUndeclaredKeyFailsStart(t *testing.T) {
 	file := func(version string) *Config {
 		cfg := arbitrationConfig(version, nil, nil)
@@ -401,6 +404,7 @@ func TestStoredUndeclaredKeyFailsStart(t *testing.T) {
 			manager, err := startOverStoredValue(t, testContext(t), file("1.0.0"), tc.key, tc.value)
 			require.ErrorContains(t, err, tc.want)
 			require.ErrorContains(t, err, storedValueRepair)
+			require.Equal(t, file("").Services, manager.GetConfig().Get().Services)
 			require.Equal(t, file("").Components, manager.GetConfig().Get().Components)
 			require.Equal(t, file("").ModelRegistry, manager.GetConfig().Get().ModelRegistry)
 		})
@@ -455,16 +459,16 @@ func TestStoredUndeclaredKeyFailsStart(t *testing.T) {
 	})
 }
 
-// TestStartAppliesTheCheckedValue: what Start applies from a selected bucket is the component or model
+// TestStartAppliesTheCheckedValue: what Start applies from a selected bucket is the service, component or model
 // registry value it checked.
 //
-// spec: config-manager / Stored component and model registry keys are checked
+// spec: config-manager / Stored service, component and model registry keys are checked
 func TestStartAppliesTheCheckedValue(t *testing.T) {
 	for _, tc := range appliedStoredValues {
 		t.Run(tc.name, func(t *testing.T) {
 			manager, err := startOverStoredValue(t, testContext(t), arbitrationConfig("1.0.0", nil, nil), tc.key, tc.value)
 			require.NoError(t, err)
-			assertStoredValueApplied(t, tc.key, tc.component, tc.registry, manager.GetConfig().Get())
+			assertStoredValueApplied(t, tc, manager.GetConfig().Get())
 		})
 	}
 }
@@ -519,4 +523,42 @@ func TestPushEncodingFailureFailsStart(t *testing.T) {
 		require.Equal(t, before, bucketEntries(t, ctx, tc, newer.bucketName),
 			"a newer file's push that cannot encode a value leaves the bucket unchanged")
 	})
+}
+
+// TestStartIgnoresKeysBesideASingleKeySection: a key that adds a name to nats or model_registry is not
+// the Manager's, so Start applies none of its value, whatever it holds, and warns naming the key.
+//
+// spec: config-manager / Start fails closed on a stored value it cannot use
+func TestStartIgnoresKeysBesideASingleKeySection(t *testing.T) {
+	for _, tc := range []struct{ name, key, value string }{
+		{"nats settings", "nats.anything", `{"urls":["nats://other.invalid:14222"],"token":"secret"}`},
+		{"nats malformed", "nats.anything", `{`},
+		{"nats empty", "nats.anything", ``},
+		{"registry", "model_registry.anything", `{` + registryEndpoints + `,"defaults":{"model":"e"}}`},
+		{"registry malformed", "model_registry.anything", `{`},
+		{"registry empty", "model_registry.anything", ``},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := testContext(t)
+			file := arbitrationConfig("1.0.0", nil, nil)
+			priorEntries(file)
+			wantNATS, wantRegistry := file.Clone().NATS, file.Clone().ModelRegistry
+			log := &bytes.Buffer{}
+			manager, err := NewConfigManager(file, fixtureClient(t), slog.New(slog.NewTextHandler(log, nil)))
+			require.NoError(t, err)
+			seedDeclaredIdentity(t, ctx, manager)
+			putConfigValue(t, ctx, manager, "version", "1.0.0")
+			_, err = directKVStore(t, ctx, manager).Put(ctx, tc.key, []byte(tc.value))
+			require.NoError(t, err)
+
+			require.NoError(t, manager.Start(ctx))
+			// Stop joins the watches, which share the log.
+			require.NoError(t, manager.Stop(ctx))
+
+			require.Equal(t, wantNATS, manager.GetConfig().Get().NATS)
+			require.Equal(t, wantRegistry, manager.GetConfig().Get().ModelRegistry)
+			require.Regexp(t, `level=WARN .* key=`+regexp.QuoteMeta(tc.key)+`\b`, log.String())
+			require.NotContains(t, log.String(), "secret")
+		})
+	}
 }

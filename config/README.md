@@ -249,17 +249,18 @@ no record (ADR-104).
 | Either version is not a semantic version, including a file with no `version` | The bucket wins |
 
 Versions are compared with `CompareVersions`. The bucket's `version` is stored as a JSON string. A bucket with no
-`version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number
-(with a warning in the log), so a file at `1.0.0` wins over either. A stored JSON string that is not a semantic version,
-such as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes as an empty string, which is not a
-semantic version either, so the bucket wins. When the bucket wins, its `services` and `components` entries replace
-the file's, so a component deleted at run time stays deleted at the next boot; to bring the file's set back, raise the
+`version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number (with
+a warning in the log), so a file at `1.0.0` wins over either. A stored JSON string that is not a semantic version, such
+as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes as an empty string, which is not a
+semantic version either, so the bucket wins. When the bucket wins, its `services` and `components` entries replace the
+file's, so a component deleted at run time stays deleted at the next boot; to bring the file's set back, raise the
 file's `version`. A stored `model_registry` replaces the file's; a stored `nats` is decoded over the file's `nats`
 section, so a key it leaves out keeps the file's value. The stored `platform` key is a copy for readers and is never
-applied. When the file is written, `version` is written last, so a write cut short leaves the bucket's old `version`,
-or none. The next boot writes the file again only when the file's `version` is newer than that. A file with no
-`version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the partly written bucket instead; raise
-the file's `version` to write it again.
+applied. `nats` and `model_registry` are one key each: `Start` ignores a key such as `nats.x` or `model_registry.x` and
+logs a warning naming it. When the file is written, `version` is written last, so a write cut short leaves the bucket's
+old `version`, or none. The next boot writes the file again only when the file's `version` is newer than that. A file
+with no `version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the partly written bucket
+instead; raise the file's `version` to write it again.
 
 ### Names
 
@@ -277,8 +278,8 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
 - the bucket cannot be listed or read;
 - a stored `services`, `components`, `nats` or `model_registry` entry does not decode, or the configuration with the
   stored entries applied is not valid (that error names the setting);
-- the value stored under `nats`, `model_registry` or `components.<name>` sets a key loading refuses in that section of a
-  document (see "What loading refuses");
+- the value stored under `nats`, `model_registry`, `services.<name>` or `components.<name>` sets a key loading refuses
+  in that section of a document (see "What loading refuses");
 - writing the file to the bucket fails;
 - any watch does not open.
 
@@ -292,8 +293,9 @@ seconds of its own. When the rollback succeeds the `Manager` holds nothing. When
 `Start`'s error and the rest of the cleanup is kept for `Stop`, which is why the example above installs its bounded
 `Stop` before calling `Start`.
 
-A change written to the bucket while the `Manager` runs that does not decode, or a `nats`, `model_registry` or
-`components.<name>` value that sets a key loading refuses, is logged as an error and none of it is applied.
+A change written to the bucket while the `Manager` runs that does not decode, or a `nats`, `model_registry`,
+`services.<name>` or `components.<name>` value that sets a key loading refuses, is logged as an error and none of it is
+applied.
 
 ### Next-boot writes
 
@@ -374,24 +376,46 @@ nats.go or nats-server behave at other versions is not promised; a bump of eithe
 `NewStreamsManager(client, logger).EnsureStreams(ctx, cfg)` creates the JetStream streams the configuration needs. For
 a stream that already exists, it compares the stream's settings with the declaration and updates the ones that
 differ. The streams come from three places: the framework's own
-streams, the `streams` section, and the JetStream output ports of the configured components. A stream named in
-`streams` wins over one derived from a port.
+streams, the `streams` section, and the JetStream output ports of the configured components. One declaration decides
+each stream: its `streams` entry, else the framework's own, else the first output port by component name.
 
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
-`7d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the stream is full, and
-`new` refuses new ones. No default fills these in. A stream that must keep everything is declared under
-`archival_streams` with an `owner` and a `reason`; it is the only exception to the finite bounds. To watch an archival
-stream's size, turn on the storage observability service with `"storage-observability": {"enabled": true}` under
-`services` (see "Enabling it" in `service/README.md`). `Validate` checks all of this without a server
-(`ValidateStreamDeclarations`), and `EnsureStreams` checks it again before it creates anything, so a configuration
-with a missing bound creates no streams at all.
+`7d`, at most `106751d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the
+stream is full, and `new` refuses new ones. No default fills these in. A stream that must keep everything is declared
+under `archival_streams` with an `owner` and a `reason`; it is the only exception to the finite bounds. Its entry needs
+no `max_age`, and none is applied, but one that is written must still be a duration. To watch an archival stream's size,
+turn on the storage observability service with `"storage-observability": {"enabled": true}` under `services` (see
+"Enabling it" in `service/README.md`). `Validate` checks all of this without a server (`ValidateStreamDeclarations`),
+and `EnsureStreams` checks it again before it creates anything, so a configuration with a missing bound creates no
+streams at all.
 
 A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
-or `workqueue`. A JetStream port takes the same names. Any other value, such as `work_queue` or `Memory`, is refused by
+or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
+Any other value, such as `work_queue` or `Memory`, is refused by
 `Validate` and `EnsureStreams` with an error that lists each stream, field and value; it is never replaced by the
 default. An omitted value applies only when the stream is created, and is not compared with a stream that exists.
 
-When the refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
+A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
+create nothing when another declaration decides the stream, so each one a port sets must have the same value there:
+
+| Port field | Field in the `streams` entry | Compared as |
+| --- | --- | --- |
+| `retention` | `retention` | the name |
+| `storage` | `storage` | the name |
+| `replicas` | `replicas` | the number |
+| `retention_days` | `max_age` | the duration: 2 days equals `48h` |
+| `max_size_gb` | `max_bytes` | the bytes: 1 equals `1073741824` |
+
+`Validate` and `EnsureStreams` refuse a declaration that has another value or leaves the field out, even when the port
+names the default, with an error that lists every such port and field. Remove the conflicting field from the port to
+keep the declared stream policy. To get what the port says instead, write its value in the `streams` entry. Change the
+stream declaration only where operator overrides are allowed: `MAX_DELIVERY_EVENTS` refuses a `streams` entry. Archival
+streams remain unlimited in age and size, whatever a port or an entry says. When the stream already exists, a new
+`retention` or `storage` is refused at boot (next paragraph), a shorter `max_age` or smaller `max_bytes` is applied at
+boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
+port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
+
+When a refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
 value it has. A different value is refused at boot, as the next paragraph says. `nats stream edit` can change `limits` to
 `interest` or back, and `interest` starts deleting acknowledged messages. The server refuses a change of storage, or to
 or from `workqueue` (read at nats-server v2.15.3; later versions are not promised), so that means draining the stream and

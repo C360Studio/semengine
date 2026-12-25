@@ -115,8 +115,9 @@ func declaredRetention(cfg StreamConfig) (jetstream.RetentionPolicy, bool) {
 }
 
 // unknownStreamValues describes each storage or retention value the declaration
-// carries and the engine does not know. Spaces around a value are ignored, and a
-// value of only spaces is an omitted one.
+// carries and the engine does not know, and a max_age that is not a duration.
+// Spaces around a storage or retention are ignored, and one of only spaces is an
+// omitted one.
 func unknownStreamValues(cfg StreamConfig) []string {
 	var unknown []string
 	if _, known := declaredStorage(cfg); !known && strings.TrimSpace(cfg.Storage) != "" {
@@ -124,6 +125,9 @@ func unknownStreamValues(cfg StreamConfig) []string {
 	}
 	if _, known := declaredRetention(cfg); !known && strings.TrimSpace(cfg.Retention) != "" {
 		unknown = append(unknown, fmt.Sprintf("retention %q, want one of limits, interest, workqueue", cfg.Retention))
+	}
+	if value := unparseableMaxAge(cfg); value != "" {
+		unknown = append(unknown, value)
 	}
 	return unknown
 }

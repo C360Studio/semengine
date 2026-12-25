@@ -130,13 +130,6 @@ func TestConfigValidate_OrdinaryStreamMustDeclareBounds(t *testing.T) {
 			wantMissing: []string{"max_age"},
 		},
 		{
-			name: "unparseable max_age is not a declaration",
-			stream: StreamConfig{
-				Subjects: []string{"agent.>"}, MaxAge: "forever", MaxBytes: 1024, Discard: StreamDiscardOld,
-			},
-			wantMissing: []string{"max_age"},
-		},
-		{
 			name: "an unrecognised discard spelling is not a declaration",
 			stream: StreamConfig{
 				Subjects: []string{"agent.>"}, MaxAge: "24h", MaxBytes: 1024, Discard: "oldest",

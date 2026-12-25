@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -20,9 +21,16 @@ func streamWithValues(storage, retention string) StreamConfig {
 	return cfg
 }
 
+// streamWithAge is a stream that declares every bound, with the given max_age.
+func streamWithAge(age string) StreamConfig {
+	cfg := boundedStreamConfig("work.>")
+	cfg.MaxAge = age
+	return cfg
+}
+
 // TestConfigValidate_RefusesUnknownStreamValues: a storage or retention the engine does not know is
 // refused by name, never replaced by the default; every accepted name, and none, passes and creates
-// what it says.
+// what it says. A max_age that is not a duration is refused in the same error.
 func TestConfigValidate_RefusesUnknownStreamValues(t *testing.T) {
 	for _, tt := range []struct{ name, storage, retention, field, value string }{
 		{"work queue with an underscore", "file", "work_queue", "retention", "work_queue"},
@@ -88,6 +96,102 @@ func TestConfigValidate_RefusesUnknownStreamValues(t *testing.T) {
 		}
 	})
 
+	// The age is refused by its own value whatever else could be said about the stream: that a bound is
+	// missing, or that a port's retention_days differs. The two longest are two days plus and minus 2^48
+	// days: as nanoseconds in an int64 each wraps to exactly the two days the port sets.
+	for _, age := range []string{"soon", "forever", "106752d", "-106752d", "281474976710658d", "-281474976710654d", " "} {
+		for _, archival := range []bool{false, true} {
+			for _, lane := range []string{"", "outputs", "inputs"} {
+				t.Run(fmt.Sprintf("age %q archival %t port %q", age, archival, lane), func(t *testing.T) {
+					cfg := guardTestConfig()
+					cfg.Streams["WORK"] = streamWithAge(age)
+					if archival {
+						cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops", Reason: "permanent record"}}
+					}
+					source := `config.streams["WORK"]`
+					if lane == "outputs" {
+						source += `; component "worker" port "port"`
+					}
+					if lane != "" {
+						cfg.Components["worker"] = policyComponent(t, lane, "WORK", map[string]any{"retention_days": 2})
+					}
+
+					err := cfg.Validate()
+
+					require.Error(t, err)
+					assert.Equal(t, []string{`- stream "WORK" (declared by ` + source + `): max_age "` + age +
+						`", want a duration such as "24h" or "7d", at most "106751d"`}, refusalLines(err))
+					assert.NotErrorIs(t, err, ErrStreamBoundsUndeclared)
+					assert.NotContains(t, err.Error(), policyRemedy)
+				})
+			}
+		}
+	}
+
+	for _, age := range []string{"", "0s", "-5h"} {
+		t.Run(fmt.Sprintf("age %q is a missing bound, not an unknown value", age), func(t *testing.T) {
+			cfg := guardTestConfig()
+			cfg.Streams["WORK"] = streamWithAge(age)
+			require.ErrorIs(t, cfg.Validate(), ErrStreamBoundsUndeclared)
+		})
+	}
+
+	// Where another error is reported instead: the order decides what a caller can test for.
+	for _, lane := range []string{"outputs", "inputs"} {
+		for _, age := range []string{"", "0s", "-5h"} {
+			t.Run(fmt.Sprintf("age %q with a port in %s is a mismatch before a missing bound", age, lane), func(t *testing.T) {
+				cfg := guardTestConfig()
+				cfg.Streams["WORK"] = streamWithAge(age)
+				cfg.Components["worker"] = policyComponent(t, lane, "WORK", map[string]any{"retention_days": 2})
+
+				err := cfg.Validate()
+
+				require.ErrorContains(t, err, policyRemedy)
+				assert.NotErrorIs(t, err, ErrStreamBoundsUndeclared)
+			})
+		}
+
+		t.Run("a port value out of range in "+lane+" is refused before an unknown value", func(t *testing.T) {
+			cfg := guardTestConfig()
+			cfg.Streams["WORK"] = streamWithAge("soon")
+			cfg.Components["worker"] = policyComponent(t, lane, "WORK", map[string]any{"retention_days": 106752})
+
+			err := cfg.Validate()
+
+			require.ErrorContains(t, err, "retention_days 106752 is outside the supported duration range")
+			assert.NotContains(t, err.Error(), `max_age "soon"`)
+		})
+	}
+
+	t.Run("an archival declaration without a reason is refused before an unknown value", func(t *testing.T) {
+		cfg := guardTestConfig()
+		cfg.Streams["WORK"] = streamWithAge("soon")
+		cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops"}}
+
+		err := cfg.Validate()
+
+		require.ErrorIs(t, err, ErrArchivalStreamInvalid)
+		assert.NotContains(t, err.Error(), `max_age "soon"`)
+	})
+
+	t.Run("one error lists an age beside another unknown value", func(t *testing.T) {
+		cfg := guardTestConfig()
+		work := streamWithAge("soon")
+		work.Retention = "work_queue"
+		cfg.Streams["WORK"] = work
+		cfg.Streams["ALPHA"] = streamWithAge("later")
+
+		err := cfg.Validate()
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown stream storage, retention or max_age:")
+		assert.Equal(t, []string{
+			`- stream "ALPHA" (declared by config.streams["ALPHA"]): max_age "later", want a duration such as "24h" or "7d", at most "106751d"`,
+			`- stream "WORK" (declared by config.streams["WORK"]): retention "work_queue", want one of limits, interest, workqueue`,
+			`- stream "WORK" (declared by config.streams["WORK"]): max_age "soon", want a duration such as "24h" or "7d", at most "106751d"`,
+		}, refusalLines(err))
+	})
+
 	t.Run("an archival stream is not exempt", func(t *testing.T) {
 		cfg := guardTestConfig()
 		cfg.Streams["LEDGER"] = StreamConfig{Subjects: []string{"ledger.>"}, Retention: "work_queue"}
@@ -103,15 +207,27 @@ func TestConfigValidate_RefusesUnknownStreamValues(t *testing.T) {
 // TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall: boot refuses the whole
 // configuration before NATS is touched, so no stream is created beside the refused one.
 func TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall(t *testing.T) {
-	cfg := guardTestConfig()
-	cfg.Streams["WORK"] = streamWithValues("memory", "work_queue")
+	for _, tt := range []struct {
+		name  string
+		entry StreamConfig
+		want  string
+	}{
+		{"retention", streamWithValues("memory", "work_queue"), `retention "work_queue"`},
+		{"max_age", streamWithAge("soon"), `max_age "soon", want a duration`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := guardTestConfig()
+			cfg.Streams["AAA"] = boundedStreamConfig("aaa.>")
+			cfg.Streams["WORK"] = tt.entry
 
-	err := guardTestManager().EnsureStreams(context.Background(), cfg)
+			err := guardTestManager().EnsureStreams(context.Background(), cfg)
 
-	require.Error(t, err)
-	assert.True(t, errs.IsFatal(err), "a configuration error is not retryable: %v", err)
-	assert.Contains(t, err.Error(), `retention "work_queue"`)
-	assert.NotContains(t, err.Error(), jetStreamReached)
+			require.Error(t, err)
+			assert.True(t, errs.IsFatal(err), "a configuration error is not retryable: %v", err)
+			assert.Contains(t, err.Error(), tt.want)
+			assert.NotContains(t, err.Error(), jetStreamReached)
+		})
+	}
 }
 
 // TestCreateStream_RefusesUnknownStreamValues: createStream writes the configuration to NATS, so a

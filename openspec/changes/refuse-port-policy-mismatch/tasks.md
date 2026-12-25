@@ -22,9 +22,9 @@ One pull request, #1129. Premises are at base `be825038`. No task changes a gate
 - [x] 1.6 Review round 1: `parseDurationWithDays` (`config/config.go:574`) refuses a day count outside the range of a
   duration, so an age that wraps to the port's own is a mismatch. Check: the reviewer's two examples seen to fail first,
   the callers listed in `notes/1.6.md`, and `task verify` on a clean tree. Passed at `99b852e7`.
-- [ ] 1.7 Review round 2: `planStreams` refuses an archival stream's `max_age` that is not a duration, which 1.6 had made
+- [x] 1.7 Review round 2: `planStreams` refuses an archival stream's `max_age` that is not a duration, which 1.6 had made
   fail only when that stream was created. Check: the tests in `notes/1.7.md` seen to fail first, no value that boots at
-  `2ea57aca` fails after a stream has changed, and `task verify` on a clean tree.
+  `2ea57aca` fails after a stream has changed, and `task verify` on a clean tree. Passed at `24152b9e`.
 
 ## 2. Review and archive
 

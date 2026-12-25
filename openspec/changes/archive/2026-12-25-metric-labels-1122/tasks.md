@@ -24,5 +24,6 @@ One pull request. Premises are at `main` `2ea57aca`. No task changes a gate file
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive metric-labels-1122` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head, `b8b83e9a`. Check: the record,
+  <https://github.com/C360Studio/semengine/pull/1134#issuecomment-8076327442>.
+- [x] 2.2 Archive: `openspec archive metric-labels-1122` in one documents-only commit. Check: `task spec:check`.

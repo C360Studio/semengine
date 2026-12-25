@@ -31,6 +31,7 @@ One pull request. Premises are at `main` `e9f769f3`. No task changes a gate file
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-unparseable-max-age` in one documents-only commit, syncing the spec delta.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1136#issuecomment-8076865879> (at `01f41a24`).
+- [x] 2.2 Archive: `openspec archive refuse-unparseable-max-age` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

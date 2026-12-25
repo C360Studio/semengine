@@ -125,12 +125,13 @@ This affects you if a dashboard, an alert or a script reads one of these. Names 
 
 The old label sets are gone at once; there is no release that has both. A query or a join on the exact label set can
 break. A filter on the old labels still matches, but returns one series for each pack where it used to return their
-total, so an alert that compares each series with a limit can stop firing. To keep the old total, sum over the packs:
+total, so an alert that compares each series with a limit can stop firing. To get the old series back, add up the packs
+and keep every other label, such as `job` and `instance`:
 
 ```text
-sum by (rule_id, action_type) (semengine_rule_action_capped_total)
-sum by (action_type, class) (semengine_rule_action_failures_total)
-sum by (event_type) (semengine_rule_events_published_total)
+sum without (pack_id) (semengine_rule_action_capped_total)
+sum without (pack_id) (semengine_rule_action_failures_total)
+sum without (pack_id) (semengine_rule_events_published_total)
 ```
 
 A program with one pack reads the same counts, with one more label.

@@ -18,7 +18,7 @@ One pull request, #1132. Premises are at base `be825038`. No task changes a gate
 - [x] 1.5 `docs/contract.md` ("Delivery and parked input"), the graph-ingest README (the waits, `max_deliver`,
   `max_ack_pending`, late inputs) and the ledger row. Check: `task docs:check`, `task ledger:diff`.
 - [x] 1.6 The pull request body carries the release note. Check: the body.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

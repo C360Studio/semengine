@@ -547,7 +547,7 @@ func TestCapFactFiresSecondRule(t *testing.T) {
 	require.NoError(t, err)
 	registry := metric.NewMetricsRegistry()
 	executor, err := newActionExecutor(handlers, executorDeps{publisher: &standInPublisher{}, kv: &standInKV{},
-		triples: stack.writer, registry: registry})
+		triples: stack.writer, registry: registry, packID: testPackID})
 	require.NoError(t, err)
 	f := firing{testExecutor: testExecutor{actionExecutor: executor}, handlers: handlers, steps: steps, registry: registry}
 	capper := f.load(t, `{"id": "capper", "type": "expression", "entity": {"pattern": "c360.*.*.*.*.*"},

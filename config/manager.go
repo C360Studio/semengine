@@ -861,9 +861,12 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 			if currentConfig.Services == nil {
 				currentConfig.Services = make(types.ServiceConfigs)
 			}
-			// Parse the value as ServiceConfig
+			checked, err := checkedValue(key, value)
+			if err != nil {
+				return err
+			}
 			var svcConfig types.ServiceConfig
-			if err := decodeConfigValue(value, &svcConfig); err != nil {
+			if err := decodeConfigValue(checked, &svcConfig); err != nil {
 				return fmt.Errorf("failed to parse service config: %w", err)
 			}
 			currentConfig.Services[serviceName] = svcConfig
@@ -903,31 +906,30 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 	// subscribers are still notified.
 
 	case "nats":
-		// Update NATS config
-		if key == "nats" {
-			checked, err := checkedValue(key, value)
-			if err != nil {
-				return err
-			}
-			value = checked
+		if key != "nats" {
+			return errNoConfigChange
 		}
-		if err := decodeConfigValue(value, &currentConfig.NATS); err != nil {
+		checked, err := checkedValue(key, value)
+		if err != nil {
+			return err
+		}
+		if err := decodeConfigValue(checked, &currentConfig.NATS); err != nil {
 			return fmt.Errorf("parse NATS config: %w", err)
 		}
 
 	case "model_registry":
+		if key != "model_registry" {
+			return errNoConfigChange
+		}
 		if len(value) == 0 {
 			currentConfig.ModelRegistry = nil
 		} else {
-			if key == "model_registry" {
-				checked, err := checkedValue(key, value)
-				if err != nil {
-					return err
-				}
-				value = checked
+			checked, err := checkedValue(key, value)
+			if err != nil {
+				return err
 			}
 			var registry model.Registry
-			if err := decodeConfigValue(value, &registry); err != nil {
+			if err := decodeConfigValue(checked, &registry); err != nil {
 				return fmt.Errorf("parse model_registry config: %w", err)
 			}
 			currentConfig.ModelRegistry = &registry
@@ -1608,6 +1610,11 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 			cm.logger.Debug("Skipping property-level key during sync", "key", key)
 			continue
 		}
+		// applyConfigKey ignores such a key. Its writer may have meant the section.
+		if section, _, named := strings.Cut(key, "."); named && (section == "nats" || section == "model_registry") {
+			cm.logger.Warn("Ignoring a stored key: only the exact section key is applied; move the settings there or delete it",
+				"key", key, "section", section, "bucket", cm.bucketName)
+		}
 		entry, err := kvStore.Get(ctx, key)
 		if err != nil {
 			return fmt.Errorf("read %q of config bucket %q: %w", key, cm.bucketName, err)
@@ -1648,8 +1655,8 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 	return nil
 }
 
-// checkedValue refuses a value stored under the bucket key nats, model_registry
-// or components.<name> that sets a key configuration loading refuses in that
+// checkedValue refuses a value stored under the bucket key nats, model_registry,
+// services.<name> or components.<name> that sets a key configuration loading refuses in that
 // section of a document, with loading's error. It returns the value it checked,
 // re-encoded, and the caller applies that one: decoding the stored bytes into the
 // settings would merge a section written twice, and so apply a key of the first

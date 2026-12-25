@@ -44,16 +44,16 @@
 //     "NATS" or nats "URLs": the error names the key as written and as
 //     declared, for example "config key nats.URLs must be written nats.urls".
 //     When the document also sets one of the keys above, that refusal wins;
-//   - sets any other key not declared at the top level or inside platform, nats
-//     or nats.jetstream, null included. One error names every such key and the
-//     names declared beside it.
+//   - sets any other key not declared at the top level, inside platform, nats,
+//     security or model_registry at any depth, or inside a streams,
+//     archival_streams or components entry, null included. One error names every
+//     such key and the names declared beside it.
 //
 // When one object repeats a key, only the last value counts: the earlier ones
 // are dropped, their keys unchecked.
 //
-// An unknown key is still ignored inside an entry of streams or
-// archival_streams, in a components entry outside its config object, and
-// anywhere inside security or model_registry.
+// Loading does not check the keys inside a component's config or a model
+// endpoint's options: they belong to the component and to the model provider.
 //
 // A product's own data goes under the top-level key product: any JSON value
 // within the document's size and nesting limits, returned as Config.Product,
@@ -136,8 +136,10 @@
 // Start fails closed. It returns an error and leaves every writer refusing
 // when a name or value cannot be written, the bucket cannot
 // be listed or read, a stored services, components, nats or model_registry
-// entry does not decode, a stored nats entry sets a key loading refuses, the
-// write to the bucket fails, or a watch does not open. The error names the key.
+// entry does not decode or makes the configuration invalid, a stored
+// components, nats or model_registry entry sets a key loading refuses, the
+// write to the bucket fails, or a watch does not open. The error names the key
+// or, for an invalid configuration, the setting.
 // A refused name or value is found before the bucket is touched, so nothing is
 // written, not even the identity record. A failed Start rolls back what it
 // acquired before returning; if that rollback fails, its error is joined into

@@ -130,18 +130,18 @@ Loading fails, and returns no `Config`, when:
 - A key differs from the key `Config` declares only in letter case, such as `"NATS"` or `"Enabled"` inside a
   `services` entry (above). When the document also sets one of the refused keys above, the error names that key
   instead.
-- The document sets a key SemEngine does not declare at the top level or inside `platform`, `nats` or `nats.jetstream`,
-  whatever its value, `null` included. That covers a misspelling such as `stream` for `streams`, and keys other tools
-  add, such as `$schema` or `_comment`. One error names every such key and the names declared beside it. Correct the
-  name, delete the key, or, only for your product's own data, move it under `product`. A key refused by
-  name or for its letter case (above) is reported first; a value that does not fit its field, and a refused environment
-  variable, only after every such key is gone.
+- The document sets a key SemEngine does not declare at the top level, inside `platform`, `nats`, `security` or
+  `model_registry` at any depth, or inside a `streams`, `archival_streams` or `components` entry, whatever its value,
+  `null` included. That covers a misspelling, such as `stream` for `streams` or `enable` for `enabled` in
+  `security.tls.server`, and keys other tools add, such as `$schema` or `_comment`. One error names every such key and
+  the names declared beside it. Correct the name, delete the key, or, only for your product's own data, move it under
+  `product`. A key refused by name or for its letter case (above) is reported first; a value that does not fit its
+  field, and a refused environment variable, only after every such key is gone.
 
 When one object repeats a key, only the last value counts: the earlier ones are dropped, their keys unchecked.
 
-An unknown key is still ignored inside an entry of `streams` or `archival_streams`, in a `components` entry outside its
-`config` object, and anywhere inside `security` or `model_registry`. The same holds for the `components` and
-`model_registry` values in the configuration bucket.
+Loading does not check the keys inside a component's `config` or a model endpoint's `options`: they belong to the
+component and to the model provider. A component's own constructor may still refuse one.
 
 ### Which files LoadFile reads
 
@@ -275,20 +275,25 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
 - a name or a value cannot be written (found before the bucket is touched, so nothing is written, not even the
   identity record);
 - the bucket cannot be listed or read;
-- a stored `services`, `components`, `nats` or `model_registry` entry does not decode;
-- the value stored under the key `nats` sets a key loading refuses in the `nats` section (see "What loading
-  refuses"). Correct the stored value, or, if both versions are semantic versions, set the file's `version` higher than
-  the bucket's: the file is then written over the bucket, which can overwrite other stored settings too;
+- a stored `services`, `components`, `nats` or `model_registry` entry does not decode, or the configuration with the
+  stored entries applied is not valid (that error names the setting);
+- the value stored under `nats`, `model_registry` or `components.<name>` sets a key loading refuses in that section of a
+  document (see "What loading refuses");
 - writing the file to the bucket fails;
 - any watch does not open.
+
+To repair a stored entry `Start` cannot apply, correct the stored value. If the file has the same entry and both versions
+are semantic versions, you can instead set the file's `version` higher than the bucket's: the file is then written over
+the bucket, which can overwrite other stored settings too. An entry the file lacks stays in the bucket as it is, so a
+higher version lets one `Start` pass and the next one at that version fails again.
 
 Before it returns, a failed `Start` rolls back what it acquired, such as a watch it opened, with a budget of five
 seconds of its own. When the rollback succeeds the `Manager` holds nothing. When it fails, its error is joined into
 `Start`'s error and the rest of the cleanup is kept for `Stop`, which is why the example above installs its bounded
 `Stop` before calling `Start`.
 
-A change written to the bucket while the `Manager` runs that does not decode, or a `nats` value that sets a key loading
-refuses, is logged as an error and none of it is applied.
+A change written to the bucket while the `Manager` runs that does not decode, or a `nats`, `model_registry` or
+`components.<name>` value that sets a key loading refuses, is logged as an error and none of it is applied.
 
 ### Next-boot writes
 

@@ -136,6 +136,44 @@ func TestConfigValidate_RefusesUnknownStreamValues(t *testing.T) {
 		})
 	}
 
+	// Where another error is reported instead: the order decides what a caller can test for.
+	for _, lane := range []string{"outputs", "inputs"} {
+		for _, age := range []string{"", "0s", "-5h"} {
+			t.Run(fmt.Sprintf("age %q with a port in %s is a mismatch before a missing bound", age, lane), func(t *testing.T) {
+				cfg := guardTestConfig()
+				cfg.Streams["WORK"] = streamWithAge(age)
+				cfg.Components["worker"] = policyComponent(t, lane, "WORK", map[string]any{"retention_days": 2})
+
+				err := cfg.Validate()
+
+				require.ErrorContains(t, err, policyRemedy)
+				assert.NotErrorIs(t, err, ErrStreamBoundsUndeclared)
+			})
+		}
+
+		t.Run("a port value out of range in "+lane+" is refused before an unknown value", func(t *testing.T) {
+			cfg := guardTestConfig()
+			cfg.Streams["WORK"] = streamWithAge("soon")
+			cfg.Components["worker"] = policyComponent(t, lane, "WORK", map[string]any{"retention_days": 106752})
+
+			err := cfg.Validate()
+
+			require.ErrorContains(t, err, "retention_days 106752 is outside the supported duration range")
+			assert.NotContains(t, err.Error(), `max_age "soon"`)
+		})
+	}
+
+	t.Run("an archival declaration without a reason is refused before an unknown value", func(t *testing.T) {
+		cfg := guardTestConfig()
+		cfg.Streams["WORK"] = streamWithAge("soon")
+		cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops"}}
+
+		err := cfg.Validate()
+
+		require.ErrorIs(t, err, ErrArchivalStreamInvalid)
+		assert.NotContains(t, err.Error(), `max_age "soon"`)
+	})
+
 	t.Run("one error lists an age beside another unknown value", func(t *testing.T) {
 		cfg := guardTestConfig()
 		work := streamWithAge("soon")

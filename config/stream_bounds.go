@@ -58,8 +58,10 @@ var (
 
 	// ErrStreamBoundsUndeclared is returned when an ordinary stream carries no
 	// explicitly declared finite MaxAge, finite MaxBytes, or discard policy and
-	// is not admitted by an archival declaration. Validation refuses a MaxAge that
-	// is written but is not a duration with another error, which names the value.
+	// is not admitted by an archival declaration. Validation checks bounds after
+	// everything else about a stream: a MaxAge that is written but is not a
+	// duration, or a port whose stream policy does not match the declaration, is
+	// refused first with another error.
 	//
 	// It is natsclient's value rather than a second one of the same name. The same
 	// requirement is enforced at two seams — this declarative path and
@@ -477,11 +479,11 @@ func logAt(logger *slog.Logger, level slog.Level, msg string, args ...any) {
 
 // planStreams resolves every ordinary stream this configuration would provision
 // and enforces the bounds contract on it, returning the declarations to create
-// and validation's list of the archival streams, sorted by stream name. A storage
-// or retention value the engine does not know, or a max_age that is not a
-// duration, is refused first, then a port's stream policy the declaration does
-// not carry, on every stream: an archival declaration exempts a stream from
-// bounds only.
+// and validation's list of the archival streams, sorted by stream name. Once the
+// ports' own values and the archival entries are valid, a storage or retention
+// value the engine does not know, or a max_age that is not a duration, is refused
+// first, then a port's stream policy the declaration does not carry, on every
+// stream: an archival declaration exempts a stream from bounds only.
 func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []ArchivalStreamStatus, error) {
 	decls, err := resolveStreamDeclarations(cfg, logger)
 	if err != nil {

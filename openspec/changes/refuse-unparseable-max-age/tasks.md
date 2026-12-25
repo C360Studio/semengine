@@ -4,7 +4,8 @@ One pull request. Premises are at `main` `e9f769f3`. No task changes a gate file
 
 ## 0. Approval
 
-- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 
@@ -16,7 +17,7 @@ One pull request. Premises are at `main` `e9f769f3`. No task changes a gate file
   first: an ordinary stream with `soon`, `106752d` and one space is refused by `Validate` with its value, does not match
   `ErrStreamBoundsUndeclared`, and is refused by `EnsureStreams` before any JetStream call; the same with a port that
   sets `retention_days`, ordinary and archival; one error lists a bad age beside an unknown `retention`. An
-  ordinary stream with no age, `0s` or `-5h` still matches `ErrStreamBoundsUndeclared`.
+  ordinary stream with no age, `0s` or `-5h` and no such port still matches `ErrStreamBoundsUndeclared`.
 - [x] 1.3 Tests whose expected error changes: `unparseable max_age is not a declaration` (`config/stream_bounds_test.go`)
   and, in `config/port_policy_test.go`, the out-of-range ages on an output port, an input port, at `EnsureStreams` and on
   a stream with no port, and the first line that `an entry's unknown value is reported by its own error alone` expects.

@@ -1,7 +1,6 @@
 # Proposal: refuse-unparseable-max-age
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:55db8386c208
 
 Track: `quick`. It adds no spec Requirement; two Requirements of `config-loading` that cover unknown `storage` and
 `retention` values also cover `max_age`. Closes #1135. Milestone `v0.1.0-alpha.22`. No gate file changes.
@@ -24,8 +23,10 @@ The archival check is also a separate step with its own error, beside the one th
 ## What changes
 
 - The error that lists unknown `storage` and `retention` values also lists every nonempty `max_age` that is not a
-  duration, archival or not, with the stream, the value and what is accepted. It comes before the errors about ports and
-  missing bounds, in `Config.Validate`, the offline check and `EnsureStreams`.
+  duration, archival or not, with the stream, the value and what is accepted. It comes before the errors about a port that
+  does not match the declaration and about missing bounds, in `Config.Validate`, the offline check and `EnsureStreams`.
+  A port value that is itself invalid, such as `retention_days: 106752`, and an `archival_streams` entry without an owner
+  or a reason are still refused earlier, with their own errors.
 - The separate archival step and its error are removed. Its advice to leave the field out stays in `config/README.md`.
 - What is accepted does not change. An archival stream may still leave `max_age` out or set any duration, zero and
   negative included.
@@ -45,7 +46,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **An ordinary stream's bad `max_age` is reported as an unknown value, not as a missing bound** (recommended, and what
   #1135 asks). One check and one error then cover all streams, and the port message no longer hides the value. The cost:
   this case no longer matches `ErrStreamBoundsUndeclared`, an exported error. A field that is left out, zero or negative
-  still does. Two other options:
+  still does, unless a port mismatch is reported first, as today. Two other options:
   - Keep the exported error and only name the value in its text. Nothing exported changes, but the archival step stays
     and the port message still comes first.
   - Change nothing more and close #1135 as fixed by #1129. The misleading message stays.

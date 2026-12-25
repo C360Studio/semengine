@@ -19,6 +19,9 @@ One pull request, #1129. Premises are at base `be825038`. No task changes a gate
   with, and both ways out when refused, with their limits (D7); `config/doc.go`, the field comments in
   `component/port_jetstream.go:11-17`, and the `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
 - [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `0e0ab9ef`.
+- [ ] 1.6 Review round 1: `parseDurationWithDays` (`config/config.go:574`) refuses a day count outside the range of a
+  duration, so an age that wraps to the port's own is a mismatch. Check: the reviewer's two examples seen to fail first,
+  the callers listed in `notes/1.6.md`, and `task verify` on a clean tree.
 
 ## 2. Review and archive
 

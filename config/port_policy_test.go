@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,6 +88,13 @@ func TestConfigValidate_RefusesPortPolicyMismatch(t *testing.T) {
 		{"age different", map[string]any{"retention_days": 2},
 			entryWith(func(c *StreamConfig) { c.MaxAge = "1h" }),
 			`retention_days 2, but config.streams["WORK"] has max_age "1h"`},
+		// Two days plus and minus 2^48 days: as nanoseconds in an int64 each wraps to exactly two days.
+		{"age far above the range", map[string]any{"retention_days": 2},
+			entryWith(func(c *StreamConfig) { c.MaxAge = "281474976710658d" }),
+			`retention_days 2, but config.streams["WORK"] has max_age "281474976710658d"`},
+		{"age far below the range", map[string]any{"retention_days": 2},
+			entryWith(func(c *StreamConfig) { c.MaxAge = "-281474976710654d" }),
+			`retention_days 2, but config.streams["WORK"] has max_age "-281474976710654d"`},
 		{"age omitted", map[string]any{"retention_days": 2},
 			entryWith(func(c *StreamConfig) { c.MaxAge = "" }),
 			`retention_days 2, but config.streams["WORK"] has no max_age`},
@@ -190,6 +198,22 @@ func TestConfigValidate_RefusesInputPortPolicyMismatch(t *testing.T) {
 			`retention "workqueue", but config.streams["WORK"] has no retention`}, refusalLines(err))
 	})
 
+	t.Run("against an entry whose age is out of range", func(t *testing.T) {
+		for _, age := range []string{"281474976710658d", "-281474976710654d"} {
+			cfg := guardTestConfig()
+			entry := boundedStreamConfig("work.>")
+			entry.MaxAge = age
+			cfg.Streams["WORK"] = entry
+			cfg.Components["reader"] = policyComponent(t, "inputs", "WORK", map[string]any{"retention_days": 2})
+
+			err := cfg.Validate()
+
+			require.Error(t, err)
+			assert.Equal(t, []string{`- stream "WORK", component "reader" input port "port": ` +
+				`retention_days 2, but config.streams["WORK"] has max_age "` + age + `"`}, refusalLines(err))
+		}
+	})
+
 	t.Run("against an output of a component later in name order", func(t *testing.T) {
 		cfg := guardTestConfig()
 		cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops", Reason: "permanent record"}}
@@ -285,14 +309,60 @@ func TestConfigValidate_PortPolicyAgainstOtherDeclarations(t *testing.T) {
 // TestEnsureStreams_PortPolicyMismatchFailsBeforeAnyJetStreamCall: boot refuses the whole configuration
 // before NATS is touched, so no stream is created beside the refused one.
 func TestEnsureStreams_PortPolicyMismatchFailsBeforeAnyJetStreamCall(t *testing.T) {
-	cfg := guardTestConfig()
-	cfg.Streams["WORK"] = boundedStreamConfig("work.>")
-	cfg.Components["worker"] = policyComponent(t, "outputs", "WORK", map[string]any{"retention": "workqueue"})
+	outOfRange := boundedStreamConfig("work.>")
+	outOfRange.MaxAge = "281474976710658d"
+	for _, tt := range []struct {
+		name   string
+		entry  StreamConfig
+		policy map[string]any
+	}{
+		{"omitted retention", boundedStreamConfig("work.>"), map[string]any{"retention": "workqueue"}},
+		{"age out of range", outOfRange, map[string]any{"retention_days": 2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := guardTestConfig()
+			cfg.Streams["WORK"] = tt.entry
+			cfg.Components["worker"] = policyComponent(t, "outputs", "WORK", tt.policy)
 
-	err := guardTestManager().EnsureStreams(context.Background(), cfg)
+			err := guardTestManager().EnsureStreams(context.Background(), cfg)
 
-	require.Error(t, err)
-	assert.True(t, errs.IsFatal(err), "a configuration error is not retryable: %v", err)
-	assert.Contains(t, err.Error(), policyRemedy)
-	assert.NotContains(t, err.Error(), jetStreamReached)
+			require.Error(t, err)
+			assert.True(t, errs.IsFatal(err), "a configuration error is not retryable: %v", err)
+			assert.Contains(t, err.Error(), policyRemedy)
+			assert.NotContains(t, err.Error(), jetStreamReached)
+		})
+	}
+}
+
+// TestParseDurationWithDays_RefusesDaysOutOfRange: a day count a time.Duration cannot hold is refused,
+// never wrapped to another duration. 106751 days is the most an int64 of nanoseconds holds.
+func TestParseDurationWithDays_RefusesDaysOutOfRange(t *testing.T) {
+	for value, want := range map[string]time.Duration{
+		"2d": 48 * time.Hour, "48h": 48 * time.Hour,
+		"106751d": 2562024 * time.Hour, "-106751d": -2562024 * time.Hour,
+	} {
+		got, err := parseDurationWithDays(value)
+		require.NoError(t, err, value)
+		assert.Equal(t, want, got, value)
+	}
+	for _, value := range []string{"106752d", "-106752d", "281474976710658d", "-281474976710654d"} {
+		got, err := parseDurationWithDays(value)
+		assert.Error(t, err, "%s parsed as %s", value, got)
+	}
+
+	t.Run("a stream with no port", func(t *testing.T) {
+		cfg := guardTestConfig()
+		entry := boundedStreamConfig("work.>")
+		entry.MaxAge = "281474976710658d"
+		cfg.Streams["WORK"] = entry
+		require.ErrorIs(t, cfg.Validate(), ErrStreamBoundsUndeclared)
+	})
+
+	t.Run("a duplicates window falls back to the server default", func(t *testing.T) {
+		decl := boundedDeclaration("WORK", "work.>")
+		decl.cfg.Duplicates = "281474976710658d"
+		built, err := buildStreamConfig(decl, nil)
+		require.NoError(t, err)
+		assert.Zero(t, built.Duplicates)
+	})
 }

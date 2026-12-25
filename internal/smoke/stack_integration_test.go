@@ -162,7 +162,13 @@ const (
 	// envHold names, by its last two ID positions, the one entity whose application the child
 	// holds for good (the "Kill mid-ingest" test); unset holds nothing.
 	envHold = "SMOKE_HOLD"
+	// envConfigVersion is the configuration's version, in place of stackConfig's.
+	envConfigVersion = "SMOKE_CONFIG_VERSION"
 )
+
+// exitPortTaken is the child's exit code when StartAll failed because an address was in use; every
+// other failure of the child exits 1.
+const exitPortTaken = 3
 
 // stackHelper is the prochost helper that runs the composition root.
 const stackHelper = "smoke-stack"
@@ -214,6 +220,9 @@ func TestHelperProcess(t *testing.T) {
 	prochost.Helper(stackHelper, func() {
 		if err := runStack(t.Context()); err != nil {
 			fmt.Fprintf(prochost.Stderr(), "smoke stack: %v\n", err)
+			if errors.Is(err, syscall.EADDRINUSE) {
+				os.Exit(exitPortTaken)
+			}
 			os.Exit(1)
 		}
 	})
@@ -258,6 +267,7 @@ func runStack(ctx context.Context) (result error) {
 		"{{metrics_port}}", os.Getenv(envMetricsPort),
 		"{{websocket_port}}", os.Getenv(envWebsocketPort),
 		"{{ingest_config}}", ingestConfig,
+		`"version": "1.0.0"`, `"version": "`+os.Getenv(envConfigVersion)+`"`,
 	).Replace(stackComposition.config)
 	cfg, err := config.NewLoader().LoadFromBytes([]byte(raw))
 	if err != nil {
@@ -410,9 +420,11 @@ type stack struct {
 	// websocketPort is the websocket output's port on 127.0.0.1.
 	websocketPort int
 	platform      string
-	// ingestStatusBefore is the revision of graph-ingest's GRAPH_STATUS entry before this child
-	// started, 0 if absent: an entry above it is one this child wrote.
-	ingestStatusBefore uint64
+	// configPatch is the patch number of the configuration version the child booted from.
+	configPatch int
+	// statusBefore is the revision of each GRAPH_STATUS entry the composition writes before this
+	// child started, 0 if absent: an entry above it is one this child wrote.
+	statusBefore map[string]uint64
 }
 
 // freePort picks a port for the ServiceManager or the metrics server and releases it.
@@ -445,63 +457,108 @@ func freeLoopbackPort(t *testing.T) int {
 	return port
 }
 
+// ports are the three ports a child serves on.
+type ports struct{ http, metrics, websocket int }
+
+// pickPorts picks a child's three ports. Each is released before the child binds it, so another
+// process can take one in between; startStackOn retries that start.
+func pickPorts(t *testing.T) ports {
+	t.Helper()
+	return ports{http: freePort(t), metrics: freePort(t), websocket: freeLoopbackPort(t)}
+}
+
 // startStack boots the nine-component stack in a child against url, on three ports it picks, and
 // returns once StartAll has returned in it.
 func startStack(t *testing.T, o observer, url string, env ...string) stack {
 	t.Helper()
-	return startStackOn(t, o, url, tierZeroStack, ports{http: freePort(t), metrics: freePort(t), websocket: freeLoopbackPort(t)}, env...)
+	return startStackOn(t, o, url, tierZeroStack, pickPorts(t), 0, env...)
 }
 
 // restartStack boots a new child against url from the configuration previous booted from, its
 // ports included. The configuration bucket the first boot wrote holds those ports, and a later
-// boot serves on them whatever the file says ("Synced configuration from KV"), so the same
-// configuration is the honest restart. previous must have exited. env is passed to the child as
-// startStack passes it.
+// boot of the same version serves on them whatever the file says ("Synced configuration from KV"),
+// so the same configuration is the honest restart. previous must have exited. env is passed to the
+// child as startStack passes it.
 func restartStack(t *testing.T, o observer, url string, previous stack, env ...string) stack {
 	t.Helper()
 	if previous.process.Alive() {
 		t.Fatal("restartStack: the previous stack is still running")
 	}
 	return startStackOn(t, o, url, previous.composition,
-		ports{http: previous.httpPort, metrics: previous.metricsPort, websocket: previous.websocketPort}, env...)
+		ports{http: previous.httpPort, metrics: previous.metricsPort, websocket: previous.websocketPort},
+		previous.configPatch, env...)
 }
 
-// ports are the three ports a child serves on.
-type ports struct{ http, metrics, websocket int }
-
-// startStackOn boots a child running c on the ports p; env adds to what the child is passed, as
-// envIngestConfig and envHold.
-func startStackOn(t *testing.T, o observer, url string, c composition, p ports, env ...string) stack {
+// startStackOn boots a child running c on the ports p, from configuration version 1.0.<patch>; env
+// adds to what the child is passed, as envIngestConfig and envHold. When the child could not bind a
+// port because another process had taken it, a second child is tried once on fresh ports. The first
+// one may have written its ports to the configuration bucket, so the second one's version is
+// higher, which makes the configuration manager take the ports from the file. Any other failed
+// start, and a second taken port, fail the test.
+func startStackOn(t *testing.T, o observer, url string, c composition, p ports, patch int, env ...string) stack {
 	t.Helper()
-	ready := filepath.Join(t.TempDir(), "ready")
-	// Read before the child exists, so an entry above this revision is the child's own write.
-	before := o.statusRevision(t, readiness.KeyGraphIngest)
-	process, err := prochost.Start(t, stackHelper, append([]string{
-		envNATSURL + "=" + url,
-		envHTTPPort + "=" + strconv.Itoa(p.http),
-		envMetricsPort + "=" + strconv.Itoa(p.metrics),
-		envWebsocketPort + "=" + strconv.Itoa(p.websocket),
-		envReady + "=" + ready,
-	}, env...)...)
-	if err != nil {
-		t.Fatalf("start the stack: %v", err)
+	s, status := bootStack(t, o, url, c, p, patch, env...)
+	if status.Code == exitPortTaken {
+		t.Logf("the stack could not bind one of its ports %+v; starting it again on fresh ports", p)
+		s, status = bootStack(t, o, url, c, pickPorts(t), patch+1, env...)
 	}
-	s := stack{composition: c, process: process, httpPort: p.http, metricsPort: p.metrics, websocketPort: p.websocket,
-		ingestStatusBefore: before}
-	// The child renames the file into place, so a file that exists is whole.
-	s.platform = await(t, s, "the stack's StartAll to return", func(context.Context) (string, error) {
-		data, err := os.ReadFile(ready)
-		if errors.Is(err, os.ErrNotExist) {
-			return "", nil
-		}
-		return string(data), err
-	}, func(platform string) bool { return platform != "" })
+	if s.platform == "" {
+		t.Fatalf("the stack exited %+v before its StartAll returned", status)
+	}
 	// The configuration names no max-delivery observer, so the defaults run it; its Start returned
 	// before the ready file was written, and returns only once its durable is bound.
 	if _, err := o.js.Consumer(t.Context(), "MAX_DELIVERY_EVENTS", "semengine-max-delivery-observer"); err != nil {
 		t.Fatalf("the stack's StartAll returned without the max-delivery observer's durable: %v", err)
 	}
 	return s
+}
+
+// bootStack starts one child and waits until its StartAll has returned or it has exited. The
+// returned stack's platform is empty when the child exited first, and the status says how.
+func bootStack(t *testing.T, o observer, url string, c composition, p ports, patch int, env ...string) (stack, prochost.ExitStatus) {
+	t.Helper()
+	ready := filepath.Join(t.TempDir(), "ready")
+	// Read before the child exists, so an entry above its revision here is the child's own write.
+	before := map[string]uint64{readiness.KeyGraphIngest: o.statusRevision(t, readiness.KeyGraphIngest)}
+	for _, key := range c.indexKeys {
+		before[key] = o.statusRevision(t, key)
+	}
+	process, err := prochost.Start(t, stackHelper, append([]string{
+		envNATSURL + "=" + url,
+		envHTTPPort + "=" + strconv.Itoa(p.http),
+		envMetricsPort + "=" + strconv.Itoa(p.metrics),
+		envWebsocketPort + "=" + strconv.Itoa(p.websocket),
+		envReady + "=" + ready,
+		envConfigVersion + "=1.0." + strconv.Itoa(patch),
+	}, env...)...)
+	if err != nil {
+		t.Fatalf("start the stack: %v", err)
+	}
+	s := stack{composition: c, process: process, httpPort: p.http, metricsPort: p.metrics, websocketPort: p.websocket,
+		configPatch: patch, statusBefore: before}
+	// The child renames the file into place, so a file that exists is whole.
+	exited := false
+	s.platform, err = probe.Await(t.Context(), func(context.Context) (string, error) {
+		if exited = !process.Alive(); exited {
+			return "", nil
+		}
+		data, err := os.ReadFile(ready)
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return string(data), err
+	}, func(platform string) bool { return exited || platform != "" })
+	if err != nil {
+		t.Fatalf("waiting for the stack's StartAll to return: %v", err)
+	}
+	if !exited {
+		return s, prochost.ExitStatus{}
+	}
+	status, err := process.Wait(t.Context())
+	if err != nil {
+		t.Fatalf("wait for the stack: %v", err)
+	}
+	return s, status
 }
 
 // stopStack ends the child with SIGTERM and requires a clean exit: every stop returned nil.
@@ -705,7 +762,7 @@ func (o observer) awaitIndexed(t *testing.T, s stack) uint64 {
 	// the entry may be absent or, after a restart, the earlier process's: wait for one above the
 	// revision read before this child started.
 	ingest := await(t, s, fmt.Sprintf("%s/%s written by this process (revision above %d)",
-		graph.BucketGraphStatus, readiness.KeyGraphIngest, s.ingestStatusBefore),
+		graph.BucketGraphStatus, readiness.KeyGraphIngest, s.statusBefore[readiness.KeyGraphIngest]),
 		func(ctx context.Context) (graph.IndexStatusResponse, error) {
 			kv, err := o.js.KeyValue(ctx, graph.BucketGraphStatus)
 			if err != nil {
@@ -715,8 +772,8 @@ func (o observer) awaitIndexed(t *testing.T, s stack) uint64 {
 			if err != nil {
 				return graph.IndexStatusResponse{}, err
 			}
-			if entry.Revision() <= s.ingestStatusBefore {
-				return graph.IndexStatusResponse{}, fmt.Errorf("revision %d is not above %d", entry.Revision(), s.ingestStatusBefore)
+			if entry.Revision() <= s.statusBefore[readiness.KeyGraphIngest] {
+				return graph.IndexStatusResponse{}, fmt.Errorf("revision %d is not above %d", entry.Revision(), s.statusBefore[readiness.KeyGraphIngest])
 			}
 			var status graph.IndexStatusResponse
 			return status, json.Unmarshal(entry.Value(), &status)

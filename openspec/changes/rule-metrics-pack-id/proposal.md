@@ -1,6 +1,7 @@
 # Proposal: rule-metrics-pack-id
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:ab7ff3083930
 
 Track: `quick`. It adds no spec Requirement and touches one capability: one Requirement of `rule-processor` changes the
 labels it states. Closes #1121. **Breaking.** No gate file changes.

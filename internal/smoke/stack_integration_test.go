@@ -486,7 +486,7 @@ func freeLoopbackPort(t *testing.T) int {
 type ports struct{ http, metrics, websocket int }
 
 // pickPorts picks a child's three ports. Each is released before the child binds it, so another
-// process can take one in between; startStackOn retries that start.
+// process can take one in between; startPastTakenPorts retries that start.
 func pickPorts(t *testing.T) ports {
 	t.Helper()
 	return ports{http: freePort(t), metrics: freePort(t), websocket: freeLoopbackPort(t)}
@@ -514,19 +514,32 @@ func restartStack(t *testing.T, o observer, url string, previous stack, env ...s
 		previous.configPatch, env...)
 }
 
-// startStackOn boots a child running c on the ports p, from configuration version 1.0.<patch>; env
-// adds to what the child is passed, as envIngestConfig and envHold. When all that
-// failed is that another process had taken one of the child's ports, a second child is tried once on
-// fresh ports. The first one may have written its ports to the configuration bucket, so the second
-// one's version is higher, which makes the configuration manager take the ports from the file. Any
-// other failed start, and a second taken port, fail the test.
-func startStackOn(t *testing.T, o observer, url string, c composition, p ports, patch int, env ...string) stack {
+// maxStarts bounds startPastTakenPorts. Two starts would absorb one lost port; the third is for the
+// tests that take a port on purpose, which must absorb a port lost by chance as well.
+const maxStarts = 3
+
+// startPastTakenPorts boots a child running c on the ports p, from configuration version
+// 1.0.<patch>; env adds to what the child is passed, as envIngestConfig and envHold. While all that
+// failed is that another process had taken one of the child's ports, it tries another child on
+// fresh ports, up to maxStarts in all. A failed one may have written its ports to the configuration
+// bucket, so the next one's version is higher, which makes the configuration manager take the ports
+// from the file. It returns the last child as bootStack does.
+func startPastTakenPorts(t *testing.T, o observer, url string, c composition, p ports, patch int, env ...string) (stack, prochost.ExitStatus) {
 	t.Helper()
 	s, status := bootStack(t, o, url, c, p, patch, env...)
-	if status.Code == exitPortTaken {
+	for starts := 1; starts < maxStarts && status.Code == exitPortTaken; starts++ {
 		t.Logf("the stack could not bind one of its ports %+v; starting it again on fresh ports", p)
-		s, status = bootStack(t, o, url, c, pickPorts(t), patch+1, env...)
+		p = pickPorts(t)
+		s, status = bootStack(t, o, url, c, p, patch+starts, env...)
 	}
+	return s, status
+}
+
+// startStackOn is startPastTakenPorts for a stack that must start: any other failed start, and a
+// port taken at every start, fail the test.
+func startStackOn(t *testing.T, o observer, url string, c composition, p ports, patch int, env ...string) stack {
+	t.Helper()
+	s, status := startPastTakenPorts(t, o, url, c, p, patch, env...)
 	if s.platform == "" {
 		t.Fatalf("the stack exited %+v before its StartAll returned", status)
 	}

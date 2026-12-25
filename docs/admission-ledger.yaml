@@ -3102,7 +3102,8 @@
     storage, replicas, retention_days, max_size_gb) that a configured JetStream port sets and the stream's declaration
     does not carry with the same value is refused there too, where the pin dropped the port's value without a word
     (refuse-port-policy-mismatch, #1118). A duration written in days is refused above 106751 days, where the pin wrapped
-    it to another duration (#1118)
+    it to another duration, and an archival stream's max_age that is not a duration is refused before any stream is
+    created (#1118)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard (all in tree), internal/kvwatch (in-set; no exported signature names it), nats.go

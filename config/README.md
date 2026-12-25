@@ -382,11 +382,12 @@ each stream: its `streams` entry, else the framework's own, else the first outpu
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
 `7d`, at most `106751d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the
 stream is full, and `new` refuses new ones. No default fills these in. A stream that must keep everything is declared
-under `archival_streams` with an `owner` and a `reason`; it is the only exception to the finite bounds. To watch an
-archival stream's size, turn on the storage observability service with `"storage-observability": {"enabled": true}`
-under `services` (see "Enabling it" in `service/README.md`). `Validate` checks all of this without a server
-(`ValidateStreamDeclarations`), and `EnsureStreams` checks it again before it creates anything, so a configuration with
-a missing bound creates no streams at all.
+under `archival_streams` with an `owner` and a `reason`; it is the only exception to the finite bounds. Its entry needs
+no `max_age`, and none is applied, but one that is written must still be a duration. To watch an archival stream's size,
+turn on the storage observability service with `"storage-observability": {"enabled": true}` under `services` (see
+"Enabling it" in `service/README.md`). `Validate` checks all of this without a server (`ValidateStreamDeclarations`),
+and `EnsureStreams` checks it again before it creates anything, so a configuration with a missing bound creates no
+streams at all.
 
 A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
 or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).

@@ -593,6 +593,48 @@ func TestArchivalStream(t *testing.T) {
 	})
 }
 
+// TestArchivalStream_UnparseableAgeIsRefusedBeforeAnyJetStreamCall: an archival stream applies no age,
+// but one written on it must still be a duration. Refusing it only when that stream's turn comes would
+// leave the streams before it already created or changed.
+func TestArchivalStream_UnparseableAgeIsRefusedBeforeAnyJetStreamCall(t *testing.T) {
+	archivalAge := func(age string) *Config {
+		cfg := guardTestConfig()
+		cfg.Streams["AAA"] = boundedStreamConfig("aaa.>")
+		cfg.Streams["WORK"] = StreamConfig{Subjects: []string{"work.>"}, MaxAge: age}
+		cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops", Reason: "permanent record"}}
+		return cfg
+	}
+
+	for _, age := range []string{"106752d", "-106752d", "281474976710658d", "soon", " "} {
+		t.Run("refuses "+age, func(t *testing.T) {
+			cfg := archivalAge(age)
+
+			validateErr := cfg.Validate()
+			ensureErr := guardTestManager().EnsureStreams(context.Background(), cfg)
+
+			require.Error(t, validateErr)
+			assert.Contains(t, validateErr.Error(), `stream "WORK" (declared by config.streams["WORK"]): max_age "`+age+`"`)
+			assert.NotContains(t, validateErr.Error(), `"AAA"`)
+			require.Error(t, ensureErr)
+			assert.True(t, errs.IsFatal(ensureErr), "a configuration error is not retryable: %v", ensureErr)
+			assert.NotContains(t, ensureErr.Error(), jetStreamReached)
+		})
+	}
+
+	for _, age := range []string{"", "7d", "106751d", "-106751d", "0s", "-5h"} {
+		t.Run("accepts "+age, func(t *testing.T) {
+			cfg := archivalAge(age)
+			require.NoError(t, cfg.Validate())
+
+			decls, _, err := planStreams(cfg, nil)
+			require.NoError(t, err)
+			built, err := buildStreamConfig(declarationNamed(t, decls, "WORK"), nil)
+			require.NoError(t, err)
+			assert.Zero(t, built.MaxAge, "an archival stream stays unlimited")
+		})
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Operator surface: JSON round trip
 // ---------------------------------------------------------------------------

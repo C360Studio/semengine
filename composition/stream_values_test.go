@@ -61,3 +61,22 @@ func TestPortPolicyMismatchRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestArchivalAgeRefused: the offline check reports an archival stream whose max_age is not a duration,
+// so it does not pass a configuration that boot refuses.
+func TestArchivalAgeRefused(t *testing.T) {
+	for age, want := range map[string]int{"106752d": 1, "7d": 0, "": 0} {
+		t.Run("age "+age, func(t *testing.T) {
+			cfg := compositionOf(nil)
+			cfg.Streams = config.StreamConfigs{"WORK": {Subjects: []string{"work.>"}, MaxAge: age}}
+			cfg.ArchivalStreams = config.ArchivalStreams{"WORK": {Owner: "ops", Reason: "permanent record"}}
+			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
+			if len(got) != want {
+				t.Fatalf("config_invalid = %+v; want %d", got, want)
+			}
+			if want == 1 && (!strings.Contains(got[0].Message, `"WORK"`) || !strings.Contains(got[0].Message, age)) {
+				t.Fatalf("message = %q; want the stream and the value", got[0].Message)
+			}
+		})
+	}
+}

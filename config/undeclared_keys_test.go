@@ -391,10 +391,16 @@ func storedRegistry() *model.Registry {
 	}
 }
 
-// refusedStoredValues are values of the bucket keys components.udp and
-// model_registry that Start and the watch refuse, with a part of the error. Each
+// refusedStoredValues are values of the bucket keys services.metrics,
+// components.udp and model_registry that Start and the watch refuse, with a part of the error. Each
 // would pass validation without the fault it names.
 var refusedStoredValues = []struct{ name, key, value, want string }{
+	{"service in another letter case", "services.metrics", `{"Enabled":true}`,
+		"config key services.metrics.Enabled must be written services.metrics.enabled"},
+	{"service config key in another letter case", "services.metrics", `{"enabled":true,"CONFIG":{}}`,
+		"config key services.metrics.CONFIG must be written services.metrics.config"},
+	{"service with an undeclared key", "services.metrics", `{"enabled":true,"enable":true}`, "decode service config: json: unknown field"},
+	{"data after a service", "services.metrics", `{"enabled":true} {}`, "parse services.metrics config"},
 	{"component", "components.udp", `{"type":"input","name":"new","enabled":true,"confg":{}}`,
 		"config keys not declared: components.udp.confg. Declared in components.udp: config, enabled, name, type."},
 	{"component in another letter case", "components.udp", `{"type":"input","name":"new","Enabled":true}`,
@@ -423,13 +429,27 @@ var refusedStoredValues = []struct{ name, key, value, want string }{
 		"parse model_registry config"},
 }
 
-// appliedStoredValues are values of the same keys that are applied, with what
-// they decode to. A section written twice counts with its last value only.
-var appliedStoredValues = []struct {
+// appliedStoredValue is one bucket value and what it decodes to, in the field
+// its key names.
+type appliedStoredValue struct {
 	name, key, value string
+	service          types.ServiceConfig
 	component        types.ComponentConfig
 	registry         *model.Registry
-}{
+}
+
+// appliedStoredValues are values of the same keys that are applied, with what
+// they decode to. A section written twice counts with its last value only.
+var appliedStoredValues = []appliedStoredValue{
+	{name: "service with free-form config", key: "services.metrics",
+		value: `{"enabled":true,"config":{"Any":1e400,"serial":9007199254740993}}`,
+		service: types.ServiceConfig{Enabled: true,
+			Config: json.RawMessage(`{"Any":1e400,"serial":9007199254740993}`)}},
+	{name: "service the engine wrote with no config", key: "services.metrics", value: `{"enabled":true,"config":null}`,
+		service: types.ServiceConfig{Enabled: true, Config: json.RawMessage(`null`)}},
+	{name: "service with a repeated config", key: "services.metrics",
+		value:   `{"enabled":true,"config":{"a":1},"config":{"b":2}}`,
+		service: types.ServiceConfig{Enabled: true, Config: json.RawMessage(`{"b":2}`)}},
 	{name: "component with free-form config", key: "components.udp",
 		value: `{"type":"input","name":"new","enabled":true,"config":{"Any":1e400,"serial":9007199254740993}}`,
 		component: types.ComponentConfig{Type: "input", Name: "new", Enabled: true,
@@ -445,8 +465,9 @@ var appliedStoredValues = []struct {
 		registry: storedRegistry()},
 }
 
-// priorEntries sets the component and the registry a stored value would replace.
+// priorEntries sets the service, the component and the registry a stored value would replace.
 func priorEntries(cfg *Config) {
+	cfg.Services = types.ServiceConfigs{"metrics": {Config: json.RawMessage(`{"prior":true}`)}}
 	cfg.Components = ComponentConfigs{"udp": {Type: "input", Name: "prior", Enabled: true, Config: json.RawMessage(`{}`)}}
 	cfg.ModelRegistry = &model.Registry{
 		Endpoints: map[string]*model.EndpointConfig{"prior": {Provider: "ollama", Model: "m", MaxTokens: 7}},
@@ -454,7 +475,7 @@ func priorEntries(cfg *Config) {
 	}
 }
 
-// TestUpdateConfigRefusesUndeclaredKey: a component or model registry value the
+// TestUpdateConfigRefusesUndeclaredKey: a service, component or model registry value the
 // watch delivers with a key a document may not set there is logged as an error
 // naming the key, and none of it is applied.
 func TestUpdateConfigRefusesUndeclaredKey(t *testing.T) {
@@ -482,7 +503,7 @@ func TestUpdateConfigAppliesTheCheckedValue(t *testing.T) {
 
 			cm.handleUpdate(tc.key, []byte(tc.value), 1)
 
-			assertStoredValueApplied(t, tc.key, tc.component, tc.registry, cm.GetConfig().Get())
+			assertStoredValueApplied(t, tc, cm.GetConfig().Get())
 			assert.NotContains(t, log.String(), "level=ERROR")
 		})
 	}
@@ -491,24 +512,30 @@ func TestUpdateConfigAppliesTheCheckedValue(t *testing.T) {
 
 		cm.handleUpdate("components.udp", nil, 1)
 		cm.handleUpdate("model_registry", nil, 2)
+		cm.handleUpdate("services.metrics", nil, 3)
 
+		assert.Empty(t, cm.GetConfig().Get().Services)
 		assert.Empty(t, cm.GetConfig().Get().Components)
 		assert.Nil(t, cm.GetConfig().Get().ModelRegistry)
 		assert.NotContains(t, log.String(), "level=ERROR")
 	})
 }
 
-func assertStoredValueApplied(t *testing.T, key string, component types.ComponentConfig, registry *model.Registry,
-	got *Config) {
+func assertStoredValueApplied(t *testing.T, want appliedStoredValue, got *Config) {
 	t.Helper()
-	if key == "model_registry" {
-		assert.Equal(t, registry, got.ModelRegistry)
-		return
+	switch want.key {
+	case "model_registry":
+		assert.Equal(t, want.registry, got.ModelRegistry)
+	case "services.metrics":
+		applied := got.Services["metrics"]
+		assertSameJSON(t, string(want.service.Config), applied.Config)
+		assert.Equal(t, want.service.Enabled, applied.Enabled)
+	default:
+		component, applied := want.component, got.Components["udp"]
+		assertSameJSON(t, string(component.Config), applied.Config)
+		component.Config, applied.Config = nil, nil
+		assert.Equal(t, component, applied)
 	}
-	applied := got.Components["udp"]
-	assertSameJSON(t, string(component.Config), applied.Config)
-	component.Config, applied.Config = nil, nil
-	assert.Equal(t, component, applied)
 }
 
 func newEntryUpdateManager(t *testing.T) (*Manager, *bytes.Buffer) {

@@ -144,7 +144,8 @@ backend (`cmd/cs-graph-backend/main.go:127`).
   into fatal `internal`.
 - Delete `request_timeout`, `max_traversal_depth`, `max_traversal_nodes` from `deploy/semstreams.json` and
   `conformance/compose.semstreams.config.json`. The old version ignored them; unknown keys now refuse boot, naming the
-  key. `query_timeout_ms` is the deadline on each downstream reply (default 15000).
+  key. `query_timeout_ms` is the deadline on each downstream reply (default 15000), and
+  at most 4 seconds of it are spent on the embedding search of `searchGraph` and `mergedSearch`.
 - If the composition runs graph-embedding, add `"embedding_enabled": true` to the `graph-query` config. The key is
   new and reads false when left out, which is the tier 0 answer: `semantic` and `similar` are refused invalid
   `not_enabled`, naming the verb, instead of the transient `internal` refusal a caller would retry without success.
@@ -384,10 +385,11 @@ sorting by `score` keeps the right order, and a caller comparing it with a BM25 
 Each match carries `word_rank` and `vector_rank`, left out when the entity is not in that list. `data.merge` names the
 step (`hint` `semantic`, `detail` `merged` or `index_not_ready`, `honoured`, `reason`, `code`); `data.semantic` holds
 the embedding search's `data` when it answered. A failed embedding search leaves the word list in word order with
-`merge` not honoured; when the word index is not ready and the embedding search fails too, it returns the
-`index_not_ready` refusal. A word index that was not ready sends `data.text` as `null`. `strategy` and
-`degraded_reason` are gone. A truncated answer counts under `searchGraph`, not `globalSearch`. The graph-query README,
-"`searchGraph`'s search by meaning", has the cases.
+`merge` not honoured, and so does one that has not answered within `query_timeout_ms` or 4 seconds, whichever is less;
+when the word index is not ready and the embedding search fails too, it returns the `index_not_ready` refusal.
+A word index that was not ready sends `data.text` as `null`. `strategy` and `degraded_reason` are gone. A truncated
+answer counts under `searchGraph`, not `globalSearch`. The graph-query README, "`searchGraph`'s search by meaning", has
+the cases.
 
 ### `mergedSearch`
 

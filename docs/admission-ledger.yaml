@@ -4693,7 +4693,8 @@
     ranked entity IDs of searchGraph's merge and reads no entity: a score and, for a result from the embedding
     list, a vector_rank; it waits for the embedding search at most min(query_timeout_ms, 4 s), and a failed
     embedding search counts on the shared merge-failed counter. searchGraph's use of the embedding search is adapted: only with
-    embedding_enabled, it merges the word and embedding lists by rank, or answers the embedding list alone when the
+    embedding_enabled, it waits for the embedding search as long as mergedSearch does and merges the word and
+    embedding lists by rank, or answers the embedding list alone when the
     word index is not ready, labelled in a merge hint entry, and a failed merge named, never hidden; the pin's
     strategy and degraded_reason reply fields are not carried. Not carried: max_communities,
     summarize_threshold, include_summaries, include_relationships, include_sources, auto-summary, entity digests,
@@ -4730,13 +4731,14 @@
     search; a path start is the hyphenated word the classifier finds, never a whole ID. Until change 7 brings the
     responders nothing reads a time range or an area, and those hints are never honoured. The scorecard's reference
     is a BM25 computed in the test, so it bounds how far below a plain BM25 a verb may fall, not how good the
-    ranking is for a consumer's questions. An embedder slower than mergedSearch's 4 s wait gives the word list;
-    searchGraph's own wait for the embedding search is query_timeout_ms alone. searchGraph's embedding results are as good as the embedding provider's
+    ranking is for a consumer's questions. An embedder slower than the 4 s wait of searchGraph and
+    mergedSearch gives the word list. searchGraph's embedding results are as good as the embedding provider's
     model; what happens when a semantic answer pushes the reply past the NATS payload limit is not specified or
     tested. Not
     carried: the pin's searchgraph.go strategy and degraded_reason reply fields
   proving_tests: >-
-    processor/graph-query tests (TestMergedSearchMatchesSearchGraphOrder, TestMergedSearchScopesBothSearches,
+    processor/graph-query tests (TestSearchGraphEmbeddingWaitBound, TestEmbeddingWaitIsTheShorterBound,
+    TestMergedSearchMatchesSearchGraphOrder, TestMergedSearchScopesBothSearches,
     TestMergedSearchDecodesStrictly, TestMergedSearchReplyShape, TestMergedSearchTierZeroAsksOnlyWords,
     TestMergedSearchFailedMergeKeepsWords, TestMergedSearchEmbeddingWaitBound,
     TestMergedSearchBrokenEmbeddingIDKeepsWords, TestMergedSearchBrokenWordIDRefused,

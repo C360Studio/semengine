@@ -317,14 +317,16 @@ about a second for the word search and the reply. The failure cases:
   list.
 
 `indexed_revision` is the word search's, and `damaged_entities` is the larger count among the replies read.
-`searchGraph`'s own wait for the embedding search is not bounded this way (`query_timeout_ms` only).
+`searchGraph` waits for the embedding search under the same bound.
 
 #### `searchGraph`'s search by meaning
 
 With `embedding_enabled` false, `searchGraph` makes no request to graph-embedding. With it true, it sends the word
 search and `graph.embedding.query.search` together, each for 100 entities whatever the request's `limit` (no
 `min_revision` on the embedding request: the embedding verbs claim no entity revision), and answers one list. The
-embedding wait is not added to the word wait.
+embedding wait is not added to the word wait, and is at most `query_timeout_ms` or 4 seconds, whichever is less. A
+caller on the default 5 second request timeout then keeps about a second for reading the matched entities and the reply;
+a graph-ingest slower than that can still time it out.
 
 Each entity scores the sum of 1 / (60 + place) over the lists holding it, place counting from 1. The list is ordered by
 score, highest first, entity ID ascending on ties, and cut to `limit`. Because both lists are always read 100 deep, the
@@ -348,7 +350,7 @@ In the reply:
 
 When one side fails:
 
-- **The embedding search is refused, broken, or silent past `query_timeout_ms`.** The word list answers in word order,
+- **The embedding search is refused, broken, or silent past that wait.** The word list answers in word order,
   each match with `word_rank` only and the word index's `score`. `merge` is not honoured, with the refusal's `code`
   (`internal` for a timeout) and message as `reason`, and no `semantic`. A failed merge is always named, never an
   unlabelled word-only answer. An embedding reply whose `data` has no `results` list (`{}`, `null`,
@@ -418,12 +420,13 @@ An empty configuration is enough. This is the same configuration written out:
 
 The default is above graph-ingest's 10 second budget on `batch` and `prefix`, so the slowest of those can finish. A
 larger value gains little past `natsclient`'s limit on a request handler, 30 seconds by default, which also ends the
-wait for a reply.
+wait for a reply. The embedding search that `searchGraph` and `mergedSearch` make is waited for at most 4 seconds,
+however large the value.
 
-Both are deadlines on that wait, not on the whole request. `nats.go` takes one lock for every write on a connection, so
-behind a broker that has stopped reading a request can be held past either one, for as long as a write ahead of it holds
-that lock. ADR-112's "Time" section has the measurements. `entityByAlias` makes two requests, and each gets its own
-`query_timeout_ms`.
+`query_timeout_ms` and the handler limit are deadlines on that wait, not on the whole request. `nats.go` takes one lock
+for every write on a connection, so behind a broker that has stopped reading a request can be held past either one, for
+as long as a write ahead of it holds that lock. ADR-112's "Time" section has the measurements. `entityByAlias` makes two
+requests, and each gets its own `query_timeout_ms`.
 
 The configuration is decoded strictly: a key not listed here is refused at construction, naming it. In the SemStreams
 version `query_timeout` took a number of nanoseconds, and keys nothing read, such as `max_traversal_depth`, were
@@ -466,7 +469,7 @@ count and register nowhere. A second `graph-query` on one registry counts into t
 | Name | Type | Meaning |
 | --- | --- | --- |
 | `semengine_graph_query_search_truncated_total` | counter vec | `localSearch`, `globalSearch` and `searchGraph` answers cut short, by `verb` (`localSearch`, `globalSearch`, `searchGraph`) |
-| `semengine_graph_query_search_merge_failed_total` | counter | `searchGraph` and `mergedSearch` answers given as the word list alone because the embedding search was refused, broken, or silent past its deadline (`query_timeout_ms` for `searchGraph`; that or 4 s, whichever is less, for `mergedSearch`) |
+| `semengine_graph_query_search_merge_failed_total` | counter | `searchGraph` and `mergedSearch` answers given as the word list alone because the embedding search was refused, broken, or silent past its deadline (`query_timeout_ms` or 4 s, whichever is less) |
 
 A search answer is cut short when more entities matched than the `limit` returned, a hit was deleted or damaged
 before it was read, a reply it was built from carried `damaged_entities` above 0, or matches were left out to fit

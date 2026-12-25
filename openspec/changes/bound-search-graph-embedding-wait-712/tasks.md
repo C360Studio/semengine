@@ -4,22 +4,22 @@ One pull request. Premises are at `main` `be825038`. No task changes a gate file
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
 
 ## 1. The change
 
-- [ ] 1.1 `processor/graph-query`: `askBoth` applies the one bound, the lesser of `query_timeout_ms` and
+- [x] 1.1 `processor/graph-query`: `askBoth` applies the one bound, the lesser of `query_timeout_ms` and
   `maxEmbeddingWait`, and its two callers stop passing a wait. Check, seen to fail first:
   `TestSearchGraphEmbeddingWaitBound`, a caller on natsclient's default timeout with `query_timeout_ms` 15000 and an
   embedding search that never answers. `TestMergedSearchEmbeddingWaitBound` and
   `TestSearchGraphMergeTimeoutKeepsWordAnswer` pass unchanged.
-- [ ] 1.2 Both wait tests are shown able to fail with `task mutate:check` on a wrong bound. Check: the verdicts in
+- [x] 1.2 Both wait tests are shown able to fail with `task mutate:check` on a wrong bound. Check: the verdicts in
   `notes/1.md`.
-- [ ] 1.3 The comments in `merge.go`, `textsearch.go`, `mergedsearch.go` and `doc.go`, the package `README.md` and
+- [x] 1.3 The comments in `merge.go`, `textsearch.go`, `mergedsearch.go` and `doc.go`, the package `README.md` and
   `MIGRATION.md`, `.agents/skills/query-pattern/SKILL.md` where it states the wait, and the graph-query row of
   `docs/admission-ledger.yaml` state the one wait for both verbs. Check: `task docs:check`, and a search for
   `query_timeout_ms` finds no line saying `searchGraph` waits longer.
-- [ ] 1.4 The pull request body carries the release note. Check: the body.
+- [x] 1.4 The pull request body carries the release note. Check: the body.
 - [ ] 1.5 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive

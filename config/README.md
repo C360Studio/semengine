@@ -249,17 +249,18 @@ no record (ADR-104).
 | Either version is not a semantic version, including a file with no `version` | The bucket wins |
 
 Versions are compared with `CompareVersions`. The bucket's `version` is stored as a JSON string. A bucket with no
-`version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number
-(with a warning in the log), so a file at `1.0.0` wins over either. A stored JSON string that is not a semantic version,
-such as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes as an empty string, which is not a
-semantic version either, so the bucket wins. When the bucket wins, its `services` and `components` entries replace
-the file's, so a component deleted at run time stays deleted at the next boot; to bring the file's set back, raise the
+`version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number (with
+a warning in the log), so a file at `1.0.0` wins over either. A stored JSON string that is not a semantic version, such
+as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes as an empty string, which is not a
+semantic version either, so the bucket wins. When the bucket wins, its `services` and `components` entries replace the
+file's, so a component deleted at run time stays deleted at the next boot; to bring the file's set back, raise the
 file's `version`. A stored `model_registry` replaces the file's; a stored `nats` is decoded over the file's `nats`
 section, so a key it leaves out keeps the file's value. The stored `platform` key is a copy for readers and is never
-applied. When the file is written, `version` is written last, so a write cut short leaves the bucket's old `version`,
-or none. The next boot writes the file again only when the file's `version` is newer than that. A file with no
-`version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the partly written bucket instead; raise
-the file's `version` to write it again.
+applied. `nats` and `model_registry` are one key each: `Start` ignores a key such as `nats.x` or `model_registry.x` and
+logs a warning naming it. When the file is written, `version` is written last, so a write cut short leaves the bucket's
+old `version`, or none. The next boot writes the file again only when the file's `version` is newer than that. A file
+with no `version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the partly written bucket
+instead; raise the file's `version` to write it again.
 
 ### Names
 
@@ -277,8 +278,8 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
 - the bucket cannot be listed or read;
 - a stored `services`, `components`, `nats` or `model_registry` entry does not decode, or the configuration with the
   stored entries applied is not valid (that error names the setting);
-- the value stored under `nats`, `model_registry` or `components.<name>` sets a key loading refuses in that section of a
-  document (see "What loading refuses");
+- the value stored under `nats`, `model_registry`, `services.<name>` or `components.<name>` sets a key loading refuses
+  in that section of a document (see "What loading refuses");
 - writing the file to the bucket fails;
 - any watch does not open.
 
@@ -292,8 +293,9 @@ seconds of its own. When the rollback succeeds the `Manager` holds nothing. When
 `Start`'s error and the rest of the cleanup is kept for `Stop`, which is why the example above installs its bounded
 `Stop` before calling `Start`.
 
-A change written to the bucket while the `Manager` runs that does not decode, or a `nats`, `model_registry` or
-`components.<name>` value that sets a key loading refuses, is logged as an error and none of it is applied.
+A change written to the bucket while the `Manager` runs that does not decode, or a `nats`, `model_registry`,
+`services.<name>` or `components.<name>` value that sets a key loading refuses, is logged as an error and none of it is
+applied.
 
 ### Next-boot writes
 

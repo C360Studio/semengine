@@ -3119,15 +3119,17 @@
     undeclared key at the top level, inside platform, nats, security or model_registry, or inside a streams,
     archival_streams or components entry (outside a component's config and an endpoint's options) is refused, where
     the pin ignored it; a product's own data goes under the top-level key product (Config.Product), and the values
-    under the bucket keys nats, model_registry and components.<name> are checked the same way at Start and on the
-    watch (#1086, #1108). Retained: gulf_mexico default region, framework streams for writers not yet ported. Manager (change 3, config part 2):
+    under the bucket keys nats, model_registry, services.<name> and components.<name> are checked the same way at
+    Start and on the watch (#1086, #1108, #1120). Start ignores a key such as nats.<x> or model_registry.<x> and logs
+    a warning naming it (#1120). Retained: gulf_mexico default region, framework streams for writers not yet ported.
+    Manager (change 3, config part 2):
     OnChange and Update unexported, PushToKV dropped; Stop takes a context and Start is one-shot, a run context
     created in Start and ended in Stop, so ending Start's context stops nothing (Q1); Stop closes the subscriber
     channels before it waits, stops the watchers concurrently on a goroutine it waits on under its context, and
     logs a failed watcher stop at WARN without returning it (Q4); KV selection replaces components as well as
     services (#17), and service and component names must be one KV token after spaces map to '_', a spaced name
     is re-keyed to its key name at Start and two names sharing a key are refused (Q2); Start fails closed on bucket
-    I/O, decode, a failed push and any watch that does not open, and a stored nats, model_registry or component value is refused like loading
+    I/O, decode, a failed push and any watch that does not open, and a stored nats, model_registry, service or component value is refused like loading
     (Q3); the push writes version last; the bucket-wide revision watermark is a per-key applied revision, so a
     write to one key no longer suppresses another key's event; a key family's values are not decoded as Manager
     configuration. Validation (port-composition): with both a document fault and a missing TLS file, Validate names

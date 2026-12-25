@@ -19,7 +19,7 @@ One pull request, #1111. Premises are at `9a7a10f0`, the head of #1106. No task 
 - [x] 1.4 Each refusal shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.5 `config/README.md`, `config/doc.go` and the `config` row of `docs/admission-ledger.yaml` state the refusal, what
   stays unchecked and the repair; the sentences saying these sections ignore unknown keys go. Check: `task docs:check`.
-- [ ] 1.6 Check: `task verify` passes on a clean tree.
+- [x] 1.6 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

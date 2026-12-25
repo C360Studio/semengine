@@ -488,6 +488,42 @@ func TestSearchGraphMergeTimeoutKeepsWordAnswer(t *testing.T) {
 	}
 }
 
+// TestSearchGraphEmbeddingWaitBound: with query_timeout_ms 15000, an embedding search that never
+// answers holds the merge for 4 seconds at most, so a caller on natsclient's default timeout of 5
+// seconds gets the word answer, merge not honoured, code internal, naming the embedding subject. The
+// responder receives and never replies, so the request is not refused for want of a responder. The
+// wait is real: graph-query takes no clock, and a NATS request's timeout runs on real time.
+func TestSearchGraphEmbeddingWaitBound(t *testing.T) {
+	client := fixtureClient(t)
+	stubWords(t, client, wordHits(t, 1, drone(1)))
+	stubBatchEcho(t, client)
+	semantic := verbRow(t, graph.ResponderGraphEmbedding, "search").Subject
+	received := make(chan []byte, 1)
+	if _, err := client.Subscribe(t.Context(), semantic, func(_ context.Context, msg *nats.Msg) { received <- msg.Data }); err != nil {
+		t.Fatalf("subscribe %s: %v", semantic, err)
+	}
+	startComponent(t, client, `{"embedding_enabled": true, "query_timeout_ms": 15000}`)
+
+	// Timeout 0 is natsclient's default, the caller's budget the bound is chosen to fit inside.
+	raw, err := client.RequestClassified(t.Context(), verbRow(t, graph.ResponderGraphQuery, "searchGraph").Subject,
+		[]byte(mergeQuestion), 0)
+	if err != nil {
+		t.Fatalf("searchGraph on the default timeout: %v; want the word answer", err)
+	}
+	envelope, reply := decodeSearchGraph(t, raw)
+	if got, want := shortRows(reply.ranked(t)), []string{"001 w1 v-"}; !slices.Equal(got, want) {
+		t.Errorf("matches = %q, want %q", got, want)
+	}
+	if reply.Merge == nil {
+		t.Fatalf("data = %s, want a merge naming the timeout", envelope.Data)
+	}
+	if got := *reply.Merge; got.Honoured || got.Code != graph.ErrorCodeInternal || !strings.Contains(got.Reason, semantic) {
+		t.Errorf("merge = %+v, want not honoured, code internal, reason naming %s", got, semantic)
+	}
+	// graph-query published the request before it replied; the receive waits for its delivery.
+	requireDeepRequests(t, "embedding", [][]byte{<-received})
+}
+
 // TestSearchGraphIndexNotReadyLeavesTextOut: when the word search refuses index_not_ready and the
 // embedding search answers, the reply sends text as null (the word index was not read), semantic,
 // and merge honoured with detail index_not_ready. When the embedding search refuses too, the

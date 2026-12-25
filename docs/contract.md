@@ -106,7 +106,7 @@ What happens to messages in flight depends on how your input reaches the engine.
 | Input path | After a broker or process restart | Your part |
 | --- | --- | --- |
 | NATS stream in memory | accepted messages that were not yet applied are lost; stored entities survive; the ingest component then reports unhealthy and stays so until its process restarts, unless the consumer is created again under the same name (see the graph-ingest README) | restart the process when `/readyz` fails (`/healthz` only says the listener answers), then re-publish from your source (semsource does this) |
-| NATS stream on disk | unacknowledged messages are delivered again, sometimes after newer messages of the same entity; a repeat of the newest message applied to an entity changes nothing; an older one is applied late each time it is delivered, adding only what is newer, by statement time, than what is stored (the graph-ingest README, "Inputs applied late", lists where that differs from in-order application) | nothing |
+| NATS stream on disk | unacknowledged messages are delivered again, sometimes after newer messages of the same entity; a repeat of the newest message applied to an entity changes nothing; an older one is applied late each time it is delivered, adding only what is newer, by statement time, than what is stored (the graph-ingest README, "Inputs applied late", lists where that differs from in-order application) | nothing, unless a message is parked ("Delivery and parked input" below) |
 | request/reply (no stream) | you have the reply, or a *commit unknown* | handle *commit unknown* as above |
 
 On a disk stream, statement time decides after a restart, not arrival: give each update of a predicate from a source a
@@ -126,6 +126,10 @@ protection uses the generation read before the bind".
 - The ingest component acknowledges a message only after its effect is stored and its duplicate-detection mark is
   saved. A message being processed for a long time signals progress, so the broker does not hand it out again.
 - A message that cannot be decoded is acknowledged, dropped and counted, so that it does not block the queue.
+- A message the ingest component cannot apply, because storage does not answer for example, is delivered again after 5
+  seconds the first time and after 30 seconds each later time. With the default of 3 deliveries it survives an outage
+  of about 35 seconds. A longer one needs a larger `max_deliver` on the input port
+  ([graph-ingest README](../processor/graph-ingest/README.md#when-an-input-cannot-be-applied)).
 - After 3 failed deliveries, the broker stops retrying. Three is the engine's own default for a JetStream input
   (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The engine records each such
   **parked** message in the `MAX_DELIVERY_EVENTS` stream (kept on disk for 7 days), which stores the NATS server's

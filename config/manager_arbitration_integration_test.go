@@ -553,7 +553,7 @@ func TestStartIgnoresKeysBesideASingleKeySection(t *testing.T) {
 
 			require.NoError(t, manager.Start(ctx))
 			// Stop joins the watches, which share the log.
-			stopManager(t, manager)
+			require.NoError(t, manager.Stop(ctx))
 
 			require.Equal(t, wantNATS, manager.GetConfig().Get().NATS)
 			require.Equal(t, wantRegistry, manager.GetConfig().Get().ModelRegistry)

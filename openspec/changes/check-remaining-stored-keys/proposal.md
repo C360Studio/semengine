@@ -1,6 +1,7 @@
 # Proposal: check-remaining-stored-keys
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:39f6e7bb9f4c
 
 Track: `quick`. It adds no spec Requirement; two Requirements of `config-manager` change. Closes #1120. Milestone
 `v0.1.0-alpha.22`. **Breaking.** No gate file changes.

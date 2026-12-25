@@ -56,6 +56,9 @@
 //   - Logging: semengine_log_entries_total{component,level}, which has no recording
 //     method; write it through the LogEntriesTotal field
 //
+// The engine itself records only semengine_service_status and semengine_errors_total.
+// The others have no series until your program records them.
+//
 // Record core metrics through the registry:
 //
 //	coreMetrics := registry.CoreMetrics()

@@ -205,12 +205,28 @@ still refused with `index_not_ready`. To see that an index finished its initial 
 `semengine_graph_index_bootstrap_complete`. Either says the initial build finished, not that a later query cannot be
 refused.
 
-The `flowgraph` response and the metric names are part of the contract. Every metric name is listed in
+The `flowgraph` response and the metrics are part of the contract. For a metric, the promise is its name, its type
+(counter, gauge or histogram) and its label names. Every metric is listed with all three in
 [metric_names.txt](../internal/smoke/testdata/metric_names.txt). A test starts every component and built-in service
-and fails when a name on the list is no longer registered, or a registered name is not on the list. To see how a
-program's components are wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`. To check a
-configuration before you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from your own
-`main`: call `cli.IsVerb` on the first argument and, when it answers true, exit with `cli.Main`.
+and fails when a listed metric is no longer registered as the list has it, or a registered one is not on the list. The
+list does not cover label values, help texts or histogram buckets.
+
+Six listed metrics are there for your program to record. The engine registers them and never writes them, so a scrape
+shows no series for them, and an alert on them never fires, until your program records a value through the registry's
+`CoreMetrics()`:
+
+| Metric | How your program records it |
+| --- | --- |
+| `semengine_health_status` | `RecordHealthStatus` |
+| `semengine_messages_received_total` | `RecordMessageReceived` |
+| `semengine_messages_processed_total` | `RecordMessageProcessed` |
+| `semengine_messages_published_total` | `RecordMessagePublished` |
+| `semengine_processing_duration_seconds` | `RecordProcessingDuration` |
+| `semengine_log_entries_total` | the `LogEntriesTotal` counter; it has no method of its own |
+
+To see how a program's components are wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`.
+To check a configuration before you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from
+your own `main`: call `cli.IsVerb` on the first argument and, when it answers true, exit with `cli.Main`.
 
 ## What is your job as a consumer
 

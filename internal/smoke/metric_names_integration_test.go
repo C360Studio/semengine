@@ -4,6 +4,7 @@ package smoke
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"regexp"
@@ -33,8 +34,9 @@ import (
 	"github.com/c360studio/semengine/vocabulary"
 )
 
-// metricNamesFile lists every metric name SemEngine publishes, one a line, sorted. docs/contract.md
-// links it: a changed line there is a change consumers must be told about.
+// metricNamesFile lists every metric SemEngine publishes, one a line, sorted: its name, its type and its
+// label names in alphabetical order, joined by commas. docs/contract.md links it: a changed line there is
+// a change consumers must be told about.
 const metricNamesFile = "testdata/metric_names.txt"
 
 // builtInServices are the services service.RegisterAll registers. Its registry cannot be listed, so a
@@ -83,61 +85,121 @@ func (oneEmbedder) Dimensions() int { return 1 }
 func (oneEmbedder) Model() string   { return "one" }
 func (oneEmbedder) Close() error    { return nil }
 
-// TestPublishedMetricNames: the names registered by a process that runs every component and
-// built-in service are exactly those of metricNamesFile, so a metric cannot be lost, renamed or added without a
-// change to that file.
+// TestPublishedMetricNames: the metrics registered by a process that runs every component and
+// built-in service are exactly those of metricNamesFile, with the same type and label names, so a
+// metric cannot be lost, renamed, added or given other labels without a change to that file.
 func TestPublishedMetricNames(t *testing.T) {
 	content, err := os.ReadFile(metricNamesFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed := strings.Fields(string(content))
+	listed := strings.Split(strings.TrimSpace(string(content)), "\n")
 	if !slices.IsSorted(listed) || len(slices.Compact(slices.Clone(listed))) != len(listed) {
-		t.Errorf("%s is not sorted, or names a metric twice", metricNamesFile)
+		t.Errorf("%s is not sorted, or has a line twice", metricNamesFile)
 	}
 
 	registry := metric.NewMetricsRegistry()
 	startEverything(t, registry)
-	registered := registeredNames(t, registry)
+	registered := registeredMetrics(t, registry.PrometheusRegistry())
 
-	for _, name := range listed {
-		if !slices.Contains(registered, name) {
-			t.Errorf("no longer published: %s is in %s and nothing registers it", name, metricNamesFile)
+	for _, line := range listed {
+		if !slices.Contains(registered, line) {
+			t.Errorf("no longer published: %q is in %s and nothing registers it", line, metricNamesFile)
 		}
 	}
-	for _, name := range registered {
-		if !slices.Contains(listed, name) {
-			t.Errorf("not listed: %s is registered; add it to %s", name, metricNamesFile)
+	for _, line := range registered {
+		if !slices.Contains(listed, line) {
+			t.Errorf("not listed: %q is registered; add it to %s", line, metricNamesFile)
 		}
 	}
 }
 
-// fqName finds the metric's name in a descriptor's text, the only place the library shows it.
-var fqName = regexp.MustCompile(`fqName: "([^"]+)"`)
+// A descriptor's text is the only place the library shows a metric's name and label names.
+var (
+	descriptorText = regexp.MustCompile(
+		`^Desc\{fqName: "([^"]+)", help: "(?:[^"\\]|\\.)*", unit: "[^"]*", constLabels: \{(.*)\}, variableLabels: \{(.*)\}\}$`)
+	constantLabel = regexp.MustCompile(`(\w+)="(?:[^"\\]|\\.)*"`)
+)
 
-// registeredNames returns the names registered on registry, without the Go runtime's and the
-// process's, which are the Prometheus library's. It reads descriptors, not a scrape, because a
-// scrape leaves out a labelled metric that has no value yet.
-func registeredNames(t *testing.T, registry *metric.MetricsRegistry) []string {
+// registeredMetrics returns the metrics registered on registry as lines of metricNamesFile, without the
+// Go runtime's and the process's, which are the Prometheus library's. It reads descriptors, not only a
+// scrape, because a scrape leaves out a labelled metric that has no value yet.
+func registeredMetrics(t *testing.T, registry *prometheus.Registry) []string {
 	t.Helper()
-	descriptors := make(chan *prometheus.Desc)
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	gathered := map[string]string{}
+	for _, family := range families {
+		gathered[family.GetName()] = strings.ToLower(family.GetType().String())
+	}
+
+	// All descriptors are read before metricType registers anything: Describe holds the registry's lock.
+	incoming := make(chan *prometheus.Desc)
 	go func() {
-		registry.PrometheusRegistry().Describe(descriptors)
-		close(descriptors)
+		registry.Describe(incoming)
+		close(incoming)
 	}()
-	var names []string
-	for descriptor := range descriptors {
-		match := fqName.FindStringSubmatch(descriptor.String())
+	var descriptors []*prometheus.Desc
+	for descriptor := range incoming {
+		descriptors = append(descriptors, descriptor)
+	}
+
+	var lines []string
+	for _, descriptor := range descriptors {
+		match := descriptorText.FindStringSubmatch(descriptor.String())
 		if match == nil {
-			t.Errorf("no name in the descriptor %s", descriptor)
+			t.Errorf("cannot read the descriptor %s", descriptor)
 			continue
 		}
-		if name := match[1]; !strings.HasPrefix(name, "go_") && !strings.HasPrefix(name, "process_") {
-			names = append(names, name)
+		name := match[1]
+		if strings.HasPrefix(name, "go_") || strings.HasPrefix(name, "process_") {
+			continue
 		}
+		var labels []string
+		for _, constant := range constantLabel.FindAllStringSubmatch(match[2], -1) {
+			labels = append(labels, constant[1])
+		}
+		if match[3] != "" {
+			labels = append(labels, strings.Split(match[3], ",")...)
+		}
+		slices.Sort(labels)
+		kind, ok := gathered[name]
+		if !ok {
+			kind = emptyVectorType(t, registry, descriptor)
+		}
+		lines = append(lines, strings.TrimSpace(name+" "+kind+" "+strings.Join(labels, ",")))
 	}
-	slices.Sort(names)
-	return slices.Compact(names)
+	slices.Sort(lines)
+	return slices.Compact(lines)
+}
+
+// sameDescriptor is a collector that describes itself as another one does.
+type sameDescriptor struct{ *prometheus.Desc }
+
+func (s sameDescriptor) Describe(out chan<- *prometheus.Desc) { out <- s.Desc }
+func (sameDescriptor) Collect(chan<- prometheus.Metric)       {}
+
+// emptyVectorType returns the type of a labelled metric that has no value yet. The registry has no
+// lookup, but it refuses a second collector with the same descriptor and hands back the first.
+func emptyVectorType(t *testing.T, registry *prometheus.Registry, descriptor *prometheus.Desc) string {
+	t.Helper()
+	var held prometheus.AlreadyRegisteredError
+	if err := registry.Register(sameDescriptor{descriptor}); !errors.As(err, &held) {
+		t.Errorf("no collector found for %s: %v", descriptor, err)
+		return "unknown"
+	}
+	switch held.ExistingCollector.(type) {
+	case *prometheus.CounterVec:
+		return "counter"
+	case *prometheus.GaugeVec:
+		return "gauge"
+	case *prometheus.HistogramVec:
+		return "histogram"
+	}
+	t.Errorf("%s has no value yet and is a %T, whose type this test cannot tell", descriptor, held.ExistingCollector)
+	return "unknown"
 }
 
 // startEverything boots stackConfig with the other components and services in this process, on

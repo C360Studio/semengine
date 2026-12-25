@@ -306,10 +306,12 @@ its key changes, and closes when `Stop` runs.
 
 ### Key families
 
-A key family gives another owner its own keys, `<prefix>.<name>`, in the same bucket:
+A key family gives another owner its own keys, `<prefix>.<name>`, in the same bucket. The prefix is one token or several,
+such as `rules.semteams`; the name is one token. A prefix has at most 511 bytes and 63 tokens, which leaves room for the
+longest name (512 bytes) in a key; `NewKeyFamily` refuses a longer prefix:
 
 ```go
-rules, err := config.NewKeyFamily("rules", func(e config.KeyFamilyEntry) {
+rules, err := config.NewKeyFamily("rules.semteams", func(e config.KeyFamilyEntry) {
     logger.Info("rule changed", "name", e.Name, "deleted", e.Operation == config.KeyFamilyDelete, "initial", e.Initial)
 })
 if err != nil {
@@ -319,10 +321,18 @@ mgr, err := config.NewConfigManager(cfg, client, logger, config.WithKeyFamily(ru
 ```
 
 After `Start`, the handler receives every entry present when the watch opened (`Initial` is true), then each put and
-delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits for it. The family's `Get`, `Put`,
-`Create`, `Delete` and `Names` reach only `rules.*` keys, and return an error until `Start` has succeeded. The
-`Manager` never decodes a family's values. A prefix the `Manager` uses itself (`services`, `components`, `platform`,
-`nats`, `model_registry`, `platform_identity`) is refused by `NewConfigManager`.
+delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits for it. `Name` is not checked: a key some
+other program wrote to the bucket can hold a name that the family's own calls refuse, such as one over 512 bytes, and
+the handler receives it. The family's `Get`, `Put`,
+`Create`, `Delete` and `Names` reach only `rules.semteams.*` keys, and return an error until `Start` has succeeded. The
+`Manager` never decodes a family's values. `NewConfigManager` refuses a prefix whose first token the `Manager` uses
+itself (`services`, `components`, `platform`, `nats`, `model_registry`, `platform_identity`).
+
+Families with different prefixes do not overlap: `rules.a`, `rules.b` and `rules` each receive only their own members,
+and a write to one does not disturb another's initial set. Register each prefix once: `NewConfigManager` does not refuse
+a second family with the same prefix, and both would receive every entry. `ParentNames(ctx)` lists the names of the
+current keys one token below the prefix's parent, sorted. For `rules.semteams` those are the keys `rules.<name>`, which
+belong to no pack. It refuses a prefix of one token, which has no parent.
 
 #### Waiting for the complete initial set
 

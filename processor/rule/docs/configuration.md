@@ -376,17 +376,18 @@ Ports, the entity watch, `enable_graph_integration`, `pack_id` and the projectio
 
 - **Directly:** `Processor.Rules` returns a copy of the live definitions in order, disabled ones included, and
   `Processor.ApplyRules(defs)` makes the list the live set.
-- **Stored:** a `ConfigManager` applies rules stored in the configuration bucket under `rules.<id>`. A stored rule with
-  the ID of a file or inline rule replaces it; a stored rule with a new ID is added after the file and inline rules, in
-  ID order. Nothing is written at boot, so deleting a stored rule brings the file or inline rule back, or removes a
-  stored-only one. `SaveRule`, `DeleteRule`, `GetRule` and `ListRules` read and change that stored set.
+- **Stored:** a `ConfigManager` applies the rules stored in the configuration bucket for one pack, under
+  `rules.<pack_id>.<id>`. A stored rule with the ID of a file or inline rule replaces it; a stored rule with a new ID is
+  added after the file and inline rules, in ID order. Nothing is written at boot, so deleting a stored rule brings the
+  file or inline rule back, or removes a stored-only one. `SaveRule`, `DeleteRule`, `GetRule` and `ListRules` read and
+  change that stored set.
 
 ### What a change does
 
 - **The whole set or nothing.** A set is checked as construction checks the pack: every rule goes through `Load`
   (disabled ones too), and the list is refused if it has an ID twice. A refusal names the rule and its source, such as
-  `apply[2]` for a direct call or `rules.<id>` for a stored rule. The live set, the cron timer and the status stay as
-  they were.
+  `apply[2]` for a direct call or `rules.<pack_id>.<id>` for a stored rule. The live set, the cron timer and the
+  status stay as they were.
 - **What is refused beyond that.** An enabled entity rule when the processor has no entity input; an enabled message
   rule when it has no message input; and a `reconcile_predicates` action the pack's projection contracts, fixed at
   construction, do not cover. Contracts are not derived again, and removing the last rule that used one does not
@@ -428,20 +429,29 @@ Ports, the entity watch, `enable_graph_integration`, `pack_id` and the projectio
 
 ### Starting with stored rules
 
-`ConfigManager.Start(ctx, processors)` takes exactly one processor and refuses any other number, naming the packs: one
-pack per deployment reloads from stored rules, because every stored rule lives under the one `rules` key prefix. It
-waits for the stored rules to be read completely, builds the starting set and applies it before the processor starts. A
-stored rule that does not decode, whose `id` is not its member name, or that makes the set refused fails `Start` naming
-the cause, so a bad stored rule stops a boot as a bad file rule does. The key family it uses and the order of the boot
-calls are in [docs/boot.md](../../../docs/boot.md#the-steps); the wait that guarantees a complete first set, and the
-startup error a rules write made at the same moment causes, are in
-[config/README.md](../../../config/README.md#key-families).
+Build one `ConfigManager` for each pack that reloads, with `rule.NewConfigManager(packID, logger)`. Write the pack ID as
+a constant equal to the pack's `pack_id`: it is needed before the configuration manager has decided which configuration
+runs. `Start(ctx, processors)` takes all of the program's rule processors and binds the one that runs its pack. It
+fails, naming the packs, when none or several do.
 
-### The product side is pending
+A config manager never sees another pack's rules. Rules stored for a pack that has no config manager stay in the bucket,
+unused, and nothing logs them. So if you rename a pack, its stored rules stop applying until you copy them to the new
+name's keys.
 
-semboids is to move its rule-control binding and pair toggle to `Rules` and `ApplyRules`, and semteams is to change how
-it finds its target processor and orders its boot. Neither move has been qualified, so a product's behaviour today
-does not yet follow this section.
+`Start` waits for the stored rules to be read completely, builds the starting set and applies it before the processor
+starts. It fails if the bucket holds a key `rules.<id>`, with no pack ID, and lists each such key with the key it would
+have in this config manager's pack: nothing reads those rules, so starting would drop them silently. Earlier releases
+stored rules that way; [MIGRATION.md](../MIGRATION.md#from-an-earlier-semengine-release) has the steps to move them. The
+check runs only at start, so a key written by hand without the pack ID stops the next start. A stored rule that does not
+decode, whose `id` is not its member name, or that makes the set refused fails `Start` naming the cause, so a bad stored
+rule stops a boot as a bad file rule does. The key family it uses and the order of the boot calls are in
+[docs/boot.md](../../../docs/boot.md#the-steps); the wait that guarantees a complete first set, and the startup error a
+rules write made at the same moment causes, are in [config/README.md](../../../config/README.md#key-families).
+
+### Which products use this
+
+semboids changes its rules with `Rules` and `ApplyRules`. semteams runs a `ConfigManager` for its pack `semteams`, and
+its agents save and delete stored rules through it.
 
 ## Not available yet
 

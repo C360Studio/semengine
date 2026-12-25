@@ -158,10 +158,10 @@ func NewConfigManager(cfg *Config, natsClient *natsclient.Client, logger *slog.L
 		if family == nil {
 			return nil, fmt.Errorf("key family cannot be nil")
 		}
-		if managerOwnedKeyPrefixes[family.prefix] {
+		if first, _, _ := strings.Cut(family.prefix, "."); managerOwnedKeyPrefixes[first] {
 			return nil, fmt.Errorf(
-				"key family prefix %q is a key the config manager owns; a registered family must use its own prefix",
-				family.prefix)
+				"key family prefix %q: its first token %q is a key the config manager owns; a registered family must use its own prefix",
+				family.prefix, first)
 		}
 	}
 	return cm, nil
@@ -204,7 +204,7 @@ func (cm *Manager) acquireBucket(ctx context.Context) (jetstream.KeyValue, *nats
 	// because the identity such a policy could already have deleted is
 	// create-once (ADR-104; ADR-102 decision 7). This is the bucket's only
 	// acquisition: its name is derived from the declared pair only this
-	// Manager holds, and the rule ConfigManager writes rules.* through the key
+	// Manager holds, and each rule ConfigManager writes rules.<pack_id>.* through the key
 	// family this Manager serves it.
 	kv, err := kvcatalog.EnsureCatalogBucket(ctx, cm.natsClient, cm.bucketName)
 	if err != nil {
@@ -1320,8 +1320,8 @@ func (cm *Manager) establishPlatformIdentity(ctx context.Context, kvStore *natsc
 		declared := cm.config.Get().Platform
 		return false, fmt.Errorf(
 			"config bucket %q holds %d configuration key(s) (%s) but no %q record, so nothing was minted and nothing was written. "+
-				"This package is the bucket's only writer until its first Start succeeds — rules.* arrive only through the "+
-				"key family it serves — so the keys were written some other way: the bucket predates framework-minted "+
+				"This package is the bucket's only writer until its first Start succeeds — rules.<pack_id>.* arrive only through the "+
+				"key families it serves — so the keys were written some other way: the bucket predates framework-minted "+
 				"platform identity (ADR-104), or something wrote it by hand. "+
 				"Provision fresh NATS storage for this deployment — ADR-102 decision 7 forbids rewriting a minted "+
 				"authority — or, to adopt the pair this configuration declares, pre-create %q as "+

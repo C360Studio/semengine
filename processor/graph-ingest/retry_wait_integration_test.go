@@ -3,6 +3,7 @@
 package graphingest
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -50,9 +51,11 @@ func TestIntegration_InputOutlivesABriefStorageOutage(t *testing.T) {
 	_, err = js.CreateStream(ctx, storageConfig)
 	require.NoError(t, err)
 
-	// The consumer's floor passes the input when it is acknowledged and also when the server gives it up, so the
-	// entity below tells the two apart.
-	waitSettled(ctx, t, js, seq)
+	// An input leaves the consumer's unfinished messages when it is acknowledged and also when the server gives it up,
+	// so the entity below tells the two apart. While it waits for its next delivery it is unfinished.
+	awaitSettlement(ctx, t, nil, "the input's settlement",
+		func(ctx context.Context) (ingestDelivery, error) { return ingestConsumer(ctx, js) },
+		func(d ingestDelivery) bool { return d.DeliveredStream >= seq && d.AckPending == 0 })
 	settledAfter := time.Since(published)
 
 	entities, err := js.KeyValue(ctx, graph.BucketEntityStates)

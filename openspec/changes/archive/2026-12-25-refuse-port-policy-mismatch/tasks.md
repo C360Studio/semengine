@@ -28,6 +28,7 @@ One pull request, #1129. Premises are at base `be825038`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-port-policy-mismatch` in one documents-only commit, syncing the spec delta.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. Approved at `ffb9bdaa`:
+  <https://github.com/C360Studio/semengine/pull/1129#issuecomment-8072855999>
+- [x] 2.2 Archive: `openspec archive refuse-port-policy-mismatch` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

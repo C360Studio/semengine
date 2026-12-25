@@ -1269,7 +1269,7 @@ func TestSmoke_BrokerRestartUnderRunningStack(t *testing.T) {
 	}
 	// graph-ingest's readiness record from before the restart must not pass awaitIndexed's
 	// not-degraded read: only a record written after the reconnect counts.
-	s.ingestStatusBefore = o.statusRevision(t, readiness.KeyGraphIngest)
+	s.statusBefore[readiness.KeyGraphIngest] = o.statusRevision(t, readiness.KeyGraphIngest)
 
 	// The waits in checkWritesAfterRestart read the ENTITY_STATES revision after the two writes, so
 	// the envelopes the stack wrote before the restart cannot pass them.
@@ -1382,7 +1382,7 @@ func TestSmoke_BrokerOutageUnderRunningStack(t *testing.T) {
 		t.Fatalf("%s revision %d after the outage, want %d: the bucket did not keep what it stored",
 			graph.BucketEntityStates, got, revision)
 	}
-	s.ingestStatusBefore = o.statusRevision(t, readiness.KeyGraphIngest)
+	s.statusBefore[readiness.KeyGraphIngest] = o.statusRevision(t, readiness.KeyGraphIngest)
 
 	checkWritesAfterRestart(t, o, s, f, before)
 	stopStack(t, s)

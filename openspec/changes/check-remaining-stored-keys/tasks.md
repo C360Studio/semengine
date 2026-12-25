@@ -22,7 +22,7 @@ One pull request, #1130. Premises are at `main` `be825038`. No task changes a ga
 - [x] 1.4 `config/README.md`, `config/doc.go` and the `config` row of `docs/admission-ledger.yaml` say that a stored
   service is checked and that only the exact keys are applied. Check: `task docs:check`.
 - [x] 1.5 The pull request body carries the release note. Check: the body.
-- [ ] 1.6 Check: `task verify` passes on a clean tree.
+- [x] 1.6 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

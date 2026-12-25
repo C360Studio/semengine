@@ -20,7 +20,7 @@ One pull request. Premises are at `main` `2ea57aca`. No task changes a gate file
 - [x] 1.6 Check: `task verify` passes on a clean tree, at `bba0ae28`.
 - [x] 1.7 Review round 1: the test reads the exact metric and label names, and `docs/contract.md` and the release note say
   which alerts never fire. Check: the three surviving wrong changes are detected, `notes/1.md`.
-- [ ] 1.8 Check: `task verify` passes on a clean tree after round 1.
+- [x] 1.8 Check: `task verify` passes on a clean tree after round 1, at `75adde0c`.
 
 ## 2. Review and archive
 

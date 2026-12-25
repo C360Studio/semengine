@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -93,7 +92,7 @@ func TestPublishedMetricNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed := strings.Split(strings.TrimSpace(string(content)), "\n")
+	listed := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
 	if !slices.IsSorted(listed) || len(slices.Compact(slices.Clone(listed))) != len(listed) {
 		t.Errorf("%s is not sorted, or has a line twice", metricNamesFile)
 	}
@@ -113,13 +112,6 @@ func TestPublishedMetricNames(t *testing.T) {
 		}
 	}
 }
-
-// A descriptor's text is the only place the library shows a metric's name and label names.
-var (
-	descriptorText = regexp.MustCompile(
-		`^Desc\{fqName: "([^"]+)", help: "(?:[^"\\]|\\.)*", unit: "[^"]*", constLabels: \{(.*)\}, variableLabels: \{(.*)\}\}$`)
-	constantLabel = regexp.MustCompile(`(\w+)="(?:[^"\\]|\\.)*"`)
-)
 
 // registeredMetrics returns the metrics registered on registry as lines of metricNamesFile, without the
 // Go runtime's and the process's, which are the Prometheus library's. It reads descriptors, not only a
@@ -148,58 +140,88 @@ func registeredMetrics(t *testing.T, registry *prometheus.Registry) []string {
 
 	var lines []string
 	for _, descriptor := range descriptors {
-		match := descriptorText.FindStringSubmatch(descriptor.String())
-		if match == nil {
-			t.Errorf("cannot read the descriptor %s", descriptor)
-			continue
-		}
-		name := match[1]
+		sample := newSample(t, descriptor)
+		name, labels := sample.names(t)
 		if strings.HasPrefix(name, "go_") || strings.HasPrefix(name, "process_") {
 			continue
 		}
-		var labels []string
-		for _, constant := range constantLabel.FindAllStringSubmatch(match[2], -1) {
-			labels = append(labels, constant[1])
+		for _, part := range append([]string{name}, labels...) {
+			if strings.ContainsAny(part, " ,\n") {
+				t.Errorf("%q, in the metric %q, holds a character that separates the parts of a line of %s", part, name, metricNamesFile)
+			}
 		}
-		if match[3] != "" {
-			labels = append(labels, strings.Split(match[3], ",")...)
+		line := name + " " + metricType(t, registry, sample, gathered[name])
+		if len(labels) > 0 {
+			line += " " + strings.Join(labels, ",")
 		}
-		slices.Sort(labels)
-		kind, ok := gathered[name]
-		if !ok {
-			kind = emptyVectorType(t, registry, descriptor)
-		}
-		lines = append(lines, strings.TrimSpace(name+" "+kind+" "+strings.Join(labels, ",")))
+		lines = append(lines, line)
 	}
 	slices.Sort(lines)
 	return slices.Compact(lines)
 }
 
-// sameDescriptor is a collector that describes itself as another one does.
-type sameDescriptor struct{ *prometheus.Desc }
+// sample is a collector of one made-up value of a descriptor. The library shows a descriptor's names
+// exactly only on a value; the descriptor's text runs them together.
+type sample struct{ prometheus.Metric }
 
-func (s sameDescriptor) Describe(out chan<- *prometheus.Desc) { out <- s.Desc }
-func (sameDescriptor) Collect(chan<- prometheus.Metric)       {}
+func (s sample) Describe(out chan<- *prometheus.Desc) { out <- s.Desc() }
+func (s sample) Collect(out chan<- prometheus.Metric) { out <- s.Metric }
 
-// emptyVectorType returns the type of a labelled metric that has no value yet. The registry has no
-// lookup, but it refuses a second collector with the same descriptor and hands back the first.
-func emptyVectorType(t *testing.T, registry *prometheus.Registry, descriptor *prometheus.Desc) string {
+// newSample finds how many label values descriptor takes by trying: the library refuses a wrong number.
+func newSample(t *testing.T, descriptor *prometheus.Desc) sample {
+	t.Helper()
+	const most = 20
+	var err error
+	for count := range most + 1 {
+		var value prometheus.Metric
+		if value, err = prometheus.NewConstMetric(descriptor, prometheus.GaugeValue, 0, make([]string, count)...); err == nil {
+			return sample{value}
+		}
+	}
+	t.Fatalf("no value of %s with up to %d labels: %v", descriptor, most, err)
+	return sample{}
+}
+
+// names returns the metric's name and its label names, constant ones included, in alphabetical order.
+func (s sample) names(t *testing.T) (string, []string) {
+	t.Helper()
+	alone := prometheus.NewRegistry()
+	if err := alone.Register(s); err != nil {
+		t.Fatalf("register a value of %s: %v", s.Desc(), err)
+	}
+	families, err := alone.Gather()
+	if err != nil || len(families) != 1 {
+		t.Fatalf("gather a value of %s: %d metrics, %v", s.Desc(), len(families), err)
+	}
+	var labels []string
+	for _, pair := range families[0].GetMetric()[0].GetLabel() {
+		labels = append(labels, pair.GetName())
+	}
+	slices.Sort(labels)
+	return families[0].GetName(), labels
+}
+
+// metricType returns the type of the registered metric that has the sample's descriptor. The registry
+// has no lookup, but it refuses a second collector with the same descriptor and hands back the first,
+// which tells the type of a labelled metric even without a value. Any other metric has a value, so
+// gathered, its type in a scrape, is not empty.
+func metricType(t *testing.T, registry *prometheus.Registry, s sample, gathered string) string {
 	t.Helper()
 	var held prometheus.AlreadyRegisteredError
-	if err := registry.Register(sameDescriptor{descriptor}); !errors.As(err, &held) {
-		t.Errorf("no collector found for %s: %v", descriptor, err)
-		return "unknown"
+	if errors.As(registry.Register(s), &held) {
+		switch held.ExistingCollector.(type) {
+		case *prometheus.CounterVec:
+			return "counter"
+		case *prometheus.GaugeVec:
+			return "gauge"
+		case *prometheus.HistogramVec:
+			return "histogram"
+		}
 	}
-	switch held.ExistingCollector.(type) {
-	case *prometheus.CounterVec:
-		return "counter"
-	case *prometheus.GaugeVec:
-		return "gauge"
-	case *prometheus.HistogramVec:
-		return "histogram"
+	if gathered == "" {
+		t.Errorf("cannot tell the type of %s: it has no value and is a %T", s.Desc(), held.ExistingCollector)
 	}
-	t.Errorf("%s has no value yet and is a %T, whose type this test cannot tell", descriptor, held.ExistingCollector)
-	return "unknown"
+	return gathered
 }
 
 // startEverything boots stackConfig with the other components and services in this process, on

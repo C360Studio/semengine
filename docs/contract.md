@@ -216,8 +216,8 @@ and fails when a listed metric is no longer registered as the list has it, or a 
 list does not cover label values, help texts or histogram buckets.
 
 Six listed metrics are there for your program to record. The engine registers them and never writes them, so a scrape
-shows no series for them, and an alert on them never fires, until your program records a value through the registry's
-`CoreMetrics()`:
+shows no series for them until your program records a value through the registry's `CoreMetrics()`. Until then an alert
+that compares a value, such as `semengine_health_status == 0`, never fires:
 
 | Metric | How your program records it |
 | --- | --- |

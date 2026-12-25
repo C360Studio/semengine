@@ -26,7 +26,8 @@ One pull request, #1131. Premises are at `main` `be825038`. No task changes a ga
   `openspec/specs`, which the archive updates.
 - [x] 1.6 The pull request body carries the release note: old and new labels, no overlap period, how to keep an old
   total. Check: the body.
-- [x] 1.7 Check: `task verify` passes on a clean tree, at `59fc41f7`; only this file changed after it.
+- [x] 1.7 Check: `task verify` passes on a clean tree, at `59fc41f7`, and again at
+  `ae255252` after merging `main` at `c21b4f05`.
 
 ## 2. Review and archive
 

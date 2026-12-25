@@ -1,12 +1,14 @@
 package composition_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/composition"
 	"github.com/c360studio/semengine/config"
+	"github.com/c360studio/semengine/types"
 )
 
 // TestUnknownStreamValueRefused: the offline check reports a stream retention the engine does not
@@ -25,6 +27,36 @@ func TestUnknownStreamValueRefused(t *testing.T) {
 			}
 			if want == 1 && (!strings.Contains(got[0].Message, `"WORK"`) || !strings.Contains(got[0].Message, `"work_queue"`)) {
 				t.Fatalf("message = %q; want the stream and the value", got[0].Message)
+			}
+		})
+	}
+}
+
+// TestPortPolicyMismatchRefused: the offline check reports a port whose stream policy the streams entry
+// does not carry, naming the stream, the component and the value, and accepts one the entry repeats.
+func TestPortPolicyMismatchRefused(t *testing.T) {
+	for retention, want := range map[string]int{"": 1, "workqueue": 0} {
+		t.Run("entry retention "+retention, func(t *testing.T) {
+			cfg := compositionOf(map[string]types.ComponentConfig{"worker": {
+				Type: types.ComponentTypeProcessor, Name: "worker", Enabled: true,
+				Config: json.RawMessage(`{"ports":{"outputs":[{"name":"out","config":{"kind":"jetstream",` +
+					`"stream_name":"WORK","subjects":["work.>"],"retention":"workqueue"}}]}}`),
+			}})
+			cfg.Streams = config.StreamConfigs{"WORK": {
+				Subjects: []string{"work.>"}, MaxAge: "1h", MaxBytes: 1024, Discard: config.StreamDiscardNew,
+				Retention: retention,
+			}}
+			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
+			if len(got) != want {
+				t.Fatalf("config_invalid = %+v; want %d", got, want)
+			}
+			if want == 0 {
+				return
+			}
+			for _, name := range []string{`stream "WORK"`, `component "worker"`, `retention "workqueue"`} {
+				if !strings.Contains(got[0].Message, name) {
+					t.Errorf("message = %q; want it to name %s", got[0].Message, name)
+				}
 			}
 		})
 	}

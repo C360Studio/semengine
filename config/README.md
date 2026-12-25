@@ -374,8 +374,8 @@ nats.go or nats-server behave at other versions is not promised; a bump of eithe
 `NewStreamsManager(client, logger).EnsureStreams(ctx, cfg)` creates the JetStream streams the configuration needs. For
 a stream that already exists, it compares the stream's settings with the declaration and updates the ones that
 differ. The streams come from three places: the framework's own
-streams, the `streams` section, and the JetStream output ports of the configured components. A stream named in
-`streams` wins over one derived from a port.
+streams, the `streams` section, and the JetStream output ports of the configured components. One declaration decides
+each stream: its `streams` entry, else the framework's own, else the first output port by component name.
 
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
 `7d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the stream is full, and
@@ -387,11 +387,32 @@ stream's size, turn on the storage observability service with `"storage-observab
 with a missing bound creates no streams at all.
 
 A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
-or `workqueue`. A JetStream port takes the same names. Any other value, such as `work_queue` or `Memory`, is refused by
+or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
+Any other value, such as `work_queue` or `Memory`, is refused by
 `Validate` and `EnsureStreams` with an error that lists each stream, field and value; it is never replaced by the
 default. An omitted value applies only when the stream is created, and is not compared with a stream that exists.
 
-When the refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
+A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
+create nothing when another declaration decides the stream, so each one a port sets must have the same value there:
+
+| Port field | Field in the `streams` entry | Compared as |
+| --- | --- | --- |
+| `retention` | `retention` | the name |
+| `storage` | `storage` | the name |
+| `replicas` | `replicas` | the number |
+| `retention_days` | `max_age` | the duration: 2 days equals `48h` |
+| `max_size_gb` | `max_bytes` | the bytes: 1 equals `1073741824` |
+
+`Validate` and `EnsureStreams` refuse a declaration that has another value or leaves the field out, even when the port
+names the default, with an error that lists every such port and field. Remove the conflicting field from the port to
+keep the declared stream policy. To get what the port says instead, write its value in the `streams` entry. Change the
+stream declaration only where operator overrides are allowed: `MAX_DELIVERY_EVENTS` refuses a `streams` entry. Archival
+streams remain unlimited in age and size, whatever a port or an entry says. When the stream already exists, a new
+`retention` or `storage` is refused at boot (next paragraph), a shorter `max_age` or smaller `max_bytes` is applied at
+boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
+port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
+
+When a refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
 value it has. A different value is refused at boot, as the next paragraph says. `nats stream edit` can change `limits` to
 `interest` or back, and `interest` starts deleting acknowledged messages. The server refuses a change of storage, or to
 or from `workqueue` (read at nats-server v2.15.3; later versions are not promised), so that means draining the stream and

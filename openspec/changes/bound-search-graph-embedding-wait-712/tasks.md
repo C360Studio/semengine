@@ -20,7 +20,7 @@ One pull request. Premises are at `main` `be825038`. No task changes a gate file
   `docs/admission-ledger.yaml` state the one wait for both verbs. Check: `task docs:check`, and a search for
   `query_timeout_ms` finds no line saying `searchGraph` waits longer.
 - [x] 1.4 The pull request body carries the release note. Check: the body.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `f5294f71`.
 
 ## 2. Review and archive
 

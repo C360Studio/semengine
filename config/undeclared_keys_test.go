@@ -447,9 +447,10 @@ var appliedStoredValues = []appliedStoredValue{
 			Config: json.RawMessage(`{"Any":1e400,"serial":9007199254740993}`)}},
 	{name: "service the engine wrote with no config", key: "services.metrics", value: `{"enabled":true,"config":null}`,
 		service: types.ServiceConfig{Enabled: true, Config: json.RawMessage(`null`)}},
-	{name: "service with a repeated config", key: "services.metrics",
-		value:   `{"enabled":true,"config":{"a":1},"config":{"b":2}}`,
-		service: types.ServiceConfig{Enabled: true, Config: json.RawMessage(`{"b":2}`)}},
+	// Decoding the stored bytes would keep true: a null leaves a bool field as it is.
+	{name: "service with repeated keys", key: "services.metrics",
+		value:   `{"enabled":true,"config":{"a":1},"enabled":null,"config":{"b":2}}`,
+		service: types.ServiceConfig{Enabled: false, Config: json.RawMessage(`{"b":2}`)}},
 	{name: "component with free-form config", key: "components.udp",
 		value: `{"type":"input","name":"new","enabled":true,"config":{"Any":1e400,"serial":9007199254740993}}`,
 		component: types.ComponentConfig{Type: "input", Name: "new", Enabled: true,

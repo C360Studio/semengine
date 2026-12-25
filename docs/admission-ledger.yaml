@@ -3120,8 +3120,9 @@
     archival_streams or components entry (outside a component's config and an endpoint's options) is refused, where
     the pin ignored it; a product's own data goes under the top-level key product (Config.Product), and the values
     under the bucket keys nats, model_registry, services.<name> and components.<name> are checked the same way at
-    Start and on the watch (#1086, #1108, #1120). Start ignores a key
-    such as nats.<x> or model_registry.<x> and logs a warning naming it (#1120). Retained: gulf_mexico default region, framework streams for writers not yet ported. Manager (change 3, config part 2):
+    Start and on the watch (#1086, #1108, #1120). Start ignores a key such as nats.<x> or model_registry.<x> and logs
+    a warning naming it (#1120). Retained: gulf_mexico default region, framework streams for writers not yet ported.
+    Manager (change 3, config part 2):
     OnChange and Update unexported, PushToKV dropped; Stop takes a context and Start is one-shot, a run context
     created in Start and ended in Stop, so ending Start's context stops nothing (Q1); Stop closes the subscriber
     channels before it waits, stops the watchers concurrently on a goroutine it waits on under its context, and

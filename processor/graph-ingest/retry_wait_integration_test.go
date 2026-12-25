@@ -1,0 +1,65 @@
+//go:build integration
+
+package graphingest
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/harness/probe"
+	"github.com/c360studio/semengine/message"
+)
+
+// TestIntegration_InputOutlivesABriefStorageOutage holds graph-ingest-recovery, "A failed application waits before its
+// next delivery", scenario "Storage is briefly unavailable". The stream behind the applied-sequence bucket is gone when
+// the input is first delivered, so its application fails. Once the server reports the input sent back, the test creates
+// the stream again; the input is delivered again no sooner than 5 seconds later and is applied.
+func TestIntegration_InputOutlivesABriefStorageOutage(t *testing.T) {
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
+	defer cancelOperation()
+	const (
+		entityID = "c360.test.wire.outage.entity.001"
+		wait     = 5 * time.Second
+	)
+	client := newFixtureClient(t, entityStream)
+	js, err := client.JetStream()
+	require.NoError(t, err)
+	// The server publishes this advisory when it takes a negative acknowledgement from the consumer.
+	sentBack, err := client.GetConnection().SubscribeSync(
+		"$JS.EVENT.ADVISORY.CONSUMER.MSG_NAKED." + entityStream.name + "." + restartConsumer)
+	require.NoError(t, err)
+	owner := startIngestOn(ctx, t, client)
+	defer owner.finish(ctx, t)
+
+	storage, err := js.Stream(ctx, "KV_"+graph.BucketGraphIngestAppliedSeq)
+	require.NoError(t, err)
+	storageConfig := storage.CachedInfo().Config
+	require.NoError(t, js.DeleteStream(ctx, storageConfig.Name))
+
+	published := time.Now()
+	seq := publishTriples(ctx, t, client, entityID, message.Triple{
+		Subject: entityID, Predicate: settlementPredicate, Object: settlementObject, Timestamp: fixtureTime, Confidence: 1,
+	})
+	_, err = sentBack.NextMsgWithContext(ctx)
+	require.NoError(t, err, "the input must be sent back while the storage is gone")
+	require.NoError(t, sentBack.Unsubscribe())
+	_, err = js.CreateStream(ctx, storageConfig)
+	require.NoError(t, err)
+
+	// The consumer's floor passes the input when it is acknowledged and also when the server gives it up, so the
+	// entity below tells the two apart.
+	waitSettled(ctx, t, js, seq)
+	settledAfter := time.Since(published)
+
+	entities, err := js.KeyValue(ctx, graph.BucketEntityStates)
+	require.NoError(t, err)
+	_, err = entities.Get(ctx, entityID)
+	require.NotErrorIs(t, err, jetstream.ErrKeyNotFound, "the input was given up, not applied")
+	require.NoError(t, err)
+	requirePublishedStatementOnce(t, graphState(ctx, t, entities)[entityID])
+	require.GreaterOrEqual(t, settledAfter, wait, "the input came back sooner than the wait it must ask for")
+}

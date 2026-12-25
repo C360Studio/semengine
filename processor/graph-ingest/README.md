@@ -168,6 +168,36 @@ Earlier versions accepted both values on a JetStream input. For a deployment tha
    `deliver_policy` changed too. If you made the second consumer, delete it once the replacement has no message unread
    or waiting for an acknowledgement.
 
+### When an input cannot be applied
+
+An input whose application fails for a reason that can pass, such as storage that does not answer or a stored entity
+that needs repair, is sent back to the server and delivered again after a wait:
+
+| Failed delivery | Next delivery comes after |
+| --- | --- |
+| the first, if another is allowed | 5 seconds |
+| any later one that is not the last | 30 seconds |
+| the last one `max_deliver` allows | none; the server gives the input up |
+
+`max_deliver` on the input port sets how many deliveries an input gets; the default is 3. An input that keeps failing
+is therefore given up about 35 seconds after its first failure, plus the time the attempts themselves take. Each
+delivery above three adds 30 seconds: `"max_deliver": 20` keeps an input for about nine minutes. The waits themselves
+are fixed. An input the server gave up is *parked*: it is not applied until someone publishes it again.
+[The delivery contract](../../docs/contract.md#delivery-and-parked-input) says how a parked input is reported.
+
+While an input waits:
+
+- It counts as backlog, so the readiness envelope's `ready` is false.
+- It holds one of the consumer's places for unfinished inputs. When all are taken, the port gets no other input until
+  one is free. `max_ack_pending` on the port sets the number; without it the server decides, and graph-ingest logs the
+  number in effect at start (`effective_max_ack_pending`). The server's own settings can cap it. With 1,000 places and
+  the default deliveries, about 29 inputs a second that can never be applied, for example for entities whose stored
+  value is damaged, are enough to stall the port. Repair or delete those entities, or raise `max_ack_pending`.
+- A newer input of the same entity can be applied first; the waiting one is then
+  [applied late](#inputs-applied-late).
+
+An input sent back because graph-ingest is stopping carries no wait.
+
 ## Ports
 
 ### Inputs

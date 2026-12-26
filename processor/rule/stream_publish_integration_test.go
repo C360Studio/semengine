@@ -4,14 +4,19 @@ package rule
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"testing"
 
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	semconfig "github.com/c360studio/semengine/config"
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/types"
 )
 
 // Requirement: rule-processor/"A failed stream publish leaves the input's
@@ -83,5 +88,51 @@ func TestStreamPublishFailureSettlement(t *testing.T) {
 		rig.requireTerminated(t, advisories, "in", seq)
 		assert.Equal(t, 1.0, publishFailures(rig.p), "the stream publish failed, classified transient")
 		assert.Equal(t, []actionRun{{"conflict", entity}}, rig.script.recorded())
+	})
+}
+
+// The processor sends a message by its subject and does not look at which stream stored it. Boot is what
+// keeps an alert out of another stream when the port's stream lists no subjects in the configuration.
+func TestPublishedAlertReachesTheStreamItsPortNames(t *testing.T) {
+	const entityInput = "rule.input.events"
+	ports := map[string]any{
+		"inputs": []any{streamPort("in", entityInput, nil)},
+		"outputs": []any{map[string]any{"name": "alerts", "config": map[string]any{
+			"kind": "jetstream", "stream_name": "NAMED", "subjects": []string{"alerts.raised"}}}},
+	}
+	boot := func(t *testing.T, rig *streamRig) error {
+		cfg := deploymentConfig()
+		cfg.Streams = semconfig.StreamConfigs{
+			"NAMED": {MaxAge: "24h", MaxBytes: 10 << 20, Discard: semconfig.StreamDiscardOld},
+		}
+		cfg.Components["rules"] = types.ComponentConfig{
+			Type: types.ComponentTypeProcessor, Name: processorName, Enabled: true,
+			Config: json.RawMessage(configJSON(t, map[string]any{"ports": ports})),
+		}
+		require.NoError(t, cfg.Validate())
+		return semconfig.NewStreamsManager(rig.client, slog.New(slog.DiscardHandler)).EnsureStreams(t.Context(), cfg)
+	}
+
+	t.Run("another stream would store it", func(t *testing.T) {
+		rig := newRig(t)
+		_, err := rig.js.CreateStream(t.Context(), jetstream.StreamConfig{Name: "OTHER", Subjects: []string{"alerts.>"}})
+		require.NoError(t, err)
+
+		assert.ErrorContains(t, boot(t, rig), `subject "alerts.raised", but the new stream captures only "NAMED"`)
+	})
+
+	t.Run("its own stream stores it", func(t *testing.T) {
+		rig := newRig(t)
+		_, err := rig.js.CreateStream(t.Context(), jetstream.StreamConfig{Name: "NAMED", Subjects: []string{"alerts.>"}})
+		require.NoError(t, err)
+		require.NoError(t, boot(t, rig))
+		rig.p = rig.build(t, testPackID, nil, map[string]any{"ports": ports}, messageRule("reads", true))
+		require.NoError(t, rig.p.Start(t.Context()))
+
+		// The acknowledgement follows the evaluation, so the alert is stored by then.
+		rig.awaitAcked(t, "in", rig.publish(t, entityInput, wireMessage(t, levelFor(droneID(t), 5))))
+		named, err := rig.js.Stream(t.Context(), "NAMED")
+		require.NoError(t, err)
+		assert.EqualValues(t, 1, named.CachedInfo().State.Msgs)
 	})
 }

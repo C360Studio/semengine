@@ -52,3 +52,40 @@ func TestPublishNeverWritesABucket(t *testing.T) {
 	failures := testutil.ToFloat64(rig.p.executor.metrics.failures.WithLabelValues(testPackID, ActionTypePublish, "invalid"))
 	assert.Equal(t, 1.0, failures, "the action ran and was refused, classified invalid")
 }
+
+// Requirement: rule-actions/"Every publish refuses a reserved or empty
+// subject". While a deadline is pending, another rule's publish action has its
+// subject filled with that timer's own. The action fails and the stream still
+// holds the timer.
+func TestPublishNeverReplacesADeadline(t *testing.T) {
+	rig := newEntityRig(t)
+	// The forwarding rule reads other entities than the deadline rule does.
+	p := rig.start(t, deadlineEntityRule("linger", "1h"),
+		`{"id": "forward", "type": "expression", "entity": {"pattern": "c360.platform1.robotics.mav2.drone.*"},
+		  "conditions": [{"field": "`+conditionPredicate+`", "operator": "ne", "value": ""}],
+		  "on_enter": [{"type": "publish", "subject": "$entity.triple.`+conditionPredicate+`", "max_iterations": 0}]}`)
+	awaitSwept(t, p)
+	id := drone("d1")
+	rig.awaitIndexed(t, rig.put(t, id, 3))
+	arm, _, err := deadlineSubjects(testPackID, "linger", id)
+	require.NoError(t, err)
+	stream := rig.deadlineStreamHandle(t)
+	timer, err := stream.GetLastMsgForSubject(t.Context(), arm)
+	require.NoError(t, err, "a timer is pending")
+
+	// The write is complete once the action ran, and its publish was sent or
+	// refused. The message below then goes out behind it, on the same
+	// connection to the same stream. In this setup, with nats-server 2.15.3 and
+	// the refusal taken out, the read after it finds the rule's message; that
+	// is an observation about this fixture, not an ordering NATS promises.
+	rig.awaitIndexed(t, rig.put(t, "c360.platform1.robotics.mav2.drone.d9", arm))
+	_, err = rig.js.Publish(t.Context(), deadlineSubjectRoot+".probe", nil)
+	require.NoError(t, err)
+
+	held, err := stream.GetLastMsgForSubject(t.Context(), arm)
+	require.NoError(t, err)
+	assert.Equal(t, timer.Sequence, held.Sequence, "the timer was not replaced")
+	assert.Equal(t, string(timer.Data), string(held.Data))
+	failures := testutil.ToFloat64(p.executor.metrics.failures.WithLabelValues(testPackID, ActionTypePublish, "invalid"))
+	assert.Equal(t, 1.0, failures, "the action ran and was refused, classified invalid")
+}

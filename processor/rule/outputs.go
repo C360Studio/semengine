@@ -24,7 +24,8 @@ type Outputs interface {
 	// the subject, before anything is sent: a subject that starts with "$",
 	// which is how NATS names its storage buckets; one in graph.mutation.>, the
 	// graph change requests; one in user.response.>, reserved for typed user
-	// replies; and one that is empty or has an empty part, such as "a..b".
+	// replies; one in rule-deadline.>, where the rules' pending deadlines are
+	// kept; and one that is empty or has an empty part, such as "a..b".
 	Publish(ctx context.Context, subject string, data []byte) error
 
 	// AddTriple appends the statement subject, predicate, object to the

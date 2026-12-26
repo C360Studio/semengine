@@ -14,7 +14,7 @@ One pull request. Gate: `task verify`.
   the README names the test. Check: each sentence read against `natsclient/request.go` and `natsclient/client.go`.
 - [x] 1.3 `processor/graph-query/README.md` limits its two timing sentences. Check: read against
   `processor/graph-query/merge.go` and the measurements on #1145.
-- [ ] 1.4 `task verify` passes on a clean tree.
+- [x] 1.4 `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

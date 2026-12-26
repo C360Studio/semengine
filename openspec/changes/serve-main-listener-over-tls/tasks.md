@@ -23,9 +23,9 @@ One pull request, #1176. Premises are at base `924bb859`. No task changes a gate
   `service`, `pkg/security` and `internal/tlsutil`: which listeners apply the block and which stay plain
   (health, profiling), `docs/boot.md:188` on where the TLS settings go, how probes reach each deployment,
   and that the component manager fills `Dependencies.Security`. Check: `task docs:check`, `task ledger:diff`.
-- [ ] 1.6 The pull request body carries the release note (the design's Migration Plan), saying what fails: a plain
+- [x] 1.6 The pull request body carries the release note (the design's Migration Plan), saying what fails: a plain
   request, or `StartAll`. Check: the body.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

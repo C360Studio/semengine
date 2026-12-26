@@ -2619,7 +2619,10 @@
     stopped on the wire) are the only words Lifecycle.Health writes (TestHealthStatesOnTheWire); and, in
     refuse-unknown-stream-values (#1088): (18) a JetStream port's retention spells work queue workqueue and
     refuses the pin's work_queue; the refusal of a storage, retention, deliver_policy or ack_policy value lists
-    the accepted names (TestResolvePortRejectsInvalidDeclarations)
+    the accepted names (TestResolvePortRejectsInvalidDeclarations); and, in refuse-system-output-subjects
+    (#1156): (19) port resolution refuses a nats, jetstream or nats-request output port with a subject that
+    starts with a dollar sign; an input port may name one
+    (TestResolveRefusesSystemOutputSubjects, TestResolveAcceptsOtherSubjects)
   dependencies_and_side_effects: >-
     internal/cache, internal/keycase, internal/lifecycleguard, metric, model, natsclient, payloadregistry, pkg/errs,
     pkg/security, storage, storage/storeregistry, types (in-set); stdlib

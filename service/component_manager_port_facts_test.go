@@ -215,3 +215,17 @@ func TestComponentManagerFlowReportingUsesRetainedPortsAfterComponentMutation(t 
 		})
 	}
 }
+
+// A product component whose Go code declares an output port on a storage bucket's subject stops the
+// manager from being built, although its configuration names no port.
+func TestComponentManagerRefusesSystemOutputSubject(t *testing.T) {
+	registry := component.NewRegistry()
+	admitTestRegistryComponent(t, registry, "product", portFactsDiscoverable{outputs: []component.Port{{
+		Name: "out", Direction: component.DirectionOutput, Config: component.NATSPort{Subject: "$KV.ENTITY_STATES.a"},
+	}}})
+	built, err := NewComponentManager(nil, testComponentDependencies(t, registry, "product"))
+	require.Nil(t, built)
+	require.ErrorContains(t, err, `component "product"`)
+	require.ErrorContains(t, err, `port "out"`)
+	require.ErrorContains(t, err, `"$KV.ENTITY_STATES.a"`)
+}

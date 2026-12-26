@@ -418,6 +418,11 @@ streams remain unlimited in age and size, whatever a port or an entry says. When
 boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
 port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
 
+`Validate` and `EnsureStreams` also refuse an enabled component whose `ports` block has an output port on a subject that
+starts with `$`, such as `$KV.<bucket>.<key>`, before any stream is created. A port that a component declares only in Go
+is refused when the component is declared or built, when the streams may already exist. `component/README.md` ("Ports")
+says why and what to use instead.
+
 When a refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
 value it has. A different value is refused at boot, as the next paragraph says. `nats stream edit` can change `limits` to
 `interest` or back, and `interest` starts deleting acknowledged messages. The server refuses a change of storage, or to

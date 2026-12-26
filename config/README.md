@@ -411,7 +411,8 @@ A stream may also set `storage`, `file` (the default) or `memory`, and `retentio
 or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
 Any other value, such as `work_queue` or `Memory`, is refused by `Validate` and `EnsureStreams` with an error that lists
 each stream, field and value; it is never replaced by the default. The same error lists a `max_age` that is not a
-duration, such as `soon` or `106752d`, on every stream, archival or not. It does not match `ErrStreamBoundsUndeclared`.
+duration, such as `soon` or `106752d`, and a negative `replicas`, on every stream, archival or not. It does not match
+`ErrStreamBoundsUndeclared`. `replicas` is how many NATS servers keep a copy of the stream; left out or `0`, it means one.
 A `max_age` that is omitted, zero or negative on a stream that is not archival does, unless an earlier check refuses the
 configuration first, such as the comparison with a port's `retention_days` (below). An omitted `storage` or `retention`
 applies only when the stream is created, and is not compared with a stream that exists.

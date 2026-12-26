@@ -12,19 +12,25 @@ import (
 )
 
 // TestUnknownStreamValueRefused: the offline check reports a stream retention the engine does not know,
-// and a max_age that is not a duration, naming the stream and the value, and accepts the known spelling.
+// a max_age that is not a duration, and a negative replicas, naming the stream and the value, and accepts the known spelling.
 func TestUnknownStreamValueRefused(t *testing.T) {
-	for _, tt := range []struct{ name, retention, age, want string }{
-		{"work_queue", "work_queue", "1h", `retention "work_queue"`},
-		{"workqueue", "workqueue", "1h", ""},
-		{"age soon", "", "soon", `max_age "soon"`},
-		{"age 7d", "", "7d", ""},
+	for _, tt := range []struct {
+		name, retention, age string
+		replicas             int
+		want                 string
+	}{
+		{"work_queue", "work_queue", "1h", 0, `retention "work_queue"`},
+		{"workqueue", "workqueue", "1h", 0, ""},
+		{"age soon", "", "soon", 0, `max_age "soon"`},
+		{"age 7d", "", "7d", 0, ""},
+		{"replicas -2", "", "1h", -2, "replicas -2"},
+		{"replicas 3", "", "1h", 3, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := compositionOf(nil)
 			cfg.Streams = config.StreamConfigs{"WORK": {
 				Subjects: []string{"work.>"}, MaxAge: tt.age, MaxBytes: 1024, Discard: config.StreamDiscardNew,
-				Retention: tt.retention,
+				Retention: tt.retention, Replicas: tt.replicas,
 			}}
 			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
 			if tt.want == "" {

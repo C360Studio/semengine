@@ -32,7 +32,8 @@ subscription. Remote reads of the graph use these operations (pin ADR-090, decis
 The gateway SHALL parse each request and validate it against its schema before sending any request. It SHALL refuse,
 with HTTP 400 and an error naming the field or argument, a document that does not parse, an unknown field or argument,
 a variable of the wrong type, more than one root field other than `__typename`, and `__schema` or `__type`. It SHALL
-NOT choose an operation by searching the query text.
+NOT choose an operation by searching the query text. A request body larger than
+`max_request_bytes` SHALL answer HTTP 413.
 
 #### Scenario: A field the schema does not declare
 
@@ -43,6 +44,14 @@ NOT choose an operation by searching the query text.
 
 - **WHEN** a client asks `entity(id: "x.y.pathsearch.trajectory.a.b") { kvRevision }`
 - **THEN** the request goes to the `entity` verb only (`TestGatewayAnswersFourOperations`)
+
+#### Scenario: A body over the limit
+
+- **WHEN** a client posts a body one byte larger than `max_request_bytes`, with or without a declared length, valid JSON
+  or not
+- **THEN** the answer is HTTP 413 with an `errors` entry naming `max_request_bytes`, no `data`, and no request reaches
+  NATS
+- **AND** a body of exactly `max_request_bytes` is served (`TestRequestBodyLimit`)
 
 ### Requirement: An answer holds exactly the selected fields
 
@@ -139,9 +148,9 @@ with that error.
 ### Requirement: Configuration is strict and read
 
 The gateway SHALL accept `ports`, with exactly one required `graph_queries` NATS-request output on `graph.query.*`,
-interface `graph.query v1`, and `query_timeout_ms` (default 60000). It SHALL refuse at construction any other key,
-naming it, and any other port. It SHALL be mounted at
-`/<instance>/graphql` by the service manager.
+interface `graph.query v1`, `query_timeout_ms` (default 60000) and `max_request_bytes` (default 1048576). It SHALL
+refuse at construction any other key, naming it, any other port, and a negative value of either number. It SHALL be
+mounted at `/<instance>/graphql` by the service manager.
 
 #### Scenario: A pin key
 
@@ -152,6 +161,12 @@ naming it, and any other port. It SHALL be mounted at
 
 - **WHEN** `query_timeout_ms` is 50 and the verb never answers
 - **THEN** the answer is HTTP 504 (`TestQueryTimeoutIsRead`)
+
+#### Scenario: The body limit is read
+
+- **WHEN** `max_request_bytes` is omitted or `0`
+- **THEN** the limit is 1048576 bytes
+- **AND** `-1`, `1.5` and `"1MiB"` fail construction, naming `max_request_bytes` (`TestConfigBodyLimitDefaultAndRange`)
 
 ### Requirement: An answer counts the damaged entities its replies left out
 
@@ -164,4 +179,3 @@ otherwise. No root field's selected fields change.
 - **WHEN** a client asks `pathSearch` and graph-query's reply carries `damaged_entities` 1
 - **THEN** the answer carries `extensions.damagedEntities` 1 and `data.pathSearch` holds exactly the selected fields
   (`TestAnswerCarriesDamagedCount`)
-

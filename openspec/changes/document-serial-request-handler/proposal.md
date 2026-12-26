@@ -1,6 +1,7 @@
 # Proposal: document-serial-request-handler
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:8123841c8f5e
 
 Track: `quick`: two READMEs, one doc comment and one test. No spec Requirement is added, no capability under
 `openspec/specs/` is touched, and no behaviour or exported surface changes. Closes #1145.

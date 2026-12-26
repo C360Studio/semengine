@@ -132,8 +132,10 @@ grep -rnE '"subject": *"rule-deadline\.' <rule files>
 ```
 
 It misses JSON laid out another way, stored rules, and every subject a template fills or a handler builds. For those,
-load your rules with the new version in a test environment, and watch
-`semengine_rule_action_failures_total{action_type="publish",class="invalid"}` once the rules run.
+load your rules with the new version in a test environment. Once they run, watch
+`semengine_rule_action_failures_total{class="invalid"}` by `action_type`: a refused `publish` action is counted under
+`publish`, and a refusal your own handler returns under that handler's action type. The error log line
+`rule action failed` names the subject.
 
 Publish on a subject of your own instead. To cancel a deadline, make the deadline rule's condition stop matching.
 

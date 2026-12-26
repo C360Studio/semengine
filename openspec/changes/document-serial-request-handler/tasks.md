@@ -18,6 +18,11 @@ One pull request. Gate: `task verify`.
 
 ## 2. Review and archive
 
+- [x] 2.0.1 Review round 1: the README and the doc comment say that the reply is what the handler returns, sent when it
+  returns, and limit the lock advice to one subscription. Check: read against `requestCallback`.
+- [x] 2.0.2 Review round 1: `TestHeldRequestHandlerDelaysOnlyItsOwnSubscription` requires the other handler's own answer.
+  Check: `task mutate:check` with the reviewer's capacity limit is detected.
+- [ ] 2.0.3 `task verify` passes on a clean tree after the round 1 fixes.
 - [ ] 2.1 Another agent's review record approves the head. Check: the record's URL.
 - [ ] 2.2 Archive: `openspec archive document-serial-request-handler` in one documents-only commit. Check:
   `task spec:check`.

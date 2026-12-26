@@ -75,14 +75,17 @@ its ack wait ends, as `TestIntegrationConsumeDeliveryWithHeartbeatStoppedRenewal
 ### Request handlers run one at a time
 
 One `SubscribeForRequests` subscription calls its handler for one request at a time; the next request waits until the
-handler has returned (`TestRequestHandlerRunsOneRequestAtATime`). State that only this handler uses needs no lock
-against another call of it. Separate subscriptions do not wait for each other, even on one client, so state that two
-handlers share does need one.
+handler has returned (`TestRequestHandlerRunsOneRequestAtATime`). Separate subscriptions do not wait for each other, even
+on one client (`TestHeldRequestHandlerDelaysOnlyItsOwnSubscription`). State that only one subscription's handler uses
+therefore needs no lock against another call of it. State that two subscriptions reach does need one, also when both were
+given the same function.
 
-A slow handler therefore delays every later request on its subscription. A caller can time out while its request is
-still queued, and the handler runs for that request all the same, because a NATS request does not carry the caller's
-deadline (`TestHeldRequestHandlerDelaysOnlyItsOwnSubscription`). Keep a handler short. One that must answer several
-requests at once has to arrange that itself.
+What the handler returns is the reply, sent when it returns. It cannot return first and reply later: a handler that
+starts a goroutine and returns `nil, nil` has answered with an empty success, and its context has ended.
+
+A slow handler therefore delays every later request on its subscription, so keep handlers short. A caller can time out
+while its request is still queued, and the handler runs for that request all the same, because a NATS request does not
+carry the caller's deadline (`TestHeldRequestHandlerDelaysOnlyItsOwnSubscription`).
 
 ### Distributed Tracing
 

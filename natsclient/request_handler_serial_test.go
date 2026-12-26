@@ -63,8 +63,12 @@ func TestHeldRequestHandlerDelaysOnlyItsOwnSubscription(t *testing.T) {
 	require.NoError(t, conn.PublishRequest("handler.held", caller.Subject, []byte("abandoned")))
 	require.NoError(t, caller.Unsubscribe(), "the caller stops waiting")
 
-	_, err = conn.RequestWithContext(t.Context(), "handler.free", nil)
+	reply, err := conn.RequestWithContext(t.Context(), "handler.free", nil)
+	require.NoError(t, err)
+	// A refusal is a reply too, so only the handler's own answer shows that it ran.
+	data, err := ClassifyReply(reply)
 	require.NoError(t, err, "the other subscription answers while the first is held")
+	require.Equal(t, "ok", string(data))
 
 	held.Release()
 	require.Equal(t, "first", awaitValue(t, handled, "the first request handled"))

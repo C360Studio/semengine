@@ -17,7 +17,7 @@ One pull request, #1157. Premises are at base `17bd6116`. No task changes a gate
   in `notes/1.md`.
 - [x] 1.4 Docs: the port sections of `component/README.md` and `config/README.md`, and the `component` row of
   `docs/admission-ledger.yaml`. Check: `task docs:check`.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `ff61f33d` (its `checks` and `integration` halves).
 
 ## 2. Review and archive
 

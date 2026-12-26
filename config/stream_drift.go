@@ -213,9 +213,10 @@ func reconcileStreamConfig(
 	update := observed
 	var drifts []streamFieldDrift
 
-	// Subjects have always been governed by the declaration: a stream's capture
-	// set is what the framework routes to it.
-	if !subjectsEqual(observed.Subjects, declared.Subjects) {
+	// Subjects are governed only when the declaration lists some. Without any, an
+	// existing stream keeps what it stores, or its empty list when it copies
+	// another stream: a change of bounds must not stop it storing messages.
+	if len(declared.Subjects) > 0 && !subjectsEqual(observed.Subjects, declared.Subjects) {
 		drifts = append(drifts, streamFieldDrift{
 			field:    "subjects",
 			observed: strings.Join(observed.Subjects, ","),
@@ -254,9 +255,9 @@ func reconcileStreamConfig(
 	}
 
 	// The duplicate window is governed only when the declaration carries one, so
-	// an unset window keeps whatever the server or the operator assigned rather
-	// than being reset to the server default.
-	if strings.TrimSpace(decl.cfg.Duplicates) != "" && observed.Duplicates != declared.Duplicates {
+	// an unset window, or one of zero, keeps whatever the server or the operator
+	// assigned rather than being reset to the server default.
+	if declared.Duplicates != 0 && observed.Duplicates != declared.Duplicates {
 		drifts = append(drifts, streamFieldDrift{
 			field:    "duplicates",
 			observed: observed.Duplicates.String(),

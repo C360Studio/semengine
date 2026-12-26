@@ -140,3 +140,47 @@ func TestCreateStream_DuplicatesWindow_InvalidKeepsExistingWindow(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, 30*time.Minute, info.Config.Duplicates, "a refused window must not change the stream")
 }
+
+// TestEnsureStreams_ZeroDuplicatesKeepsLiveWindow: a zero window leaves the choice to the server for a new
+// stream, and leaves the window of one that exists as it is, so no boot finds a difference in it.
+func TestEnsureStreams_ZeroDuplicatesKeepsLiveWindow(t *testing.T) {
+	declare := func(maxAge, window string) *Config {
+		entry := agedEntry(maxAge, "work.>")
+		entry.Duplicates = window
+		return streamsConfig(StreamConfigs{"WORK": entry})
+	}
+
+	for _, window := range []string{"0s", "0", "0d"} {
+		t.Run("an existing stream, "+window, func(t *testing.T) {
+			sm, js, ctx, logs := driftTestManager(t)
+			require.NoError(t, sm.EnsureStreams(ctx, declare("24h", "1h")))
+			require.Equal(t, time.Hour, liveStreamConfig(t, js, ctx, "WORK").Duplicates)
+
+			require.NoError(t, sm.EnsureStreams(ctx, declare("24h", window)))
+			assert.Equal(t, time.Hour, liveStreamConfig(t, js, ctx, "WORK").Duplicates)
+			assert.Empty(t, reconciled(logs, "WORK"))
+
+			require.NoError(t, sm.EnsureStreams(ctx, declare("48h", window)))
+			live := liveStreamConfig(t, js, ctx, "WORK")
+			assert.Equal(t, 48*time.Hour, live.MaxAge, "the entry's bound is applied")
+			assert.Equal(t, time.Hour, live.Duplicates)
+			lines := reconciled(logs, "WORK")
+			require.Len(t, lines, 1)
+			assert.NotContains(t, lines[0], "duplicates")
+
+			require.NoError(t, sm.EnsureStreams(ctx, declare("48h", "2m")))
+			assert.Equal(t, 2*time.Minute, liveStreamConfig(t, js, ctx, "WORK").Duplicates, "a window that is set is applied")
+		})
+	}
+
+	t.Run("a stream created from the entry", func(t *testing.T) {
+		sm, js, ctx, logs := driftTestManager(t)
+		require.NoError(t, sm.EnsureStreams(ctx, declare("24h", "0s")))
+		chosen := liveStreamConfig(t, js, ctx, "WORK").Duplicates
+		require.Positive(t, chosen, "the server chooses a window")
+
+		require.NoError(t, sm.EnsureStreams(ctx, declare("24h", "0s")))
+		assert.Equal(t, chosen, liveStreamConfig(t, js, ctx, "WORK").Duplicates)
+		assert.Empty(t, reconciled(logs, "WORK"))
+	})
+}

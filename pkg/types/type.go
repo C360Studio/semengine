@@ -36,7 +36,6 @@ type Type struct {
 }
 
 // Key returns the dotted notation representation: "domain.category.version"
-// This implements the Keyable interface for unified semantic keys.
 func (mt Type) Key() string {
 	return fmt.Sprintf("%s.%s.%s", mt.Domain, mt.Category, mt.Version)
 }

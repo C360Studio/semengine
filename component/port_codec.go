@@ -218,11 +218,8 @@ func decodeStrict(data []byte, target any) error {
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("multiple JSON values")
-		}
-		return err
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("data after the first JSON value")
 	}
 	return nil
 }
@@ -361,10 +358,10 @@ func normalizeJetStreamPort(config Portable) (Portable, error) {
 	if err := validateOptionalEnum("storage", port.Storage, "file", "memory"); err != nil {
 		return nil, err
 	}
-	if err := validateOptionalEnum("retention", port.RetentionPolicy, "limits", "interest", "work_queue"); err != nil {
+	if err := validateOptionalEnum("retention", port.RetentionPolicy, "limits", "interest", "workqueue"); err != nil {
 		return nil, err
 	}
-	if err := validateOptionalEnum("deliver_policy", port.DeliverPolicy, "all", "last", "last_per_subject", "new", "by_start_time"); err != nil {
+	if err := validateOptionalEnum("deliver_policy", port.DeliverPolicy, "all", "last", "last_per_subject", "new"); err != nil {
 		return nil, err
 	}
 	if err := validateOptionalEnum("ack_policy", port.AckPolicy, "explicit", "none", "all"); err != nil {
@@ -407,7 +404,7 @@ func validateOptionalEnum(field, value string, allowed ...string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("field %q has unsupported value %q", field, value)
+	return fmt.Errorf("field %q has unsupported value %q, want one of %s", field, value, strings.Join(allowed, ", "))
 }
 
 func normalizeKVWatchPort(config Portable) (Portable, error) {

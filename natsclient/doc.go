@@ -108,14 +108,15 @@
 //
 // Working with JetStream streams and consumers:
 //
-//	// Create a stream. An ordinary stream MUST declare a finite MaxAge and a
-//	// finite MaxBytes, and creation is refused without them. MaxBytes 0 and -1
+//	// Create a stream, or bind to it when it exists. An ordinary stream MUST
+//	// declare a finite MaxAge and a finite MaxBytes, and creation is refused
+//	// without them. MaxBytes 0 and -1
 //	// both mean unlimited to JetStream (measured at nats-server v2.14.7,
 //	// ADR-112), so neither is a declaration. Set Discard explicitly too — it
 //	// cannot be required (DiscardOld is the field's zero value) but at a
 //	// finite MaxBytes it decides whether the oldest messages are evicted or
 //	// the newest are refused.
-//	stream, err := client.CreateStream(ctx, jetstream.StreamConfig{
+//	stream, err := client.EnsureStream(ctx, jetstream.StreamConfig{
 //	    Name:     "EVENTS",
 //	    Subjects: []string{"events.>"},
 //	    MaxAge:   24 * time.Hour,

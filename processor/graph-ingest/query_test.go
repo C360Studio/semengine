@@ -170,7 +170,7 @@ func TestComponent_HandleQueryPrefix_ReturnsFullEntities(t *testing.T) {
 		),
 		UpdatedAt: time.Now(),
 	}
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 
 	// Query by prefix
 	request := map[string]any{
@@ -219,7 +219,7 @@ func TestComponent_HandleQueryPrefix_NoMatches(t *testing.T) {
 
 	// Store some entities
 	entity := newTestEntity("c360.platform.robotics.mav1.drone.001")
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 
 	// Query with non-matching prefix
 	request := map[string]any{

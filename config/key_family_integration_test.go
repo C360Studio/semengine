@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -173,4 +174,133 @@ func TestOpaqueKeyFamilyValueSurvivesRestart(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, next.Start(ctx), "the Manager must not decode another owner's family value")
 	require.NoError(t, next.Stop(t.Context()))
+}
+
+// Two families under one parent, and one on the parent, are separate: each
+// handler receives only its own member, and a write to one leaves the others'
+// last sequence unchanged.
+//
+// spec: config-manager / A registered key family is delivered to its owner
+func TestNestedKeyFamiliesAreSeparate(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+	defer cancel()
+
+	first := newIdentityManager(t, tc, "acme", "dep")
+	require.NoError(t, first.Start(ctx))
+	store := mustStore(t, first)
+	for key, value := range map[string]string{"rules.a.x": "ax", "rules.b.y": "by", "rules.a": "old"} {
+		_, err := store.Put(ctx, key, []byte(value))
+		require.NoError(t, err)
+	}
+	require.NoError(t, first.Stop(t.Context()))
+
+	familyA, entriesA := collectingFamily(t, "rules.a")
+	familyB, entriesB := collectingFamily(t, "rules.b")
+	parent, entriesParent := collectingFamily(t, "rules")
+	manager, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, nil,
+		WithKeyFamily(familyA), WithKeyFamily(familyB), WithKeyFamily(parent))
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	defer stopManager(t, manager)
+	require.NoError(t, familyA.WaitInitial(ctx))
+	require.NoError(t, familyB.WaitInitial(ctx))
+	require.NoError(t, parent.WaitInitial(ctx))
+	require.Equal(t, KeyFamilyEntry{Name: "x", Value: []byte("ax"), Operation: KeyFamilyPut, Initial: true}, <-entriesA)
+	require.Equal(t, KeyFamilyEntry{Name: "y", Value: []byte("by"), Operation: KeyFamilyPut, Initial: true}, <-entriesB)
+	require.Equal(t, KeyFamilyEntry{Name: "a", Value: []byte("old"), Operation: KeyFamilyPut, Initial: true}, <-entriesParent)
+	require.Empty(t, entriesA)
+	require.Empty(t, entriesB)
+	require.Empty(t, entriesParent)
+
+	last, err := manager.familySequences(ctx)
+	require.NoError(t, err)
+	before, err := last(ctx, familyA)
+	require.NoError(t, err)
+	beforeParent, err := last(ctx, parent)
+	require.NoError(t, err)
+	require.NoError(t, familyB.Put(ctx, "z", []byte("bz")))
+	after, err := last(ctx, familyA)
+	require.NoError(t, err)
+	require.Equal(t, before, after, "a write to rules.b leaves rules.a's last sequence")
+	afterParent, err := last(ctx, parent)
+	require.NoError(t, err)
+	require.Equal(t, beforeParent, afterParent, "a write to rules.b leaves rules' last sequence")
+
+	// The write to b came first, so had a's watch delivered it, it would
+	// arrive before a's own.
+	require.NoError(t, familyA.Put(ctx, "w", []byte("aw")))
+	require.Equal(t, KeyFamilyEntry{Name: "w", Value: []byte("aw"), Operation: KeyFamilyPut}, <-entriesA)
+	require.Equal(t, KeyFamilyEntry{Name: "z", Value: []byte("bz"), Operation: KeyFamilyPut}, <-entriesB)
+}
+
+// ParentNames lists, sorted, the current keys one token below the prefix's
+// parent and nothing else.
+//
+// spec: config-manager / A nested key family can list the keys beside it
+func TestKeyFamilyParentNames(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+	defer cancel()
+
+	family, _ := collectingFamily(t, "rules.a")
+	_, err := family.ParentNames(ctx)
+	require.ErrorIs(t, err, errFamilyNotRegistered)
+	manager, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, nil, WithKeyFamily(family))
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	defer stopManager(t, manager)
+
+	names, err := family.ParentNames(ctx)
+	require.NoError(t, err)
+	require.Empty(t, names)
+
+	store := mustStore(t, manager)
+	for _, key := range []string{"rules.x", "rules.b", "rules.a", "rules.z", "rules.a.y", "services.s", "other"} {
+		_, err := store.Put(ctx, key, []byte("{}"))
+		require.NoError(t, err)
+	}
+	require.NoError(t, store.Delete(ctx, "rules.z"))
+	names, err = family.ParentNames(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a", "b", "x"}, names)
+}
+
+// At the longest prefix, a member with the longest name is stored, delivered,
+// listed and read back. A longer name, which only a writer outside the family
+// can store, is delivered but neither listed nor readable. Names warns about
+// it as it does about a key with two tokens after the prefix.
+//
+// spec: config-manager / A registered key family is delivered to its owner
+func TestKeyFamilyLongestMember(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+	defer cancel()
+
+	prefix := strings.Repeat("a", 255) + "." + strings.Repeat("b", 255)
+	family, entries := collectingFamily(t, prefix)
+	warnings := &skippedKeyWarnings{}
+	manager, err := NewConfigManager(identityTestConfig("acme", "dep"), tc, slog.New(warnings), WithKeyFamily(family))
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	defer stopManager(t, manager)
+
+	longest, tooLong := strings.Repeat("n", 512), strings.Repeat("m", 513)
+	require.NoError(t, family.Put(ctx, longest, []byte("v")))
+	require.Equal(t, KeyFamilyEntry{Name: longest, Value: []byte("v"), Operation: KeyFamilyPut}, <-entries)
+	_, err = mustStore(t, manager).Put(ctx, prefix+"."+tooLong, []byte("w"))
+	require.NoError(t, err)
+	require.Equal(t, KeyFamilyEntry{Name: tooLong, Value: []byte("w"), Operation: KeyFamilyPut}, <-entries)
+	_, err = mustStore(t, manager).Put(ctx, prefix+".two.tokens", []byte("d"))
+	require.NoError(t, err)
+
+	names, err := family.Names(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{longest}, names)
+	require.ElementsMatch(t, []string{prefix + "." + tooLong, prefix + ".two.tokens"}, warnings.snapshot())
+	value, err := family.Get(ctx, longest)
+	require.NoError(t, err)
+	require.Equal(t, []byte("v"), value)
+	_, err = family.Get(ctx, tooLong)
+	require.True(t, errs.IsInvalid(err), "%v", err)
 }

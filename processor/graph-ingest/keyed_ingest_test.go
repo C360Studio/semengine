@@ -25,9 +25,11 @@ import (
 // and counts the in-progress signals sent for it. Its metadata is a first delivery, as the server
 // reports one; with noMetadata it reports none, a delivery the settlement helper refuses.
 type keyedIngestTestMsg struct {
-	ack        atomic.Bool
-	nak        atomic.Bool
-	term       atomic.Bool
+	ack  atomic.Bool
+	nak  atomic.Bool
+	term atomic.Bool
+	// nakDelay is the wait a delayed negative acknowledgement asked for, in nanoseconds.
+	nakDelay   atomic.Int64
 	inProgress atomic.Int32
 	// inProgressErr is what InProgress returns.
 	inProgressErr error
@@ -57,9 +59,13 @@ func (m *keyedIngestTestMsg) Ack() error {
 	m.ack.Store(true)
 	return nil
 }
-func (*keyedIngestTestMsg) DoubleAck(context.Context) error    { return nil }
-func (m *keyedIngestTestMsg) Nak() error                       { m.nak.Store(true); return nil }
-func (m *keyedIngestTestMsg) NakWithDelay(time.Duration) error { m.nak.Store(true); return nil }
+func (*keyedIngestTestMsg) DoubleAck(context.Context) error { return nil }
+func (m *keyedIngestTestMsg) Nak() error                    { m.nak.Store(true); return nil }
+func (m *keyedIngestTestMsg) NakWithDelay(d time.Duration) error {
+	m.nakDelay.Store(int64(d))
+	m.nak.Store(true)
+	return nil
+}
 func (m *keyedIngestTestMsg) InProgress() error {
 	m.inProgress.Add(1)
 	if m.onInProgress != nil {
@@ -335,7 +341,7 @@ func TestProcessIngest_DirtyStoredStateNaksAndInventoriesPerEntity(t *testing.T)
 			assert.Equal(t, tt.entityID, stateErr.EntityID, "RMW classification must stamp the entity ID")
 			// Resident poison is the ENVIRONMENT's fault — Nak so the valid
 			// arrival survives the repair window, never Term (permanent loss).
-			assert.True(t, msg.nak.Load(), "resident poison must Nak for redelivery after repair")
+			assert.Equal(t, "nak after 5s", settledAs(msg), "resident poison must be sent back for redelivery after repair")
 			assert.False(t, msg.term.Load(), "resident poison must not destroy the valid arrival")
 			assert.False(t, msg.ack.Load())
 			assert.Equal(t, int32(0), guardStamps.Load(), "failed apply must not stamp the redelivery guard")
@@ -408,20 +414,29 @@ func TestProcessIngest_FillsEmptyFactSubjectBeforeStaleGuard(t *testing.T) {
 	require.False(t, msg.nak.Load())
 }
 
-// settledAs names how msg was settled: "ack", "nak" or "term", "none", or "mixed" for more than one.
+// settledAs names how msg was settled: "ack", "nak" or "term", "none", or "mixed" for more than one. A negative
+// acknowledgement that asked for a wait names it, as in "nak after 5s".
 func settledAs(msg *keyedIngestTestMsg) string {
 	ack, nak, term := msg.ack.Load(), msg.nak.Load(), msg.term.Load()
 	switch {
 	case ack && !nak && !term:
 		return "ack"
 	case nak && !ack && !term:
-		return "nak"
+		return nakNamed(time.Duration(msg.nakDelay.Load()))
 	case term && !ack && !nak:
 		return "term"
 	case !ack && !nak && !term:
 		return "none"
 	}
 	return "mixed"
+}
+
+// nakNamed names a negative acknowledgement by the wait it asked for: "nak" for none.
+func nakNamed(delay time.Duration) string {
+	if delay == 0 {
+		return "nak"
+	}
+	return "nak after " + delay.String()
 }
 
 // TestProcessIngest_DecisionsSettleAsBefore holds graph-ingest-recovery, "Settlement order": an
@@ -453,7 +468,7 @@ func TestProcessIngest_DecisionsSettleAsBefore(t *testing.T) {
 			arrange: func(_ *Component, _, guard *mockKVBucket) {
 				guard.getFunc = func(context.Context, string) (jetstream.KeyValueEntry, error) { return nil, unavailable }
 			},
-			want: "nak",
+			want: "nak after 5s",
 		},
 		{
 			name: "apply fails transiently",
@@ -465,14 +480,14 @@ func TestProcessIngest_DecisionsSettleAsBefore(t *testing.T) {
 					options.MaxRetries = 0
 				})
 			},
-			want: "nak",
+			want: "nak after 5s",
 		},
 		{
 			name: "durable stamp fails",
 			arrange: func(_ *Component, _, guard *mockKVBucket) {
 				guard.putFunc = func(context.Context, string, []byte) (uint64, error) { return 0, unavailable }
 			},
-			want: "nak",
+			want: "nak after 5s",
 		},
 	}
 	for _, tt := range tests {
@@ -513,6 +528,53 @@ func TestProcessIngest_DecisionsSettleAsBefore(t *testing.T) {
 			}
 			if got := testutil.ToFloat64(c.redeliveriesDropped) - droppedBefore; got != tt.dropped {
 				t.Errorf("redeliveries dropped = %v, want %v", got, tt.dropped)
+			}
+		})
+	}
+}
+
+// TestIngestRetryWaits holds graph-ingest-recovery, "A failed application waits before its next delivery": an input
+// whose application fails is sent back with a wait of 5 seconds on its first delivery and 30 seconds on a later one,
+// and with none on the last delivery its consumer allows. Each case hands the delivery to the input lane, as the
+// port's consumer does, with the applied-sequence record unreadable.
+func TestIngestRetryWaits(t *testing.T) {
+	const entityID = "c360.test.robotics.gcs.drone.retry"
+	tests := []struct {
+		name       string
+		delivered  uint64
+		maxDeliver int
+		want       string
+	}{
+		{"first of three", 1, 3, "nak after 5s"},
+		{"second of three", 2, 3, "nak after 30s"},
+		{"last of three", 3, 3, "nak"},
+		{"the only one", 1, 1, "nak"},
+		{"last of two", 2, 2, "nak"},
+		{"second of twenty", 2, 20, "nak after 30s"},
+		{"nineteenth of twenty", 19, 20, "nak after 30s"},
+		{"last of twenty", 20, 20, "nak"},
+		{"past a limit lowered since", 5, 3, "nak"},
+		{"no limit", 40, 0, "nak after 30s"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, lane := startStreamLane(t)
+			guard := newMockKVBucket()
+			guard.getFunc = func(context.Context, string) (jetstream.KeyValueEntry, error) {
+				return nil, errors.New("test: bucket unavailable")
+			}
+			c.ingestGuardBucket = c.natsClient.NewKVStore(guard)
+			lane.consumer.MaxDeliver = tt.maxDeliver
+			payload := &mergeTestGraphable{entityID: entityID, triples: []message.Triple{
+				{Subject: entityID, Predicate: "test.state.value", Object: "streamed", Confidence: 1},
+			}}
+			msg := newStreamLaneMsg(streamLaneData(t, payload, "retry-producer"), 1)
+			msg.delivered = tt.delivered
+
+			lane.deliver(t.Context(), msg)
+
+			if got := <-msg.settled; got != tt.want {
+				t.Errorf("delivery %d of %d was settled %q, want %q", tt.delivered, tt.maxDeliver, got, tt.want)
 			}
 		})
 	}

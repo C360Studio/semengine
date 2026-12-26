@@ -41,7 +41,8 @@ type Processor struct {
 	outputs []component.Port
 	// entityPort names the entity input, empty when the processor has none.
 	// startupAttempts and startupInterval bound Start's wait for
-	// ENTITY_STATES when it has one; debounceDelay, above 0, is the window
+	// ENTITY_STATES when it has one, zero taking the follower's default;
+	// debounceDelay, above 0, is the window
 	// an entity's live writes are folded in.
 	entityPort      string
 	startupAttempts int
@@ -171,20 +172,13 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 			"input port %q is the entity input and no rule has an entity pattern: give a rule an entity.pattern, or remove the port",
 			ports.entity), processorName, "create", "entity input")
 	}
-	metrics, err := newProcessorMetrics(deps.MetricsRegistry)
+	metrics, err := newProcessorMetrics(deps.MetricsRegistry, cfg.PackID)
 	if err != nil {
 		return nil, errs.Wrap(err, processorName, "create", "metrics")
 	}
-	startupAttempts, startupIntervalMs := cfg.StartupAttempts, cfg.StartupIntervalMs
-	if startupAttempts == 0 {
-		startupAttempts = defaultStartupAttempts
-	}
-	if startupIntervalMs == 0 {
-		startupIntervalMs = defaultStartupIntervalMs
-	}
 	p := &Processor{inputs: ports.inputs, outputs: ports.outputs, decoder: decoder,
-		entityPort: ports.entity, startupAttempts: startupAttempts,
-		startupInterval:   time.Duration(startupIntervalMs) * time.Millisecond,
+		entityPort: ports.entity, startupAttempts: cfg.StartupAttempts,
+		startupInterval:   time.Duration(cfg.StartupIntervalMs) * time.Millisecond,
 		debounceDelay:     time.Duration(cfg.DebounceDelayMs) * time.Millisecond,
 		maxLiveDeliveries: cfg.MaxLiveDeliveries, contracts: contracts, handlers: handlers, boot: defs,
 		client: deps.NATSClient, packID: cfg.PackID, lifecycleManager: ext.LifecycleManager,
@@ -381,7 +375,7 @@ func (p *Processor) start(ctx context.Context) error {
 	if err != nil {
 		return errs.Wrap(err, processorName, "Start", "KV writer")
 	}
-	deps := executorDeps{publisher: publisher, kv: kv, registry: p.registry}
+	deps := executorDeps{publisher: publisher, kv: kv, registry: p.registry, packID: p.packID}
 	// Each optional writer is assigned only where it was built: an interface
 	// holding a nil pointer would pass the executor's checks and fail at the
 	// first write.

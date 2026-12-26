@@ -45,6 +45,38 @@ func TestMaxDeliveryEventsOperatorCollisionFailsBeforeNATSAccess(t *testing.T) {
 	}
 }
 
+// TestMaxDeliveryEventsArchivalCollisionFailsBeforeNATSAccess: an archival entry would lift the fixed
+// bounds, so it is refused by name. An entry with no owner or reason gets the same error, because
+// completing it would not make it valid.
+func TestMaxDeliveryEventsArchivalCollisionFailsBeforeNATSAccess(t *testing.T) {
+	const want = `archival_streams["MAX_DELIVERY_EVENTS"] must not declare "MAX_DELIVERY_EVENTS"; ` +
+		`remove the declaration and allow SemEngine to provision its fixed policy`
+	for name, entry := range map[string]ArchivalStream{
+		"complete entry": {Owner: "ops", Reason: "permanent record"},
+		"empty entry":    {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := guardTestConfig()
+			cfg.ArchivalStreams = ArchivalStreams{"MAX_DELIVERY_EVENTS": entry}
+			if err := cfg.Validate(); !errors.Is(err, errFixedFrameworkStreamCollision) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("Validate = %v, want the fixed-framework collision with %q", err, want)
+			}
+			// The manager has no client, so reaching NATS would panic.
+			err := NewStreamsManager(nil, nil).EnsureStreams(t.Context(), cfg)
+			if !errors.Is(err, errFixedFrameworkStreamCollision) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("EnsureStreams = %v, want the fixed-framework collision with %q", err, want)
+			}
+		})
+	}
+	t.Run("another framework stream may be archival", func(t *testing.T) {
+		cfg := guardTestConfig()
+		cfg.ArchivalStreams = ArchivalStreams{"LOGS": {Owner: "ops", Reason: "permanent record"}}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("Validate = %v, want nil", err)
+		}
+	})
+}
+
 func TestMaxDeliveryEventsComponentCollisionIsRejected(t *testing.T) {
 	raw := json.RawMessage(`{"ports":{"outputs":[{"name":"reserved","config":{"kind":"jetstream","stream_name":"MAX_DELIVERY_EVENTS","subjects":["application.>"]}}]}}`)
 	cfg := &Config{Components: map[string]types.ComponentConfig{
@@ -256,7 +288,7 @@ func TestPortDerivedStreamPreservesCanonicalOutputPolicy(t *testing.T) {
 			"name": "events",
 			"config": map[string]any{
 				"kind": "jetstream", "stream_name": "EVENTS", "subjects": []string{"events.>"},
-				"storage": "memory", "retention": "work_queue", "retention_days": 3,
+				"storage": "memory", "retention": "workqueue", "retention_days": 3,
 				"max_size_gb": 2, "replicas": 3,
 			},
 		}}},

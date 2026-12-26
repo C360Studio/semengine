@@ -84,7 +84,7 @@ func resolveConfig(rawConfig json.RawMessage) (settings, error) {
 	// block that is present is used as written, never merged with the default ports, so Ports starts
 	// nil.
 	cfg := config{Path: defaultPath, PingInterval: defaultPingInterval}
-	if err := component.SafeUnmarshal(rawConfig, &cfg); err != nil {
+	if err := component.DecodeConfig(rawConfig, &cfg); err != nil {
 		return settings{}, errs.WrapInvalid(err, "websocket", "factory", "config unmarshal")
 	}
 	if cfg.Ports == nil {

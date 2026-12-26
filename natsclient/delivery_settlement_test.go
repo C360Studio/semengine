@@ -55,15 +55,21 @@ func TestValidateHeartbeatDeliveryPolicy(t *testing.T) {
 		{name: "negative ackwait", ctx: t.Context(), cfg: StreamConsumerConfig{AckWait: -time.Second}, heartbeat: time.Second, retry: immediate, work: work, wantErr: "ack wait"},
 		{name: "zero backoff", ctx: t.Context(), cfg: StreamConsumerConfig{BackOff: []time.Duration{time.Second, 0}}, heartbeat: time.Millisecond, retry: immediate, work: work, wantErr: "back_off[1]"},
 		{name: "above half", ctx: t.Context(), cfg: StreamConsumerConfig{AckWait: 30 * time.Second}, heartbeat: 15*time.Second + 1, retry: immediate, work: work, wantErr: "ceiling"},
+		{name: "explicit ack policy", ctx: t.Context(), cfg: StreamConsumerConfig{AckPolicy: "explicit"}, heartbeat: time.Second, retry: immediate, work: work},
+		{name: "ack policy all", ctx: t.Context(), cfg: StreamConsumerConfig{AckPolicy: "all"}, heartbeat: time.Second, retry: immediate, work: work, wantErr: `ack policy "all"`},
+		{name: "ack policy none", ctx: t.Context(), cfg: StreamConsumerConfig{AckPolicy: "none"}, heartbeat: time.Second, retry: immediate, work: work, wantErr: `ack policy "none"`},
+		{name: "misspelled ack policy", ctx: t.Context(), cfg: StreamConsumerConfig{AckPolicy: "explict"}, heartbeat: time.Second, retry: immediate, work: work, wantErr: `ack policy "explict"`},
+		{name: "capitalised ack policy", ctx: t.Context(), cfg: StreamConsumerConfig{AckPolicy: "Explicit"}, heartbeat: time.Second, retry: immediate, work: work, wantErr: `ack policy "Explicit"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ValidateHeartbeatDeliveryPolicy(tt.ctx, tt.cfg, tt.heartbeat, tt.retry, tt.work)
+			policy, err := ValidateHeartbeatDeliveryPolicy(tt.ctx, tt.cfg, tt.heartbeat, tt.retry, tt.work)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 				return
 			}
 			require.ErrorContains(t, err, tt.wantErr)
+			require.Zero(t, policy)
 		})
 	}
 }

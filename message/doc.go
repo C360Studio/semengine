@@ -32,7 +32,7 @@
 //   - Triples() []Triple - Returns semantic facts about the entity
 //   - StorageRef() *StorageReference - Returns where the full data is stored, or nil
 //   - Use when: Payload represents an entity whose facts and stored data a consumer needs
-//   - ContentStorable and BinaryStorable extend it for text and binary content
+//   - ContentStorable extends it for text content
 //
 // ## Rule Interfaces
 //

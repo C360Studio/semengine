@@ -27,38 +27,44 @@ import (
 )
 
 // streamLaneMsg is a jetstream.Msg carrying one published message. Its disposition (ack,
-// nak or term) is sent on settled, which is how a test waits for the pool to finish it.
+// nak or term, a nak with its wait as nakNamed writes it) is sent on settled, which is how a test waits for the
+// pool to finish it.
 type streamLaneMsg struct {
 	data    []byte
 	seq     uint64
 	settled chan string
+	// delivered is how many times the server has delivered the message, this delivery included.
+	delivered uint64
 }
 
 func newStreamLaneMsg(data []byte, seq uint64) *streamLaneMsg {
-	return &streamLaneMsg{data: data, seq: seq, settled: make(chan string, 4)}
+	return &streamLaneMsg{data: data, seq: seq, settled: make(chan string, 4), delivered: 1}
 }
 
 func (m *streamLaneMsg) Metadata() (*jetstream.MsgMetadata, error) {
 	return &jetstream.MsgMetadata{
 		Stream:   "ENTITY",
 		Sequence: jetstream.SequencePair{Stream: m.seq, Consumer: m.seq},
-		// A first delivery: the server counts deliveries from one, and the settlement helper
-		// refuses a delivery reporting none.
-		NumDelivered: 1,
+		// The server counts deliveries from one, and the settlement helper refuses a delivery
+		// reporting none.
+		NumDelivered: m.delivered,
 		Timestamp:    time.Now(),
 	}, nil
 }
-func (m *streamLaneMsg) Data() []byte                     { return m.data }
-func (*streamLaneMsg) Headers() nats.Header               { return nil }
-func (*streamLaneMsg) Subject() string                    { return "entity.statement-metadata" }
-func (*streamLaneMsg) Reply() string                      { return "" }
-func (m *streamLaneMsg) Ack() error                       { m.settled <- "ack"; return nil }
-func (m *streamLaneMsg) DoubleAck(context.Context) error  { m.settled <- "ack"; return nil }
-func (m *streamLaneMsg) Nak() error                       { m.settled <- "nak"; return nil }
-func (m *streamLaneMsg) NakWithDelay(time.Duration) error { m.settled <- "nak"; return nil }
-func (*streamLaneMsg) InProgress() error                  { return nil }
-func (m *streamLaneMsg) Term() error                      { m.settled <- "term"; return nil }
-func (m *streamLaneMsg) TermWithReason(string) error      { m.settled <- "term"; return nil }
+func (m *streamLaneMsg) Data() []byte                    { return m.data }
+func (*streamLaneMsg) Headers() nats.Header              { return nil }
+func (*streamLaneMsg) Subject() string                   { return "entity.statement-metadata" }
+func (*streamLaneMsg) Reply() string                     { return "" }
+func (m *streamLaneMsg) Ack() error                      { m.settled <- "ack"; return nil }
+func (m *streamLaneMsg) DoubleAck(context.Context) error { m.settled <- "ack"; return nil }
+func (m *streamLaneMsg) Nak() error                      { m.settled <- "nak"; return nil }
+func (m *streamLaneMsg) NakWithDelay(d time.Duration) error {
+	m.settled <- nakNamed(d)
+	return nil
+}
+func (*streamLaneMsg) InProgress() error             { return nil }
+func (m *streamLaneMsg) Term() error                 { m.settled <- "term"; return nil }
+func (m *streamLaneMsg) TermWithReason(string) error { m.settled <- "term"; return nil }
 
 // startStreamLane builds the input lane Start builds for the entity_stream port
 // (setupJetStreamConsumer), over a real keyed ingest pool and the mock entity bucket, and

@@ -38,8 +38,8 @@ const (
 	// CapabilityIntentClassification names the capability that classifies
 	// every incoming user message into an intent (new_task / continue /
 	// signal / question / meta) before routing; agentic-dispatch, which
-	// resolves it, is not in SemEngine yet. Unbound deployments fall back to
-	// defaults.model.
+	// resolves it, is not in SemEngine yet. Resolve returns "" when it is
+	// unbound; a caller that wants defaults.model then asks GetDefault.
 	CapabilityIntentClassification = "intent_classification"
 	// CapabilityAnomalyReview names the capability that classifies suggested
 	// missing relationships as approve/reject; graph/inference's
@@ -76,23 +76,11 @@ type ResolvedEndpoint struct {
 }
 
 // ResolveEndpoint resolves a capability to its endpoint connection details.
-// Returns an error if the registry is nil, or if no endpoint is configured
-// for the capability. The API key is read from the environment variable
-// specified by EndpointConfig.APIKeyEnv (empty if unset or not configured).
+// It is ResolveEndpointWithConfig without the endpoint's configuration, and
+// refuses what that function refuses.
 func ResolveEndpoint(reg RegistryReader, capability string) (*ResolvedEndpoint, error) {
-	if reg == nil {
-		return nil, fmt.Errorf("model registry required for %s", capability)
-	}
-	name := reg.Resolve(capability)
-	ep := reg.GetEndpoint(name)
-	if ep == nil {
-		return nil, fmt.Errorf("no endpoint for capability %q", capability)
-	}
-	apiKey := ""
-	if ep.APIKeyEnv != "" {
-		apiKey = os.Getenv(ep.APIKeyEnv)
-	}
-	return &ResolvedEndpoint{URL: ep.URL, Model: ep.Model, APIKey: apiKey}, nil
+	resolved, _, err := ResolveEndpointWithConfig(reg, capability)
+	return resolved, err
 }
 
 // ResolveEndpointWithConfig resolves a capability to its connection trio
@@ -102,31 +90,37 @@ func ResolveEndpoint(reg RegistryReader, capability string) (*ResolvedEndpoint, 
 // (DisableKeepAlives, IdleConnTimeout, ResponseHeaderTimeout) and per-endpoint
 // policy (RequestTimeout, rate limits) that LLM client builders need.
 //
-// Use this helper when constructing an HTTP client that should respect
-// EndpointConfig's transport tuning. ResolveEndpoint's intentionally minimal
-// return shape silently strips those fields, so a direct caller of
-// ResolveEndpoint loses the per-endpoint keepalive and timeout config.
-//
-// If ResolveEndpoint succeeds the resolved name maps to a non-nil
-// EndpointConfig — the resolution chain guarantees this. A nil EndpointConfig
-// under a successful ResolveEndpoint indicates a registry-internal invariant
-// violation; we surface it as a nil-deref on the next field access rather
-// than silently masking it.
+// It returns an error if the registry is nil, if the registry does not bind
+// the capability (an unbound capability never routes to defaults.model: a
+// caller that wants a default chooses it, for example with GetDefault), or
+// if the bound endpoint is not configured. The API key is read from the
+// environment variable EndpointConfig.APIKeyEnv names (empty if unset or not
+// configured).
 func ResolveEndpointWithConfig(reg RegistryReader, capability string) (*ResolvedEndpoint, *EndpointConfig, error) {
-	resolved, err := ResolveEndpoint(reg, capability)
-	if err != nil {
-		return nil, nil, err
+	if reg == nil {
+		return nil, nil, fmt.Errorf("model registry required for %s", capability)
 	}
 	name := reg.Resolve(capability)
+	if name == "" {
+		return nil, nil, fmt.Errorf("capability %q is not bound in the model registry", capability)
+	}
 	ep := reg.GetEndpoint(name)
-	return resolved, ep, nil
+	if ep == nil {
+		return nil, nil, fmt.Errorf("no endpoint for capability %q", capability)
+	}
+	apiKey := ""
+	if ep.APIKeyEnv != "" {
+		apiKey = os.Getenv(ep.APIKeyEnv)
+	}
+	return &ResolvedEndpoint{URL: ep.URL, Model: ep.Model, APIKey: apiKey}, ep, nil
 }
 
 // ResolveCapabilityTimeout reads the per-call LLM timeout for a capability
 // in this precedence order:
 //
 //  1. endpoint.request_timeout — applies to the resolved endpoint;
-//     most-specific-wins.
+//     most-specific-wins. An unbound capability resolves to no endpoint,
+//     so this level is skipped for it.
 //  2. capability.timeout — per-capability cap covering anything routed
 //     to this capability without a per-endpoint override.
 //  3. defaultTimeout — the per-capability framework default the caller
@@ -219,9 +213,8 @@ func ResolveCapabilityTimeout(reg RegistryReader, capability string, defaultTime
 //   - any other name (unknown, or a nil registry / empty name) returns unchanged,
 //     preserving the caller's not-found (0 / nil / "") behavior.
 //
-// Note reg.Resolve alone does NOT pass a direct endpoint name through — a
-// non-capability name resolves to Defaults.Model — so the endpoint-first probe
-// here is load-bearing for the "direct name → itself" guarantee.
+// reg.Resolve alone resolves only capabilities, so the endpoint-first probe
+// here is what gives a direct endpoint name back unchanged.
 func ResolveEndpointName(reg RegistryReader, name string) string {
 	if reg == nil || name == "" {
 		return name
@@ -387,7 +380,8 @@ type CapabilityConfig struct {
 
 // DefaultsConfig holds default model settings.
 type DefaultsConfig struct {
-	// Model is the default endpoint name when no capability matches.
+	// Model is the default endpoint name GetDefault returns. Resolve never
+	// returns it for a capability the registry does not bind.
 	Model string `json:"model"`
 	// Capability is the default capability when none specified.
 	Capability string `json:"capability,omitempty"`
@@ -404,9 +398,11 @@ type Registry struct {
 // RegistryReader provides read-only access to the model registry.
 // Components receive this interface via Dependencies.
 type RegistryReader interface {
-	// Resolve returns the preferred endpoint name for a capability.
-	// Returns the first endpoint in the preferred list.
-	// If RequiresTools is set, filters to tool-capable endpoints.
+	// Resolve returns the preferred endpoint name for a capability: the
+	// first endpoint of its preferred then fallback list, filtered to
+	// tool-capable endpoints if RequiresTools is set. It returns "" when
+	// the registry does not bind the capability or the filter leaves no
+	// endpoint; it never falls back to the default model.
 	Resolve(capability string) string
 
 	// GetFallbackChain returns all endpoint names for a capability in preference order.
@@ -429,9 +425,6 @@ type RegistryReader interface {
 
 	// GetDefault returns the default endpoint name.
 	GetDefault() string
-
-	// ListCapabilities returns all configured capability names sorted alphabetically.
-	ListCapabilities() []string
 
 	// ListEndpoints returns all configured endpoint names sorted alphabetically.
 	ListEndpoints() []string
@@ -626,16 +619,17 @@ func (r *Registry) validateCapability(name string, capCfg *CapabilityConfig) err
 	return nil
 }
 
-// Resolve returns the preferred endpoint name for a capability.
+// Resolve returns the preferred endpoint name for a capability, or "" when
+// the registry does not bind it (RegistryReader.Resolve).
 func (r *Registry) Resolve(capability string) string {
 	capCfg, ok := r.Capabilities[capability]
 	if !ok {
-		return r.Defaults.Model
+		return ""
 	}
 
 	chain := r.buildChain(capCfg)
 	if len(chain) == 0 {
-		return r.Defaults.Model
+		return ""
 	}
 	return chain[0]
 }
@@ -683,16 +677,6 @@ func (r *Registry) GetMaxTokens(name string) int {
 // GetDefault returns the default endpoint name.
 func (r *Registry) GetDefault() string {
 	return r.Defaults.Model
-}
-
-// ListCapabilities returns all configured capability names sorted alphabetically.
-func (r *Registry) ListCapabilities() []string {
-	names := make([]string, 0, len(r.Capabilities))
-	for name := range r.Capabilities {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // ListEndpoints returns all configured endpoint names sorted alphabetically.

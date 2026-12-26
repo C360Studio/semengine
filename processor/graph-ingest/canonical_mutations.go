@@ -134,7 +134,7 @@ func requireMutationProviderPort(ports *component.PortConfig) error {
 
 // requireRegisteredMessageType is the one registered-type gate for both create
 // paths (SemStreams ADR-103): the entity.create RPC (after the structural IsValid
-// check) and the in-process CreateEntity (the hierarchy container birth). It
+// check) and the in-process birthEntity (the hierarchy container birth). It
 // writes nothing and yields one classified error — class invalid, closed code
 // message_type_unregistered, the key in detail "message_type" — which the RPC
 // lane meters and logs through meteredCanonicalMutation and the in-process lane returns
@@ -445,12 +445,16 @@ func (c *Component) handleCanonicalDelete(ctx context.Context, data []byte) ([]b
 			map[string]any{"entity": request.EntityID, "expected_revision": request.ExpectedRevision, "current_revision": currentRevision},
 			fmt.Errorf("revision mismatch: expected %d, current %d", request.ExpectedRevision, currentRevision))
 	}
-	if err := c.deleteEntityAtRevision(ctx, request.EntityID, request.ExpectedRevision); err != nil {
+	if err := c.deleteEntity(ctx, request.EntityID, request.ExpectedRevision); err != nil {
+		// A revision mismatch is the fence refusing the caller's revision: the caller's
+		// outcome, as on the reconcile lane and birthEntity's key-exists, not a processing
+		// error counted in ErrorCount.
 		if errors.Is(err, natsclient.ErrKVRevisionMismatch) {
 			return nil, rejectRevisionMismatch(
 				map[string]any{"entity": request.EntityID, "expected_revision": request.ExpectedRevision},
 				fmt.Errorf("revision mismatch deleting %s at %d", request.EntityID, request.ExpectedRevision))
 		}
+		c.lifecycle.CountError()
 		if natsclient.IsKVNotFoundError(err) {
 			return nil, rejectInvalidDetail(graph.ErrorCodeEntityNotFound,
 				map[string]any{"entity": request.EntityID}, fmt.Errorf("entity not found: %s", request.EntityID))

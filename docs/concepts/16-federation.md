@@ -7,10 +7,15 @@ How external graph sources (like semsource) send entities into a SemEngine knowl
 > positions `pkg/types/entity_id.go` defines and the authority check `pkg/types.ValidateEntityIDAuthority`
 > performs. Its admission-ledger row is `docs/concepts/16-federation.md` in `docs/admission-ledger.yaml`.
 >
-> **What exists in this repository today:** the identity half. `pkg/types` (the six-part ID, its validation, and
-> `ValidateEntityIDAuthority`), `message` (`Triple`) and `payloadregistry` are ported. The ingest path this page
-> describes is not yet ported: the `graph` package and its `Graphable` interface, graph-ingest, the WebSocket
-> input, flow configuration, and `config.Manager.Start`, which mints the platform suffix.
+> **What exists in this repository today:** the identity half and the ingest half. `pkg/types` holds the six-part ID,
+> its validation and `ValidateEntityIDAuthority`; `config.Manager.Start` mints the platform suffix; `message` holds
+> `Triple`; `graph` holds the `Graphable` interface; `payloadregistry` holds the payload registry; and
+> `processor/graph-ingest` receives entities, with an import lane for those another deployment minted (`"import": true`
+> on a JetStream input port).
+>
+> **What does not exist here:** the WebSocket input (`input/websocket`; only `output/websocket` is here) and the
+> concept page on the payload registry. "Flow configuration" below means the `components` section of the configuration
+> file ([config/README.md](../../config/README.md)); there is no separate flow document.
 >
 > The pin's text is kept apart from the product name (SemStreams becomes SemEngine), one link to a concept page
 > that is not ported, the path of the entity-ID contract (the pin's `openspec/specs/entity-id-contract/spec.md` is
@@ -94,7 +99,9 @@ a read-only mirror. `@id` objects are not authority-checked, so a local entity m
 > fact-arrival projection and the merge on that lane (`component.go:1743, :2065`). The other eight pass `importLane`
 > false: entity creation, deletion and the two triple writers (`component.go:2224, :2306, :2449, :2591`) and the four
 > mutation handlers (`canonical_mutations.go:244, :307, :383, :474`). In SemEngine,
-> `ValidateEntityIDAuthority` is ported in `pkg/types`; graph-ingest, which calls it, is not yet ported.
+> `ValidateEntityIDAuthority` is in `pkg/types`, and graph-ingest's `authorizeSubject`
+> (`processor/graph-ingest/authority_gate.go`) calls it with the arrival port's import declaration; mutation requests
+> and direct writes pass false.
 
 ## Relationships Are Triples
 
@@ -118,6 +125,15 @@ and inference exactly like locally-produced entities.
 ## Ingestion Patterns
 
 There are two ways to wire external sources into a flow, depending on operational needs.
+
+> **Neither example below runs in this repository as written.** They show the two shapes, not a configuration to copy:
+>
+> - Both use `input/websocket`, which does not exist here.
+> - A component entry here needs `type` (such as `processor`), `name` (the factory, such as `graph-ingest`) and
+>   `enabled`; the examples put both names in `type`.
+> - The graph-ingest input port carries no `"import": true`, so graph-ingest would refuse every entity another
+>   deployment minted (reason `foreign_authority`). An import lane in turn refuses entities of the deployment itself, so
+>   imported entities need an input port, and subjects, of their own.
 
 ### Pattern A: Single Endpoint, Multiple Sources
 

@@ -191,10 +191,9 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 		require.NoError(t, manager.Start(ctx))
 		_ = manager.onChange("services.*")
 		applied := make(chan struct{}, 1)
-		watchDone := make(chan struct{})
+		watchDone := make(chan error, 1)
 		go func() {
-			defer close(watchDone)
-			model.Watch(t.Context(), manager, func(*model.Registry) {
+			watchDone <- model.Watch(t.Context(), manager, func(*model.Registry) {
 				select {
 				case applied <- struct{}{}:
 				default:
@@ -208,6 +207,6 @@ func TestManagerPassesTheLifecycleSuite(t *testing.T) {
 
 		require.NoError(t, manager.Stop(t.Context()))
 		require.Empty(t, owner.Observe().Unresolved, "a Stop that returned nil left something held")
-		<-watchDone
+		require.NoError(t, <-watchDone, "model.Watch ends with nil when Stop closes its channel")
 	})
 }

@@ -51,6 +51,9 @@ func resolveAndProjectPort(def PortDefinition, direction Direction) (Port, PortF
 		return Port{}, PortFacts{}, portConfigError(def.Name, config.Kind(), field, err)
 	}
 	facts := binding.facts(config)
+	if field, err := validateOutputSubjects(facts, direction); err != nil {
+		return Port{}, PortFacts{}, portConfigError(def.Name, config.Kind(), field, err)
+	}
 	port := Port{
 		Name:        def.Name,
 		Direction:   direction,
@@ -60,6 +63,28 @@ func resolveAndProjectPort(def PortDefinition, direction Direction) (Port, PortF
 		Config:      config,
 	}
 	return port, facts, nil
+}
+
+// validateOutputSubjects refuses an output port on a subject that starts with "$", naming the field
+// that holds it. NATS keeps such subjects for itself, and a message sent to some of them is stored in
+// a bucket ($KV.<bucket>.<key>, an $O.<bucket> subject), so the component would write a bucket it
+// does not own. An input port may listen on them.
+func validateOutputSubjects(facts PortFacts, direction Direction) (string, error) {
+	if direction != DirectionOutput {
+		return "", nil
+	}
+	for index, subject := range facts.NATSSubjects() {
+		if !strings.HasPrefix(subject, "$") {
+			continue
+		}
+		field := "subject"
+		if facts.Kind() == PortKindJetStream {
+			field = fmt.Sprintf("subjects[%d]", index)
+		}
+		return field, fmt.Errorf("an output port may not use subject %q: subjects that start with \"$\" "+
+			"belong to NATS, and a message sent to one can write a storage bucket; choose another subject", subject)
+	}
+	return "", nil
 }
 
 // feedsFromAPeerDeployment reports whether this resolved input is an ADR-102

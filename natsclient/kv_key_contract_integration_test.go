@@ -26,12 +26,11 @@ import (
 // internal/harness/natsfixture/nats-image), so it checks the server every other
 // integration test runs against. The KV grammar it checks is nats.go's
 // validBucketRe / validKeyRe / validSearchKeyRe, byte-identical in nats.go
-// v1.55.0 and v1.54.0 (jetstream/kv.go:504-506) and v1.52.0 (:501-503).
+// v1.56.0, v1.55.0 and v1.54.0 (jetstream/kv.go:504-506) and v1.52.0 (:501-503).
 //
 // pinnedNATSGoVersion is REPORTED in this test's log line, beside the version
-// the broker itself reports and the image the fixture ran. It must track the
-// module actually in go.mod (v1.55.0); kv_key_contract_test.go says how it
-// moves.
+// the broker itself reports and the image the fixture ran. It must name
+// the version go.mod does; kv_key_contract_test.go says how it moves.
 const pinnedNATSGoVersion = pinnedNATSGoContractVersion
 
 func TestKVKeyContractNormativeNATS(t *testing.T) {

@@ -605,7 +605,7 @@ func TestComponent_DataFlow_ReturnsMetrics(t *testing.T) {
 	bucket.createFunc = func(context.Context, string, []byte, ...jetstream.KVCreateOpt) (uint64, error) {
 		return 0, errors.New("injected KV failure")
 	}
-	require.Error(t, comp.CreateEntity(ctx, newTestEntity("acme.ops.test.sys.type.002")))
+	require.Error(t, comp.birth(ctx, newTestEntity("acme.ops.test.sys.type.002")))
 	assert.Greater(t, comp.DataFlow().ErrorRate, float64(0), "a failed write moves the error rate")
 }
 
@@ -758,7 +758,7 @@ func TestComponent_CreateEntity_ValidEntity(t *testing.T) {
 		UpdatedAt: time.Now(),
 	}
 
-	err := comp.CreateEntity(ctx, entity)
+	err := comp.birth(ctx, entity)
 
 	assert.NoError(t, err)
 }
@@ -774,7 +774,7 @@ func TestComponent_CreateEntity_EmptyID(t *testing.T) {
 		UpdatedAt:   time.Now(),
 	}
 
-	err := comp.CreateEntity(ctx, entity)
+	err := comp.birth(ctx, entity)
 
 	assert.Error(t, err, "CreateEntity should fail with empty ID")
 }
@@ -788,7 +788,7 @@ func TestComponent_CreateEntity_RefusesNilContext(t *testing.T) {
 	entity.Triples = []message.Triple{canonicalTriple(canonicalEntityA, "test.state.value", "v")}
 
 	var nilCtx context.Context // the nil context is the input under test
-	err := c.CreateEntity(nilCtx, entity)
+	err := c.birth(nilCtx, entity)
 	var classified *errs.ClassifiedError
 	if !errors.As(err, &classified) || classified.Class != errs.ErrorInvalid {
 		t.Fatalf("CreateEntity(nil, entity) = %v, want an error classified invalid", err)
@@ -801,7 +801,7 @@ func TestComponent_CreateEntity_RefusesNilContext(t *testing.T) {
 	}
 
 	// The refusal is about the context: the same entity is stored under a real one.
-	require.NoError(t, c.CreateEntity(t.Context(), entity))
+	require.NoError(t, c.birth(t.Context(), entity))
 }
 
 func TestComponent_CreateEntity_TriggersHierarchy(t *testing.T) {
@@ -825,7 +825,7 @@ func TestComponent_CreateEntity_TriggersHierarchy(t *testing.T) {
 
 	// This test verifies hierarchy inference is called
 	// Actual hierarchy logic tested separately
-	err := comp.CreateEntity(ctx, entity)
+	err := comp.birth(ctx, entity)
 
 	assert.NoError(t, err)
 }
@@ -836,7 +836,7 @@ func TestComponent_DeleteEntity_ValidID(t *testing.T) {
 
 	// Create entity first
 	entity := newTestEntity("c360.platform.robotics.mav1.drone.001")
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 
 	entry, err := comp.entityBucket.Get(ctx, entity.ID)
 	require.NoError(t, err)
@@ -856,7 +856,7 @@ func TestComponent_CanonicalAppend_ValidTriple(t *testing.T) {
 
 	// Create entity first
 	entity := newTestEntity("c360.platform.robotics.mav1.drone.001")
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 
 	// Add triple
 	triple := message.Triple{

@@ -21,7 +21,6 @@ type EntityType struct {
 }
 
 // Key returns the dotted notation representation: "domain.type"
-// This implements the Keyable interface for unified semantic keys.
 func (et EntityType) Key() string {
 	return fmt.Sprintf("%s.%s", et.Domain, et.Type)
 }

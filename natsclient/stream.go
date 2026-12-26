@@ -26,12 +26,15 @@ type StreamConsumerConfig struct {
 	// FilterSubject filters messages within the stream. If empty, receives all messages.
 	FilterSubject string
 
-	// DeliverPolicy determines where to start delivering messages.
-	// Options: "all" (default), "last", "new", "by_start_time"
+	// DeliverPolicy determines where to start delivering messages: "all"
+	// (the default when empty), "last", "last_per_subject" or "new". Any other
+	// value is refused before a stream or consumer is created. There is no
+	// start-time policy: nothing here carries a start time.
 	DeliverPolicy string
 
-	// AckPolicy determines how messages are acknowledged.
-	// Options: "explicit" (default), "none", "all"
+	// AckPolicy determines how messages are acknowledged: "explicit" (the
+	// default when empty), "none" or "all". Any other value is refused before a
+	// stream or consumer is created.
 	AckPolicy string
 
 	// MaxDeliver is the maximum number of delivery attempts (0 = unlimited).
@@ -84,10 +87,11 @@ type StreamAutoCreateConfig struct {
 	// Subjects for the stream. If empty, derived from FilterSubject.
 	Subjects []string
 
-	// Storage type: "file" (default) or "memory"
+	// Storage type: "file" (default) or "memory". Any other value is refused.
 	Storage string
 
-	// Retention policy: "limits" (default), "interest", "work_queue"
+	// Retention policy: "limits" (default), "interest" or "workqueue". Any other
+	// value is refused.
 	Retention string
 
 	// MaxAge is the maximum age of messages. REQUIRED and must be positive:
@@ -497,6 +501,10 @@ func (c *Client) ConsumeInternalStreamWithConfig(
 		return nil, ErrNotConnected
 	}
 
+	consumerCfg, err := buildConsumerConfig(cfg, "ConsumeInternalStreamWithConfig")
+	if err != nil {
+		return nil, err
+	}
 	js, err := c.JetStream()
 	if err != nil {
 		return nil, err
@@ -525,7 +533,6 @@ func (c *Client) ConsumeInternalStreamWithConfig(
 		}
 	}()
 
-	consumerCfg := c.buildConsumerConfig(cfg)
 	consumer, err := stream.CreateOrUpdateConsumer(ctx, consumerCfg)
 	if err != nil {
 		return nil, ClassifyConsumerPolicyError(err, "ConsumeInternalStreamWithConfig")
@@ -634,6 +641,7 @@ func (c *Client) startPortConsumer(
 	operation string,
 	owner PortConsumerContext,
 	cfg StreamConsumerConfig,
+	ackPolicy jetstream.AckPolicy,
 	consumer *guardedConsumer,
 	identity internalConsumerIdentity,
 	claim *internalConsumerClaim,
@@ -670,7 +678,7 @@ func (c *Client) startPortConsumer(
 	// The consumer becomes client-owned work before native Consume can deliver,
 	// so Close joins every handler invocation. Refused once Close
 	// has begun: native Consume is never called.
-	d := newOwnedDelivery(c, consumerAttrs(identity.stream, identity.durable, c.buildConsumerConfig(cfg).AckPolicy)...)
+	d := newOwnedDelivery(c, consumerAttrs(identity.stream, identity.durable, ackPolicy)...)
 	owned, ok := c.ownConsumer(d, cancelHandlers, func(started bool) {
 		if started && c.jsMetrics != nil {
 			c.jsMetrics.forgetConsumer(identity.stream, identity.durable)
@@ -773,6 +781,10 @@ func (c *Client) consumePortStreamWithConfigContexts(
 		return nil, ErrNotConnected
 	}
 
+	consumerCfg, err := buildConsumerConfig(cfg, operation)
+	if err != nil {
+		return nil, err
+	}
 	js, err := c.JetStream()
 	if err != nil {
 		return nil, err
@@ -793,14 +805,14 @@ func (c *Client) consumePortStreamWithConfigContexts(
 	if err != nil {
 		return nil, err
 	}
-	consumer, err := stream.CreateOrUpdateConsumer(setupCtx, c.buildConsumerConfig(cfg))
+	consumer, err := stream.CreateOrUpdateConsumer(setupCtx, consumerCfg)
 	if err != nil {
 		c.releaseInternalConsumer(identity, claim)
 		return nil, ClassifyConsumerPolicyError(err, operation)
 	}
 	// startPortConsumer owns the claim from here.
 	return c.startPortConsumer(
-		setupCtx, handlerCtx, cancelHandlers, operation, owner, cfg,
+		setupCtx, handlerCtx, cancelHandlers, operation, owner, cfg, consumerCfg.AckPolicy,
 		&guardedConsumer{Consumer: consumer}, identity, claim, handler,
 	)
 }
@@ -847,7 +859,10 @@ func (c *Client) safeHandleMessage(ctx context.Context, msg jetstream.Msg, handl
 }
 
 // buildConsumerConfig converts StreamConsumerConfig to jetstream.ConsumerConfig.
-func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.ConsumerConfig {
+// A delivery or ack policy name it does not know is refused as invalid input,
+// never replaced by a default: a misspelled "new" would otherwise replay the
+// whole stream.
+func buildConsumerConfig(cfg StreamConsumerConfig, operation string) (jetstream.ConsumerConfig, error) {
 	consumerCfg := jetstream.ConsumerConfig{}
 
 	// Set durable name if provided
@@ -868,10 +883,12 @@ func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.Consume
 		consumerCfg.DeliverPolicy = jetstream.DeliverLastPerSubjectPolicy
 	case "new":
 		consumerCfg.DeliverPolicy = jetstream.DeliverNewPolicy
-	case "by_start_time":
-		consumerCfg.DeliverPolicy = jetstream.DeliverByStartTimePolicy
-	default: // "all" or empty
+	case "", "all":
 		consumerCfg.DeliverPolicy = jetstream.DeliverAllPolicy
+	default:
+		return jetstream.ConsumerConfig{}, errs.WrapInvalid(
+			fmt.Errorf("unsupported DeliverPolicy %q: want all, last, last_per_subject or new", cfg.DeliverPolicy),
+			"Client", operation, "consumer delivery policy")
 	}
 
 	// Set ack policy
@@ -880,8 +897,12 @@ func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.Consume
 		consumerCfg.AckPolicy = jetstream.AckNonePolicy
 	case "all":
 		consumerCfg.AckPolicy = jetstream.AckAllPolicy
-	default: // "explicit" or empty
+	case "", "explicit":
 		consumerCfg.AckPolicy = jetstream.AckExplicitPolicy
+	default:
+		return jetstream.ConsumerConfig{}, errs.WrapInvalid(
+			fmt.Errorf("unsupported AckPolicy %q: want explicit, none or all", cfg.AckPolicy),
+			"Client", operation, "consumer ack policy")
 	}
 
 	// Set max deliver
@@ -908,13 +929,55 @@ func (c *Client) buildConsumerConfig(cfg StreamConsumerConfig) jetstream.Consume
 		consumerCfg.BackOff = cfg.BackOff
 	}
 
-	return consumerCfg
+	return consumerCfg, nil
+}
+
+// autoCreatePolicies converts the storage and retention names of an auto-create
+// configuration, and refuses a name it does not know.
+func autoCreatePolicies(cfg *StreamAutoCreateConfig) (jetstream.StorageType, jetstream.RetentionPolicy, error) {
+	var storage jetstream.StorageType
+	switch cfg.Storage {
+	case "", "file":
+		storage = jetstream.FileStorage
+	case "memory":
+		storage = jetstream.MemoryStorage
+	default:
+		return 0, 0, errs.WrapInvalid(
+			fmt.Errorf("unsupported Storage %q: want file or memory", cfg.Storage),
+			"Client", "ensureStreamForConsumer", "auto-create storage")
+	}
+
+	var retention jetstream.RetentionPolicy
+	switch cfg.Retention {
+	case "", "limits":
+		retention = jetstream.LimitsPolicy
+	case "interest":
+		retention = jetstream.InterestPolicy
+	case "workqueue":
+		retention = jetstream.WorkQueuePolicy
+	default:
+		return 0, 0, errs.WrapInvalid(
+			fmt.Errorf("unsupported Retention %q: want limits, interest or workqueue", cfg.Retention),
+			"Client", "ensureStreamForConsumer", "auto-create retention")
+	}
+	return storage, retention, nil
 }
 
 // ensureStreamForConsumer auto-creates a stream if it doesn't exist.
 func (c *Client) ensureStreamForConsumer(ctx context.Context, js jetstream.JetStream, cfg StreamConsumerConfig) error {
+	autoConfig := cfg.AutoCreateConfig
+	if autoConfig == nil {
+		autoConfig = DefaultStreamConfig()
+	}
+	// Before the lookup, so a wrong name is refused now rather than on the day the
+	// stream is missing.
+	storage, retention, err := autoCreatePolicies(autoConfig)
+	if err != nil {
+		return err
+	}
+
 	// Check if stream exists
-	_, err := js.Stream(ctx, cfg.StreamName)
+	_, err = js.Stream(ctx, cfg.StreamName)
 	if err == nil {
 		return nil // Stream exists
 	}
@@ -924,12 +987,7 @@ func (c *Client) ensureStreamForConsumer(ctx context.Context, js jetstream.JetSt
 			"failed to check stream "+cfg.StreamName)
 	}
 
-	// Stream doesn't exist, create it
-	autoConfig := cfg.AutoCreateConfig
-	if autoConfig == nil {
-		autoConfig = DefaultStreamConfig()
-	}
-
+	// Stream doesn't exist, create it.
 	// Determine subjects
 	subjects := autoConfig.Subjects
 	if len(subjects) == 0 && cfg.FilterSubject != "" {
@@ -944,30 +1002,13 @@ func (c *Client) ensureStreamForConsumer(ctx context.Context, js jetstream.JetSt
 
 	// Build stream config
 	streamCfg := jetstream.StreamConfig{
-		Name:     cfg.StreamName,
-		Subjects: subjects,
-		MaxAge:   autoConfig.MaxAge,
+		Name:      cfg.StreamName,
+		Subjects:  subjects,
+		Storage:   storage,
+		Retention: retention,
+		Discard:   autoConfig.Discard,
+		MaxAge:    autoConfig.MaxAge,
 	}
-
-	// Set storage
-	switch autoConfig.Storage {
-	case "memory":
-		streamCfg.Storage = jetstream.MemoryStorage
-	default:
-		streamCfg.Storage = jetstream.FileStorage
-	}
-
-	// Set retention
-	switch autoConfig.Retention {
-	case "interest":
-		streamCfg.Retention = jetstream.InterestPolicy
-	case "work_queue":
-		streamCfg.Retention = jetstream.WorkQueuePolicy
-	default:
-		streamCfg.Retention = jetstream.LimitsPolicy
-	}
-
-	streamCfg.Discard = autoConfig.Discard
 
 	// Set optional limits
 	if autoConfig.MaxBytes > 0 {

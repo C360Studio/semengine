@@ -45,6 +45,11 @@ func FuzzDeclarePorts(f *testing.F) {
 		`{"pack_id": "p", "entity_watch_buckets": {}}`,
 		`{"pack_id": "p", "rule_files": []}`,
 		`{"PACK_ID": "p"}`,
+		// Refused: a key in another case beside a number no float64 holds,
+		// which stops the letter-case check from reading the document, and a
+		// string longer than the configuration check admits.
+		`{"PACK_ID": "p", "inline_rules": [{"value": 1e400}]}`,
+		`{"pack_id": "p", "rules_files": ["` + strings.Repeat("a", component.MaxStringLength+1) + `"]}`,
 		// Refused: a repeated key, at the top and inside a value.
 		`{"pack_id": "p", "pack_id": "q"}`,
 		`{"pack_id": "p", "projection_contracts": [], "projection_contracts": null}`,

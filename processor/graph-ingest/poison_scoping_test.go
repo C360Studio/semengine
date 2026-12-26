@@ -153,7 +153,7 @@ func TestPoisonRevisionGuardConcurrentRepair(t *testing.T) {
 		c.inventoryEntityPoison(context.Background(), &graph.StateContractError{
 			Reason: graph.GraphStateReasonNoncanonicalPredicate, EntityID: id,
 		}, 1) // stale record for poisoned rev 1
-		c.clearEntityPoisonOnCommit(ctx, id, 2)
+		c.clearEntityPoison(id, 2)
 		_, inventoried := poisonInventoryEntry(c, id)
 		assert.False(t, inventoried, "commit at a newer revision must clear the stale record")
 	})
@@ -175,7 +175,7 @@ func TestPoisonRevisionGuardConcurrentRepair(t *testing.T) {
 		c.inventoryEntityPoison(context.Background(), &graph.StateContractError{
 			Reason: graph.GraphStateReasonNoncanonicalPredicate, EntityID: id,
 		}, 5)
-		c.clearEntityPoisonOnCommit(ctx, id, 3) // proof older than the recorded poison
+		c.clearEntityPoison(id, 3) // proof older than the recorded poison
 		_, inventoried := poisonInventoryEntry(c, id)
 		assert.True(t, inventoried, "an older proof must not erase a newer poison record")
 	})
@@ -598,7 +598,7 @@ func TestProcessIngestResidentPoisonNakThenAppliesAfterRepair(t *testing.T) {
 	assert.False(t, first.term.Load(), "resident poison must not Term (valid data would be destroyed)")
 
 	// Operator repair: delete + (implicit) fresh state via the redelivery itself.
-	require.NoError(t, c.deleteEntityAtRevision(context.Background(), id, 1))
+	require.NoError(t, c.deleteAt(context.Background(), t, id, 1))
 
 	// Redelivery of the SAME message applies.
 	redelivery := &keyedIngestTestMsg{}

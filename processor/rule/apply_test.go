@@ -116,7 +116,7 @@ func nextTicks(t *testing.T, p *Processor) map[string]time.Time {
 
 // reloads is p's count of attempted activations with outcome.
 func reloads(p *Processor, outcome string) float64 {
-	return testutil.ToFloat64(p.metrics.reloads.WithLabelValues(testPackID, outcome))
+	return testutil.ToFloat64(p.metrics.reloads.WithLabelValues(p.packID, outcome))
 }
 
 // requireRefusedNaming requires err to be a refusal classified invalid whose

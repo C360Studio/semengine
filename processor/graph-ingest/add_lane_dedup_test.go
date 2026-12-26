@@ -42,7 +42,7 @@ func seedDedupEntity(t *testing.T, id string) (*Component, uint64) {
 	t.Helper()
 	comp := createTestComponentWithMockKV(t)
 	entity := newTestEntity(id)
-	require.NoError(t, comp.CreateEntity(context.Background(), entity))
+	require.NoError(t, comp.birth(context.Background(), entity))
 	entry, err := comp.entityBucket.Get(context.Background(), id)
 	require.NoError(t, err)
 	return comp, entry.Revision
@@ -375,7 +375,7 @@ func TestHandleCanonicalAppend_MultiSubjectReportsIndependentRevisions(t *testin
 	comp, _ := seedDedupEntity(t, dedupSubject)
 	ctx := context.Background()
 	const otherSubject = "c360.platform.robotics.mav1.drone.007"
-	require.NoError(t, comp.CreateEntity(ctx, newTestEntity(otherSubject)))
+	require.NoError(t, comp.birth(ctx, newTestEntity(otherSubject)))
 
 	first := dedupTriple(dedupSubject)
 	second := dedupTriple(otherSubject)

@@ -49,7 +49,7 @@ func (e searchEntity) label(predicates []string) string {
 func (c *Component) wordSearch(ctx context.Context, lexicalSubject string, request graph.LexicalSearchRequest) (graph.QueryResponse[graph.LexicalSearchData], error) {
 	data, err := json.Marshal(request)
 	if err != nil {
-		return graph.QueryResponse[graph.LexicalSearchData]{}, internalError(err)
+		return graph.QueryResponse[graph.LexicalSearchData]{}, graph.InternalQueryError(err)
 	}
 	raw, err := c.ask(ctx, lexicalSubject, data)
 	if err != nil {
@@ -101,7 +101,7 @@ func (c *Component) readMatches(ctx context.Context, batchSubject string, hits [
 	}
 	request, err := json.Marshal(graph.EntityBatchRequest{IDs: ids})
 	if err != nil {
-		return nil, readGaps{}, internalError(err)
+		return nil, readGaps{}, graph.InternalQueryError(err)
 	}
 	raw, err := c.ask(ctx, batchSubject, request)
 	if err != nil {

@@ -483,3 +483,41 @@ func TestKVWatchFallingBehindLeavesNoWatchDelivery(t *testing.T) {
 		t.Fatalf("nats.go's watch delivery is still running after the handler returned: %v", err)
 	}
 }
+
+// TestKVRoutesHideTheConfigurationBucket: for a configuration bucket that exists both routes answer
+// 403 and nothing stored in it, and for one that does not, the same without creating it. Another
+// bucket beside them is still read.
+//
+// spec: operator-surface / The message logger's KV routes refuse a configuration bucket
+func TestKVRoutesHideTheConfigurationBucket(t *testing.T) {
+	client := fixtureClient(t)
+	ctx := t.Context()
+	const present, absent, other = "semengine_config_acme_dep", "semengine_config_acme_none", "OTHER"
+	for _, name := range []string{present, other} {
+		kv, err := client.CreateKeyValueBucket(ctx, jetstream.KeyValueConfig{Bucket: name})
+		require.NoError(t, err)
+		_, err = kv.Put(ctx, "nats", []byte(`{"urls":["nats://user:hidden@host.invalid:14222"]}`))
+		require.NoError(t, err)
+	}
+	ml, srv := serveWatchLogger(t, client)
+	mux := kvRouteMux(ml)
+
+	for _, bucket := range []string{present, absent} {
+		rec := serveKVRoute(ctx, mux, "/message-logger/kv/"+bucket+"?pattern=nats")
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "hidden")
+
+		resp := openWatch(t, srv.URL, bucket, "")
+		require.Equal(t, http.StatusForbidden, resp.StatusCode)
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), "hidden")
+		assert.NotEqual(t, "text/event-stream", resp.Header.Get("Content-Type"))
+	}
+	assert.NotContains(t, (&messageLoggerOwner{ml: ml}).Observe().Unresolved, "watch-streams=1")
+	_, err := client.GetKeyValueBucket(ctx, absent)
+	require.ErrorIs(t, err, jetstream.ErrBucketNotFound)
+
+	result := decodeKVRoute(t, serveKVRoute(ctx, mux, "/message-logger/kv/"+other))
+	require.Equal(t, []string{"nats"}, entryKeys(result))
+}

@@ -10,9 +10,8 @@ import (
 	"github.com/c360studio/semengine/graph"
 )
 
-// This file is the PRODUCER side of the ADR-083 contract; watcher.go is the reading
-// side. Both live here so the key names, heartbeat, and value encoding cannot drift
-// apart between producers and readers. The bucket's SHAPE (name, History, retention)
+// This file is the PRODUCER side of the ADR-083 contract. The key names and heartbeat
+// live beside it (keys.go) so they cannot drift apart between producers and readers. The bucket's SHAPE (name, History, retention)
 // is declared once, in the framework KV catalog (the graph/kvcatalog package).
 
 // publishTimeout bounds one heartbeat write. It is well under DefaultHeartbeat so a
@@ -54,7 +53,7 @@ func NewPublisher(bucket StatusWriter, key string) (*Publisher, error) {
 // payload registry governs polymorphic message publishes on subjects, where a receiver
 // must discriminate a type it did not choose; this is a KV value on a fixed key whose
 // type is fixed by the contract, and wrapping it would break every reader's plain
-// decode, the Watcher's included, for nothing.
+// decode for nothing.
 //
 // Callers publish on EVERY tick, unconditionally, without comparing to the last
 // value: the write is the liveness heartbeat that lets a consumer tell "not ready"

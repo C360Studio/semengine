@@ -1,12 +1,10 @@
 package objectstore
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -204,18 +202,8 @@ func newComponent(rawConfig json.RawMessage, deps component.Dependencies) (compo
 // one derivation declarePorts and newComponent share.
 func resolveConfig(rawConfig json.RawMessage) (componentConfig, []component.Port, []component.Port, error) {
 	var config componentConfig
-	if len(rawConfig) > 0 {
-		// A port definition decodes through its own UnmarshalJSON, which this setting does not
-		// reach; it refuses unknown keys itself.
-		decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&config); err != nil {
-			return componentConfig{}, nil, nil, errs.WrapInvalid(err, "objectstore", "newComponent", "config unmarshal")
-		}
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return componentConfig{}, nil, nil, errs.WrapInvalid(errors.New("data after the configuration object"),
-				"objectstore", "newComponent", "config unmarshal")
-		}
+	if err := component.DecodeConfig(rawConfig, &config); err != nil {
+		return componentConfig{}, nil, nil, errs.Wrap(err, "objectstore", "newComponent", "config unmarshal")
 	}
 	if config.BucketName == "" {
 		config.BucketName = defaultBucketName

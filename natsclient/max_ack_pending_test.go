@@ -7,7 +7,6 @@ import "testing"
 // MaxAckPending (including -1) through to jetstream.ConsumerConfig, while 0 stays
 // unset so NATS applies its server default.
 func TestBuildConsumerConfig_MaxAckPending(t *testing.T) {
-	c := &Client{}
 	tests := []struct {
 		name string
 		set  int
@@ -19,9 +18,12 @@ func TestBuildConsumerConfig_MaxAckPending(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := c.buildConsumerConfig(StreamConsumerConfig{MaxAckPending: tt.set}).MaxAckPending
-			if got != tt.want {
-				t.Errorf("buildConsumerConfig MaxAckPending = %d, want %d", got, tt.want)
+			built, err := buildConsumerConfig(StreamConsumerConfig{MaxAckPending: tt.set}, "test")
+			if err != nil {
+				t.Fatalf("buildConsumerConfig: %v", err)
+			}
+			if got := built.MaxAckPending; got != tt.want {
+				t.Errorf("buildConsumerConfig MaxAckPending = %d, want %d", built.MaxAckPending, tt.want)
 			}
 		})
 	}

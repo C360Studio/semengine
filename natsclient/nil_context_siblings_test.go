@@ -243,6 +243,7 @@ func TestExportedNilContextRefusedOnEveryOtherEntry(t *testing.T) {
 		}},
 		{"KVStore.Watch", func(ctx context.Context) error { _, err := kv.Watch(ctx, "k"); return err }},
 		// Retention and bucket helpers
+		{"KeysByPrefixDirect", func(ctx context.Context) error { _, err := c.KeysByPrefixDirect(ctx, "NILCTX_KV", "k."); return err }},
 		{"BucketRetention", func(ctx context.Context) error { _, _, err := BucketRetention(ctx, bucket); return err }},
 		{"BucketLastSeq", func(ctx context.Context) error { _, err := BucketLastSeq(ctx, bucket); return err }},
 		{"FilteredKeys", func(ctx context.Context) error { _, err := FilteredKeys(ctx, bucket, "k"); return err }},
@@ -250,7 +251,6 @@ func TestExportedNilContextRefusedOnEveryOtherEntry(t *testing.T) {
 			return ReconcileNoLifecycleRetention(ctx, js, "NILCTX_KV", nil)
 		}},
 		// Streams and consumers
-		{"CreateStream", func(ctx context.Context) error { _, err := c.CreateStream(ctx, streamCfg); return err }},
 		{"EnsureStream", func(ctx context.Context) error { _, err := c.EnsureStream(ctx, streamCfg); return err }},
 		{"GetStream", func(ctx context.Context) error { _, err := c.GetStream(ctx, "NILCTX_STREAM"); return err }},
 		{"PublishToStream", func(ctx context.Context) error { return c.PublishToStream(ctx, "nilctx.stream.a", nil) }},

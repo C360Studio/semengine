@@ -43,9 +43,21 @@
 //   - has a key that differs from a declared key only in letter case, such as
 //     "NATS" or nats "URLs": the error names the key as written and as
 //     declared, for example "config key nats.URLs must be written nats.urls".
-//     When the document also sets one of the keys above, that refusal wins.
+//     When the document also sets one of the keys above, that refusal wins;
+//   - sets any other key not declared at the top level, inside platform, nats,
+//     security or model_registry at any depth, or inside a streams,
+//     archival_streams or components entry, null included. One error names every
+//     such key and the names declared beside it.
 //
-// Other unknown keys are accepted and ignored.
+// When one object repeats a key, only the last value counts: the earlier ones
+// are dropped, their keys unchecked.
+//
+// Loading does not check the keys inside a component's config or a model
+// endpoint's options: they belong to the component and to the model provider.
+//
+// A product's own data goes under the top-level key product: any JSON value
+// within the document's size and nesting limits, returned as Config.Product,
+// which SemEngine never reads. It is empty when the key is absent or null.
 //
 // # Environment overrides
 //
@@ -100,21 +112,24 @@
 //	err := mgr.Stop(stopCtx)
 //
 // Which copy wins at Start: on a first boot, and when the file's version is
-// newer than the bucket's version key (CompareVersions), Start writes the file
-// to the bucket. Otherwise (equal versions, an older file, or either version
-// not a semantic version, a file with no version among them) the bucket wins:
-// its services and components replace the file's, so one deleted at run time
-// stays deleted. A missing version key, and a stored version that fails to
-// decode into a string, such as a number (logged as a warning), compare as
-// 0.0.0, so a file at 1.0.0 wins; a stored string that is not a semantic
-// version selects the bucket, and so does a stored null, which decodes as an
-// empty string. A stored model_registry replaces the file's; a stored nats is
-// decoded over the file's nats section, so a key it leaves out keeps the
-// file's value. The stored platform key is a copy for readers and is never
-// applied. Start writes the version key last, so a write cut short leaves the
-// old version, or none; the next boot writes again only when the file's
-// version is newer than that. A file with no version, or 0.0.0, is not, and
-// selects the partly written bucket.
+// newer than the bucket's version key (CompareVersions), Start writes the
+// file to the bucket. Otherwise (equal versions, an older file, or either
+// version not a semantic version, a file with no version among them) the
+// bucket wins: its services and components replace the file's, so one deleted
+// at run time stays deleted. A missing version key, and a stored version that
+// fails to decode into a string, such as a number (logged as a warning),
+// compare as 0.0.0, so a file at 1.0.0 wins; a stored string that is not a
+// semantic version selects the bucket, and so does a stored null, which
+// decodes as an empty string. A stored model_registry replaces the file's; a
+// stored nats is decoded over the file's nats section, so a key it leaves out
+// keeps the file's value. Server URLs can carry a credential: Start writes the
+// nats section without them, and ignores any in a stored value with a warning,
+// so GetConfig always returns the file's. The stored platform key is a copy for
+// readers and is never applied. nats and model_registry are one key each: Start ignores a
+// key such as nats.x and logs a warning naming it. Start writes the version
+// key last, so a write cut short leaves the old version, or none; the next
+// boot writes again only when the file's version is newer than that. A file
+// with no version, or 0.0.0, is not, and selects the partly written bucket.
 //
 // Each service and component name must be one NATS KV key token once its
 // spaces are written as '_': no '.', '*' or '>'. A name with a space is kept
@@ -122,15 +137,17 @@
 // "a b" as "a_b", and two names that map to one key are refused.
 //
 // Start fails closed. It returns an error and leaves every writer refusing
-// when a name or value cannot be written, the bucket cannot
-// be listed or read, a stored services, components, nats or model_registry
-// entry does not decode, a stored nats entry sets a key loading refuses, the
-// write to the bucket fails, or a watch does not open. The error names the key.
-// A refused name or value is found before the bucket is touched, so nothing is
-// written, not even the identity record. A failed Start rolls back what it
-// acquired before returning; if that rollback fails, its error is joined into
-// Start's and the rest of the cleanup is kept for Stop, so a caller installs
-// its bounded Stop before calling Start.
+// when a name or value cannot be written, the bucket cannot be listed or
+// read, a stored services, components, nats or model_registry entry does not
+// decode or makes the configuration invalid, a stored services, components,
+// nats or model_registry entry sets a key loading refuses, the write to the
+// bucket fails, or a watch does not open. The error names the key or, for an
+// invalid configuration, the setting. A refused name or value is found before
+// the bucket is touched, so nothing is written, not even the identity record.
+// A failed Start rolls back what it acquired before returning; if that
+// rollback fails, its error is joined into Start's and the rest of the
+// cleanup is kept for Stop, so a caller installs its bounded Stop before
+// calling Start.
 //
 // PutComponentToKV and DeleteComponentFromKV change the components the next
 // boot runs. They update GetConfig before they return; a put whose key the
@@ -141,11 +158,14 @@
 // registry each time its key changes.
 //
 // A key family (NewKeyFamily, WithKeyFamily) hands another owner the keys
-// "<prefix>.<name>" in the same bucket: its handler receives the entries
+// "<prefix>.<name>" in the same bucket, the prefix being one token or several
+// and the name one: its handler receives the entries
 // present when Start opened its watch, then each put and delete, and its Get,
-// Put, Create, Delete and Names reach only those keys. The Manager never
-// decodes a family's values. A prefix the Manager uses itself (services,
-// components, platform, nats, model_registry, platform_identity) is refused.
+// Put, Create, Delete and Names reach only those keys. ParentNames lists the
+// keys one token below the prefix's parent. The Manager never decodes a
+// family's values. A prefix whose first token the Manager uses itself
+// (services, components, platform, nats, model_registry, platform_identity) is
+// refused.
 //
 // KeyFamily.WaitInitial returns nil once the handler has received the family's
 // complete initial set, deletes included, with no write to the family in
@@ -163,8 +183,13 @@
 // Config needs: the framework's own, those in its streams section, and those
 // its components' JetStream output ports imply. Every stream must declare a
 // finite max_age, a max_bytes above zero and a discard policy, unless it is
-// declared archival. Config.Validate checks those declarations without a server
-// (ValidateStreamDeclarations).
+// declared archival. MAX_DELIVERY_EVENTS has fixed bounds: an entry that names
+// it, in streams or archival_streams, is refused. A max_age or duplicates that
+// is written must be a duration on every stream, and replicas must not be
+// negative. A stream policy field a configured JetStream port sets must have the
+// same value in the declaration that decides the stream, and that declaration's
+// subjects must capture an output port's subjects and share one with each of an
+// input port's. Config.Validate checks all of this without a server (ValidateStreamDeclarations).
 //
 // The package README gives an example document and the rules in full.
 package config

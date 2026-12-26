@@ -79,6 +79,27 @@ func TestConfigRefusesDataAfterTheObject(t *testing.T) {
 	}
 }
 
+// TestEmbeddingWaitIsTheShorterBound: the wait for the embedding search is query_timeout_ms when that
+// is below 4 seconds, and 4 seconds otherwise.
+func TestEmbeddingWaitIsTheShorterBound(t *testing.T) {
+	for raw, want := range map[string]time.Duration{
+		`{}`:                         4 * time.Second,
+		`{"query_timeout_ms":250}`:   250 * time.Millisecond,
+		`{"query_timeout_ms":3999}`:  3999 * time.Millisecond,
+		`{"query_timeout_ms":4001}`:  4 * time.Second,
+		`{"query_timeout_ms":60000}`: 4 * time.Second,
+	} {
+		c, err := createFromJSON(t, raw)
+		if err != nil {
+			t.Errorf("CreateGraphQuery(%q): %v", raw, err)
+			continue
+		}
+		if got := c.embeddingWait(); got != want {
+			t.Errorf("CreateGraphQuery(%q) embedding wait = %v, want %v", raw, got, want)
+		}
+	}
+}
+
 // TestConfigTimeout: query_timeout_ms defaults to 15000, zero means that default as it does for
 // graph-index's optional numbers, a value is kept, and a negative one is refused naming the key.
 func TestConfigTimeout(t *testing.T) {

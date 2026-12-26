@@ -83,19 +83,6 @@ func NewHierarchyInference(store EntityStore, platform types.PlatformMeta, logge
 	return &HierarchyInference{store: store, platform: platform, logger: logger}, nil
 }
 
-// isContainerEntity returns true if the entityID represents a container entity.
-// Container entities carry a reserved padding token in the INSTANCE position
-// (group, container, level) and have exactly 6 parts. The token set is owned by
-// pkg/types — this asks it via IsReservedInstanceToken rather than re-spelling
-// the tokens, so the audit rule and this check can never disagree.
-func isContainerEntity(entityID string) bool {
-	parsed, err := semtypes.ParseEntityID(entityID)
-	if err != nil {
-		return false
-	}
-	return semtypes.IsReservedInstanceToken(parsed.Instance)
-}
-
 // AddToContainers adds an entity being born to its three containers (type,
 // taxonomy, source). For each one it:
 //  1. creates the container if storage does not hold it (a write);
@@ -114,9 +101,10 @@ func isContainerEntity(entityID string) bool {
 // of the write that triggered the inference, never the clock. A zero at is
 // refused.
 //
-// If any part fails (a container's birth), it returns every failure joined and
-// no statements, so the caller refuses the birth. Containers born before the
-// failure are found by the next attempt, which births only those still absent.
+// If a container's birth fails, it returns that failure and no statements, so
+// the caller refuses the birth, and births no container after it. Containers born
+// before the failure are found by the next attempt, which births only those still
+// absent.
 //
 // It returns no statements, and writes nothing, for an invalid entity ID, a
 // container, or an entity carrying a FOREIGN authority (an imported mirror,
@@ -132,8 +120,14 @@ func (h *HierarchyInference) AddToContainers(ctx context.Context, entityID strin
 			"hierarchy inference requires the time of the write that triggered it")
 	}
 
-	// Skip container entities to prevent infinite cascade
-	if isContainerEntity(entityID) {
+	// An ID that is not a valid 6-part entity ID gets no hierarchy.
+	parsed, err := semtypes.ParseEntityID(entityID)
+	if err != nil {
+		return nil, nil
+	}
+
+	// A container gets none either, or each birth would cascade into more.
+	if semtypes.IsReservedInstanceToken(parsed.Instance) {
 		return nil, nil
 	}
 
@@ -142,45 +136,32 @@ func (h *HierarchyInference) AddToContainers(ctx context.Context, entityID strin
 	// import lane as on any other (ADR-102, accepted by ruling on every lane).
 	// No warning: for a federated deployment this is the ordinary case, and a
 	// per-arrival WARN would be noise, not signal.
-	if semtypes.ValidateEntityIDAuthority(entityID, h.platform.Org, h.platform.Platform, false) != nil {
+	if parsed.Org != h.platform.Org || parsed.Platform != h.platform.Platform {
 		return nil, nil
 	}
 
-	// Parse the entity ID once; every container prefix below is read from a
-	// NAMED position on the parsed value, never from a fixed index.
-	parsed, err := semtypes.ParseEntityID(entityID)
-	if err != nil {
-		// Not a valid 6-part EntityID, skip silently
-		return nil, nil
-	}
-
-	// The taxonomy and source containers' membership predicates keep names from
-	// an older order of the ID positions, hierarchy.system.member and
-	// hierarchy.domain.member.
+	// Each container is a named prefix of the ID padded to six parts with
+	// reserved instance tokens. The taxonomy and source containers' membership
+	// predicates keep names from an older order of the ID positions,
+	// hierarchy.system.member and hierarchy.domain.member.
 	levels := [...]struct {
 		containerID string
 		predicate   string
 	}{
-		{buildTypeContainerID(parsed), vocabulary.HierarchyTypeMember},
-		{buildTaxonomyContainerID(parsed), vocabulary.HierarchySystemMember},
-		{buildSourceContainerID(parsed), vocabulary.HierarchyDomainMember},
+		{parsed.TypePrefix() + ".group", vocabulary.HierarchyTypeMember},
+		{parsed.TaxonomyPrefix() + ".group.container", vocabulary.HierarchySystemMember},
+		{parsed.SourcePrefix() + ".group.container.level", vocabulary.HierarchyDomainMember},
 	}
 
 	triples := make([]message.Triple, 0, len(levels))
-	var failures []error
 	for _, level := range levels {
-		triple, err := h.ensureContainerAndReturnEdge(ctx, entityID, level.containerID, level.predicate, at)
-		if err != nil {
-			failures = append(failures, err)
-			continue
+		if err := h.ensureContainerExists(ctx, level.containerID, at); err != nil {
+			return nil, err
 		}
-		triples = append(triples, triple)
+		// The membership statement, entity → member → container, is returned for
+		// the caller to write with the entity.
+		triples = append(triples, hierarchyTriple(entityID, level.predicate, level.containerID, at))
 	}
-
-	if len(failures) > 0 {
-		return nil, errors.Join(failures...)
-	}
-
 	return triples, nil
 }
 
@@ -197,41 +178,6 @@ func hierarchyTriple(subject, predicate string, object any, at time.Time) messag
 		Confidence: 1.0,
 		Context:    "inference.hierarchy",
 	}
-}
-
-// buildTypeContainerID creates a 6-part type container ID from the level-5
-// type prefix plus one padding token.
-// Output: org.platform.system.domain.type.group
-func buildTypeContainerID(eid semtypes.EntityID) string {
-	return eid.TypePrefix() + ".group"
-}
-
-// buildTaxonomyContainerID creates a 6-part container ID from the level-4
-// taxonomy prefix plus two padding tokens. Its membership predicate is
-// hierarchy.system.member, a name from an older order of the ID positions.
-// Output: org.platform.system.domain.group.container
-func buildTaxonomyContainerID(eid semtypes.EntityID) string {
-	return eid.TaxonomyPrefix() + ".group.container"
-}
-
-// buildSourceContainerID creates a 6-part container ID from the level-3 source
-// prefix plus three padding tokens. Its membership predicate is
-// hierarchy.domain.member, a name from an older order of the ID positions.
-// Output: org.platform.system.group.container.level
-func buildSourceContainerID(eid semtypes.EntityID) string {
-	return eid.SourcePrefix() + ".group.container.level"
-}
-
-// ensureContainerAndReturnEdge creates the container entity if needed, then returns
-// the membership edge triple WITHOUT adding it to the entity (caller must do that).
-func (h *HierarchyInference) ensureContainerAndReturnEdge(ctx context.Context, entityID, containerID, predicate string, at time.Time) (message.Triple, error) {
-	if err := h.ensureContainerExists(ctx, containerID, at); err != nil {
-		return message.Triple{}, err
-	}
-
-	// Forward membership edge: entity → predicate → container.
-	// The object is a real 6-part entity ID, so IsRelationship() returns true.
-	return hierarchyTriple(entityID, predicate, containerID, at), nil
 }
 
 // ensureContainerExists creates a minimal container entity unless storage holds

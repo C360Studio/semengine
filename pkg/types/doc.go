@@ -3,7 +3,6 @@
 // This package contains foundational types that are shared across multiple
 // packages without creating import cycles. It includes:
 //
-//   - Keyable interface: Foundation for dotted notation semantic keys
 //   - Type: Message type identifier (domain.category.version)
 //   - EntityType: Entity type identifier (domain.type)
 //   - EntityID: 6-part federated entity identifier

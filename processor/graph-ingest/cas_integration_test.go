@@ -33,7 +33,7 @@ func TestIntegration_ConcurrentCanonicalAppend(t *testing.T) {
 	require.NoError(t, c.Start(owner.startContext(ctx)))
 
 	const entityID = "c360.test.cas.concurrent.drone.001"
-	require.NoError(t, c.CreateEntity(ctx, newTestEntity(entityID)))
+	require.NoError(t, c.birth(ctx, newTestEntity(entityID)))
 
 	const writers = 20
 	var wg sync.WaitGroup

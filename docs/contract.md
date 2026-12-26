@@ -106,7 +106,7 @@ What happens to messages in flight depends on how your input reaches the engine.
 | Input path | After a broker or process restart | Your part |
 | --- | --- | --- |
 | NATS stream in memory | accepted messages that were not yet applied are lost; stored entities survive; the ingest component then reports unhealthy and stays so until its process restarts, unless the consumer is created again under the same name (see the graph-ingest README) | restart the process when `/readyz` fails (`/healthz` only says the listener answers), then re-publish from your source (semsource does this) |
-| NATS stream on disk | unacknowledged messages are delivered again, sometimes after newer messages of the same entity; a repeat of the newest message applied to an entity changes nothing; an older one is applied late each time it is delivered, adding only what is newer, by statement time, than what is stored (the graph-ingest README, "Inputs applied late", lists where that differs from in-order application) | nothing |
+| NATS stream on disk | unacknowledged messages are delivered again, sometimes after newer messages of the same entity; a repeat of the newest message applied to an entity changes nothing; an older one is applied late each time it is delivered, adding only what is newer, by statement time, than what is stored (the graph-ingest README, "Inputs applied late", lists where that differs from in-order application) | nothing, unless a message is parked ("Delivery and parked input" below) |
 | request/reply (no stream) | you have the reply, or a *commit unknown* | handle *commit unknown* as above |
 
 On a disk stream, statement time decides after a restart, not arrival: give each update of a predicate from a source a
@@ -126,8 +126,16 @@ protection uses the generation read before the bind".
 - The ingest component acknowledges a message only after its effect is stored and its duplicate-detection mark is
   saved. A message being processed for a long time signals progress, so the broker does not hand it out again.
 - A message that cannot be decoded is acknowledged, dropped and counted, so that it does not block the queue.
-- After 3 failed deliveries, the broker stops retrying. Three is the engine's own default for a JetStream input
-  (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The engine records each such
+- A message the ingest component cannot apply, because storage does not answer for example, is delivered again after 5
+  seconds the first time and after 30 seconds each later time. With the default of 3 deliveries, none of them used up
+  by a stop or a crash (next item), it survives an outage of about 35 seconds. A longer one needs a larger
+  `max_deliver` on the input port
+  ([graph-ingest README](../processor/graph-ingest/README.md#when-an-input-cannot-be-applied)).
+- After 3 deliveries without an acknowledgement, the broker stops retrying. Three is the engine's own default for a
+  JetStream input (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The broker counts
+  deliveries, not attempts: a stop that runs out of time, or a crash, can use up a delivery of a message the ingest
+  component had received but not started to apply. A parked message may therefore never have been tried
+  ([graph-ingest README](../processor/graph-ingest/README.md#when-an-input-cannot-be-applied)). The engine records each
   **parked** message in the `MAX_DELIVERY_EVENTS` stream (kept on disk for 7 days), which stores the NATS server's
   notice for each one, so a parked message is visible rather than silently gone. The `max-delivery-observer` service,
   on by default in every composition that does not set `"enabled": false`, reads those notices: for each it adds one
@@ -154,10 +162,11 @@ protection uses the generation read before the bind".
   rule's next action runs, and the rule's record is saved, so that action does not run again for the same change.
   Nothing retries it. If an action must happen, your program has to watch that counter or the Error log.
 - **Changing rules while running:** `Processor.ApplyRules` replaces the live rules, and a `rule.ConfigManager` applies
-  rules stored in the configuration bucket under `rules.<id>` as they change. Work already accepted finishes under the
-  rules it started with.
-- **Run one copy of a pack** that has an entity input or cron rules. Each running copy runs every action itself, so a
-  second copy runs them twice.
+  one pack's rules, stored in the configuration bucket under `rules.<pack_id>.<id>`, as they change. Work already
+  accepted finishes under the rules it started with.
+- **Run one copy of a pack** that has an entity input, a `nats` input or an enabled cron rule. Each running copy
+  evaluates its rules on its own, so with a second copy an action can run twice
+  ([How many copies of a pack to run](../processor/rule/docs/configuration.md#how-many-copies-of-a-pack-to-run)).
 - The [rule processor README](../processor/rule/README.md) is the full account.
 - **Entity workflows:** an entity can follow a declared set of phases, for example `active → culled | expired`.
   - The engine checks each move against the allowed transitions and stores the phase and its history as facts on the
@@ -204,11 +213,28 @@ still refused with `index_not_ready`. To see that an index finished its initial 
 `semengine_graph_index_bootstrap_complete`. Either says the initial build finished, not that a later query cannot be
 refused.
 
-The `flowgraph` response and the metric names are part of the contract. SemEngine will check in a dashboard
-definition that uses the metric names, and a test that fails if one disappears. To see how a program's components are
-wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`. To check a configuration before
-you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from your own `main`: call `cli.IsVerb`
-on the first argument and, when it answers true, exit with `cli.Main`.
+The `flowgraph` response and the metrics are part of the contract. For a metric, the promise is its name, its type
+(counter, gauge or histogram) and its label names. Every metric is listed with all three in
+[metric_names.txt](../internal/smoke/testdata/metric_names.txt). A test starts every component and built-in service
+and fails when a listed metric is no longer registered as the list has it, or a registered one is not on the list. The
+list does not cover label values, help texts or histogram buckets.
+
+Six listed metrics are there for your program to record. The engine registers them and never writes them, so a scrape
+shows no series for them until your program records a value through the registry's `CoreMetrics()`. Until then an alert
+that compares a value, such as `semengine_health_status == 0`, never fires:
+
+| Metric | How your program records it |
+| --- | --- |
+| `semengine_health_status` | `RecordHealthStatus` |
+| `semengine_messages_received_total` | `RecordMessageReceived` |
+| `semengine_messages_processed_total` | `RecordMessageProcessed` |
+| `semengine_messages_published_total` | `RecordMessagePublished` |
+| `semengine_processing_duration_seconds` | `RecordProcessingDuration` |
+| `semengine_log_entries_total` | the `LogEntriesTotal` counter; it has no method of its own |
+
+To see how a program's components are wired without any UI, render it as a Mermaid diagram with `composition.Mermaid`.
+To check a configuration before you boot it, serve `composition/cli`'s `catalog`, `validate` and `graph` verbs from
+your own `main`: call `cli.IsVerb` on the first argument and, when it answers true, exit with `cli.Main`.
 
 ## What is your job as a consumer
 

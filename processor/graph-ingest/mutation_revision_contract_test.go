@@ -57,7 +57,7 @@ func TestHandleCanonicalAppend_SuppressedIsUnchanged(t *testing.T) {
 func TestHandleCanonicalAppend_ReportsItsOwnCASRevision(t *testing.T) {
 	comp, bucket := createTestComponentWithMockKVBucket(t)
 	ctx := context.Background()
-	require.NoError(t, comp.CreateEntity(ctx, newTestEntity(dedupSubject)))
+	require.NoError(t, comp.birth(ctx, newTestEntity(dedupSubject)))
 
 	triple := dedupTriple(dedupSubject)
 	requestData, err := json.Marshal(graph.AppendTriplesRequest{Triples: []message.Triple{triple}})

@@ -119,7 +119,7 @@ func (c *Component) handleQueryIncoming(ctx context.Context, data []byte) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	keys, err := c.incomingBucket.KeysByPrefix(ctx, prefix)
+	keys, err := c.natsClient.KeysByPrefixDirect(ctx, graph.BucketIncomingIndex, prefix)
 	if err != nil {
 		return nil, graph.InternalQueryError(err)
 	}
@@ -134,8 +134,8 @@ func (c *Component) handleQueryIncoming(ctx context.Context, data []byte) ([]byt
 		}
 		entries = append(entries, entry)
 	}
-	// Sort and deduplicate the whole set: a filtered listing may repeat a key, and storage
-	// order depends on write timing.
+	// Sort and deduplicate the whole set: the listing behind a large entity's read may repeat a
+	// key, and storage order depends on write timing.
 	slices.SortFunc(entries, func(a, b graph.IncomingEntry) int {
 		return cmp.Or(strings.Compare(a.FromEntityID, b.FromEntityID), strings.Compare(a.Predicate, b.Predicate))
 	})

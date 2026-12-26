@@ -143,8 +143,8 @@ func TestDerivedStatementsCarryTriggeringTime(t *testing.T) {
 		if err != nil {
 			t.Fatalf("extractEntityFromMessage: %v", err)
 		}
-		if err := c.ingestEntity(t.Context(), entity, false); err != nil {
-			t.Fatalf("ingestEntity: %v", err)
+		if err := c.prepareAndMerge(t.Context(), entity, false); err != nil {
+			t.Fatalf("merge: %v", err)
 		}
 		stored := storedEntity(t, c, id)
 		if got := storedStatement(t, stored, vocabulary.EntityIndexingProfile).Object; got != vocabulary.IndexingProfileContent {
@@ -251,7 +251,7 @@ func TestDerivedStatementsCarryTriggeringTime(t *testing.T) {
 			{Subject: id, Predicate: "test.state.first", Object: "a", Source: "derive-writer", Timestamp: derivedLaterTime},
 			{Subject: id, Predicate: "test.state.second", Object: "b", Source: "derive-writer", Timestamp: derivedEarlierTime},
 		}
-		if err := c.CreateEntity(t.Context(), entity); err != nil {
+		if err := c.birth(t.Context(), entity); err != nil {
 			t.Fatalf("CreateEntity: %v", err)
 		}
 		assertBirthDerivations(t, c, id, derivedLaterTime, "test.state.first", "test.state.second")

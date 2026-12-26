@@ -83,7 +83,7 @@ func TestJetStreamMetricsShareCanonicalCollectorsAcrossOwners(t *testing.T) {
 		t.Fatalf("policy metric names = %v, want exact names %v", gotNames, wantNames)
 	}
 
-	// The other 9 collectors. Add, which gauges and counters share, writes through the second owner.
+	// The other 10 collectors. Add, which gauges and counters share, writes through the second owner.
 	others := []struct {
 		name     string
 		same     bool
@@ -108,6 +108,8 @@ func TestJetStreamMetricsShareCanonicalCollectorsAcrossOwners(t *testing.T) {
 			func() { second.errors.WithLabelValues("publish").Add(3) }, dto.MetricType_COUNTER},
 		{"semengine_nats_server_refusals_total", first.serverRefusals == second.serverRefusals,
 			func() { second.serverRefusals.WithLabelValues("permission_violation").Add(3) }, dto.MetricType_COUNTER},
+		{"semengine_nats_direct_read_fallbacks_total", first.directFallbacks == second.directFallbacks,
+			func() { second.directFallbacks.WithLabelValues("other").Add(3) }, dto.MetricType_COUNTER},
 	}
 	for _, o := range others {
 		if !o.same {

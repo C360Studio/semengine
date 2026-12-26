@@ -361,34 +361,34 @@ func newKeyedMetrics(registry *metric.MetricsRegistry, name string) (*keyedMetri
 	labels := prometheus.Labels{"pool": name}
 	m := &keyedMetrics{
 		queueWait: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name:        "dispatch_queue_wait_seconds",
+			Name:        "semengine_dispatch_queue_wait_seconds",
 			Help:        "Time a work item waited between submit and process start (lane queue wait)",
 			ConstLabels: labels,
 			Buckets:     []float64{0.0001, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0},
 		}),
 		processing: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name:        "dispatch_processing_duration_seconds",
+			Name:        "semengine_dispatch_processing_duration_seconds",
 			Help:        "Time spent in the Process function",
 			ConstLabels: labels,
 			Buckets:     []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5},
 		}),
 		queueDepth: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name:        "dispatch_queue_depth",
+			Name:        "semengine_dispatch_queue_depth",
 			Help:        "Items accepted and not yet passed to Process, across all lanes of every pool of this name",
 			ConstLabels: labels,
 		}),
 		inflight: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name:        "dispatch_inflight",
+			Name:        "semengine_dispatch_inflight",
 			Help:        "Lanes currently executing Process (achieved concurrency)",
 			ConstLabels: labels,
 		}),
 		submitted: prometheus.NewCounter(prometheus.CounterOpts{
-			Name:        "dispatch_submitted_total",
+			Name:        "semengine_dispatch_submitted_total",
 			Help:        "Total work items accepted onto a lane",
 			ConstLabels: labels,
 		}),
 		completed: prometheus.NewCounter(prometheus.CounterOpts{
-			Name:        "dispatch_completed_total",
+			Name:        "semengine_dispatch_completed_total",
 			Help:        "Total work items whose Process returned or was recovered",
 			ConstLabels: labels,
 		}),
@@ -398,22 +398,22 @@ func newKeyedMetrics(registry *metric.MetricsRegistry, name string) (*keyedMetri
 	// metric name keeps pools with different names apart.
 	const serviceName = "keyed_dispatch"
 	var err error
-	if m.queueWait, err = metric.RegisterOrGet(registry, serviceName, "dispatch_queue_wait_seconds/"+name, m.queueWait); err != nil {
+	if m.queueWait, err = metric.RegisterOrGet(registry, serviceName, "semengine_dispatch_queue_wait_seconds/"+name, m.queueWait); err != nil {
 		return nil, err
 	}
-	if m.processing, err = metric.RegisterOrGet(registry, serviceName, "dispatch_processing_duration_seconds/"+name, m.processing); err != nil {
+	if m.processing, err = metric.RegisterOrGet(registry, serviceName, "semengine_dispatch_processing_duration_seconds/"+name, m.processing); err != nil {
 		return nil, err
 	}
-	if m.queueDepth, err = metric.RegisterOrGet(registry, serviceName, "dispatch_queue_depth/"+name, m.queueDepth); err != nil {
+	if m.queueDepth, err = metric.RegisterOrGet(registry, serviceName, "semengine_dispatch_queue_depth/"+name, m.queueDepth); err != nil {
 		return nil, err
 	}
-	if m.inflight, err = metric.RegisterOrGet(registry, serviceName, "dispatch_inflight/"+name, m.inflight); err != nil {
+	if m.inflight, err = metric.RegisterOrGet(registry, serviceName, "semengine_dispatch_inflight/"+name, m.inflight); err != nil {
 		return nil, err
 	}
-	if m.submitted, err = metric.RegisterOrGet(registry, serviceName, "dispatch_submitted_total/"+name, m.submitted); err != nil {
+	if m.submitted, err = metric.RegisterOrGet(registry, serviceName, "semengine_dispatch_submitted_total/"+name, m.submitted); err != nil {
 		return nil, err
 	}
-	if m.completed, err = metric.RegisterOrGet(registry, serviceName, "dispatch_completed_total/"+name, m.completed); err != nil {
+	if m.completed, err = metric.RegisterOrGet(registry, serviceName, "semengine_dispatch_completed_total/"+name, m.completed); err != nil {
 		return nil, err
 	}
 	return m, nil

@@ -104,26 +104,39 @@ func TestCreateStream_DuplicatesWindow_ClampedToMaxAge(t *testing.T) {
 	assert.Equal(t, 5*time.Minute, info.Config.MaxAge)
 }
 
-// TestCreateStream_DuplicatesWindow_InvalidFallsBackToDefault verifies a
-// malformed duration does not fail stream creation — it falls back to the
-// server default (zero window) with a warning.
-func TestCreateStream_DuplicatesWindow_InvalidFallsBackToDefault(t *testing.T) {
+// TestCreateStream_DuplicatesWindow_InvalidKeepsExistingWindow verifies that a
+// malformed window is refused and leaves the window of a stream that exists as
+// it was, rather than cutting it to the server's default.
+func TestCreateStream_DuplicatesWindow_InvalidKeepsExistingWindow(t *testing.T) {
 	client := fixtureClient(t)
 	sm := NewStreamsManager(client, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 
-	require.NoError(t, sm.createStream(ctx, streamDeclaration{
-		name:   "DUPBAD",
-		source: "test",
-		cfg: StreamConfig{
-			Subjects:   []string{"dupbad.>"},
-			Storage:    "memory",
-			MaxAge:     "24h",
-			MaxBytes:   1024 * 1024,
-			Discard:    StreamDiscardOld,
-			Duplicates: "not-a-duration",
-		},
-	}), "an invalid duplicates window must not fail stream creation")
+	declare := func(window string) streamDeclaration {
+		return streamDeclaration{
+			name:   "DUPBAD",
+			source: "test",
+			cfg: StreamConfig{
+				Subjects:   []string{"dupbad.>"},
+				Storage:    "memory",
+				MaxAge:     "24h",
+				MaxBytes:   1024 * 1024,
+				Discard:    StreamDiscardOld,
+				Duplicates: window,
+			},
+		}
+	}
+	require.NoError(t, sm.createStream(ctx, declare("30m")))
+
+	require.ErrorContains(t, sm.createStream(ctx, declare("not-a-duration")), `duplicates "not-a-duration"`)
+
+	js, err := client.JetStream()
+	require.NoError(t, err)
+	stream, err := js.Stream(ctx, "DUPBAD")
+	require.NoError(t, err)
+	info, err := stream.Info(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 30*time.Minute, info.Config.Duplicates, "a refused window must not change the stream")
 }

@@ -726,7 +726,7 @@ one of three ways, and never by waiting a fixed time:
 
 | Shape | Use it when | Example in the tree |
 |---|---|---|
-| `Run(ctx) error`, preferred | The caller can run the loop on a goroutine it owns. `Run` returns when `ctx` ends, and its return is the join. | `internal/resource.Watcher.Run` |
+| `Run(ctx) error`, preferred | The caller can run the loop on a goroutine it owns. `Run` returns when `ctx` ends, and its return is the join. | `pkg/graphview.View.Run` |
 | `Close() error`, or a stop function | The goroutine waits only on what the stop controls, such as its own ticker or done channel. `Close` cancels it and waits with no timeout. | the TTL and hybrid caches in `internal/cache` |
 | `Shutdown(ctx) error` | The goroutine waits on something the stop does not control: a caller's callback, in-flight requests, network I/O. `Shutdown` waits within `ctx` and returns `ctx.Err()` if it ends first; the goroutine exits once what it waited on returns, and a later `Shutdown` returns nil. | `internal/cache.CoalescingSet.Shutdown` |
 
@@ -736,7 +736,7 @@ Two more rules apply to every shape:
   a panic at the call before any goroutine starts, never with a panic inside the goroutine.
 - The code has a unit test that starts the work, uses it and stops it inside `synctest.Test`. The bubble returns
   only when every goroutine started in it has exited, so the test fails if the stop left one running. Examples:
-  `TestWatcher_Run_ReturnsOnCancelAndLeavesNothing` (`internal/resource`), `TestTTLCacheCloseLeavesNothingRunning`
+  `TestRunLeavesNothingBehind` (`pkg/graphview`), `TestTTLCacheCloseLeavesNothingRunning`
   and `TestCoalescingSetShutdownLeavesNothingRunning` (`internal/cache`).
 
 The rule is the `background-work` capability in `openspec/specs/`.

@@ -47,21 +47,21 @@ func groupAt(entityID string, level int) (searchGroup, error) {
 // the word index's to accept or refuse, so there is one rule for what a search accepts.
 func decodeLocalSearchRequest(data []byte) (graph.LocalSearchRequest, searchGroup, error) {
 	var request graph.LocalSearchRequest
-	if err := decodeStrict(data, &request); err != nil {
+	if err := graph.DecodeQueryRequest(data, &request); err != nil {
 		return request, searchGroup{}, err
 	}
 	if err := semtypes.ValidateEntityID(request.EntityID); err != nil {
-		return request, searchGroup{}, fmt.Errorf("entity_id: %w", err)
+		return request, searchGroup{}, graph.InvalidQueryRequest(fmt.Errorf("entity_id: %w", err))
 	}
 	group, err := groupAt(request.EntityID, request.Level)
 	if err != nil {
-		return request, searchGroup{}, fmt.Errorf("level: %w", err)
+		return request, searchGroup{}, graph.InvalidQueryRequest(fmt.Errorf("level: %w", err))
 	}
 	if strings.TrimSpace(request.Query) == "" {
-		return request, searchGroup{}, errors.New("query is blank")
+		return request, searchGroup{}, graph.InvalidQueryRequest(errors.New("query is blank"))
 	}
 	if err := checkSearchLimit(request.Limit); err != nil {
-		return request, searchGroup{}, err
+		return request, searchGroup{}, graph.InvalidQueryRequest(err)
 	}
 	return request, group, nil
 }
@@ -179,7 +179,7 @@ func (c *Component) localSearch(lexicalSubject, batchSubject string) queryHandle
 		c.lifecycle.CountInput(len(data))
 		request, group, err := decodeLocalSearchRequest(data)
 		if err != nil {
-			return nil, invalidRequest(err)
+			return nil, err
 		}
 		search, err := c.wordSearch(ctx, lexicalSubject, graph.LexicalSearchRequest{
 			Query: request.Query, Limit: request.Limit, Scope: []string{group.id}, MinRevisionField: request.MinRevisionField,
@@ -237,5 +237,5 @@ func (c *Component) localSearch(lexicalSubject, batchSubject string) queryHandle
 // unanswered is graph-query's own refusal of a request it could not answer, counted as an error.
 func (c *Component) unanswered(err error) error {
 	c.lifecycle.CountError()
-	return internalError(err)
+	return graph.InternalQueryError(err)
 }

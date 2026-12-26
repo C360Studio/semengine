@@ -151,7 +151,7 @@ func TestWriteModesAgreeAcrossLanes(t *testing.T) {
 		createCanonicalEntity(t, lane.c, viaMutation, statements(viaMutation))
 		inProcess := canonicalMutationEntity(viaInProcess)
 		inProcess.Triples = statements(viaInProcess)
-		if err := lane.c.CreateEntity(context.Background(), inProcess); err != nil {
+		if err := lane.c.birth(context.Background(), inProcess); err != nil {
 			t.Fatalf("CreateEntity: %v", err)
 		}
 		lane.send(viaStream, "source-a", statements(viaStream)...)
@@ -256,7 +256,7 @@ func TestBirthCountsEqualStatementsOnce(t *testing.T) {
 		const id = "c360.test.write.repeat.process.001"
 		entity := canonicalMutationEntity(id)
 		entity.Triples = statements(id)
-		if err := lane.c.CreateEntity(context.Background(), entity); err != nil {
+		if err := lane.c.birth(context.Background(), entity); err != nil {
 			t.Fatalf("CreateEntity: %v", err)
 		}
 		assertBorn(t, lane.c, id)

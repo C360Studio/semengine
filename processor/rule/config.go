@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"strings"
 
 	"github.com/c360studio/semengine/component"
@@ -58,25 +57,15 @@ type config struct {
 	// window into one evaluation of its current state.
 	DebounceDelayMs int `json:"debounce_delay_ms" schema:"type:int,min:0,default:0,category:advanced,description:Entity input only: fold an entity's live writes within this many milliseconds into one evaluation of its current state (0 evaluates each write)"`
 	// StartupAttempts and StartupIntervalMs bound Start's wait for
-	// ENTITY_STATES, which graph-ingest creates; 0 takes 30 and 500, the
-	// wait of every other reader of the bucket.
+	// ENTITY_STATES, which graph-ingest creates; 0 takes the follower's
+	// default, 30 and 500, the wait of every other reader of the bucket.
 	StartupAttempts   int `json:"startup_attempts" schema:"type:int,min:0,default:30,category:advanced,description:Entity input only: how many times Start looks for ENTITY_STATES before it fails"`
 	StartupIntervalMs int `json:"startup_interval_ms" schema:"type:int,min:0,default:500,category:advanced,description:Entity input only: milliseconds between Start's looks for ENTITY_STATES"`
 }
 
-// The wait for ENTITY_STATES a configuration that gives none takes, the same
-// as every other reader of the bucket.
-const (
-	defaultStartupAttempts   = 30
-	defaultStartupIntervalMs = 500
-)
-
 // entityInputKeys are the configuration keys of the entity input, refused
 // when the processor has none.
 var entityInputKeys = []string{"debounce_delay_ms", "startup_attempts", "startup_interval_ms"}
-
-// configKeys are the keys config declares, read from its JSON tags.
-var configKeys = jsonKeys(reflect.TypeOf(config{}))
 
 // defaultPorts are the ports of a configuration that gives none: the
 // graph_mutations output, through which reconcile actions write.
@@ -96,19 +85,25 @@ func defaultPorts() *component.PortConfig {
 }
 
 // resolveConfig decodes raw and resolves its input and output ports. It
-// refuses a key config does not define, data after the configuration object,
-// a missing or invalid pack_id, a projection_contracts of null, a
-// max_live_deliveries below 1, an input port messageInput or checkEntityInput
-// refuses, a second entity input, and an entity key below 0 or given with no
-// entity input, all classified invalid. It reads no file: it is the one
-// derivation the port declarer and construction share, and reading the rules
-// files is construction's alone.
+// refuses what component.ValidateFactoryConfig refuses, data after the
+// configuration object included, a key config does not define, a key config
+// spells in other letter case (naming both spellings), a missing or invalid
+// pack_id, a projection_contracts of null, a max_live_deliveries below 1, an
+// input port messageInput or checkEntityInput refuses, a second entity input,
+// and an entity key below 0 or given with no entity input, all classified
+// invalid. It reads no file: it is the one derivation the port declarer and
+// construction share, and reading the rules files is construction's alone.
 func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 	refuse := func(err error, action string) (config, resolvedPorts, error) {
 		return config{}, resolvedPorts{}, errs.WrapInvalid(err, processorName, "config", action)
 	}
+	// The registry has made this check before it calls the declarer or the
+	// factory; a direct caller of DeclarePorts has not.
+	if err := component.ValidateFactoryConfig(raw); err != nil {
+		return refuse(err, "check")
+	}
 	var cfg config
-	if err := component.SafeUnmarshal(raw, &cfg); err != nil {
+	if err := component.DecodeConfig(raw, &cfg); err != nil {
 		return refuse(err, "decode")
 	}
 	var keys map[string]json.RawMessage
@@ -119,12 +114,6 @@ func resolveConfig(raw json.RawMessage) (config, resolvedPorts, error) {
 			return refuse(err, "decode")
 		}
 		if err := json.Unmarshal(raw, &keys); err != nil {
-			return refuse(err, "decode")
-		}
-		// encoding/json matches a key without regard to case, so "PACK_ID"
-		// would pass the strict decode as pack_id; a key is the processor's
-		// only as config spells it.
-		if err := checkExactKeys(keys, configKeys); err != nil {
 			return refuse(err, "decode")
 		}
 		// A null decodes as an absent key would, but absent means "derive

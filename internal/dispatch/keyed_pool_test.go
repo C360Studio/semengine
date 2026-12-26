@@ -363,7 +363,7 @@ func TestKeyedPool_PanicRecovery(t *testing.T) {
 		assert.Equal(t, []string{"boom"}, disposed, "OnPanic must fire for the panicking item")
 		assert.Equal(t, "kaboom", recoveredVal, "recovered value passed to OnPanic")
 		assert.Equal(t, 2, processedAfter, "lane must survive the panic and process later same-lane items")
-		assert.Equal(t, float64(3), counterValue(t, reg, "dispatch_completed_total", "panic_pool"),
+		assert.Equal(t, float64(3), counterValue(t, reg, "semengine_dispatch_completed_total", "panic_pool"),
 			"panicked item still counts as completed")
 	})
 }
@@ -390,13 +390,13 @@ func TestKeyedPool_MetricsMove(t *testing.T) {
 		shutdown(t, p)
 
 		// Confirm the Prometheus objects actually moved.
-		assert.Equal(t, float64(total), counterValue(t, reg, "dispatch_submitted_total", "test_pool"))
-		assert.Equal(t, float64(total), counterValue(t, reg, "dispatch_completed_total", "test_pool"),
+		assert.Equal(t, float64(total), counterValue(t, reg, "semengine_dispatch_submitted_total", "test_pool"))
+		assert.Equal(t, float64(total), counterValue(t, reg, "semengine_dispatch_completed_total", "test_pool"),
 			"every submitted item completes")
-		assert.Equal(t, float64(0), gaugeValue(t, reg, "dispatch_inflight", "test_pool"),
+		assert.Equal(t, float64(0), gaugeValue(t, reg, "semengine_dispatch_inflight", "test_pool"),
 			"inflight returns to zero after drain")
-		assert.Equal(t, uint64(total), histogramCount(t, reg, "dispatch_queue_wait_seconds", "test_pool"))
-		assert.Equal(t, uint64(total), histogramCount(t, reg, "dispatch_processing_duration_seconds", "test_pool"))
+		assert.Equal(t, uint64(total), histogramCount(t, reg, "semengine_dispatch_queue_wait_seconds", "test_pool"))
+		assert.Equal(t, uint64(total), histogramCount(t, reg, "semengine_dispatch_processing_duration_seconds", "test_pool"))
 	})
 }
 
@@ -422,10 +422,10 @@ func TestKeyedPoolWritesTheRegisteredCollector(t *testing.T) {
 		runPool(2)
 		runPool(3)
 
-		assert.Equal(t, float64(5), counterValue(t, reg, "dispatch_submitted_total", "shared"))
-		assert.Equal(t, float64(5), counterValue(t, reg, "dispatch_completed_total", "shared"))
-		assert.Equal(t, uint64(5), histogramCount(t, reg, "dispatch_queue_wait_seconds", "shared"))
-		assert.Equal(t, uint64(5), histogramCount(t, reg, "dispatch_processing_duration_seconds", "shared"))
+		assert.Equal(t, float64(5), counterValue(t, reg, "semengine_dispatch_submitted_total", "shared"))
+		assert.Equal(t, float64(5), counterValue(t, reg, "semengine_dispatch_completed_total", "shared"))
+		assert.Equal(t, uint64(5), histogramCount(t, reg, "semengine_dispatch_queue_wait_seconds", "shared"))
+		assert.Equal(t, uint64(5), histogramCount(t, reg, "semengine_dispatch_processing_duration_seconds", "shared"))
 	})
 }
 
@@ -436,7 +436,7 @@ func TestKeyedPoolReturnsARegistrationRefusal(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reg := metric.NewMetricsRegistry()
 		// A counter already holds the key of the pool's queue-depth gauge.
-		_, err := metric.RegisterOrGet(reg, "keyed_dispatch", "dispatch_queue_depth/refused",
+		_, err := metric.RegisterOrGet(reg, "keyed_dispatch", "semengine_dispatch_queue_depth/refused",
 			prometheus.NewCounter(prometheus.CounterOpts{Name: "unrelated_total", Help: "holds the key"}))
 		require.NoError(t, err)
 
@@ -491,10 +491,10 @@ func TestKeyedPoolQueueDepthCountsWaitingItems(t *testing.T) {
 		release := make(chan struct{})
 		p := blockedPool(t, reg, "depth", 3, release)
 
-		assert.Equal(t, float64(3), gaugeValue(t, reg, "dispatch_queue_depth", "depth"),
+		assert.Equal(t, float64(3), gaugeValue(t, reg, "semengine_dispatch_queue_depth", "depth"),
 			"three items wait behind the one in Process")
 		shutdownPool(t, p, release)
-		assert.Equal(t, float64(0), gaugeValue(t, reg, "dispatch_queue_depth", "depth"),
+		assert.Equal(t, float64(0), gaugeValue(t, reg, "semengine_dispatch_queue_depth", "depth"),
 			"nothing waits once Shutdown has drained the pool")
 	})
 }
@@ -506,7 +506,7 @@ func TestKeyedPoolQueueDepthCountsWaitingItems(t *testing.T) {
 func TestKeyedPoolQueueDepthSumsPoolsOfOneName(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reg := metric.NewMetricsRegistry()
-		depth := func() float64 { return gaugeValue(t, reg, "dispatch_queue_depth", "shared") }
+		depth := func() float64 { return gaugeValue(t, reg, "semengine_dispatch_queue_depth", "shared") }
 
 		releaseA, releaseB := make(chan struct{}), make(chan struct{})
 		a := blockedPool(t, reg, "shared", 2, releaseA)

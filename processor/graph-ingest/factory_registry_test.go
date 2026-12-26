@@ -63,7 +63,7 @@ func TestFactoryRejectsNilPayloadRegistry(t *testing.T) {
 	require.NoError(t, err, "with a registry the factory constructs")
 }
 
-// TestInProcessCreateRejectsUnregisteredType: Component.CreateEntity (the
+// TestInProcessCreateRejectsUnregisteredType: the in-process create (the
 // hierarchy container lane) is gated by the same helper — the classified
 // error, naming the registration call that fixes it, is returned to the
 // caller, nothing is written, nothing is metered.
@@ -75,7 +75,7 @@ func TestInProcessCreateRejectsUnregisteredType(t *testing.T) {
 
 	const id = "c360.test.inprocess.system.widget.001"
 	now := time.Now()
-	err := c.CreateEntity(context.Background(), &graph.EntityState{
+	err := c.birth(context.Background(), &graph.EntityState{
 		ID: id, MessageType: message.Type{Domain: "test", Category: "unknown", Version: "v1"},
 		UpdatedAt: now,
 	})

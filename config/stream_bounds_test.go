@@ -130,13 +130,6 @@ func TestConfigValidate_OrdinaryStreamMustDeclareBounds(t *testing.T) {
 			wantMissing: []string{"max_age"},
 		},
 		{
-			name: "unparseable max_age is not a declaration",
-			stream: StreamConfig{
-				Subjects: []string{"agent.>"}, MaxAge: "forever", MaxBytes: 1024, Discard: StreamDiscardOld,
-			},
-			wantMissing: []string{"max_age"},
-		},
-		{
 			name: "an unrecognised discard spelling is not a declaration",
 			stream: StreamConfig{
 				Subjects: []string{"agent.>"}, MaxAge: "24h", MaxBytes: 1024, Discard: "oldest",
@@ -194,9 +187,9 @@ func TestConfigValidate_OrdinaryStreamMustDeclareBounds(t *testing.T) {
 	}
 }
 
-// TestConfigValidate_MigrationOverrideKeyAdmitsNothing proves the removed
-// stream_migration_overrides key is inert: a document that still sets it loads,
-// and the stream it names is refused like any other stream without bounds.
+// TestConfigValidate_MigrationOverrideKeyAdmitsNothing: a document that still
+// sets the removed stream_migration_overrides key is refused, naming the key, so
+// nobody believes it admits a stream that lacks bounds.
 func TestConfigValidate_MigrationOverrideKeyAdmitsNothing(t *testing.T) {
 	document := `{
 		"platform": {"org": "acme", "id": "p1"},
@@ -207,13 +200,8 @@ func TestConfigValidate_MigrationOverrideKeyAdmitsNothing(t *testing.T) {
 	}`
 
 	cfg, err := NewLoader().LoadFromBytes([]byte(document))
-	require.NoError(t, err, "an old document that still sets the key must load")
-
-	err = cfg.Validate()
-	require.ErrorIs(t, err, ErrStreamBoundsUndeclared,
-		"the key must not admit a stream that lacks bounds")
-	assert.Contains(t, err.Error(), `"LEGACY"`, "diagnostic must name the stream")
-	assert.Contains(t, err.Error(), "max_age", "diagnostic must name a missing field")
+	require.ErrorContains(t, err, "config keys not declared: stream_migration_overrides.")
+	assert.Nil(t, cfg)
 }
 
 // TestConfigValidate_FrameworkStreamsSatisfyTheirOwnRequirement is the control
@@ -340,8 +328,8 @@ func TestBoundsDiagnostic_NamesComponentWhereTheSourceRecordsOne(t *testing.T) {
 	// the ordering guarantee would be untested.
 	t.Run("several components deriving one stream are all named, sorted by component", func(t *testing.T) {
 		cfg := guardTestConfig()
-		cfg.Components["agentic-tools"] = namedPortComponent(t, "aaa-result", "AGENT", "tool.result.*")
-		cfg.Components["agentic-loop"] = namedPortComponent(t, "zzz-request", "AGENT", "agent.request.*")
+		cfg.Components["agentic-tools"] = namedPortComponent(t, "aaa-result", "AGENT", "agent.>")
+		cfg.Components["agentic-loop"] = namedPortComponent(t, "zzz-request", "AGENT", "agent.>")
 
 		_, _, err := planStreams(cfg, nil)
 
@@ -596,6 +584,48 @@ func TestArchivalStream(t *testing.T) {
 		assert.Contains(t, lines[0], "storage-observability",
 			"the hint must name the service that reports the stream's size")
 	})
+}
+
+// TestArchivalStream_UnparseableAgeIsRefusedBeforeAnyJetStreamCall: an archival stream applies no age,
+// but one written on it must still be a duration. Refusing it only when that stream's turn comes would
+// leave the streams before it already created or changed.
+func TestArchivalStream_UnparseableAgeIsRefusedBeforeAnyJetStreamCall(t *testing.T) {
+	archivalAge := func(age string) *Config {
+		cfg := guardTestConfig()
+		cfg.Streams["AAA"] = boundedStreamConfig("aaa.>")
+		cfg.Streams["WORK"] = StreamConfig{Subjects: []string{"work.>"}, MaxAge: age}
+		cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops", Reason: "permanent record"}}
+		return cfg
+	}
+
+	for _, age := range []string{"106752d", "-106752d", "281474976710658d", "soon", " "} {
+		t.Run("refuses "+age, func(t *testing.T) {
+			cfg := archivalAge(age)
+
+			validateErr := cfg.Validate()
+			ensureErr := guardTestManager().EnsureStreams(context.Background(), cfg)
+
+			require.Error(t, validateErr)
+			assert.Contains(t, validateErr.Error(), `stream "WORK" (declared by config.streams["WORK"]): max_age "`+age+`"`)
+			assert.NotContains(t, validateErr.Error(), `"AAA"`)
+			require.Error(t, ensureErr)
+			assert.True(t, errs.IsFatal(ensureErr), "a configuration error is not retryable: %v", ensureErr)
+			assert.NotContains(t, ensureErr.Error(), jetStreamReached)
+		})
+	}
+
+	for _, age := range []string{"", "7d", "106751d", "-106751d", "0s", "-5h"} {
+		t.Run("accepts "+age, func(t *testing.T) {
+			cfg := archivalAge(age)
+			require.NoError(t, cfg.Validate())
+
+			decls, _, err := planStreams(cfg, nil)
+			require.NoError(t, err)
+			built, err := buildStreamConfig(declarationNamed(t, decls, "WORK"), nil)
+			require.NoError(t, err)
+			assert.Zero(t, built.MaxAge, "an archival stream stays unlimited")
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------

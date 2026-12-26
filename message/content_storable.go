@@ -16,9 +16,8 @@ package message
 // What the store keeps: objectstore.Store.StoreContent stores only the text of
 // the "body" role, as raw bytes, and the StorageReference it returns opens to
 // exactly that text. A payload with any other non-empty content (text under a
-// field another role names, an undeclared field, or a non-empty binary field of
-// a BinaryStorable) is refused with an invalid-input error before anything is
-// written. Text that is not the body, such as a title or an abstract, belongs in
+// field another role names, or an undeclared field) is refused with an
+// invalid-input error before anything is written. Text that is not the body, such as a title or an abstract, belongs in
 // the graph as triples, which the producer emits from Triples().
 //
 // Example implementation (a document whose only stored content is its body; the
@@ -98,54 +97,3 @@ const (
 	// ContentRoleThumbnail is a preview image for media content.
 	ContentRoleThumbnail = "thumbnail"
 )
-
-// BinaryContent describes a binary field for storage.
-// Used by BinaryStorable implementations to provide binary data
-// along with its content type for proper handling.
-type BinaryContent struct {
-	ContentType string // MIME type: "image/jpeg", "video/mp4", "application/pdf"
-	Data        []byte // The actual binary data
-}
-
-// BinaryStorable extends ContentStorable for payloads with binary content.
-//
-// This interface enables storage of images, videos, PDFs, and other binary
-// files alongside text content. Binary data is stored directly in ObjectStore
-// (no base64 encoding) with JSON metadata referencing the binary keys.
-//
-// Example implementation:
-//
-//	type VideoDocument struct {
-//	    Title       string
-//	    Description string
-//	    VideoData   []byte
-//	    Thumbnail   []byte
-//	}
-//
-//	func (v *VideoDocument) RawContent() map[string]string {
-//	    return map[string]string{
-//	        "title":       v.Title,
-//	        "description": v.Description,
-//	    }
-//	}
-//
-//	func (v *VideoDocument) BinaryFields() map[string]BinaryContent {
-//	    return map[string]BinaryContent{
-//	        "video":     {ContentType: "video/mp4", Data: v.VideoData},
-//	        "thumbnail": {ContentType: "image/jpeg", Data: v.Thumbnail},
-//	    }
-//	}
-type BinaryStorable interface {
-	ContentStorable
-
-	// BinaryFields returns binary content to store in ObjectStore.
-	//
-	// Each field is stored as a separate binary blob with its own key.
-	// The returned map keys are field names that can be referenced in
-	// ContentFields for semantic role mapping.
-	//
-	// Example return value:
-	//   {"video": {ContentType: "video/mp4", Data: videoBytes},
-	//    "thumbnail": {ContentType: "image/jpeg", Data: thumbBytes}}
-	BinaryFields() map[string]BinaryContent
-}

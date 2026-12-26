@@ -104,12 +104,12 @@ SHALL return an empty, non-nil slice and a nil error when the bucket is empty or
 - **WHEN** objects `c/2`, `a/1` and `b/9` are put in that order and `List` is called with an empty prefix
 - **THEN** it returns `a/1`, `b/9`, `c/2`
 
-### Requirement: StoreContent references the raw body
+### Requirement: StoreContent stores only the raw body
 
 `Store.StoreContent` SHALL refuse, before writing, an invalid entity ID or any non-empty field or role other than
-the `body` role, binary fields included. Otherwise it SHALL write the body as raw bytes (empty when there is
-none) under a key with a per-call nonce, and SHALL return a reference with the Store's instance name, that key,
-`text/plain; charset=utf-8` and the body's size. Opening the reference SHALL return the body.
+the `body` role. Otherwise it SHALL write the body as raw bytes (empty when there is none) under a key with a
+per-call nonce, and SHALL return a reference with the Store's instance name, that key, `text/plain; charset=utf-8`
+and the body's size. Opening the reference SHALL return the body.
 
 #### Scenario: An invalid entity ID
 
@@ -141,19 +141,6 @@ none) under a key with a per-call nonce, and SHALL return a reference with the S
 - **WHEN** `StoreContent` is called with a payload whose `body` and `abstract` roles both name one non-empty field
 - **THEN** it returns an invalid-input error naming the `abstract` role and that field, and nothing is written
 - **AND** the test that verifies this is `TestStoreContentRefusesNonBodyRoleAliasedToBody`
-
-#### Scenario: A payload with a binary field
-
-- **WHEN** `StoreContent` is called with a payload that implements `message.BinaryStorable` with one non-empty binary
-  field
-- **THEN** it returns an invalid-input error and the bucket holds no new object
-- **AND** the test that verifies this is `TestStoreContentRefusesExtras`
-
-#### Scenario: A body with an empty binary field
-
-- **WHEN** `StoreContent` is called with a body and a binary field whose data is empty
-- **THEN** it stores the body and returns its reference
-- **AND** the test that verifies this is `TestStoreContentRefusesExtras`
 
 #### Scenario: A payload with no content
 

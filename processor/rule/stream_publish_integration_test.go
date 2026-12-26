@@ -40,7 +40,7 @@ func TestStreamPublishFailureSettlement(t *testing.T) {
 	publishFailures := func(p *Processor) float64 {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return testutil.ToFloat64(p.executor.metrics.failures.WithLabelValues(ActionTypePublish, "transient"))
+		return testutil.ToFloat64(p.executor.metrics.failures.WithLabelValues(testPackID, ActionTypePublish, "transient"))
 	}
 
 	t.Run("the rest completes", func(t *testing.T) {

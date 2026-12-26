@@ -130,16 +130,6 @@ and model registry names) or the contents of a component's or service's `config`
 - **WHEN** `LoadFromBytes` reads a document with a component named `Config` whose `config` payload holds `"Port"`
 - **THEN** it returns a `Config` holding that component, with the payload unchanged, and no error
 
-### Requirement: An unknown key stays accepted
-
-A key that matches no declared name in any letter case SHALL stay accepted, except where a strictly decoded entry
-refuses it.
-
-#### Scenario: An unknown key is still accepted
-
-- **WHEN** `LoadFile` reads `{"platform":{"org":"acme","id":"p1"},"tier":"edge"}`
-- **THEN** it returns a `Config` and no error
-
 ### Requirement: A removed or unapplied key is named before a case variant
 
 When the document also sets a removed or unapplied key, the refusal naming that key SHALL be returned.
@@ -181,3 +171,334 @@ endpoints and capabilities in name order, so the first error returned for a give
 - **THEN** every call returns the error naming `bad1` (`TestConfigValidateNamesFirstInvalidComponentByName`)
 - **AND** a model registry with several invalid endpoints is refused naming the first endpoint in name order
   (`TestRegistryValidateNamesFirstInvalidEndpointByName`)
+
+### Requirement: A stream declaration names a known storage and retention
+
+After trimming surrounding whitespace, a `streams` entry's nonempty `storage` SHALL be `file` or `memory`, and its
+nonempty `retention` SHALL be `limits`, `interest` or `workqueue`. Empty or omitted fields SHALL default to `file` for
+storage and `limits` for retention at creation and SHALL leave those fields ungoverned on an existing stream.
+
+#### Scenario: An omitted value on an existing stream
+
+- **WHEN** a declaration omits `storage` and `retention` and the live stream is in memory with `interest` retention
+- **THEN** neither field is reported as a difference from the declaration
+- **AND** the test that verifies this is `TestNonEditableDrift`
+
+### Requirement: Validation refuses an unknown stream value
+
+`Config.Validate` and `Config.ValidateDocument` SHALL refuse a `streams` entry whose nonempty `storage` or `retention`
+is not an accepted name, `work_queue` included, whose nonempty `max_age` or `duplicates` is neither a Go duration nor
+a number of days from `-106751d` to `106751d`, or whose `replicas` is negative, with one error that names every such
+stream, its field and its value. Once every declaration is resolved, this error SHALL come before those
+about port mismatches and missing bounds.
+
+#### Scenario: A misspelled value in the streams section
+
+- **WHEN** a configuration declares one stream with `retention: "work_queue"` and another with `storage: "Memory"`
+- **THEN** `Validate` returns one error naming both streams, both fields and both values
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUnknownStreamValues`
+
+#### Scenario: An age that is not a duration
+
+- **WHEN** an ordinary stream declares `max_age: "soon"` or `"106752d"`, with or without a port that sets
+  `retention_days: 2` for it
+- **THEN** `Validate` returns that error, naming the stream and the value, and it does not match
+  `ErrStreamBoundsUndeclared`
+- **AND** an ordinary stream whose `max_age` is omitted, `0s` or `-5h` is refused with `ErrStreamBoundsUndeclared` when
+  no port sets `retention_days` for it, and as a port mismatch, which does not match that error, when one does
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUnknownStreamValues`
+
+#### Scenario: A negative replica count
+
+- **WHEN** a stream, archival or not, declares `replicas: -2`, with or without a port that sets `replicas: 3` for it
+- **THEN** `Validate` returns that error, naming the stream and the value
+- **AND** a stream whose `replicas` is omitted or `0` is accepted when no port sets a replica count for it, and created
+  with one replica
+- **AND** the test that verifies this is `TestConfigValidate_RefusesNegativeReplicas`
+
+#### Scenario: A duplicate window that is not a duration
+
+- **WHEN** a stream, archival or not, declares `duplicates: "soon"`, `"106752d"` or `" "`
+- **THEN** `Validate` returns that error, naming the stream and the value
+- **AND** a stream whose `duplicates` is omitted, `0s`, `30m` or `7d` is accepted
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUnparseableDuplicates`
+
+#### Scenario: An earlier check refuses first
+
+- **WHEN** a stream declares `max_age: "soon"`, and a port sets `retention_days: 106752` for it or its `archival_streams`
+  entry has no reason
+- **THEN** `Validate` returns the error about the port's value or about the `archival_streams` entry
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUnknownStreamValues`
+
+#### Scenario: An archival stream is not exempt
+
+- **WHEN** a stream listed in `archival_streams` declares an unknown `retention`, or `max_age: "soon"` or `"106752d"`
+- **THEN** `Validate` refuses it
+- **AND** it accepts an archival stream whose `max_age` is omitted, `7d`, `0s` or `-5h` and for which no port sets a policy
+- **AND** the tests that verify this are `TestConfigValidate_RefusesUnknownStreamValues` and
+  `TestArchivalStream_UnparseableAgeIsRefusedBeforeAnyJetStreamCall`
+
+#### Scenario: The offline check reports it
+
+- **WHEN** `composition.Validate` judges a configuration with an unknown stream `retention`, a stream with
+  `max_age: "soon"`, archival or not, a stream with `replicas: -2`, or one with `duplicates: "soon"`
+- **THEN** it reports one `config_invalid` finding naming the stream and the value
+- **AND** the tests that verify this are `TestUnknownStreamValueRefused` and `TestArchivalAgeRefused`
+
+### Requirement: EnsureStreams refuses an unknown stream value before any change
+
+`StreamsManager.EnsureStreams` SHALL refuse a configuration with an unknown stream `storage` or `retention`, a
+`max_age` or `duplicates` that validation refuses as unknown, or a negative `replicas`, with a fatal error, before it
+creates or changes any stream.
+
+#### Scenario: Boot creates nothing
+
+- **WHEN** `EnsureStreams` is given a configuration with an unknown `retention` or `storage` value, a stream with
+  `max_age: "soon"`, archival or not, a stream with `replicas: -2`, or one with `duplicates: "soon"`
+- **THEN** it returns a fatal error before any JetStream call
+- **AND** the tests that verify this are `TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall` and
+  `TestArchivalStream_UnparseableAgeIsRefusedBeforeAnyJetStreamCall`
+
+### Requirement: An undeclared key is refused
+
+`LoadFile` and `LoadFromBytes` SHALL refuse a document that holds, at the top level or inside `platform`, `nats` or
+`nats.jetstream`, a key `Config` does not declare there, whatever its value. When one object repeats a key, only its last
+value is checked. One error SHALL name every such key by its dotted path. When the document also sets a removed or
+unapplied key, or a key in another letter case, that key's own refusal SHALL be returned instead.
+
+#### Scenario: A misspelt section
+
+- **WHEN** `LoadFile` reads `{"platform":{"org":"acme","id":"p1"},"stream":{}}`
+- **THEN** it returns an error naming `stream` and no `Config`
+- **AND** the test that verifies this is `TestLoad_RefusesUndeclaredKeys`
+
+#### Scenario: Several undeclared keys
+
+- **WHEN** `LoadFromBytes` reads a document that sets `tier`, `platform.zone`, `nats.extra` and `nats.jetstream.extra`
+- **THEN** it returns one error naming all four paths
+- **AND** the test that verifies this is `TestLoad_RefusesUndeclaredKeys`
+
+#### Scenario: The offline check refuses the same file
+
+- **WHEN** `cli.Main` runs `validate` on a file that sets top-level `tier`
+- **THEN** it writes the loader's error to standard error, writes nothing to standard output and returns `ExitUsage`
+- **AND** the test that verifies this is `TestCLIExitCodes`
+
+#### Scenario: A repeated section
+
+- **WHEN** `LoadFromBytes` reads a document that sets `nats` twice and only the first value sets `extra`
+- **THEN** it loads with the second value
+- **AND** the test that verifies this is `TestLoad_ChecksTheLastOfARepeatedKey`
+
+### Requirement: The refusal lists the declared names
+
+The error for an undeclared key SHALL list the names declared at each level that holds one. For the top level it SHALL
+say to correct the name and that only a product's own data goes under `product`.
+
+#### Scenario: The right name is in the error
+
+- **WHEN** `LoadFromBytes` reads a document that sets top-level `stream`
+- **THEN** the error lists `streams` among the names declared at the top level
+- **AND** the test that verifies this is `TestLoad_RefusesUndeclaredKeys`
+
+### Requirement: A product's own data goes under product
+
+`LoadFile` and `LoadFromBytes` SHALL accept any JSON value under the top-level key `product`, within the document's
+size and nesting limits, and return it as `Config.Product`, equal as JSON to the value in the document, except that
+`null` SHALL mean the key is absent and leave `Config.Product` empty. SemEngine SHALL NOT check the keys inside it, and
+the configuration manager SHALL NOT write it to the configuration bucket.
+
+#### Scenario: A product reads its own value
+
+- **WHEN** `LoadFromBytes` reads a document with `"product": {"tier": "edge"}`
+- **THEN** decoding the returned `Config.Product` gives an object whose `tier` is `edge`
+- **AND** the test that verifies this is `TestLoad_CarriesProductData`
+
+#### Scenario: A null product
+
+- **WHEN** `LoadFromBytes` reads a document with `"product": null`
+- **THEN** it returns no error and `Config.Product` is empty, as when the key is absent
+- **AND** the test that verifies this is `TestLoad_CarriesProductData`
+
+#### Scenario: Data nested past the document's limit
+
+- **WHEN** `LoadFromBytes` reads a document whose `product` value takes it past 100 levels of nesting
+- **THEN** it returns an error and no `Config`
+- **AND** the test that verifies this is `TestLoad_ProductCountsTowardNesting`
+
+### Requirement: An undeclared key inside a section's entries is refused
+
+`LoadFile` and `LoadFromBytes` SHALL refuse a document that holds, inside a `streams`, `archival_streams` or
+`components` entry or anywhere in `security` or `model_registry`, a key SemEngine does not declare there, whatever its
+value. A component's `config` and an endpoint's `options` are exempt. The error SHALL be the one "An undeclared key is
+refused" describes, naming the keys of every section together, with the declared names "The refusal lists the declared
+names" asks for.
+
+#### Scenario: A misspelt TLS block
+
+- **WHEN** `LoadFromBytes` reads a document with `"security": {"tls": {"serve": {"enabled": true}}}`
+- **THEN** it returns an error that names `security.tls.serve` and lists `server` among the names declared in
+  `security.tls`, and no `Config`
+- **AND** the test that verifies this is `TestLoad_RefusesUndeclaredKeys`
+
+#### Scenario: A misspelt key in an entry
+
+- **WHEN** `LoadFile` reads a document whose stream `S` sets `max_byte`, whose component `x` sets `confg` and whose
+  `model_registry` sets `endpoint`
+- **THEN** it returns one error naming `streams.S.max_byte`, `components.x.confg` and `model_registry.endpoint`
+- **AND** the test that verifies this is `TestLoad_RefusesUndeclaredKeys`
+
+### Requirement: Values owned by a component or a provider are not checked
+
+Loading SHALL NOT refuse a key inside a component entry's `config` or a model endpoint's `options` for being
+undeclared. A component's `config` SHALL keep each number as written. The values in `options` are decoded as Go decodes
+any JSON value, a number to a `float64`: a large integer can be rounded, and a number out of range fails the load.
+
+#### Scenario: Free-form values
+
+- **WHEN** `LoadFromBytes` reads a document whose component `config` is
+  `{"unknown":{"Enabled":1e400},"serial":9007199254740993}` and whose endpoint `options` is `{"unknown":{"Model":"m"}}`
+- **THEN** it returns no error, the component's `config` holds the same keys and numbers, and `options` holds the string
+  `m` under `unknown` and `Model`
+- **AND** the test that verifies this is `TestLoad_LeavesFreeFormValuesUnchecked`
+
+### Requirement: A port's stream policy matches the stream's declaration
+
+When a JetStream port in an enabled component's configuration sets `retention`, `storage`, `replicas`, `retention_days`
+or `max_size_gb` and the configuration declares its stream elsewhere, `Config.Validate` and `Config.ValidateDocument`
+SHALL refuse a declaration that has another value or omits it. One error SHALL name every such stream, component, port,
+field and value, and SHALL say to remove the field from the port to keep the declared policy.
+
+#### Scenario: The entry has another value or none
+
+- **WHEN** an output port sets one of the five fields and the stream's `streams` entry sets another value or omits it
+- **THEN** `Validate` returns an error naming the stream, the component, the port, the field and both values
+- **AND** the test that verifies this is `TestConfigValidate_RefusesPortPolicyMismatch`
+
+#### Scenario: An input port
+
+- **WHEN** an input port sets `retention: "workqueue"` for a stream whose entry omits `retention`
+- **THEN** `Validate` refuses the configuration
+- **AND** it refuses the same input port when only an output of a component later in name order declares the stream, with
+  another value
+- **AND** an input port that names a stream the configuration does not declare is accepted
+- **AND** the test that verifies this is `TestConfigValidate_RefusesInputPortPolicyMismatch`
+
+#### Scenario: The offline check reports it
+
+- **WHEN** `composition.Validate` judges a configuration with such a mismatch
+- **THEN** it reports one `config_invalid` finding naming the stream, the component and the value
+- **AND** the test that verifies this is `TestPortPolicyMismatchRefused`
+
+#### Scenario: Boot creates nothing
+
+- **WHEN** `EnsureStreams` is given a configuration with such a mismatch
+- **THEN** it returns a fatal error before any JetStream call
+- **AND** the test that verifies this is `TestEnsureStreams_PortPolicyMismatchFailsBeforeAnyJetStreamCall`
+
+### Requirement: One declaration decides a stream's policy
+
+The declaration a port is compared with SHALL be the stream's `streams` entry, else the framework's own declaration,
+else the first output port by component name and then port order. `retention_days` SHALL be compared with its `max_age`
+and `max_size_gb`, in GiB, with its `max_bytes`, as amounts.
+
+#### Scenario: The same amount in another spelling
+
+- **WHEN** a port sets `retention_days: 2` and `max_size_gb: 1`, and the entry sets `max_age: "48h"` and
+  `max_bytes: 1073741824`
+- **THEN** `Validate` accepts the configuration
+- **AND** the test that verifies this is `TestConfigValidate_RefusesPortPolicyMismatch`
+
+#### Scenario: Another declaration decides
+
+- **WHEN** a port sets a field that the framework's own declaration of its stream omits, or two output ports of one
+  archival stream with no entry set different values
+- **THEN** `Validate` refuses the configuration
+- **AND** the test that verifies this is `TestConfigValidate_PortPolicyAgainstOtherDeclarations`
+
+### Requirement: A stream captures its output ports' subjects
+
+When a JetStream output port in an enabled component's configuration names a stream that the configuration declares
+elsewhere, `Config.Validate` and `Config.ValidateDocument` SHALL refuse each well-formed port subject when any concrete
+subject it can publish falls outside all subjects of that declaration, and SHALL accept one that the declaration covers
+as a whole.
+
+#### Scenario: A subject outside the entry
+
+- **WHEN** an output port's subject is outside the stream's `streams` entry, or is wider than the entry as a whole
+- **THEN** `Validate` returns an error naming the stream, the component, the port, the subject and the entry's subjects
+- **AND** a subject the entry lists, or covers with a wildcard, is accepted
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUncapturedOutputSubjects`
+
+#### Scenario: Several entry subjects cover one port subject
+
+- **WHEN** an output port's subject is `a.>` and the entry lists `a.*` and `a.*.>`
+- **THEN** `Validate` accepts the configuration
+- **AND** it refuses the same port when the entry lists `a.*` and `a.*.*.>`, because `a.x.y` is missing
+- **AND** the tests that verify this are `TestConfigValidate_RefusesUncapturedOutputSubjects` and
+  `TestOutputSubjectCoverMatchesEnumeration`
+
+#### Scenario: The offline check reports it
+
+- **WHEN** `composition.Validate` judges a configuration with such a port
+- **THEN** it reports one `config_invalid` finding naming the stream, the component and the subject
+- **AND** the test that verifies this is `TestUncapturedPortSubjectRefused`
+
+#### Scenario: Boot creates nothing
+
+- **WHEN** `EnsureStreams` is given a configuration with such a port
+- **THEN** it returns a fatal error before any JetStream call
+- **AND** the test that verifies this is `TestEnsureStreams_UncapturedSubjectFailsBeforeAnyJetStreamCall`
+
+### Requirement: An input port's subjects can match its stream
+
+When a JetStream input port in an enabled component's configuration names a stream the configuration declares,
+`Config.Validate` and `Config.ValidateDocument` SHALL refuse each well-formed port subject that shares no subject with
+the stream's declaration, and SHALL accept one that is wider than the declaration.
+
+#### Scenario: An input that can receive nothing
+
+- **WHEN** one of an input port's subjects shares no subject with the stream's declaration
+- **THEN** `Validate` refuses the configuration, naming that subject, also when only an output of a component later in
+  name order declares the stream
+- **AND** an input wider than the stream, and an input on a stream the configuration does not declare, are accepted
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUnreachableInputSubjects`
+
+#### Scenario: The verdict agrees with the server
+
+- **WHEN** ports with accepted and refused subjects are tried on a stream created from the declaration
+- **THEN** a publish outside the stream's subjects fails and an accepted one is stored, also when several of the stream's
+  subjects together cover the port's
+- **AND** a consumer on a refused input subject receives nothing, and one on an accepted wider subject receives the
+  stored message
+- **AND** the test that verifies this is `TestPortSubjectVerdictsMatchTheServer`
+
+### Requirement: One declaration decides a stream's subjects
+
+A port's subjects, on an output and on an input, SHALL be compared with the declaration its stream policy is compared
+with. A declaration without subjects SHALL be compared as the stream's own name.
+
+#### Scenario: Another declaration decides
+
+- **WHEN** an output port's subject is outside the framework's own declaration of its stream, or outside the first output
+  port's subjects on an archival stream with no entry
+- **THEN** `Validate` refuses the configuration
+- **AND** it accepts two output ports of an archival stream whose entry lists the subjects of both
+- **AND** the test that verifies this is `TestConfigValidate_PortSubjectsAgainstOtherDeclarations`
+
+#### Scenario: An entry without subjects
+
+- **WHEN** the stream's `streams` entry lists no subjects
+- **THEN** `Validate` accepts an output port whose subject is the stream's name and refuses any other
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUncapturedOutputSubjects`
+
+### Requirement: One error lists a port's policy and subject mismatches
+
+A configuration with both stream policy mismatches and subject mismatches SHALL be refused with one error that lists
+every one of them in a stable order and gives the way out for each kind present.
+
+#### Scenario: Both kinds at once
+
+- **WHEN** one port sets a policy field its stream's entry omits and names a subject the entry does not capture
+- **THEN** the one error has a line for each and says how to correct each
+- **AND** the test that verifies this is `TestConfigValidate_ListsPolicyAndSubjectMismatchesTogether`

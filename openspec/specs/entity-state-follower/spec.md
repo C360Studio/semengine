@@ -9,10 +9,11 @@ has applied what it saw, publishes the index's readiness, and declares a lost fe
 
 ### Requirement: Open waits for ENTITY_STATES within a bound
 
-`follower.Open` SHALL wait for `ENTITY_STATES` at most `StartupAttempts` times `StartupInterval`, then return a
-transient error naming the bucket, or the context's error when the context ended the wait, holding nothing. A zero
-`StartupAttempts` SHALL mean 30 attempts and a zero `StartupInterval` 500 ms. It SHALL refuse a missing input or a
-negative wait, class invalid, before any wait. The gauges' Prometheus subsystem SHALL be derived from the status key.
+`follower.Open` SHALL try `ENTITY_STATES` up to `StartupAttempts` times, `StartupInterval` apart (zeros mean 30 and
+500 ms). Each lookup SHALL use a 5 s context. A held write may delay it past 5 s and the end of `Open`'s context.
+A failed wait SHALL leave nothing open and return the context error if it ended the wait, else a transient error naming
+the bucket and last lookup error. Missing inputs or negative waits SHALL fail as invalid before waiting. The status key
+sets the gauges' subsystem.
 
 #### Scenario: A missing input
 
@@ -25,6 +26,16 @@ negative wait, class invalid, before any wait. The gauges' Prometheus subsystem 
 - **WHEN** `Open` is called and `ENTITY_STATES` does not exist
 - **THEN** `Open` returns a transient error naming `ENTITY_STATES` after the bounded wait, and no watcher exists
 - **AND** the test that verifies this is `TestFollowerOpenRefusesAbsentBucket`
+
+#### Scenario: The client is not connected
+
+- **WHEN** `Open` is called with a client that is not connected and every lookup fails
+- **THEN** `Open` returns a transient error that matches `natsclient.ErrNotConnected`
+
+#### Scenario: The server does not answer a lookup
+
+- **WHEN** a lookup that no held write delays gets no answer for 5 s, as when the server denies it, and attempts remain
+- **THEN** that lookup ends and `Open` makes the next one, also when `Open`'s context has a later deadline
 
 #### Scenario: The context ends during the wait
 

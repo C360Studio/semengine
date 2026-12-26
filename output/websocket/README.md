@@ -138,6 +138,13 @@ Every `Origin` is accepted, as in the SemStreams original, and the output has no
 can reach the port can read the stream. Bind it to an interface the deployment trusts, or put a proxy in front that
 checks origin and credentials.
 
+## One stream for every client
+
+The output is a broadcast plane: the instance's one input goes to every connected client, and a client that falls
+behind can miss frames ([Slow and silent clients](#slow-and-silent-clients)). A client cannot ask for a subset, and the
+output cannot tell clients apart, because it authenticates none of them. A product that must
+deliver a message to one recipient, such as a player who may see only their own results, runs its own socket for that.
+
 ## TLS
 
 TLS comes from the deployment's server TLS configuration (`component.Dependencies.Security`), loaded in `Start`
@@ -183,6 +190,7 @@ at construction with a line saying what replaces them: `delivery_mode`, `ack_tim
 - **Convergence, not history, on applied state.** Intermediate revisions can be merged away.
 - **Memory.** The instance holds every entity's stored bytes in memory, so its footprint grows with `ENTITY_STATES`.
 - **No authentication, any origin**.
+- **No delivery to one recipient.** See [One stream for every client](#one-stream-for-every-client).
 - **`COMMUNITY_INDEX` is not streamed.** State frames carry `bucket`, so another bucket could be added without a
   wire change; none is present.
 

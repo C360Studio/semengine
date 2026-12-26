@@ -6,6 +6,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/url"
 	"strings"
@@ -879,8 +880,8 @@ func (m *Client) join(joined chan struct{}, conn *nats.Conn) {
 // divergent signature would silently stop overriding and reopen the race.
 //
 // How nats.go synchronizes the field is not promised: it is a read of its source, not
-// a test (unsynchronized at v1.48.0 and v1.54.0; atomic at v1.55.0, the version go.mod
-// pins, read 2026-10-31). The guard stays either way, so a dependency bump does NOT
+// a test (unsynchronized at v1.48.0 and v1.54.0; atomic at v1.55.0 and v1.56.0, whose
+// jetstream/consumer.go are the same). The guard stays either way, so a dependency bump does NOT
 // retire it — do not delete it on upgrade.
 type guardedConsumer struct {
 	jetstream.Consumer
@@ -1318,48 +1319,6 @@ func (m *Client) JetStream() (jetstream.JetStream, error) {
 	return m.js, nil
 }
 
-// CreateStream creates a JetStream stream
-func (m *Client) CreateStream(ctx context.Context, cfg jetstream.StreamConfig) (jetstream.Stream, error) {
-	if ctx == nil {
-		return nil, nilContextError("CreateStream")
-	}
-	// Fail closed on a KV/ObjectStore backing-stream name before anything else,
-	// so the refusal does not depend on connection state.
-	if err := CheckOrdinaryStreamName(cfg.Name, "natsclient.Client.CreateStream"); err != nil {
-		return nil, errs.WrapFatal(err, "Client", "CreateStream",
-			"validate stream name "+cfg.Name)
-	}
-
-	// Bounds are checked HERE, unconditionally, unlike on EnsureStream where the
-	// same check sits inside the not-found branch. This seam only ever CREATES, so
-	// there is no bind path to protect and no reason to wait for the server to
-	// tell us which act this is.
-	if err := CheckStreamBounds(cfg, "natsclient.Client.CreateStream"); err != nil {
-		return nil, errs.WrapFatal(err, "Client", "CreateStream",
-			"validate stream bounds for "+cfg.Name)
-	}
-
-	if m.Status() != StatusConnected {
-		return nil, ErrNotConnected
-	}
-
-	js, err := m.JetStream()
-	if err != nil {
-		return nil, err
-	}
-
-	stream, err := js.CreateStream(ctx, cfg)
-	if err != nil {
-		m.jsMetrics.recordError("create_stream")
-		return nil, err
-	}
-
-	// Track stream for metrics collection
-	m.jsMetrics.trackStream(cfg.Name, stream)
-
-	return stream, nil
-}
-
 // PublishToStream publishes to a JetStream stream with automatic trace context propagation.
 // If no trace context exists in ctx, one is auto-generated for distributed tracing.
 func (m *Client) PublishToStream(ctx context.Context, subject string, data []byte) error {
@@ -1698,33 +1657,38 @@ func (m *Client) GetKeyValueBucket(ctx context.Context, name string) (jetstream.
 	return bucket, nil
 }
 
-// WaitForBucket waits for a KV bucket to become available, retrying until the
-// timeout expires or the context is cancelled. Neither ends a wait behind a
-// write the server is not reading: each attempt is a JetStream request, and
-// such a write holds it until the write completes or nats.go's write timeout
-// (one minute by default, WithWriteTimeout) ends it (measured at nats.go
-// v1.55.0, ADR-112). Use this when a component depends on a bucket created by
-// another component with unpredictable startup timing.
+// bucketLookupInterval is the pause between two of WaitForBucket's lookups.
+const bucketLookupInterval = 500 * time.Millisecond
+
+// WaitForBucket looks the KV bucket up until it exists, for a component that
+// depends on a bucket another component creates at its own startup.
 //
-// For more advanced patterns (background recovery, loss detection), use
-// pkg/resource.Watcher directly.
+// timeout is how long the wait may take; zero or less is refused as invalid.
+// WaitForBucket looks at once and then again 500 ms after each failed lookup,
+// until timeout has passed or ctx ends. Each lookup's context ends after 5 s, so
+// one the server does not answer is followed by another while time remains.
+//
+// The error names the bucket. It matches context.DeadlineExceeded when the time
+// ran out, or ctx's error when ctx ended, and also the last lookup's own error,
+// such as jetstream.ErrBucketNotFound or ErrNotConnected. The server does not
+// answer a lookup the user has no permission for, so that lookup's error is
+// context.DeadlineExceeded; the refusal is in the client's "NATS error" log line.
+//
+// Neither timeout, ctx nor those 5 s end a lookup behind a write the server is not
+// reading: each is a JetStream request, and such a write holds it until the
+// write completes or nats.go's write timeout (one minute by default,
+// WithWriteTimeout) ends it (measured at nats.go v1.55.0, ADR-112).
 func (m *Client) WaitForBucket(ctx context.Context, name string, timeout time.Duration) (jetstream.KeyValue, error) {
 	if ctx == nil {
 		return nil, nilContextError("WaitForBucket")
 	}
-	// Try immediately first
-	if bucket, err := m.GetKeyValueBucket(ctx, name); err == nil {
-		return bucket, nil
+	if timeout <= 0 {
+		return nil, errs.WrapInvalid(fmt.Errorf("timeout %s is not above zero", timeout),
+			"Client", "WaitForBucket", fmt.Sprintf("wait for bucket %q", name))
 	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
-	// Calculate retry attempts from timeout
-	interval := 500 * time.Millisecond
-	attempts := int(timeout / interval)
-	if attempts < 1 {
-		attempts = 1
-	}
-
-	// Use resource.Watcher for structured retry with logging
 	var result jetstream.KeyValue
 	watcher := resource.NewWatcher(name, func(checkCtx context.Context) error {
 		bucket, err := m.GetKeyValueBucket(checkCtx, name)
@@ -1734,15 +1698,13 @@ func (m *Client) WaitForBucket(ctx context.Context, name string, timeout time.Du
 		result = bucket
 		return nil
 	}, resource.Config{
-		StartupAttempts: attempts,
-		StartupInterval: interval,
+		StartupAttempts: math.MaxInt, // waitCtx ends the wait
+		StartupInterval: bucketLookupInterval,
 		Logger:          m.logger,
 	})
-
-	if !watcher.WaitForStartup(ctx) {
-		return nil, fmt.Errorf("bucket %q not available after %s", name, timeout)
+	if err := watcher.WaitForStartup(waitCtx); err != nil {
+		return nil, fmt.Errorf("wait for bucket %q (timeout %s): %w", name, timeout, err)
 	}
-
 	return result, nil
 }
 

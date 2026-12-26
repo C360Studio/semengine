@@ -119,6 +119,11 @@ Every verb but `outgoing` reads index rows a request lists and leaves out a stor
 answering from the well-formed rows. Its `data.unreadable_records` says how many rows that request left out, `0` when
 none; each one is also logged and counted in `query_rows_skipped_total`. A row deleted after the listing is not counted.
 
+`incoming` reads one entity's rows with `natsclient.Client.KeysByPrefixDirect`, so its time follows the entity's links and
+not the size of the index. An entity with more than 1,024 rows, counting removed ones, is read by a listing, which walks
+the index. A NATS user limited to listed subjects must be allowed to publish to
+`$JS.API.DIRECT.GET.KV_INCOMING_INDEX`; without it `incoming` fails after 5 s.
+
 A successful reply is a `graph.QueryResponse`:
 
 ```json
@@ -268,7 +273,7 @@ Collectors register on the injected `metric.MetricsRegistry`, never on Prometheu
 
 The follower adds `readiness`, `lag`, `staleness_seconds`, `bootstrap_complete`, `readiness_state`,
 `status_publish_failures_total`, `indexed_revision` and `target_revision` under the same prefix, and the lane pool its
-`dispatch_*` collectors. A second graph-index on one registry writes the collectors the first registered.
+`semengine_dispatch_*` collectors. A second graph-index on one registry writes the collectors the first registered.
 
 `readiness` is 1 when the latest heartbeat observation reports caught-up coverage, otherwise 0, and it may
 remain 0 under continuous load. `staleness_seconds` is the age of the producer's view at that observation: 0 when

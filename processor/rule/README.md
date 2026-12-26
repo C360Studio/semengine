@@ -31,10 +31,9 @@ The processor reads messages and follows the stored graph, and fires the rules t
   message and entity update finish before it returns.
 
 Rules can change while the processor runs. `Processor.Rules` returns a copy of the live set and
-`Processor.ApplyRules` replaces it, whole or not at all; a `ConfigManager` applies rules stored in the configuration
-bucket under `rules.<id>`. Work already accepted finishes with the rules it started with. See
+`Processor.ApplyRules` replaces it, whole or not at all; a `ConfigManager` applies one pack's rules, stored in the
+configuration bucket under `rules.<pack_id>.<id>`. Work already accepted finishes with the rules it started with. See
 [docs/examples.md](docs/examples.md) and [docs/configuration.md](docs/configuration.md#changing-rules-while-the-processor-runs).
-The products that use this have not yet moved to it.
 
 ## Register it
 

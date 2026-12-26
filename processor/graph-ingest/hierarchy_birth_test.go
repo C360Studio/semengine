@@ -171,7 +171,7 @@ func TestHierarchyFailureFailsTheBirth(t *testing.T) {
 	t.Run("in-process lane", func(t *testing.T) {
 		c, bucket := hierarchyBirthComponent(t, true)
 
-		err := c.CreateEntity(t.Context(), hierarchyBirth())
+		err := c.birth(t.Context(), hierarchyBirth())
 		if err == nil {
 			t.Fatal("CreateEntity returned nil for a birth whose hierarchy inference failed")
 		}
@@ -183,7 +183,7 @@ func TestHierarchyFailureFailsTheBirth(t *testing.T) {
 		}
 		assertEntityAbsent(t, bucket)
 
-		if err := c.CreateEntity(t.Context(), hierarchyBirth()); err != nil {
+		if err := c.birth(t.Context(), hierarchyBirth()); err != nil {
 			t.Fatalf("CreateEntity retry: %v", err)
 		}
 		assertBornWithContainers(t, c)
@@ -313,7 +313,7 @@ func TestMemberBirthKeepsContainerRevisions(t *testing.T) {
 			}
 		},
 		"in-process lane": func(t *testing.T, c *Component) {
-			if err := c.CreateEntity(t.Context(), hierarchyBirthOf(secondID)); err != nil {
+			if err := c.birth(t.Context(), hierarchyBirthOf(secondID)); err != nil {
 				t.Fatalf("CreateEntity: %v", err)
 			}
 		},
@@ -323,7 +323,7 @@ func TestMemberBirthKeepsContainerRevisions(t *testing.T) {
 	for lane, birth := range births {
 		t.Run(lane, func(t *testing.T) {
 			c, bucket := hierarchyBirthComponent(t, false)
-			if err := c.CreateEntity(t.Context(), hierarchyBirth()); err != nil {
+			if err := c.birth(t.Context(), hierarchyBirth()); err != nil {
 				t.Fatalf("the first member's birth: %v", err)
 			}
 			before := containerRevisions(t, bucket, containers)
@@ -367,7 +367,7 @@ func TestInProcessCreateStampsUpdatedAt(t *testing.T) {
 			member.UpdatedAt = updatedAt
 
 			before := time.Now()
-			if err := c.CreateEntity(t.Context(), member); err != nil {
+			if err := c.birth(t.Context(), member); err != nil {
 				t.Fatalf("CreateEntity: %v", err)
 			}
 			after := time.Now()

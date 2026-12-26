@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -157,10 +158,10 @@ func NewConfigManager(cfg *Config, natsClient *natsclient.Client, logger *slog.L
 		if family == nil {
 			return nil, fmt.Errorf("key family cannot be nil")
 		}
-		if managerOwnedKeyPrefixes[family.prefix] {
+		if first, _, _ := strings.Cut(family.prefix, "."); managerOwnedKeyPrefixes[first] {
 			return nil, fmt.Errorf(
-				"key family prefix %q is a key the config manager owns; a registered family must use its own prefix",
-				family.prefix)
+				"key family prefix %q: its first token %q is a key the config manager owns; a registered family must use its own prefix",
+				family.prefix, first)
 		}
 	}
 	return cm, nil
@@ -203,7 +204,7 @@ func (cm *Manager) acquireBucket(ctx context.Context) (jetstream.KeyValue, *nats
 	// because the identity such a policy could already have deleted is
 	// create-once (ADR-104; ADR-102 decision 7). This is the bucket's only
 	// acquisition: its name is derived from the declared pair only this
-	// Manager holds, and the rule ConfigManager writes rules.* through the key
+	// Manager holds, and each rule ConfigManager writes rules.<pack_id>.* through the key
 	// family this Manager serves it.
 	kv, err := kvcatalog.EnsureCatalogBucket(ctx, cm.natsClient, cm.bucketName)
 	if err != nil {
@@ -277,7 +278,7 @@ func (cm *Manager) GetConfig() *SafeConfig {
 // boot; later writes are durable desired state for the next process start and
 // do not restart or rewire the running ComponentManager.
 //
-// See model.Watch for a one-line consumer pattern.
+// model.Watch reads this channel for a consumer until ctx ends or the channel closes.
 //
 // The channel closes when Stop runs, and a reader still holding it does not
 // hold Stop. A channel asked for after Stop is returned closed.
@@ -825,20 +826,33 @@ func (cm *Manager) updateConfig(key string, value []byte) error {
 	// DeleteComponentFromKV, or an engine deploy) cannot drop this change.
 	// Returning errNoConfigChange from the mutation signals an ignored key without
 	// swapping — surfaced as a nil error to the caller.
+	ignoredURLs := false
 	err := cm.config.Mutate(func(currentConfig *Config) error {
-		return applyConfigKey(currentConfig, key, value)
+		return applyConfigKey(currentConfig, key, value, &ignoredURLs)
 	})
+	if ignoredURLs {
+		cm.warnIgnoredURLs()
+	}
 	if errors.Is(err, errNoConfigChange) {
 		return nil
 	}
 	return err
 }
 
+// warnIgnoredURLs logs that a stored nats value held server URLs, without them.
+// Call it after Mutate returns: a log handler may read the configuration, which
+// Mutate keeps locked.
+func (cm *Manager) warnIgnoredURLs() {
+	cm.logger.Warn("Ignoring stored server URLs, which can hold a credential: purge the key, and change any credential it held",
+		"key", "nats", "bucket", cm.bucketName)
+}
+
 // applyConfigKey applies one KV entry to currentConfig, a SafeConfig.Mutate
-// draft. An empty value deletes. It returns errNoConfigChange for a key it
+// draft. It sets *ignoredURLs when the entry held server URLs, which it does not
+// apply; it logs nothing, because Mutate holds the configuration's lock. An empty value deletes. It returns errNoConfigChange for a key it
 // ignores, before looking at the value: a key the Manager does not apply, such
 // as a registered key family's, holds bytes only its owner interprets.
-func applyConfigKey(currentConfig *Config, key string, value []byte) error {
+func applyConfigKey(currentConfig *Config, key string, value []byte, ignoredURLs *bool) error {
 	// Parse the key to determine what part of config to update
 	// Expected format: "services.metrics", "components.udp-sensor", etc.
 	parts := strings.Split(key, ".")
@@ -860,9 +874,12 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 			if currentConfig.Services == nil {
 				currentConfig.Services = make(types.ServiceConfigs)
 			}
-			// Parse the value as ServiceConfig
+			checked, err := checkedValue(key, value)
+			if err != nil {
+				return err
+			}
 			var svcConfig types.ServiceConfig
-			if err := decodeConfigValue(value, &svcConfig); err != nil {
+			if err := decodeConfigValue(checked, &svcConfig); err != nil {
 				return fmt.Errorf("failed to parse service config: %w", err)
 			}
 			currentConfig.Services[serviceName] = svcConfig
@@ -879,8 +896,12 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 			delete(currentConfig.Components, componentName)
 		} else {
 			// Parse component config
+			checked, err := checkedValue(key, value)
+			if err != nil {
+				return err
+			}
 			var compConfig types.ComponentConfig
-			if err := decodeConfigValue(value, &compConfig); err != nil {
+			if err := decodeConfigValue(checked, &compConfig); err != nil {
 				return fmt.Errorf("parse component config: %w", err)
 			}
 			if currentConfig.Components == nil {
@@ -898,17 +919,43 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 	// subscribers are still notified.
 
 	case "nats":
-		// Update NATS config
-		if err := decodeConfigValue(value, &currentConfig.NATS); err != nil {
+		if key != "nats" {
+			return errNoConfigChange
+		}
+		checked, err := checkedValue(key, value)
+		if err != nil {
+			return err
+		}
+		// The server URLs stay as they are: they had to be known to reach this
+		// bucket, and a stored copy can hold a credential since replaced. The value
+		// decodes over an empty list, so it cannot write into the one kept.
+		urls := currentConfig.NATS.URLs
+		currentConfig.NATS.URLs = nil
+		if err := decodeConfigValue(checked, &currentConfig.NATS); err != nil {
 			return fmt.Errorf("parse NATS config: %w", err)
+		}
+		currentConfig.NATS.URLs = urls
+		var settings map[string]json.RawMessage
+		if err := json.Unmarshal(checked, &settings); err != nil {
+			return fmt.Errorf("parse NATS config: %w", err)
+		}
+		if _, ok := settings["urls"]; ok {
+			*ignoredURLs = true
 		}
 
 	case "model_registry":
+		if key != "model_registry" {
+			return errNoConfigChange
+		}
 		if len(value) == 0 {
 			currentConfig.ModelRegistry = nil
 		} else {
+			checked, err := checkedValue(key, value)
+			if err != nil {
+				return err
+			}
 			var registry model.Registry
-			if err := decodeConfigValue(value, &registry); err != nil {
+			if err := decodeConfigValue(checked, &registry); err != nil {
 				return fmt.Errorf("parse model_registry config: %w", err)
 			}
 			currentConfig.ModelRegistry = &registry
@@ -1178,7 +1225,10 @@ func encodePush(cfg *Config) ([]kvWrite, error) {
 	if err := addSection("platform", cfg.Platform); err != nil {
 		return nil, err
 	}
-	if err := addSection("nats", cfg.NATS); err != nil {
+	// A server URL can hold a credential, and other programs read the bucket.
+	stored := cfg.NATS
+	stored.URLs = nil
+	if err := addSection("nats", stored); err != nil {
 		return nil, err
 	}
 	if cfg.ModelRegistry != nil {
@@ -1301,8 +1351,8 @@ func (cm *Manager) establishPlatformIdentity(ctx context.Context, kvStore *natsc
 		declared := cm.config.Get().Platform
 		return false, fmt.Errorf(
 			"config bucket %q holds %d configuration key(s) (%s) but no %q record, so nothing was minted and nothing was written. "+
-				"This package is the bucket's only writer until its first Start succeeds — rules.* arrive only through the "+
-				"key family it serves — so the keys were written some other way: the bucket predates framework-minted "+
+				"This package is the bucket's only writer until its first Start succeeds — rules.<pack_id>.* arrive only through the "+
+				"key families it serves — so the keys were written some other way: the bucket predates framework-minted "+
 				"platform identity (ADR-104), or something wrote it by hand. "+
 				"Provision fresh NATS storage for this deployment — ADR-102 decision 7 forbids rewriting a minted "+
 				"authority — or, to adopt the pair this configuration declares, pre-create %q as "+
@@ -1589,14 +1639,14 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 			cm.logger.Debug("Skipping property-level key during sync", "key", key)
 			continue
 		}
+		// applyConfigKey ignores such a key. Its writer may have meant the section.
+		if section, _, named := strings.Cut(key, "."); named && (section == "nats" || section == "model_registry") {
+			cm.logger.Warn("Ignoring a stored key: only the exact section key is applied; move the settings there or delete it",
+				"key", key, "section", section, "bucket", cm.bucketName)
+		}
 		entry, err := kvStore.Get(ctx, key)
 		if err != nil {
 			return fmt.Errorf("read %q of config bucket %q: %w", key, cm.bucketName, err)
-		}
-		if key == "nats" {
-			if err := rejectStoredNATSKeys(entry.Value); err != nil {
-				return fmt.Errorf("stored %q of config bucket %q: %w", key, cm.bucketName, err)
-			}
 		}
 		entries = append(entries, kvWrite{key, entry.Value})
 	}
@@ -1605,30 +1655,65 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 	// it was. Services and components are whole-entry desired next-boot state, so
 	// the bucket's services.* and components.* keys replace the file maps instead
 	// of overlaying them. Other top-level sections overlay the file's.
-	if err := cm.config.Mutate(func(current *Config) error {
+	// Mutate then validates the result, so a value that decodes can still fail here.
+	repairable, ignoredURLs := true, false
+	err = cm.config.Mutate(func(current *Config) error {
 		current.Services = make(types.ServiceConfigs)
 		current.Components = make(ComponentConfigs)
 		for _, entry := range entries {
-			err := applyConfigKey(current, entry.key, entry.value)
-			if err != nil && !errors.Is(err, errNoConfigChange) {
-				return fmt.Errorf("apply stored %q of config bucket %q: %w", entry.key, cm.bucketName, err)
+			err := applyConfigKey(current, entry.key, entry.value, &ignoredURLs)
+			if err == nil || errors.Is(err, errNoConfigChange) {
+				continue
 			}
+			// These two name no entry, so neither repair below helps.
+			repairable = entry.key != "services" && entry.key != "components"
+			return fmt.Errorf("apply stored %q: %w", entry.key, err)
 		}
 		return nil
-	}); err != nil {
-		return err
+	})
+	if ignoredURLs {
+		cm.warnIgnoredURLs()
+	}
+	if err != nil {
+		err = fmt.Errorf("config bucket %q: %w", cm.bucketName, err)
+		if !repairable {
+			return err
+		}
+		return fmt.Errorf("%w; correct the stored value or, if the file has this entry too and both versions are "+
+			"semantic versions, set the file's \"version\" higher than the bucket's to push the file's settings, "+
+			"which can overwrite other stored settings too", err)
 	}
 
 	cm.logger.Info("Synced configuration from KV", "keys", len(keys))
 	return nil
 }
 
-// rejectStoredNATSKeys refuses a stored nats value that sets a key
-// configuration loading refuses, in any letter case, as loading does.
-func rejectStoredNATSKeys(value []byte) error {
-	var nats any
-	if err := json.Unmarshal(value, &nats); err != nil {
-		return fmt.Errorf("parse NATS config: %w", err)
+// checkedValue refuses a value stored under the bucket key nats, model_registry,
+// services.<name> or components.<name> that sets a key configuration loading refuses in that
+// section of a document, with loading's error. It returns the value it checked,
+// re-encoded, and the caller applies that one: decoding the stored bytes into the
+// settings would merge a section written twice, and so apply a key of the first
+// one, which the check never saw.
+func checkedValue(key string, value []byte) ([]byte, error) {
+	var single json.RawMessage
+	if err := decodeConfigValue(value, &single); err != nil {
+		return nil, fmt.Errorf("parse %s config: %w", key, err)
 	}
-	return rejectUnappliedNATSKeys(map[string]any{"nats": nats})
+	// As in loading, each number stays as written: a float64 would round a large
+	// integer, and would fail on 1e400 before the check could name its key.
+	dec := json.NewDecoder(bytes.NewReader(single))
+	dec.UseNumber()
+	var stored any
+	if err := dec.Decode(&stored); err != nil {
+		return nil, fmt.Errorf("parse %s config: %w", key, err)
+	}
+	section, name, named := strings.Cut(key, ".")
+	document := map[string]any{section: stored}
+	if named {
+		document[section] = map[string]any{name: stored}
+	}
+	if err := rejectKeys(document); err != nil {
+		return nil, err
+	}
+	return json.Marshal(stored)
 }

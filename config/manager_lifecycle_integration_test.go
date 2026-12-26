@@ -197,11 +197,10 @@ func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 	require.NoError(t, manager.Start(ctx))
 
 	applied := make(chan struct{}, 1)
-	watchDone := make(chan struct{})
+	watchDone := make(chan error, 1)
 	go func() {
-		defer close(watchDone)
 		// The watch context stays live: only the channel closing can end model.Watch.
-		model.Watch(t.Context(), manager, func(*model.Registry) {
+		watchDone <- model.Watch(t.Context(), manager, func(*model.Registry) {
 			select {
 			case applied <- struct{}{}:
 			default:
@@ -217,7 +216,7 @@ func TestStopWithAModelRegistryWatcherReturnsPromptly(t *testing.T) {
 	require.NoError(t, manager.Stop(stopCtx), "a live model-registry watcher must not hold Stop")
 	require.NoError(t, stopCtx.Err(), "Stop returned nil only after its one-second context had ended")
 
-	<-watchDone
+	require.NoError(t, <-watchDone, "model.Watch ends with nil when Stop closes its channel")
 	requireClosed(direct)
 }
 

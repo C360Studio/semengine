@@ -139,29 +139,3 @@ func TestEnsureStream_RefusesBackingStreamName(t *testing.T) {
 			"an ordinary stream name must get past the guard")
 	})
 }
-
-// TestCreateStream_RefusesBackingStreamName is the same contract on the other
-// natsclient provisioning seam, so the two cannot drift.
-func TestCreateStream_RefusesBackingStreamName(t *testing.T) {
-	c := &Client{}
-
-	for _, name := range []string{
-		KVStreamPrefix + "ENTITY_STATES",
-		ObjectStoreStreamPrefix + "MESSAGES",
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := c.CreateStream(context.Background(), jetstream.StreamConfig{Name: name})
-
-			require.ErrorIs(t, err, ErrBackingStreamNotProvisionable)
-			assert.True(t, errs.IsFatal(err))
-			assert.NotErrorIs(t, err, ErrNotConnected,
-				"refusal must precede the connection check")
-		})
-	}
-
-	t.Run("ordinary name reaches the connection check", func(t *testing.T) {
-		_, err := c.CreateStream(context.Background(), jetstream.StreamConfig{Name: "AGENT"})
-		require.Error(t, err)
-		assert.NotErrorIs(t, err, ErrBackingStreamNotProvisionable)
-	})
-}

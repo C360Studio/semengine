@@ -54,7 +54,7 @@ func TestCreateEntity_UnicodeID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			entity := newTestEntity(tt.entityID)
 
-			err := comp.CreateEntity(ctx, entity)
+			err := comp.birth(ctx, entity)
 
 			if tt.shouldErr {
 				assert.Error(t, err, "should reject: %s", tt.reason)
@@ -101,7 +101,7 @@ func TestCreateEntity_LargeTripleSet(t *testing.T) {
 	}
 
 	// Should handle large triple set without error
-	err := comp.CreateEntity(ctx, entity)
+	err := comp.birth(ctx, entity)
 	assert.NoError(t, err, "should handle 1000 triples")
 
 	// Verify serialized size is reasonable
@@ -157,7 +157,7 @@ func TestCreateEntity_InvalidIDFormats(t *testing.T) {
 				UpdatedAt:   time.Now(),
 			}
 
-			err := comp.CreateEntity(ctx, entity)
+			err := comp.birth(ctx, entity)
 			// Empty ID is explicitly checked, others may be accepted (validation policy)
 			if tt.entityID == "" {
 				assert.Error(t, err, "empty ID must be rejected: %s", tt.reason)

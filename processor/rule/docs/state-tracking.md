@@ -166,7 +166,7 @@ save of an action's last permitted attempt is lost, the next evaluation can atte
 
 A skip at the cap says so, three ways:
 
-- `semengine_rule_action_capped_total{rule_id,action_type}` rises by one at every skip.
+- `semengine_rule_action_capped_total{pack_id,rule_id,action_type}` rises by one at every skip.
 - A warning is logged at every skip, naming the rule, the cap key, the key, the count and the cap.
 - The first skip for a rule, cap key and entity adds one statement to the entity: predicate `rule.action.capped`,
   object `<rule ID>:<cap key>`, written like an `add_triple` action. Another rule can match on it. The record notes it
@@ -179,7 +179,7 @@ A skip at the cap says so, three ways:
 ### When an action fails
 
 A failed action is logged at Error, naming the rule, the action type and the key, and counted in
-`semengine_rule_action_failures_total{action_type,class}`. The list goes on to its next action, and the record is
+`semengine_rule_action_failures_total{pack_id,action_type,class}`. The list goes on to its next action, and the record is
 saved as the evaluation left it, so the failed action is not run again for that transition. Nothing here retries it.
 
 A `when` guard that cannot be evaluated is a failed action, counted the same way, and the action does not run. A guard

@@ -54,7 +54,7 @@ func storePrefixEntity(t *testing.T, comp *Component, id string) {
 		),
 		UpdatedAt: time.Now(),
 	}
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 }
 
 // callPrefixHandler is a helper that marshals the request and calls

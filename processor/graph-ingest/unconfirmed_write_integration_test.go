@@ -69,7 +69,7 @@ func TestIntegration_UnconfirmedAppendInvalidatesCache(t *testing.T) {
 
 	c, bucket, entityStates := newUnconfirmedWriteComponent(ctx, t)
 	const id = "c360.test.unconfirmed.system.widget.append"
-	require.NoError(t, c.CreateEntity(ctx, &graph.EntityState{
+	require.NoError(t, c.birth(ctx, &graph.EntityState{
 		ID: id, MessageType: testEntityType(),
 		Triples: withTestMetadata(message.Triple{Subject: id, Predicate: "test.identity.name", Object: "widget"}),
 	}))
@@ -137,8 +137,11 @@ func TestIntegration_UnconfirmedDeleteClearsPoison(t *testing.T) {
 	require.True(t, poisoned(), "the read records the refused value in the poison inventory")
 
 	bucket.FailAfter(natsfixture.KVDelete, nats.ErrTimeout)
-	err = c.deleteEntityAtRevision(ctx, id, revision)
+	errorsBefore := c.Health().ErrorCount
+	err = c.deleteAt(ctx, t, id, revision)
 	require.ErrorIs(t, err, nats.ErrTimeout, "the delete's reply was lost")
+	assert.Equal(t, 1, c.Health().ErrorCount-errorsBefore,
+		"a delete whose reply was lost is one processing error")
 	assert.Equal(t, 1, bucket.Calls()[natsfixture.KVDelete], "the delete reached the real bucket once")
 	bucket.FailAfter(natsfixture.KVDelete, nil)
 	_, err = entityStates.Get(ctx, id)

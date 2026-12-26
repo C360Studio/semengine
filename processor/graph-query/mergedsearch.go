@@ -6,23 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/c360studio/semengine/graph"
 	semtypes "github.com/c360studio/semengine/pkg/types"
 )
 
-// maxEmbeddingWait is the longest mergedSearch waits for the embedding search. A caller on
-// natsclient's default request timeout of 5 seconds then has about a second left for the word search
-// and the reply, so a slow embedder gives it the word answer rather than a timeout.
-const maxEmbeddingWait = 4 * time.Second
-
 // mergedSearch answers a graph.LexicalSearchRequest with the ranked entity IDs alone,
 // graph.MergedSearchData, and reads no entity. With semanticSubject "" (the composition runs no
-// graph-embedding) it is the word list. Otherwise it asks both searches together (askBoth), the
-// embedding search waiting up to query_timeout_ms or maxEmbeddingWait, whichever is less, and answers
-// the first limit of their merge, as searchGraph ranks them. A word hit whose ID is not a literal
-// entity ID is the word index's broken reply, refused; an embedding hit's leaves the word list. An
+// graph-embedding) it is the word list. Otherwise it asks both searches together (askBoth) and
+// answers the first limit of their merge, as searchGraph ranks them. A word hit whose ID is not a
+// literal entity ID is the word index's broken reply, refused; an embedding hit's leaves the word list. An
 // answer given as the word list alone because the embedding search failed is a declared degrade:
 // once the reply is encoded it logs one Warn and adds one to the merge-failed counter.
 //
@@ -35,7 +28,7 @@ func (c *Component) mergedSearch(lexicalSubject, semanticSubject string) queryHa
 		c.lifecycle.CountInput(len(data))
 		request, err := decodeMergedSearchRequest(data)
 		if err != nil {
-			return nil, invalidRequest(err)
+			return nil, err
 		}
 		if semanticSubject == "" {
 			return c.wordsAlone(ctx, lexicalSubject, request)
@@ -49,21 +42,21 @@ func (c *Component) mergedSearch(lexicalSubject, semanticSubject string) queryHa
 // a scope member other than "" (every entity) that is not an entity-ID prefix.
 func decodeMergedSearchRequest(data []byte) (graph.LexicalSearchRequest, error) {
 	var request graph.LexicalSearchRequest
-	if err := decodeStrict(data, &request); err != nil {
+	if err := graph.DecodeQueryRequest(data, &request); err != nil {
 		return request, err
 	}
 	if strings.TrimSpace(request.Query) == "" {
-		return request, errors.New("query is blank")
+		return request, graph.InvalidQueryRequest(errors.New("query is blank"))
 	}
 	if err := checkSearchLimit(request.Limit); err != nil {
-		return request, err
+		return request, graph.InvalidQueryRequest(err)
 	}
 	for i, prefix := range request.Scope {
 		if prefix == "" {
 			continue
 		}
 		if err := semtypes.ValidateEntityIDPrefix(prefix); err != nil {
-			return request, fmt.Errorf("scope[%d]: %w", i, err)
+			return request, graph.InvalidQueryRequest(fmt.Errorf("scope[%d]: %w", i, err))
 		}
 	}
 	return request, nil
@@ -88,7 +81,7 @@ func (c *Component) wordsAlone(ctx context.Context, lexicalSubject string, reque
 // mergedIDs is mergedSearch when the composition runs graph-embedding.
 func (c *Component) mergedIDs(ctx context.Context, lexicalSubject, semanticSubject string, request graph.LexicalSearchRequest) ([]byte, error) {
 	limit := cmp.Or(request.Limit, graph.DefaultSimilarityLimit)
-	both, err := c.askBoth(ctx, lexicalSubject, semanticSubject, request, min(c.queryTimeout(), maxEmbeddingWait),
+	both, err := c.askBoth(ctx, lexicalSubject, semanticSubject, request,
 		func(words []graph.LexicalHit) error { return c.literalWordIDs(lexicalSubject, words) })
 	if err != nil {
 		return nil, err

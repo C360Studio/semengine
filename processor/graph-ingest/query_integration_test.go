@@ -79,7 +79,7 @@ func TestIntegration_QueryHandlers(t *testing.T) {
 
 	// Store entities
 	for _, entity := range entities {
-		require.NoError(t, component.CreateEntity(ctx, entity))
+		require.NoError(t, component.birth(ctx, entity))
 	}
 
 	t.Run("batch query with real NATS", func(t *testing.T) {

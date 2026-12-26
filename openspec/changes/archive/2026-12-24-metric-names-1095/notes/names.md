@@ -1,0 +1,254 @@
+# Published metric names at `c9e50318`
+
+These are the names before this change. #1101, merged since as `f14811fd`, touches no metric.
+
+194 names. 192 were read from the metrics registry of one process that started all twelve components, the default
+services, storage observability, the heartbeat and the message logger, and built one `pkg/buffer` buffer. The two
+`semengine_fusion_*` names are read from `pkg/fusion/metrics.go`. A search of every collector constructor in the
+non-test Go files found no name missing here. The metrics forwarder and the log forwarder were not started for this
+reading; the test starts both, and they add no name. The `go_*` and `process_*` names are the Prometheus library's and
+are left out.
+
+## Names outside `semengine_<component>_`
+
+| Names | Prefix | Where | What the second part is |
+| --- | --- | --- | --- |
+| 1 | `semengine_datamanager_` | `processor/graph-ingest/metrics.go:12` | nothing in this repository; this change fixes it |
+| 6 | `dispatch_` | `internal/dispatch/keyed_pool.go:363-394` | **no `semengine_` prefix**; this change adds it; the worker pool of graph-ingest and graph-index, told apart by the `pool` label |
+| 7 | `semengine_buffer_` | `pkg/buffer/metrics.go` | a shared library, owner in the `component` label |
+| 7 | `semengine_cache_` | `internal/cache` | a shared library, owner in the `component` label |
+| 2 | `semengine_fusion_` | `pkg/fusion/metrics.go` | a library a consumer runs |
+| 11 | `semengine_jetstream_` | `natsclient/jetstream_metrics.go` | the NATS client |
+| 4 | `semengine_nats_` | `natsclient/jetstream_metrics.go`, `internal/maxdelivery/handle.go` | the NATS client (1) and the max-delivery observer (3) |
+| 19 | `semengine_storage_` | `service/storage_observability_metrics.go` | the storage observability service |
+| 1 | `semengine_startup_units` | `service/startup_metrics.go` | the service manager |
+| 8 | `semengine_{errors,health,log,messages,processing,service}_` | `metric/core.go` | what is measured, with the owner in the `service` label (`component` for the log count) |
+
+The other 128 carry their component's name. Only the first two rows look like mistakes: every other row has the
+`semengine_` prefix and names a part of the engine that exists.
+
+## Who reads the names
+
+Snapshots of each `main` through the GitHub API, confirmed current on 2026-12-24: semsource `beef8c91`,
+semconnect `d0d06e00`, semteams `6d329c7f`, semboids `b152b66d`, semmachina `4812ac1d`, bbops `e9dd4c78`.
+
+- The old counter name: semboids only (`cmd/sweep/main.go:498`, `cmd/sweep/main_test.go:14,140,141,204`,
+  `scripts/qualification/load.py:43`, `scripts/qualification/test_review_guards.py:117`,
+  `openspec/specs/ingest-telemetry/spec.md:96`, `docs/migration/semengine-port/README.md:102`).
+- The `dispatch_*` names: no code, script, dashboard, alert or document in the six. Every file was searched for the six
+  names, and for names built from a `dispatch_` prefix. The only matches are two saved scrapes of a SemStreams backend
+  in semconnect (`openspec/changes/qualify-semstreams-beta151/evidence/operations/{pre,post}/raw/backend-metrics.prom`);
+  the script that saved them, `capture-phase.sh:79`, picks out only `semstreams_graph_ingest_*` names.
+- semteams has a Grafana dashboard on `semstreams_datamanager_*` names, which SemEngine never published.
+- Not searched: branches other than `main`, and dashboards or alerts kept outside these repositories.
+
+## Renamed by this change
+
+| Old name | New name |
+| --- | --- |
+| `semengine_datamanager_entities_updated_total` | `semengine_graph_ingest_entities_updated_total` |
+| `dispatch_queue_wait_seconds` | `semengine_dispatch_queue_wait_seconds` |
+| `dispatch_processing_duration_seconds` | `semengine_dispatch_processing_duration_seconds` |
+| `dispatch_queue_depth` | `semengine_dispatch_queue_depth` |
+| `dispatch_inflight` | `semengine_dispatch_inflight` |
+| `dispatch_submitted_total` | `semengine_dispatch_submitted_total` |
+| `dispatch_completed_total` | `semengine_dispatch_completed_total` |
+
+## The list
+
+```text
+dispatch_completed_total
+dispatch_inflight
+dispatch_processing_duration_seconds
+dispatch_queue_depth
+dispatch_queue_wait_seconds
+dispatch_submitted_total
+semengine_buffer_drops_total
+semengine_buffer_overflows_total
+semengine_buffer_peeks_total
+semengine_buffer_reads_total
+semengine_buffer_size
+semengine_buffer_utilization
+semengine_buffer_writes_total
+semengine_cache_coalescing_callback_panics_total
+semengine_cache_deletes_total
+semengine_cache_evictions_total
+semengine_cache_hits_total
+semengine_cache_misses_total
+semengine_cache_sets_total
+semengine_cache_size
+semengine_datamanager_entities_updated_total
+semengine_errors_total
+semengine_fusion_body_hydration_failures_total
+semengine_fusion_skipped_reads_total
+semengine_graph_clustering_bootstrap_complete
+semengine_graph_clustering_indexed_revision
+semengine_graph_clustering_lag
+semengine_graph_clustering_publication_failures_total
+semengine_graph_clustering_readiness
+semengine_graph_clustering_readiness_state
+semengine_graph_clustering_staleness_seconds
+semengine_graph_clustering_status_publish_failures_total
+semengine_graph_clustering_target_revision
+semengine_graph_embedding_bootstrap_complete
+semengine_graph_embedding_content_unresolved_total
+semengine_graph_embedding_indexed_revision
+semengine_graph_embedding_lag
+semengine_graph_embedding_readiness
+semengine_graph_embedding_readiness_state
+semengine_graph_embedding_staleness_seconds
+semengine_graph_embedding_status_publish_failures_total
+semengine_graph_embedding_target_revision
+semengine_graph_embedding_truncated_total
+semengine_graph_index_bootstrap_complete
+semengine_graph_index_events_processed_total
+semengine_graph_index_indexed_revision
+semengine_graph_index_kv_operations_total
+semengine_graph_index_lag
+semengine_graph_index_query_rows_skipped_total
+semengine_graph_index_readiness
+semengine_graph_index_readiness_state
+semengine_graph_index_reconcile_operations_total
+semengine_graph_index_reindex_events_total
+semengine_graph_index_spatial_bootstrap_complete
+semengine_graph_index_spatial_indexed_revision
+semengine_graph_index_spatial_lag
+semengine_graph_index_spatial_located
+semengine_graph_index_spatial_readiness
+semengine_graph_index_spatial_readiness_state
+semengine_graph_index_spatial_staleness_seconds
+semengine_graph_index_spatial_status_publish_failures_total
+semengine_graph_index_spatial_target_revision
+semengine_graph_index_spatial_unusable_locations
+semengine_graph_index_staleness_seconds
+semengine_graph_index_status_publish_failures_total
+semengine_graph_index_target_revision
+semengine_graph_index_temporal_bootstrap_complete
+semengine_graph_index_temporal_ignored_observations
+semengine_graph_index_temporal_indexed
+semengine_graph_index_temporal_indexed_revision
+semengine_graph_index_temporal_lag
+semengine_graph_index_temporal_readiness
+semengine_graph_index_temporal_readiness_state
+semengine_graph_index_temporal_staleness_seconds
+semengine_graph_index_temporal_status_publish_failures_total
+semengine_graph_index_temporal_target_revision
+semengine_graph_index_temporal_unusable_times
+semengine_graph_index_updates_total
+semengine_graph_index_watch_events_total
+semengine_graph_index_write_failures_total
+semengine_graph_ingest_batch_query_missing_total
+semengine_graph_ingest_bootstrap_complete
+semengine_graph_ingest_cas_retries_total
+semengine_graph_ingest_duplicate_triples_suppressed_total
+semengine_graph_ingest_entity_state_contract_rejections_total
+semengine_graph_ingest_graph_mutation_outcomes_total
+semengine_graph_ingest_guard_record_refusals_total
+semengine_graph_ingest_indexing_profile_default_total
+semengine_graph_ingest_ingest_lag_seconds
+semengine_graph_ingest_lag
+semengine_graph_ingest_late_inputs_total
+semengine_graph_ingest_mutation_rejections_total
+semengine_graph_ingest_poisoned_entities
+semengine_graph_ingest_predicate_contract_rejections_total
+semengine_graph_ingest_processing_duration_seconds
+semengine_graph_ingest_readiness
+semengine_graph_ingest_readiness_state
+semengine_graph_ingest_redeliveries_dropped_total
+semengine_graph_ingest_stale_sets_total
+semengine_graph_ingest_staleness_seconds
+semengine_graph_ingest_status_publish_failures_total
+semengine_graph_ingest_unguarded_inputs_total
+semengine_graph_ingest_work_interrupted_total
+semengine_graph_lexical_bodies_cut
+semengine_graph_lexical_bodies_not_indexed
+semengine_graph_lexical_bootstrap_complete
+semengine_graph_lexical_index_entities
+semengine_graph_lexical_index_words
+semengine_graph_lexical_indexed_revision
+semengine_graph_lexical_lag
+semengine_graph_lexical_readiness
+semengine_graph_lexical_readiness_state
+semengine_graph_lexical_staleness_seconds
+semengine_graph_lexical_status_publish_failures_total
+semengine_graph_lexical_target_revision
+semengine_graph_query_search_merge_failed_total
+semengine_graph_query_search_truncated_total
+semengine_health_status
+semengine_jetstream_consumer_ack_floor_stream_sequence
+semengine_jetstream_consumer_delivered_stream_sequence
+semengine_jetstream_consumer_max_ack_pending_effective
+semengine_jetstream_consumer_max_ack_pending_observation_available
+semengine_jetstream_consumer_max_ack_pending_requested
+semengine_jetstream_consumer_pending_messages
+semengine_jetstream_consumer_redelivered_messages
+semengine_jetstream_operation_errors_total
+semengine_jetstream_stream_bytes
+semengine_jetstream_stream_messages
+semengine_jetstream_stream_state
+semengine_log_entries_total
+semengine_messages_processed_total
+semengine_messages_published_total
+semengine_messages_received_total
+semengine_nats_max_delivery_advisory_decode_errors_total
+semengine_nats_max_delivery_advisory_settlement_errors_total
+semengine_nats_max_delivery_exhaustions_total
+semengine_nats_server_refusals_total
+semengine_objectstore_delete_duration_seconds
+semengine_objectstore_delete_operations_total
+semengine_objectstore_list_duration_seconds
+semengine_objectstore_list_operations_total
+semengine_objectstore_operation_errors_total
+semengine_objectstore_read_duration_seconds
+semengine_objectstore_read_operations_total
+semengine_objectstore_write_duration_seconds
+semengine_objectstore_write_operations_total
+semengine_processing_duration_seconds
+semengine_rule_action_capped_total
+semengine_rule_action_failures_total
+semengine_rule_active_rules
+semengine_rule_cron_failures_total
+semengine_rule_cron_missed_ticks_total
+semengine_rule_cron_next_tick_timestamp_seconds
+semengine_rule_cron_ticks_total
+semengine_rule_deadlines_total
+semengine_rule_entity_failures_total
+semengine_rule_entity_updates_total
+semengine_rule_events_published_total
+semengine_rule_firings_total
+semengine_rule_message_failures_total
+semengine_rule_messages_total
+semengine_rule_reloads_total
+semengine_rule_unreadable_payloads_total
+semengine_service_status
+semengine_startup_units
+semengine_storage_account_declared_bytes
+semengine_storage_account_growth_bytes_per_second
+semengine_storage_account_headroom_bytes
+semengine_storage_account_limit_bytes
+semengine_storage_account_limit_state
+semengine_storage_account_overcommitment
+semengine_storage_account_pressure_state
+semengine_storage_account_time_to_threshold_seconds
+semengine_storage_account_used_bytes
+semengine_storage_pressure_resources
+semengine_storage_report_collected_timestamp_seconds
+semengine_storage_resource_growth_bytes_per_second
+semengine_storage_resource_headroom_bytes
+semengine_storage_resource_headroom_ratio
+semengine_storage_resource_limit_bytes
+semengine_storage_resource_pressure
+semengine_storage_resource_time_to_threshold_seconds
+semengine_storage_resource_used_bytes
+semengine_storage_resources
+semengine_websocket_bytes_sent_total
+semengine_websocket_changes_coalesced_total
+semengine_websocket_client_connections_total
+semengine_websocket_client_disconnections_total
+semengine_websocket_clients_connected
+semengine_websocket_errors_total
+semengine_websocket_message_size_bytes
+semengine_websocket_messages_dropped_total
+semengine_websocket_messages_received_total
+semengine_websocket_messages_sent_total
+```

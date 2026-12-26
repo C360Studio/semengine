@@ -245,6 +245,11 @@ func TestFollowerOpenRefusesAbsentBucket(t *testing.T) {
 	if !errs.IsTransient(err) || !strings.Contains(err.Error(), graph.BucketEntityStates) {
 		t.Fatalf("Open error %v: want transient, naming %s", err, graph.BucketEntityStates)
 	}
+	// The catalog's answer for a missing bucket, whose code and owner the last lookup carried.
+	var ce *errs.ClassifiedError
+	if !errors.As(err, &ce) || ce.Code != errs.CodeIndexNotReady || !strings.Contains(err.Error(), "graph-ingest") {
+		t.Fatalf("Open error %v: want code %s and the owner, graph-ingest", err, errs.CodeIndexNotReady)
+	}
 }
 
 // TestFollowerRunReturnsAndLeavesNothing: Run refuses a nil context; after its context ends it

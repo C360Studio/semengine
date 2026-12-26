@@ -37,6 +37,9 @@ type jetstreamMetrics struct {
 	// operation errors: a refused SUB or PUB on a core connection is neither.
 	serverRefusals *prometheus.CounterVec
 
+	// Direct key reads the server declined, each answered by a listing instead, by reason.
+	directFallbacks *prometheus.CounterVec
+
 	// Tracked resources (only what we create/use)
 	mu        sync.RWMutex
 	streams   map[string]jetstream.Stream // Streams we've created/accessed
@@ -137,6 +140,14 @@ func newJetStreamMetrics(registry *metric.MetricsRegistry) (*jetstreamMetrics, e
 				"a publish or subscribe permission, or the subscription limit",
 		}, []string{"reason"}),
 
+		directFallbacks: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "semengine",
+			Subsystem: "nats",
+			Name:      "direct_read_fallbacks_total",
+			Help: "Direct key reads the NATS server declined, each answered by a listing that walks the bucket: " +
+				"too_many_results, no_responders or other",
+		}, []string{"reason"}),
+
 		streams:   make(map[string]jetstream.Stream),
 		consumers: make(map[string]*trackedConsumer),
 		policies:  make(map[consumerPolicyKey]*consumerPolicyRecord),
@@ -181,6 +192,9 @@ func newJetStreamMetrics(registry *metric.MetricsRegistry) (*jetstreamMetrics, e
 		return nil, err
 	}
 	if m.serverRefusals, err = metric.RegisterOrGet(registry, "nats", "server_refusals", m.serverRefusals); err != nil {
+		return nil, err
+	}
+	if m.directFallbacks, err = metric.RegisterOrGet(registry, "nats", "direct_read_fallbacks", m.directFallbacks); err != nil {
 		return nil, err
 	}
 

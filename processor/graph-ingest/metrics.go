@@ -9,7 +9,7 @@ import (
 func newEntitiesUpdatedMetric() prometheus.Counter {
 	entitiesUpdated := prometheus.NewCounter(prometheus.CounterOpts{
 		Namespace: "semengine",
-		Subsystem: "datamanager",
+		Subsystem: "graph_ingest",
 		Name:      "entities_updated_total",
 		Help:      "Total entities updated",
 	})

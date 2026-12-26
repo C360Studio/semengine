@@ -344,7 +344,7 @@ func TestIntegration_RequestWithRetryClassified_NoResponder(t *testing.T) {
 
 	// Every attempt publishes the request once; nats.go counts each publish in the connection's
 	// OutMsgs, an answer that comes from the connection, not from the client's own accounting. This
-	// test is the probe of that count at the pinned nats.go (v1.55.0).
+	// test is the probe of that count at the nats.go version go.mod names.
 	before := client.GetConnection().Stats().OutMsgs
 
 	// Send request to subject with no responder

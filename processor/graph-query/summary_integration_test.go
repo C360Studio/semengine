@@ -397,7 +397,7 @@ func TestSummaryRefusesABadRequest(t *testing.T) {
 	for _, tc := range []struct{ name, request, code, says string }{
 		{"not JSON", `not json`, "invalid_request", "invalid request"},
 		{"no body", ``, "invalid_request", "invalid request"},
-		{"bytes after the request", `{} {}`, "invalid_request", "bytes after"},
+		{"bytes after the request", `{} {}`, "invalid_request", "data after"},
 		{"an include_predicates", `{"include_predicates":false}`, "invalid_request", "include_predicates"},
 		{"an entity_sample_limit", `{"entity_sample_limit":10}`, "invalid_request", "entity_sample_limit"},
 		{"a negative examples_per_type", `{"examples_per_type":-1}`, "invalid_request", "examples_per_type"},

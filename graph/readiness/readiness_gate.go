@@ -2,6 +2,7 @@ package readiness
 
 import (
 	"slices"
+	"time"
 
 	"github.com/c360studio/semengine/graph"
 )
@@ -22,6 +23,34 @@ import (
 // compares it with graph.IndexStatusResponse.IndexedRevision. Ready does not appear in
 // this gate: it is coverage, and coverage neither licenses nor withholds an answer.
 
+// Reading is the consumer-side answer: the last-known envelope plus everything
+// needed to attribute a defer without correlating log lines. An in-process producer
+// that computes its own envelope builds Reading{Status: s, Fresh: true}; a reader in
+// another process builds it from what it received from the producer's key.
+//
+// Status is authoritative ONLY when Fresh. When Fresh is false the envelope is
+// last-known-and-aged, or no longer the key's current value (or the zero value if none
+// ever arrived), and is carried for DIAGNOSTICS only — a caller must fail closed, never
+// read the stale bits as index state, so a dead feed is never mistaken for an index
+// that is not ready.
+type Reading struct {
+	// Status is the last envelope the reader received.
+	Status graph.IndexStatusResponse
+	// Fresh reports that the reader vouches Status is the producer's current
+	// envelope. False means UNKNOWN — fail closed.
+	Fresh bool
+	// Known reports that an envelope has been received at least once. It separates
+	// "never saw the producer" (absent bucket/key, standalone deployment) from "the
+	// feed went quiet", which are different operator problems.
+	Known bool
+	// Age is how long ago the reader received the held envelope, by the reader's
+	// own clock. Zero when !Known.
+	Age time.Duration
+	// Err is the reader's last failure to get or decode the envelope, if any, for
+	// the structured defer log.
+	Err error
+}
+
 // DeferReason is the typed cause of a defer. Its string form is the label value of the
 // defer_total{reason} counter and of the structured defer log field, so the set is
 // CLOSED: four reasons an operator acts on differently — a broken index, an index that
@@ -36,7 +65,7 @@ const (
 	// DeferHardStop is a degraded index: broken, not behind.
 	DeferHardStop DeferReason = "hard_stop"
 	// DeferStatusUnknown is a status feed the consumer cannot vouch for (never
-	// received, or older than the freshness window). It fails closed and is never
+	// received, or no longer fresh). It fails closed and is never
 	// mistaken for index state.
 	DeferStatusUnknown DeferReason = "status_unknown"
 	// DeferUnrecognizedState is an envelope whose State is blank or outside
@@ -80,9 +109,10 @@ func DeferReasons() []DeferReason {
 
 // EvaluateReadinessGate is the single home for readiness gate semantics. It answers the
 // health question for one Reading and returns the typed defer reason; the caller proceeds
-// when that is DeferNone. A Watcher reader passes w.Read(), so status and freshness come
-// from one read; an IN-PROCESS producer that computes its own envelope passes
-// Reading{Status: s, Fresh: true}, having no transport to lose. How a caller REACTS to
+// when that is DeferNone. A reader in another process passes the Reading it built from
+// the producer's key, so status and freshness come from one read; an IN-PROCESS producer
+// that computes its own envelope passes Reading{Status: s, Fresh: true}, having no
+// transport to lose. How a caller REACTS to
 // a defer (error, skip a tick, serve an honest empty envelope) stays with the caller.
 //
 // Evaluation order is load-bearing:

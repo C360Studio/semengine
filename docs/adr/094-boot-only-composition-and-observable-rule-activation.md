@@ -26,13 +26,12 @@
 >   writes a configuration, and its `/components/config/{name}` route answers `GET` only.
 > - **Rule hot activation, ported in part (rule-core-12-hot-reload).** Whole-set hot activation is ported:
 >   `Processor.ApplyRules` replaces a running rule processor's rule set, accepted whole or refused with the last set
->   left running, and `rule.ConfigManager` applies the rules stored under `rules.<id>` to it
+>   left running, and one `rule.ConfigManager` per pack applies the rules stored under `rules.<pack_id>.<id>` to it
 >   (`processor/rule/docs/configuration.md`, "Changing rules while the processor runs"). Omitted by the design ruling: the
 >   receipt, per-revision outcomes, the activation bucket and the dependent status reads. The direct result, the
 >   config manager's log and `semengine_rule_reloads_total` report an activation instead, and a successful `SaveRule`
 >   says only that the rule is stored. ADR-113's override above still applies: the config manager's run context is
->   ended only by `Stop`, not by the context given to `Start`. The consumers' moves to this surface (semboids,
->   semteams) are not yet qualified.
+>   ended only by `Stop`, not by the context given to `Start`.
 > - **Not ported.** The activation facts in KV and the flow `restart_required` reads that depend on them. The
 >   restart-safe shutdown and crash-recovery sections describe the SemStreams process and its proofs; this repository
 >   has no binary yet, and none of their tests is carried.

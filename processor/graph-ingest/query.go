@@ -81,8 +81,7 @@ func (c *Component) handleQueryEntityNATS(ctx context.Context, data []byte) ([]b
 	// Validate before any authority I/O. Exact reads never reinterpret malformed
 	// identity as absence.
 	if err := semtypes.ValidateEntityID(req.ID); err != nil {
-		return nil, errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeInvalidRequest,
-			fmt.Errorf("invalid request: entity ID: %w", err))
+		return nil, graph.InvalidQueryRequest(fmt.Errorf("entity ID: %w", err))
 	}
 
 	entity, revision, err := c.readEntity(ctx, req.ID)
@@ -98,8 +97,7 @@ func (c *Component) handleQueryEntityNATS(ctx context.Context, data []byte) ([]b
 		if graph.IsStateContractError(err) {
 			return nil, err // already the stored-value rule's one classification
 		}
-		return nil, errs.ClassifiedCode(errs.ErrorTransient, graph.ErrorCodeInternal,
-			fmt.Errorf("internal error: %w", err))
+		return nil, graph.InternalQueryError(err)
 	}
 	return json.Marshal(graph.ExactEntity{
 		Entity:     entity.Clone(),

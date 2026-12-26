@@ -9,16 +9,6 @@ allow `component/` to reference these types without creating an import cycle.
 
 ## Types
 
-### Keyable
-
-Interface for types that produce dotted notation keys for NATS subjects:
-
-```go
-type Keyable interface {
-    Key() string
-}
-```
-
 ### Type
 
 Message type identifier with three parts: domain, category, version.
@@ -68,8 +58,8 @@ parsed, err := types.ParseEntityID("c360.prod.gcs1.robotics.drone.42")
 
 ## Import Pattern
 
-The `message/` package aliases one of these types, `Type`, so payload code can say `message.Type`. `EntityID`,
-`EntityType` and `Keyable` are used from `pkg/types` directly:
+The `message/` package aliases one of these types, `Type`, so payload code can say `message.Type`. `EntityID`
+and `EntityType` are used from `pkg/types` directly:
 
 ```go
 // These are equivalent:

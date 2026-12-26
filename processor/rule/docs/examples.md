@@ -10,8 +10,8 @@ There are two ways to change the set:
 
 - **Directly:** your program holds the `*rule.Processor`, reads its rules with `Rules` and hands a new list to
   `ApplyRules`. Nothing is stored; a restart starts again from the configuration.
-- **Stored:** a `rule.ConfigManager` keeps rules in the configuration bucket under `rules.<id>` and applies them to the
-  processor as they change. A restart applies the stored rules again.
+- **Stored:** a `rule.ConfigManager` keeps one pack's rules in the configuration bucket under `rules.<pack_id>.<id>` and
+  applies them to the pack's processor as they change. A restart applies the stored rules again.
 
 The snippets assume `p` is that `*rule.Processor`. A program reaches the instance its component manager built with
 `service.ComponentsImplementing[*rule.Processor](manager)`, called after `ConfigureFromServices`; it returns each built
@@ -88,7 +88,8 @@ starts, its own `Start` after the configuration manager's `Start`, and its `Stop
 boot order is in [docs/boot.md](../../../docs/boot.md#the-steps); in outline:
 
 ```go
-rules, err := rule.NewConfigManager(logger)
+// The pack ID equals the processor's pack_id. Build one config manager per pack that reloads.
+rules, err := rule.NewConfigManager("drone-operations", logger)
 if err != nil {
     return err
 }
@@ -102,10 +103,10 @@ if err := cfgMgr.Start(ctx); err != nil {
     return err
 }
 
-// ... build the components, so p exists, but do not start them yet ...
+// ... build the components, but do not start them yet ...
 
 // 2. Apply the stored rules before the processor starts.
-if err := rules.Start(ctx, []*rule.Processor{p}); err != nil {
+if err := rules.Start(ctx, service.ComponentsImplementing[*rule.Processor](manager)); err != nil {
     return err
 }
 
@@ -116,8 +117,9 @@ if err := rules.Start(ctx, []*rule.Processor{p}); err != nil {
 
 `Start` waits for the stored rules to be read completely, builds the starting set (the processor's file and inline
 rules with the stored rules laid over them) and applies it. If that set is refused, `Start` fails and names the
-cause, and the processor has not started. It takes exactly one processor and refuses any other number, naming the
-packs it was given: one pack per deployment can reload from stored rules.
+cause, and the processor has not started. Give it every rule processor of the program: it binds the one that runs its
+pack, and fails, naming the packs, when none or several do. It also fails when the bucket holds rules from an earlier
+release, stored with no pack ID; see [MIGRATION.md](../MIGRATION.md#from-an-earlier-semengine-release).
 
 ## Stored rules: save, then delete
 
@@ -201,10 +203,3 @@ error="..." remedy="correct or delete the stored rule the error names"
 Correct or delete the rule the error names. The next change to any stored rule tries the whole current set again, so a
 member that is still invalid keeps the set refused until it is fixed or deleted. Every attempt, accepted or refused,
 is counted in `semengine_rule_reloads_total`.
-
-## Not yet qualified by the products that use it
-
-Two products are to move to these calls, and neither has qualified the move yet. semboids is to replace its rule-control
-binding and pair toggle with `Rules` and `ApplyRules`. semteams is to change how it finds its target processor and
-the order of its boot, so the processor has the stored rules before it starts. Until each product qualifies its
-change, these examples describe what the engine provides, not what a product does.

@@ -13,7 +13,6 @@ import (
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
-	"github.com/c360studio/semengine/pkg/retry"
 	"github.com/c360studio/semengine/vocabulary"
 )
 
@@ -58,7 +57,7 @@ import (
 // authority gate, before its first read or write of the bucket and before graph-ingest adds the
 // statements it derives, so a refused write stores nothing and the index is the caller's: the
 // mutation create, append and reconcile (handleCanonicalCreate, handleCanonicalAppend,
-// handleCanonicalReconcile), the in-process create (createEntityWithReceipt), and the stream
+// handleCanonicalReconcile), the in-process create (birthEntity), and the stream
 // lane (mergeEntityOnLane). A check inside the write methods below would come too late for both:
 // an in-process create's hierarchy inference stores containers before its write, and an append
 // batch commits one subject at a time. On the stream lane,
@@ -128,7 +127,7 @@ func (c *Component) createEntity(ctx context.Context, entityID string, encoded [
 		c.writeFailed(ctx, entityID)
 		return revision, err
 	}
-	c.committed(ctx, entityID, revision)
+	c.committed(entityID, revision)
 	return revision, nil
 }
 
@@ -296,7 +295,7 @@ func (c *Component) replaceEntity(ctx context.Context, entity *graph.EntityState
 		// valid read or commit clears a stale record.
 		return 0, nil
 	}
-	c.committed(ctx, entity.ID, revision)
+	c.committed(entity.ID, revision)
 	return revision, nil
 }
 
@@ -427,7 +426,7 @@ func (c *Component) replaceEntityAtRevision(ctx context.Context, entityID string
 		c.writeFailed(ctx, entityID)
 		return revision, err
 	}
-	c.committed(ctx, entityID, revision)
+	c.committed(entityID, revision)
 	return revision, nil
 }
 
@@ -459,9 +458,9 @@ func (c *Component) appendEntityTriples(ctx context.Context, subject string, tri
 		if currentRevision == 0 {
 			// Must-exist (SemStreams ADR-055): a triple targeting an absent entity is
 			// rejected, not silently auto-vivified. Absence is revision 0, never an
-			// empty value. NonRetryable stops the CAS loop and surfaces
-			// the sentinel for the handler to map.
-			return nil, retry.NonRetryable(natsclient.ErrKVKeyNotFound)
+			// empty value. A callback error stops the CAS loop (UpdateWithRetryRead) and
+			// surfaces the sentinel for the handler to map.
+			return nil, natsclient.ErrKVKeyNotFound
 		}
 		// The read check is the trusted decode plus the key check;
 		// the metadata check and MarshalEntityState below re-validate the final candidate.
@@ -510,7 +509,7 @@ func (c *Component) appendEntityTriples(ctx context.Context, subject string, tri
 		// valid read or commit clears a stale record.
 		return appendResult{revision: read, outcome: graph.MutationUnchanged, suppressed: suppressed}, nil
 	}
-	c.committed(ctx, subject, revision)
+	c.committed(subject, revision)
 	return appendResult{revision: revision, outcome: graph.MutationApplied, suppressed: suppressed}, nil
 }
 
@@ -522,7 +521,7 @@ func (c *Component) deleteEntity(ctx context.Context, entityID string, revision 
 		return err
 	}
 	// The poisoned bytes, if any, are gone with the key, up to the revision the delete removed.
-	c.clearEntityPoisonOnDelete(entityID, revision)
+	c.clearEntityPoison(entityID, revision)
 	c.invalidateEntityCacheEntry(entityID)
 	return nil
 }
@@ -530,8 +529,8 @@ func (c *Component) deleteEntity(ctx context.Context, entityID string, revision 
 // committed is the bookkeeping after a write that committed revision under entityID: the
 // write passed the MarshalEntityState gate, so a poison record at or below revision is stale
 // (clear path (b)), and the next query must not be served the entry cached before it.
-func (c *Component) committed(ctx context.Context, entityID string, revision uint64) {
-	c.clearEntityPoisonOnCommit(ctx, entityID, revision)
+func (c *Component) committed(entityID string, revision uint64) {
+	c.clearEntityPoison(entityID, revision)
 	c.invalidateEntityCacheEntry(entityID)
 }
 

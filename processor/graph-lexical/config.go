@@ -38,7 +38,7 @@ type Config struct {
 	StartupInterval int `json:"startup_interval_ms,omitempty" schema:"type:int,description:Interval between startup attempts in milliseconds,category:advanced"`
 }
 
-// Validate implements component.Validatable.
+// Validate refuses a configuration the component cannot run, naming the setting.
 func (c *Config) Validate() error {
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")

@@ -24,8 +24,8 @@ var ErrStreamNonEditableDrift = errors.New("existing stream diverges in a field 
 // diagnostic that blurs them sends someone to delete a stream they did not have
 // to delete.
 //
-// Verified against the pinned server, nats-server v2.12.4
-// `server/stream.go:2103 (*jsAccount).configUpdateCheck`:
+// Read, not promised, at nats-server v2.15.3
+// `server/stream.go:2586 (*jsAccount).configUpdateCheckLocked`:
 //
 //   - storage type: refused outright ("stream configuration update can not
 //     change storage type").
@@ -84,10 +84,11 @@ func driftLabels(drifts []streamFieldDrift) []string {
 }
 
 // declaredStorage returns the storage tier the declaration names, and whether it
-// named one at all. An absent or unrecognized value is not a declaration: it
-// resolves to FileStorage at creation the way it always has, but it governs
-// nothing on an existing stream, so an omitted `storage` cannot fail readiness
-// for a stream someone deliberately created in memory.
+// named one at all. An omitted value is not a declaration: it means FileStorage
+// at creation, but it governs nothing on an existing stream, so an omitted
+// `storage` cannot fail readiness for a stream someone deliberately created in
+// memory. A value it does not know also answers false; unknownStreamValues turns
+// that into a refusal before a stream is created or compared.
 func declaredStorage(cfg StreamConfig) (jetstream.StorageType, bool) {
 	switch strings.TrimSpace(cfg.Storage) {
 	case "memory":
@@ -113,13 +114,62 @@ func declaredRetention(cfg StreamConfig) (jetstream.RetentionPolicy, bool) {
 	return jetstream.LimitsPolicy, false
 }
 
+// unknownStreamValues describes each storage or retention value the declaration
+// carries and the engine does not know, a max_age or duplicates that is not a
+// duration, and a negative replicas. Spaces around a storage or retention are
+// ignored, and one of only spaces is an omitted one. Zero replicas is an omitted
+// count, which creates one replica.
+func unknownStreamValues(cfg StreamConfig) []string {
+	var unknown []string
+	if _, known := declaredStorage(cfg); !known && strings.TrimSpace(cfg.Storage) != "" {
+		unknown = append(unknown, fmt.Sprintf("storage %q, want one of file, memory", cfg.Storage))
+	}
+	if _, known := declaredRetention(cfg); !known && strings.TrimSpace(cfg.Retention) != "" {
+		unknown = append(unknown, fmt.Sprintf("retention %q, want one of limits, interest, workqueue", cfg.Retention))
+	}
+	if value := unparseableMaxAge(cfg); value != "" {
+		unknown = append(unknown, value)
+	}
+	if cfg.Replicas < 0 {
+		unknown = append(unknown, fmt.Sprintf("replicas %d, must not be negative", cfg.Replicas))
+	}
+	if value := unparseableDuplicates(cfg); value != "" {
+		unknown = append(unknown, value)
+	}
+	return unknown
+}
+
+// unparseableMaxAge describes a max_age the declaration carries that is not a
+// duration, or returns "" when it is one or is left out. A value of only spaces
+// is not an omitted one: creation refuses it too.
+func unparseableMaxAge(cfg StreamConfig) string {
+	if cfg.MaxAge == "" {
+		return ""
+	}
+	if _, err := parseDurationWithDays(cfg.MaxAge); err != nil {
+		return fmt.Sprintf(`max_age %q, want a duration such as "24h" or "7d", at most "106751d"`, cfg.MaxAge)
+	}
+	return ""
+}
+
+// unparseableDuplicates is unparseableMaxAge for the duplicate-detection window.
+func unparseableDuplicates(cfg StreamConfig) string {
+	if cfg.Duplicates == "" {
+		return ""
+	}
+	if _, err := parseDurationWithDays(cfg.Duplicates); err != nil {
+		return fmt.Sprintf(`duplicates %q, want a duration such as "2m" or "1h", at most "106751d"`, cfg.Duplicates)
+	}
+	return ""
+}
+
 // nonEditableDrift returns every GOVERNED field whose live value diverges from
 // the declaration and that the provisioner will not change on a live stream.
 //
 // Storage is here because the server refuses it. Retention is here for a
 // different reason and the difference is worth stating: the server would accept
-// limits <-> interest (it refuses only to/from workqueue, nats-server v2.12.4
-// `configUpdateCheck`). The framework declines anyway, because retention is not
+// limits <-> interest (it refuses only to/from workqueue, nats-server v2.15.3
+// `configUpdateCheckLocked`, read). The framework declines anyway, because retention is not
 // a capacity bound — it is the stream's delivery contract, and moving a live
 // stream to InterestPolicy begins deleting messages every bound consumer has
 // acked. A reconciler that silently applies an eviction semantics change at boot

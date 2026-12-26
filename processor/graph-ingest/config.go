@@ -22,7 +22,7 @@ type Config struct {
 	IngestLanes int `json:"ingest_lanes" schema:"type:int,description:Keyed-concurrent ingest lane count (same entity ID → one lane → ordered; 1 = serial),default:8,category:advanced"`
 }
 
-// Validate implements component.Validatable interface
+// Validate refuses a configuration the component cannot run, naming the setting.
 func (c *Config) Validate() error {
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")

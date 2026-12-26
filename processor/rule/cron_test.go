@@ -246,7 +246,7 @@ func TestMissedTicks(t *testing.T) {
 			f := newFiring(t, HandlerConfig{})
 			r := f.load(t, `{"id": "pulse", "type": "cron", "schedule": "`+tc.schedule+`",
 			  "actions": [{"type": "test_step", "label": "a"}]}`)
-			metrics, err := newProcessorMetrics(nil)
+			metrics, err := newProcessorMetrics(nil, testPackID)
 			require.NoError(t, err)
 			p := &Processor{packID: testPackID, metrics: metrics}
 
@@ -279,7 +279,7 @@ func TestCronTimerTicksOnSchedule(t *testing.T) {
 		f := newFiring(t, HandlerConfig{})
 		r := f.load(t, `{"id": "pulse", "type": "cron", "schedule": "0 * * * *",
 		  "actions": [{"type": "test_step", "label": "a"}]}`)
-		metrics, err := newProcessorMetrics(nil)
+		metrics, err := newProcessorMetrics(nil, testPackID)
 		require.NoError(t, err)
 		runCtx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -324,7 +324,7 @@ func TestCronTickAdmission(t *testing.T) {
 		f := newFiring(t, HandlerConfig{})
 		r := f.load(t, `{"id": "pulse", "type": "cron", "schedule": "0 * * * *",
 		  "actions": [{"type": "test_step", "label": "a"}]}`)
-		metrics, err := newProcessorMetrics(nil)
+		metrics, err := newProcessorMetrics(nil, testPackID)
 		require.NoError(t, err)
 		p := &Processor{packID: testPackID, metrics: metrics}
 		runCtx, cancel := context.WithCancel(t.Context())
@@ -374,7 +374,7 @@ func TestCronDrainJoinsTimerCallback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFiring(t, HandlerConfig{})
 		rule := f.load(t, `{"id":"pulse","type":"cron","schedule":"@every 1s","actions":[{"type":"test_step","label":"a"}]}`)
-		metrics, err := newProcessorMetrics(nil)
+		metrics, err := newProcessorMetrics(nil, testPackID)
 		require.NoError(t, err)
 		p := &Processor{packID: testPackID, metrics: metrics}
 		ctx, cancel := context.WithCancel(t.Context())

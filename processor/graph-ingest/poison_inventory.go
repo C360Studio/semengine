@@ -155,37 +155,17 @@ func (c *Component) dropEntityPoisonRecord(entityID string, proofRev uint64) {
 	c.entityPoison.Clear(entityID, proofRev+1)
 }
 
-// clearEntityPoisonOnDelete is clear path (a): a successful delete at
-// deletedRev removed the poisoned bytes up to that revision. A record newer
-// than deletedRev is a re-poison after the delete and stays. Steady-state cost
-// is the single atomic load.
-func (c *Component) clearEntityPoisonOnDelete(entityID string, deletedRev uint64) {
+// clearEntityPoison clears a poison record the key's bytes up to proofRev no longer hold:
+// a successful delete at proofRev removed them (clear path a), a commit at proofRev passed
+// the write gate (clear path b), or a read at proofRev validated the key's current bytes
+// (clear path c), which is how an out-of-band repair recovers Health without a restart. A
+// record newer than proofRev is a re-poison after the proof and stays. The healthy hot path
+// exits on the first atomic load, the mutex untouched.
+func (c *Component) clearEntityPoison(entityID string, proofRev uint64) {
 	if c.entityPoison.Len() == 0 {
 		return
 	}
-	c.dropEntityPoisonRecord(entityID, deletedRev)
-}
-
-// clearEntityPoisonOnCommit is clear path (b): a write-gate-validated commit
-// to the key proves repair when its revision is newer than the recorded one.
-// committedRev is the revision that commit produced, as the write returned it.
-// The healthy hot path exits on the first atomic load.
-func (c *Component) clearEntityPoisonOnCommit(_ context.Context, entityID string, committedRev uint64) {
-	if c.entityPoison.Len() == 0 {
-		return // steady-state: one atomic load, mutex untouched
-	}
-	c.dropEntityPoisonRecord(entityID, committedRev)
-}
-
-// clearEntityPoisonOnValidRead is clear path (c): any read that successfully
-// validated the key's current bytes proves any recorded poison at or below
-// that revision is stale. The out-of-band repair (bytes replaced outside the
-// mutation API) recovers Health through this path without a restart.
-func (c *Component) clearEntityPoisonOnValidRead(entityID string, readRev uint64) {
-	if c.entityPoison.Len() == 0 {
-		return // steady-state: one atomic load, mutex untouched
-	}
-	c.dropEntityPoisonRecord(entityID, readRev)
+	c.dropEntityPoisonRecord(entityID, proofRev)
 }
 
 // entityPoisonHealthMessage renders the bounded operator summary for Health:

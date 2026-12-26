@@ -142,7 +142,7 @@ func TestIntegration_PrefixQuery_IndivisibleEntityTooLarge(t *testing.T) {
 		}),
 		UpdatedAt: time.Now(),
 	}
-	require.NoError(t, comp.CreateEntity(ctx, entity))
+	require.NoError(t, comp.birth(ctx, entity))
 	// The test stands in for a Start that completed, so the handlers serve.
 	comp.startCompleted.Store(true)
 	require.NoError(t, comp.setupQueryHandlers(ctx))
@@ -288,7 +288,7 @@ func TestPrefixPageNamesItsTotal(t *testing.T) {
 	require.NoError(t, err)
 	const big1, big2, big3 = "acme.ops.big.sys.type.a", "acme.ops.big.sys.type.b", "acme.ops.big.sys.type.c"
 	for _, id := range []string{big1, big2, big3} {
-		require.NoError(t, c.CreateEntity(ctx, &graph.EntityState{
+		require.NoError(t, c.birth(ctx, &graph.EntityState{
 			ID:          id,
 			MessageType: testEntityType(),
 			Triples: withTestMetadata(message.Triple{

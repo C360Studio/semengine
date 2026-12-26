@@ -36,6 +36,11 @@ This holds for the main HTTP listener, the metrics server and the websocket outp
 - **WHEN** the metrics server is started with server TLS and mTLS enabled and no `client_ca_files`
 - **THEN** `Start` returns an error naming `client_ca_files`, and serves nothing
 
+#### Scenario: Required certificates and no CA on the main listener
+
+- **WHEN** `StartAll` runs with the same block
+- **THEN** it returns an error naming `client_ca_files`, and the main listener is not bound
+
 #### Scenario: Optional certificates and no CA
 
 - **WHEN** the same document sets `client_cert_optional` to true and no `allowed_client_cns`

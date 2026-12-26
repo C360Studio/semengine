@@ -20,6 +20,23 @@ whether TLS is on and whether a client certificate is required.
 - **THEN** a client presenting a certificate the configured CA signed is answered, and one presenting none is refused
   in the handshake, before any middleware runs
 
+#### Scenario: A list of client names
+
+- **WHEN** the same routes are requested with `allowed_client_cns` set
+- **THEN** a client whose certificate the configured CA signed is answered when its name is on the list, and refused in
+  the handshake when it is not
+
+#### Scenario: Where the block comes from
+
+- **WHEN** `BootConfig` enables TLS and the configuration manager's block does not, and then `BootConfig` is nil and the
+  configuration manager's block enables it
+- **THEN** the main listener serves TLS in both
+
+#### Scenario: What the start logs
+
+- **WHEN** managers start without the block, with TLS, and with a client certificate required
+- **THEN** each logs one line with its address, and the three lines differ in the TLS and client certificate values
+
 #### Scenario: No block
 
 - **WHEN** a manager starts with no `security` block
@@ -34,7 +51,7 @@ and no service started.
 #### Scenario: The block is refused
 
 - **WHEN** `StartAll` runs with a certificate that is not PEM, a key of another certificate, a client CA file that is
-  absent or not PEM, `mode` `acme`, or `mtls` enabled while the block is not
+  absent or not PEM, `mode` `acme` with the block enabled, or `mtls` enabled while the block is not
 - **THEN** it returns that error, and the main listener's port can be bound by another process
 
 ## MODIFIED Requirements

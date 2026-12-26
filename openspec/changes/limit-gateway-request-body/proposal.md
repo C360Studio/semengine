@@ -1,6 +1,7 @@
 # Proposal: limit-gateway-request-body
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:dbd898dcc841
 
 Track: `quick`. It changes two Requirements of `graph-gateway` and adds none. Closes #1174. Milestone
 `v0.1.0-alpha.24`. No gate file changes.

@@ -76,6 +76,22 @@ A name counts as one token however long it is, and errors repeat it:
 
 The answers of accepted queries at 250 tokens are measured in #1186.
 
+## On the change itself
+
+The same queries on the finished change, run alone, three times each; the slowest time is given.
+
+| Query | Tokens | Time |
+| --- | --- | --- |
+| 7 operations, 25 inline fragments, 133 unknown fields | 250 | 0.04 s, 0.1 MB of errors |
+| 11 operations, 25 inline fragments, 117 unknown fields | 250 | 0.04 s, 0.1 MB |
+| 16 operations, 20 inline fragments, 112 conflicting fields | 250 | 0.8 ms, 0.2 MB |
+| 26 operations, 10 inline fragments, 102 conflicting fields | 250 | 1.2 ms, 0.2 MB |
+| 31 operations, 112 unknown fields | 250 | 0.01 s, 0.4 MB |
+| 11 fragments that each name the next one five times | 195 | 0.1 ms, 12 MB of memory (1.6 s and 1.5 GB before) |
+| 14 fragments that each name the next one five times | 243 | 0.2 ms, 12 MB of memory |
+
+The sweep, run again, found nothing slower than 0.04 s.
+
 ## The longest query of a known consumer
 
 Tokens counted with a script over the clients listed in `notes/consumers.md` of the change `limit-gateway-request-body`

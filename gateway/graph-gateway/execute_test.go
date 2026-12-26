@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -304,6 +305,80 @@ func TestExecutedQueryKeepsData(t *testing.T) {
 			}
 			if body != tc.want {
 				t.Fatalf("encoded %s, want %s", body, tc.want)
+			}
+		})
+	}
+}
+
+// repeatedFragments is a query for entity through count fragments that each name the next one five times. The
+// last one names kvRevision.
+func repeatedFragments(count int) string {
+	var b strings.Builder
+	b.WriteString(`{ entity(id: "x") { ...F0 } }`)
+	for i := range count {
+		b.WriteString(" fragment F" + strconv.Itoa(i) + " on ExactEntity {" + strings.Repeat(" ...F"+strconv.Itoa(i+1), 5) + " }")
+	}
+	return b.String() + " fragment F" + strconv.Itoa(count) + " on ExactEntity { kvRevision }"
+}
+
+// TestRepeatedFragmentRead: a fragment named several times in one selection is read once, so the fields gathered
+// do not multiply with each fragment that names the next. One left out by @skip or @include is still read where it is
+// named again.
+func TestRepeatedFragmentRead(t *testing.T) {
+	// Read each time it is named, the last field would be gathered 5^7 = 78,125 times.
+	op, vars, refusal := prepare(request{Query: repeatedFragments(7)})
+	if len(refusal) != 0 {
+		t.Fatalf("refused: %v", refusal)
+	}
+	entity := collect(op.SelectionSet, "Query", vars)
+	got := collect(entity[0].fields[0].SelectionSet, "ExactEntity", vars)
+	if len(got) != 1 || got[0].key != "kvRevision" || len(got[0].fields) != 1 {
+		t.Fatalf("gathered %d keys, the first %d times; want kvRevision once", len(got), len(got[0].fields))
+	}
+
+	for name, query := range map[string]string{
+		// 5^14 times would not fit in memory.
+		"14 fragments":         repeatedFragments(14),
+		"skipped, then named":  `{ entity(id: "x") { ...F @skip(if: true) ...F } } fragment F on ExactEntity { kvRevision }`,
+		"excluded, then named": `{ entity(id: "x") { ...F @include(if: false) ...F } } fragment F on ExactEntity { kvRevision }`,
+		"named, then skipped":  `{ entity(id: "x") { ...F ...F @skip(if: true) } } fragment F on ExactEntity { kvRevision }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp, refused := run(t, &recorder{replies: map[string]any{"entity": exactEntityReply()}}, query, nil)
+			want := map[string]any{"entity": map[string]any{"kvRevision": uint64(7)}}
+			if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(resp.Data, want) {
+				t.Fatalf("refused=%v data=%v errors=%v, want %v", refused, resp.Data, resp.Errors, want)
+			}
+		})
+	}
+
+	t.Run("read in each selection", func(t *testing.T) {
+		resp, refused := run(t, &recorder{replies: map[string]any{"entity": exactEntityReply()}},
+			`{ entity(id: "x") { a: entity { ...F } b: entity { ...F } } } fragment F on Entity { id }`, nil)
+		id := map[string]any{"id": "c360.platform.graph.test.entity.a"}
+		want := map[string]any{"entity": map[string]any{"a": id, "b": id}}
+		if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(resp.Data, want) {
+			t.Fatalf("refused=%v data=%v errors=%v, want %v", refused, resp.Data, resp.Errors, want)
+		}
+	})
+}
+
+// TestPredicatesAcceptOneValue: one string given for predicates, in the query or as a variable, asks for that one
+// predicate.
+func TestPredicatesAcceptOneValue(t *testing.T) {
+	for name, req := range map[string]request{
+		"in the query": {Query: `{ pathSearch(startEntity: "a", direction: "both", maxDepth: 1, predicates: "test.rel.links") { truncated } }`},
+		"as a variable": {Query: `query($p: [String]) { pathSearch(startEntity: "a", direction: "both", maxDepth: 1, predicates: $p) { truncated } }`,
+			Variables: map[string]any{"p": "test.rel.links"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &recorder{replies: map[string]any{"pathSearch": map[string]any{"truncated": false}}}
+			if resp, refused := runRequest(t, r, req); refused || len(resp.Errors) != 0 {
+				t.Fatalf("refused=%v errors=%v", refused, resp.Errors)
+			}
+			got, err := predicatesArg(r.args[0])
+			if err != nil || !reflect.DeepEqual(got, []string{"test.rel.links"}) {
+				t.Fatalf("predicates %q (%v), want test.rel.links alone", got, err)
 			}
 		})
 	}

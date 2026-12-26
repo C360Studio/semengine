@@ -1,6 +1,7 @@
 # Proposal: refuse-unparseable-duplicates
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:cbe42e794eb3
 
 Track: `quick`. It adds no spec Requirement; the two Requirements of `config-loading` that cover unknown stream values
 also cover `duplicates`. Closes #1144. Milestone `v0.1.0-alpha.23`. No gate file changes.

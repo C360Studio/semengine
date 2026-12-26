@@ -318,3 +318,30 @@ func TestEnsureStreams_UncapturedSubjectFailsBeforeAnyJetStreamCall(t *testing.T
 		})
 	}
 }
+
+// TestStorageBucketOutputIsRefusedBeforeSubjectsAreCompared: an output port on a storage bucket's subject
+// is refused for that, although its stream does not capture the subject and another component's port, read
+// first, does not fit the stream either. Its advice is to choose another subject; adding the subject to the
+// stream, which the subject comparison offers, would not help.
+func TestStorageBucketOutputIsRefusedBeforeSubjectsAreCompared(t *testing.T) {
+	cfg := guardTestConfig()
+	cfg.Streams["WORK"] = boundedStreamConfig("work.a")
+	cfg.Components["a"] = subjectsComponent(t, "outputs", "WORK", "work.b")
+	cfg.Components["b"] = subjectsComponent(t, "outputs", "WORK", "$KV.ENTITY_STATES.a")
+
+	for name, check := range map[string]func() error{
+		"Validate":      cfg.Validate,
+		"EnsureStreams": func() error { return guardTestManager().EnsureStreams(context.Background(), cfg) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := check()
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `component "b"`)
+			assert.Contains(t, err.Error(), `an output port may not use subject "$KV.ENTITY_STATES.a"`)
+			assert.Empty(t, refusalLines(err))
+			assert.NotContains(t, err.Error(), subjectRemedy)
+			assert.NotContains(t, err.Error(), jetStreamReached)
+		})
+	}
+}

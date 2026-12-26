@@ -13,7 +13,7 @@ One pull request, #1155. Premises are at base `17bd6116`. No task changes a gate
 - [ ] 1.1 `config/manager.go`: the push leaves `urls` out, a stored `nats` keeps the URLs in use, and ignored URLs are
   warned about (D1 to D3). Check, seen to fail first: the `config` rows of the design's table.
 - [ ] 1.2 `service/message_logger_http.go` and `message_logger_kv_watch.go`: 403 for a configuration bucket, in the
-  OpenAPI spec too (D4). Check, seen to fail first: the message logger row of the design's table.
+  OpenAPI spec too, in the order of D5. Check, seen to fail first: the message logger rows of the design's table.
 - [ ] 1.3 Each new assertion shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [ ] 1.4 `config/README.md`, `config/doc.go`, `docs/boot.md` (step 1: a credential in a URL is not stored; how to clear
   an old copy), `service/README.md` and the `config` and `service` ledger rows. Check: `task docs:check`,

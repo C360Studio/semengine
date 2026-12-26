@@ -30,16 +30,18 @@ SemEngine's own connection is safe either way: it is opened from the file's URLs
 ## What changes
 
 - `nats.urls` is never written to the bucket. The rest of `nats` (the JetStream settings) is stored as before.
-- URLs already in a bucket are ignored, with a warning that does not print them. The file's URLs, or
-  `SEMENGINE_NATS_URLS`, are always the ones in use.
-- The message logger's two bucket routes answer 403 for any configuration bucket.
+- URLs already in a bucket are ignored. A warning says so, without printing them, whenever the value read has any. The
+  file's URLs, or `SEMENGINE_NATS_URLS`, are always the ones in use.
+- The message logger's two bucket routes answer 403 for any configuration bucket, present or absent. Requests refused
+  today for a bad name, a bad pattern or a stopped logger keep their answers.
 
 ## Who notices
 
 - **Anyone who reads `nats.urls` from the bucket** no longer finds it. No named consumer does.
 - **A deployment that already stored a credential** must act: the old copy, and up to four earlier ones, stay in the
   bucket. Stop the program, run `nats kv purge <bucket> nats`, start it, and change the credential. The purge also
-  drops the stored JetStream settings, so the file's apply. Raising the file's `version` alone is not enough.
+  drops the stored JetStream settings, so the file's apply. Raising the file's `version` alone is not enough: it ends
+  the warning, but the earlier copies stay.
 - **A user interface that shows the configuration bucket through the message logger** gets 403. No named consumer does.
 
 ## Decisions you are making by approving

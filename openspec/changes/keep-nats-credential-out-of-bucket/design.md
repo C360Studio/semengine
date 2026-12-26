@@ -36,12 +36,16 @@ other ways to authenticate (#933); clearing old copies.
 - **D2. A stored `nats` never changes the URLs.** `applyConfigKey` checks and decodes the value as today, so a value it
   refuses is still refused, then keeps the URLs it had. This gives one rule for old buckets, other writers and a changed
   password: the address of the server is not read from a bucket on that server.
-- **D3. Ignored URLs are reported.** `Start` and the watch log a warning naming the bucket and the key, never the value.
-  At `Start` it repeats until the key is purged.
+- **D3. Ignored URLs are reported when they are read.** `Start` and the watch warn, naming the bucket and the key and
+  printing no value, when a selected or watched `nats` value includes `urls`. A push writes no URLs in the new revision,
+  so the warning can stop while older revisions still hold a credential (probe row 6). Operators must still purge the key
+  and change the credential. Nothing scans the history or deletes from it.
 - **D4. The message logger refuses the family, not one name.** A configuration bucket is any
   `semengine_config_<suffix>` (`graph/kvcatalog/kvcatalog.go`, `SpecFor`), so another deployment's bucket on the same
-  server is refused too. The check follows the name check and precedes the lookup, so 403 says nothing about whether the
-  bucket exists.
+  server is refused too.
+- **D5. The order of refusals.** The watch's 503 after `Stop` begins and both routes' 400 checks stay first, the watch
+  pattern check among them. Then, before lookup, every configuration bucket gets 403, present or absent. Only other
+  buckets go on to lookup or streaming.
 
 An older build reads a bucket written by this one: the missing `urls` keep the file's value (probe row 4 ran on the
 base).
@@ -54,9 +58,15 @@ base).
 | a second start at the same version has the file's URLs, and a new client connects with them | integration, on the fixture's own credential |
 | stored URLs, present, `null` or empty, change nothing at `Start` or from the watch; other stored settings still apply | the existing tables of stored `nats` values, extended |
 | the warning names bucket and key and not the URL | the same tests, reading the log |
-| both message logger routes answer 403 for a member of the family, existing or not, and still read other buckets | unit beside the malformed-name test; integration over a real configuration bucket |
+| the warning needs `urls` in the value read: none after a newer file's push, though the history still holds them | integration, over a bucket that held URLs |
+| both message logger routes answer 403 for a configuration bucket, present or absent, and still read other buckets | integration over a real configuration bucket; the absent one is created by neither route |
+| a configuration bucket name that also holds a wildcard: 400 on both routes | unit, beside the malformed-name test |
+| a configuration bucket watched with a bad pattern: 400 | unit |
+| a configuration bucket watched after `Stop` began, with a good or a bad pattern: 503 | unit |
+| a configuration bucket on a client that is not connected: 403, not the lookup's 500 | unit |
 
-The inputs do not interact: a stored value either has URLs or not. Named examples suffice; no generated check.
+A stored value either has URLs or not, and the refusals are four ordered checks whose overlaps are the rows above.
+Named examples suffice; no generated check.
 
 ## Risks
 

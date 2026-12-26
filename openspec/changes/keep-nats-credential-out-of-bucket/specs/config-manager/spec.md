@@ -24,6 +24,11 @@ that names the bucket and the key and holds no part of the URLs.
   `jetstream.max_memory`
 - **THEN** `GetConfig` returns the file's URLs and the stored `max_memory`, and a warning names the bucket and `nats`
 
+#### Scenario: Only an older revision holds URLs
+
+- **WHEN** a newer file has been pushed over a `nats` value that set `urls`, and a Manager starts again at that version
+- **THEN** no warning about stored URLs is logged, although the key's history still holds them
+
 ## MODIFIED Requirements
 
 ### Requirement: Start fails closed on a stored value it cannot use

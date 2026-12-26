@@ -60,7 +60,8 @@ it. A query that worked because nothing checked it fails now, loudly. The route 
 
 Each of these fails when the component is created, naming the key. Delete the line before the first start.
 
-- **Keys:** `ports`, `query_timeout_ms` (default 60000) and `max_request_bytes` (default 1048576). An empty configuration is enough.
+- **Keys:** `ports`, `query_timeout_ms` (default 60000) and `max_request_bytes` (default 1048576). An empty
+  configuration is enough.
 - **Refused:** `graphql_path` (the route is always `/<instance>/graphql`), `mcp_path`, `bind_address` and
   `standalone_server` (the service manager's HTTP server serves the route), `enable_playground`,
   `enable_inference_api`, `domain_examples_path`, `enable_embedding_classifier`, `readiness_keys` and

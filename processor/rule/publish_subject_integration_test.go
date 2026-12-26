@@ -37,8 +37,10 @@ func TestPublishNeverWritesABucket(t *testing.T) {
 		"level": 5, "topic": "$KV." + graph.BucketEntityStates + "." + key,
 	})))
 	// The action ran, and its publish was sent or refused, before the message
-	// was acknowledged. The bucket's stream stores in the order it receives, so
-	// a write acknowledged after that is stored behind anything the rule sent.
+	// was acknowledged. The write below then goes out behind it, on the same
+	// connection to the same bucket. In this setup, with nats-server 2.15.3 and
+	// the refusal taken out, the read after it finds the rule's message; that
+	// is an observation about this fixture, not an ordering NATS promises.
 	rig.awaitAcked(t, "in", seq)
 	_, err = bucket.Put(t.Context(), "after", nil)
 	require.NoError(t, err)

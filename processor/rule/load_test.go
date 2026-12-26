@@ -474,7 +474,12 @@ func TestLoadRefusesReservedSubject(t *testing.T) {
 	  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}], %q: [%s]}`
 	// A cron rule's list is "actions".
 	const cronRule = `{"id": "reserved-subject-rule", "type": "cron", "schedule": "@daily", %q: [%s]}`
+	// An on_deadline list needs a deadline, and a deadline an entity pattern.
+	const deadlineRule = `{"id": "reserved-subject-rule", "type": "expression",
+	  "entity": {"pattern": "c360.*.*.*.*.*"}, "deadline": "10m",
+	  "conditions": [{"field": "test.status.level", "operator": "gte", "value": 2}], %q: [%s]}`
 	lists := map[string]string{
+		"on_deadline": deadlineRule,
 		"on_enter":    expressionRule,
 		"on_exit":     expressionRule,
 		"while_true":  expressionRule,
@@ -488,6 +493,7 @@ func TestLoadRefusesReservedSubject(t *testing.T) {
 			"$KV.ENTITY_STATES.$entity.id":   "update_kv",
 			"graph.mutation.entity.delete":   "graph.mutation.>",
 			"alerts..high":                   "empty part",
+			"":                               "is empty",
 		} {
 			t.Run(list+"/"+subject, func(t *testing.T) {
 				action := `{"type": "publish", "subject": "` + subject + `"}`

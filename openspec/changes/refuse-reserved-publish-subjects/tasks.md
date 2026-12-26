@@ -21,6 +21,9 @@ One pull request, #1154. Premises are at base `17bd6116`. No task changes a gate
   (`:5607`, `:5641`). Check: `task docs:check`.
 - [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `f7bbe020`, run as its two groups, `checks` and
   `integration`, at the same time.
+- [ ] 1.6 Review round 1: `TestLoadRefusesReservedSubject` covers `on_deadline` and an empty subject; the wording of
+  the empty-part reason, the template exception and the integration test's ordering comment. Check: the new cases fail
+  when the load refusal is removed (`notes/1.md`), and `task verify` on a clean tree.
 
 ## 2. Review and archive
 

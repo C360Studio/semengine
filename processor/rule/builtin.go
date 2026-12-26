@@ -167,8 +167,9 @@ func checkBodyKeys(actionType string, body json.RawMessage, typeKeys []string) e
 // The error reads on from the subject, which the caller names. Refused are a
 // subject that
 //
-//   - is empty or has an empty part: nats-server 2.15.3 takes such a message
-//     and delivers it to nobody, with no error;
+//   - is empty, which names nowhere to send;
+//   - has an empty part: nats-server 2.15.3 takes a core message on such a
+//     subject and delivers it to nobody, with no error;
 //   - starts with "$": NATS reserves these by convention, and stores a message
 //     sent to `$KV.<bucket>.`, `$O.<bucket>.` or, with a JetStream domain,
 //     `$JS.<domain>.API.$KV.<bucket>.` in that bucket, whoever owns it;
@@ -179,8 +180,11 @@ func checkBodyKeys(actionType string, body json.RawMessage, typeKeys []string) e
 // What the server does with these subjects is what 2.15.3 was seen to do, not
 // a promise about other versions.
 func checkPublishSubject(subject string) error {
+	if subject == "" {
+		return errors.New("is empty")
+	}
 	if slices.Contains(strings.Split(subject, "."), "") {
-		return errors.New("is empty or has an empty part; a message sent to it can be lost with no error")
+		return errors.New("has an empty part; a core NATS message sent to it can be lost with no error")
 	}
 	if strings.HasPrefix(subject, "$") {
 		return errors.New(`starts with "$", which NATS reserves for its own subjects, storage buckets among them; ` +

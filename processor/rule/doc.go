@@ -32,9 +32,11 @@
 // others) plus a product's own, refusing a product type that reuses a
 // built-in name, with the settings in HandlerConfig. A built-in handler
 // refuses a body key its type does not read, a `publish` subject no
-// rule may send to (one that starts with `$`, such as a storage bucket's, one
-// in `graph.mutation.>` or `user.response.>`, or one with an empty part), a
-// triple predicate that is substituted or not declared, and, with triple writes off, any triple action.
+// rule may send to (one that starts with `$`, such as a storage bucket's,
+// unless a template starts it; one in `graph.mutation.>` or `user.response.>`;
+// or one that is empty or has an empty part), a triple predicate that is
+// substituted or not declared, and, with triple writes off, any triple action.
+// A publish checks its subject again once it is filled.
 //
 // When a rule fires, its action runs through the handler for its type:
 // Check ran at load, and Run now gets the action, the execution context of

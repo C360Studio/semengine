@@ -194,9 +194,9 @@ delivery of an input graph-ingest has not started to apply:
 - **A crash.** Every input the server had delivered and graph-ingest had not acknowledged, tried or not, has used up
   that delivery. If it has another, the server delivers it again after the acknowledgement wait.
 
-With the default, three of these in a row with the same input still waiting park it without one attempt. An input that
-lost a delivery this way also has fewer left, so it outlasts a shorter outage than the 35 seconds above. Give `Stop`
-enough time to apply what is queued, and raise `max_deliver` if restarts can come close together.
+With the default, three of these in a row with the same input still waiting park it without one attempt. A delivery
+used up this way leaves fewer attempts, so the estimate of 35 seconds above may no longer apply. Give `Stop` enough time
+to apply what is queued, and raise `max_deliver` if restarts can come close together.
 [The delivery contract](../../docs/contract.md#delivery-and-parked-input) says how a parked input is reported.
 
 While an input waits:

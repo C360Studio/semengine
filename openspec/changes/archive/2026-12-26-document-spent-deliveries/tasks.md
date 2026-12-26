@@ -17,5 +17,8 @@ One documents-only PR. Gate: `task docs:check`, `task spec:check`, `task fmt:che
 
 ## 2. Review and archive
 
-- [ ] 2.1 A reviewer approves the head; its record is on the PR. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive document-spent-deliveries` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 A reviewer approves the head; its record is on the PR. Check: the record's URL. APPROVE at `ec990e37`:
+  <https://github.com/C360Studio/semengine/pull/1164#issuecomment-8097822934>. Its one MEDIUM, the README's claim that a
+  used-up delivery shortens the outage an input outlasts, is corrected in the archive commit; `docs/contract.md` makes
+  no such claim.
+- [x] 2.2 Archive: `openspec archive document-spent-deliveries` in one documents-only commit. Check: `task spec:check`.

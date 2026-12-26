@@ -369,7 +369,7 @@ func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
 		require.NoError(t, err)
 		entry, err := store.Get(t.Context(), "nats")
 		require.NoError(t, err)
-		require.JSONEq(t, `{"urls":["nats://prior.invalid:14222"],"jetstream":{"enabled":false,"max_memory":7}}`,
+		require.JSONEq(t, `{"jetstream":{"enabled":false,"max_memory":7}}`,
 			string(entry.Value()))
 	})
 }

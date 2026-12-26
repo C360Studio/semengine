@@ -20,9 +20,11 @@ import (
 // product's handler passes a stand-in. Outputs gains a method when a product
 // needs one, and every stand-in then adds it.
 type Outputs interface {
-	// Publish sends data to subject. A subject in user.response.>, reserved
-	// for typed user replies, is refused, classified invalid and naming it,
-	// before anything is sent.
+	// Publish sends data to subject. It refuses, classified invalid and naming
+	// the subject, before anything is sent: a subject that starts with "$",
+	// which is how NATS names its storage buckets; one in graph.mutation.>, the
+	// graph change requests; one in user.response.>, reserved for typed user
+	// replies; and one that is empty or has an empty part, such as "a..b".
 	Publish(ctx context.Context, subject string, data []byte) error
 
 	// AddTriple appends the statement subject, predicate, object to the
@@ -77,9 +79,8 @@ type ruleOutputs struct {
 }
 
 func (o *ruleOutputs) Publish(ctx context.Context, subject string, data []byte) error {
-	if inReservedUserResponseFamily(subject) {
-		return errs.Classified(errs.ErrorInvalid, fmt.Errorf("publish to %q: the subject is in the reserved family %q",
-			subject, reservedUserResponseSubjectFamily))
+	if err := checkPublishSubject(subject); err != nil {
+		return errs.Classified(errs.ErrorInvalid, fmt.Errorf("publish to %q: the subject %w", subject, err))
 	}
 	if err := o.publisher.Publish(ctx, subject, data); err != nil {
 		return fmt.Errorf("publish to %q: %w", subject, err)

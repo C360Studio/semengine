@@ -13,6 +13,8 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/internal/flowgraph"
 	"github.com/c360studio/semengine/natsclient"
 )
@@ -189,6 +191,9 @@ func messageLoggerOpenAPISpec() *OpenAPISpec {
 						"400": {
 							Description: "Invalid bucket name",
 						},
+						"403": {
+							Description: "The bucket is a configuration bucket, which is not served",
+						},
 						"404": {
 							Description: "Bucket not found",
 						},
@@ -227,6 +232,9 @@ func messageLoggerOpenAPISpec() *OpenAPISpec {
 						},
 						"400": {
 							Description: "Invalid bucket name or pattern",
+						},
+						"403": {
+							Description: "The bucket is a configuration bucket, which is not served",
 						},
 						"404": {
 							Description: "Bucket not found",
@@ -334,11 +342,26 @@ func isValidBucketName(bucket string) bool {
 	return bucket != "" && bucket != "." && bucket != ".." && !strings.ContainsAny(bucket, `/\*>`)
 }
 
+// refuseConfigBucket answers 403 and returns true when bucket is a deployment's configuration bucket.
+// Its settings can hold secrets, and these routes ask for no login. The KV routes call it after
+// their 400 checks and before any lookup, so the answer does not say whether the bucket exists.
+func refuseConfigBucket(w http.ResponseWriter, bucket string) bool {
+	if _, ok := kvcatalog.SpecFor(bucket); !ok || !strings.HasPrefix(bucket, graph.BucketSemEngineConfig) {
+		return false
+	}
+	http.Error(w, fmt.Sprintf("bucket %q holds configuration, which can include secrets, and is not served", bucket),
+		http.StatusForbidden)
+	return true
+}
+
 // handleKVQuery reads an existing KV bucket's entries. It never creates the bucket.
 func (ml *MessageLogger) handleKVQuery(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
 	if !isValidBucketName(bucket) {
 		http.Error(w, "Invalid bucket name", http.StatusBadRequest)
+		return
+	}
+	if refuseConfigBucket(w, bucket) {
 		return
 	}
 

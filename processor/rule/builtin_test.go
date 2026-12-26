@@ -126,6 +126,17 @@ func TestBuiltinCheck(t *testing.T) {
 	}{
 		{"a reserved subject", `{"type": "publish", "subject": "user.response.x"}`, "user.response.>"},
 		{"a deeper reserved subject", `{"type": "publish", "subject": "user.response.a.b"}`, "user.response.>"},
+		{"a KV bucket's subject", `{"type": "publish", "subject": "$KV.ENTITY_STATES.$entity.id"}`, "update_kv"},
+		{"a KV bucket's subject in a JetStream domain", `{"type": "publish", "subject": "$JS.edge.API.$KV.B.k"}`, "update_kv"},
+		{"an object store's subject", `{"type": "publish", "subject": "$O.CONTENT.M.x"}`, "update_kv"},
+		{"a misspelt token that starts the subject", `{"type": "publish", "subject": "$mesage.topic"}`, "$mesage.topic"},
+		{"a graph change request", `{"type": "publish", "subject": "graph.mutation.entity.delete"}`, "graph.mutation.>"},
+		{"a graph change request with a template", `{"type": "publish", "subject": "graph.mutation.$message.op"}`, "graph.mutation.>"},
+		{"a subject with an empty part", `{"type": "publish", "subject": "alerts..high"}`, "empty part"},
+		{"a subject ending in a dot", `{"type": "publish", "subject": "alerts."}`, "empty part"},
+		{"a template followed by an empty part", `{"type": "publish", "subject": "$message.zone..high"}`, "empty part"},
+		{"an empty subject", `{"type": "publish", "subject": ""}`, "empty"},
+		{"a missing subject", `{"type": "publish"}`, "empty"},
 		{"a dynamic predicate", `{"type": "add_triple", "predicate": "$message.predicate", "object": "x"}`, "declared literal"},
 		{"an undeclared predicate", `{"type": "update_triple", "predicate": "` + undeclaredPredicate + `"}`, "not declared"},
 		{"a predicate that is not three parts", `{"type": "remove_triple", "predicate": "alert"}`, "alert"},
@@ -268,8 +279,12 @@ func TestBuiltinCheck(t *testing.T) {
 		assertLoadRefusal(t, err, "r1", "on_enter[1]", "the rule processor has no lifecycle manager")
 	})
 
-	t.Run("accepts a subject next to the reserved family", func(t *testing.T) {
-		for _, subject := range []string{"user.response", "user.responses.x", "users.response.x"} {
+	t.Run("accepts a subject next to a refused one, or that a template starts", func(t *testing.T) {
+		for _, subject := range []string{
+			"user.response", "user.responses.x", "users.response.x",
+			"KV.x", "a.$KV.b", "graph.mutation", "graph.mutations.x", "_INBOX.x", "a.*.b", "a.>",
+			"$message.topic", "$entity.id", "$state.iteration.x", "$schedule.id", "$now", "graph.$message.op.x",
+		} {
 			assert.NoError(t, h.byType[ActionTypePublish].Check(
 				decodeTestAction(t, `{"type": "publish", "subject": "`+subject+`"}`)), subject)
 		}

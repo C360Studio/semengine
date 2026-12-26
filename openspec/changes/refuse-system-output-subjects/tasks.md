@@ -4,18 +4,18 @@ One pull request, #1157. Premises are at base `17bd6116`. No task changes a gate
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
 
 ## 1. The change
 
-- [ ] 1.1 `component/port_resolver.go`: refuse an output port with a subject that starts with `$` (D1 to D3). Check, seen
+- [x] 1.1 `component/port_resolver.go`: refuse an output port with a subject that starts with `$` (D1 to D3). Check, seen
   to fail first: the `component` and `composition` tests in `design.md`.
-- [ ] 1.2 `service`: the test that a product component declaring such a port in Go is refused. Check: seen to fail
+- [x] 1.2 `service`: the test that a product component declaring such a port in Go is refused. Check: seen to fail
   before 1.1.
-- [ ] 1.3 The refusal, its direction and its prefix each shown able to fail with `task mutate:check`. Check: the verdicts
+- [x] 1.3 The refusal, its direction and its prefix each shown able to fail with `task mutate:check`. Check: the verdicts
   in `notes/1.md`.
-- [ ] 1.4 Docs: the port sections of `component/README.md` and `config/README.md`, and the `component` row of
+- [x] 1.4 Docs: the port sections of `component/README.md` and `config/README.md`, and the `component` row of
   `docs/admission-ledger.yaml`. Check: `task docs:check`.
 - [ ] 1.5 Check: `task verify` passes on a clean tree.
 

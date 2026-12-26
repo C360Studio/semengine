@@ -311,6 +311,28 @@ func assertStoredURLsWarning(t *testing.T, log, bucket string, want bool) {
 	assert.Regexp(t, `level=WARN msg="[^"]*server URLs[^"]*" key=nats bucket=`+regexp.QuoteMeta(bucket)+`\n`, log)
 	assert.NotContains(t, log, "hidden")
 	assert.NotContains(t, log, ".invalid")
+	assert.NotContains(t, log, configLockedMark, "a log handler that reads the configuration would wait forever")
+}
+
+// configLockedMark is what lockCheckingLogger adds to a warning logged while the configuration is locked.
+const configLockedMark = "while the configuration was locked"
+
+// lockCheckingLogger returns a logger that writes to log and marks a warning about stored server URLs
+// that is logged while the Manager's configuration is locked. It tries the lock instead of calling
+// Get, so a wrong Manager fails the test and does not hang it. Only that warning is checked: when it
+// is logged nothing else changes the configuration, which other records do not promise.
+func lockCheckingLogger(log *bytes.Buffer, manager func() *Manager) *slog.Logger {
+	return slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+		if attr.Key != slog.MessageKey || !strings.Contains(attr.Value.String(), "server URLs") {
+			return attr
+		}
+		lock := &manager().config.mu
+		if !lock.TryRLock() {
+			return slog.String(attr.Key, attr.Value.String()+" "+configLockedMark)
+		}
+		lock.RUnlock()
+		return attr
+	}}))
 }
 
 func newNATSUpdateManager(t *testing.T) (*Manager, *bytes.Buffer) {
@@ -318,7 +340,7 @@ func newNATSUpdateManager(t *testing.T) (*Manager, *bytes.Buffer) {
 	log := &bytes.Buffer{}
 	cm := newReconcileTestManager()
 	cm.bucketName = "semengine_config_acme_dep"
-	cm.logger = slog.New(slog.NewTextHandler(log, nil))
+	cm.logger = lockCheckingLogger(log, func() *Manager { return cm })
 	require.NoError(t, cm.config.Mutate(func(cfg *Config) error {
 		cfg.NATS = priorNATS()
 		return nil

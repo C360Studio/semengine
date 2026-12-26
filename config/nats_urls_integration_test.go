@@ -4,7 +4,6 @@ package config
 
 import (
 	"bytes"
-	"log/slog"
 	"net/url"
 	"strings"
 	"testing"
@@ -21,7 +20,8 @@ func startOnce(t *testing.T, tc *natsclient.Client, cfg *Config) (*Manager, stri
 	t.Helper()
 	ctx := testContext(t)
 	log := &bytes.Buffer{}
-	manager, err := NewConfigManager(cfg, tc, slog.New(slog.NewTextHandler(log, nil)))
+	var manager *Manager
+	manager, err := NewConfigManager(cfg, tc, lockCheckingLogger(log, func() *Manager { return manager }))
 	require.NoError(t, err)
 	require.NoError(t, manager.Start(ctx))
 	require.NoError(t, manager.Stop(ctx))

@@ -271,10 +271,10 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 					portPolicyMismatches(streamName, portName, stream, streamConfig, existing.source, existing.cfg)...)
 				if len(existing.cfg.Subjects) == 0 {
 					existing.outputs = append(existing.outputs, outputPort{name: portName, subjects: subjects})
-					continue
+				} else {
+					existing.mismatches = append(existing.mismatches,
+						portSubjectMismatches(streamName, portName, subjects, capturesAll, existing.source, existing.cfg.Subjects)...)
 				}
-				existing.mismatches = append(existing.mismatches,
-					portSubjectMismatches(streamName, portName, subjects, capturesAll, existing.source, existing.cfg.Subjects)...)
 				continue
 			}
 			decls[streamName] = &resolved{

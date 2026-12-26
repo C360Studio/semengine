@@ -326,9 +326,10 @@ func TestRequestBodyLimit(t *testing.T) {
 		query := `{"query":"{ entity(id: \"x\") { kvRevision } }"}`
 		return query + strings.Repeat(" ", size-len(query))
 	}
-	// long is a valid request of size bytes whose last byte closes the object.
+	// long is a valid request for entity, filled out to size with spaces at the end of its query, so its
+	// last byte closes the object.
 	long := func(size int) string {
-		head, tail := `{"query":"{ entity(id: \"x\") { kvRevision } }","operationName":"`, `"}`
+		head, tail := `{"query":"{ entity(id: \"x\") { kvRevision } }`, `"}`
 		return head + strings.Repeat(" ", size-len(head)-len(tail)) + tail
 	}
 	for _, tc := range []struct {
@@ -336,6 +337,7 @@ func TestRequestBodyLimit(t *testing.T) {
 		over       bool
 	}{
 		{name: "exactly the limit", body: padded(limit)},
+		{name: "exactly the limit, all of it the request", body: long(limit)},
 		{name: "one byte over, all of it the request", body: long(limit + 1), over: true},
 		{name: "one byte over, trailing spaces", body: padded(limit + 1), over: true},
 		{name: "one byte over, not JSON", body: strings.Repeat("x", limit+1), over: true},
@@ -384,5 +386,58 @@ func TestRequestBodyLimit(t *testing.T) {
 	}
 	if n := c.Health().ErrorCount; n != 0 {
 		t.Errorf("ErrorCount = %d after size refusals, want 0", n)
+	}
+}
+
+// TestQueryTokenLimit: a query of more than 250 tokens is HTTP 400 with one error naming the limit and no
+// data, and reaches no resolver; one of exactly 250 is served. A comment is a token. A string is one token
+// however long it is.
+func TestQueryTokenLimit(t *testing.T) {
+	c := startUnconnected(t, `{}`)
+	asked := &recorder{replies: map[string]any{"entity": exactEntityReply()}}
+	c.resolvers = asked.resolvers()
+
+	// query holds 10 tokens and one for each field: { entity ( id : "x" ) { ... } }.
+	query := func(id string, fields int, end string) string {
+		return `{ entity(id: "` + id + `") {` + strings.Repeat(" kvRevision", fields) + ` } }` + end
+	}
+	for _, tc := range []struct {
+		name, query string
+		over        bool
+	}{
+		{name: "exactly the limit", query: query("x", 240, "")},
+		{name: "one over", query: query("x", 241, ""), over: true},
+		{name: "a comment reaches the limit", query: query("x", 239, "# c")},
+		{name: "a comment goes over", query: query("x", 240, "# c"), over: true},
+		{name: "a long string at the limit", query: query(strings.Repeat("x ", 5000), 240, "")},
+		{name: "one over, and it does not validate", query: strings.Replace(query("x", 241, ""), "kvRevision", "nosuch", 1), over: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asked.called = nil
+			body, err := json.Marshal(map[string]string{"query": tc.query})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := serve(t, c, http.MethodPost, string(body))
+			if !tc.over {
+				if want := `{"data":{"entity":{"kvRevision":7}}}`; rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+					t.Fatalf("%d %q, want 200 %s", rec.Code, rec.Body, want)
+				}
+				return
+			}
+			var got struct {
+				Data   json.RawMessage            `json:"data"`
+				Errors []struct{ Message string } `json:"errors"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("body %q: %v", rec.Body, err)
+			}
+			if rec.Code != http.StatusBadRequest || got.Data != nil || len(got.Errors) != 1 || !strings.Contains(got.Errors[0].Message, "250") {
+				t.Errorf("%d %q, want 400 with one error naming 250 and no data", rec.Code, rec.Body)
+			}
+			if len(asked.called) != 0 {
+				t.Errorf("a refused query reached resolvers %v", asked.called)
+			}
+		})
 	}
 }

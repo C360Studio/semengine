@@ -11,6 +11,7 @@ import (
 	"github.com/vektah/gqlparser/v2"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
+	"github.com/vektah/gqlparser/v2/parser"
 	"github.com/vektah/gqlparser/v2/validator"
 )
 
@@ -19,6 +20,11 @@ var schemaSDL string
 
 // schema is the gateway's contract: every answer is projected through it.
 var schema = gqlparser.MustLoadSchema(&ast.Source{Name: "schema.graphql", Input: schemaSDL})
+
+// maxQueryTokens is the most tokens (names, numbers, strings, punctuation and comments) a query may hold. The
+// check against the schema and the reading of the selection do work that grows with it, and neither can be
+// cancelled. Raising it accepts more queries; lowering it refuses queries that were answered.
+const maxQueryTokens = 250
 
 // request is a GraphQL request body.
 type request struct {
@@ -45,7 +51,7 @@ type response struct {
 type resolver func(ctx context.Context, args map[string]any) (value any, damaged int, err error)
 
 // execute answers one request. refused reports a request turned away before any resolver ran (the caller answers
-// HTTP 400): it does not parse, fails validation against the schema, is not a query, asks for introspection or
+// HTTP 400): it holds more than maxQueryTokens tokens, does not parse, fails validation against the schema, is not a query, asks for introspection or
 // names more than one root field besides __typename. Otherwise each root field is resolved and projected by its
 // selection; a resolver error or a reply not fitting the schema leaves that field null with an error at its path.
 // The answer's extensions.damagedEntities is the largest damaged count among the fields answered, absent at 0.
@@ -88,11 +94,15 @@ func execute(ctx context.Context, resolvers map[string]resolver, req request) (r
 	return resp, false
 }
 
-// prepare parses and validates the request against the schema and coerces its variables, refusing an
-// unnamed pick among several operations, any operation but a query, introspection and a second root field.
+// prepare parses the request, validates it against the schema and coerces its variables, refusing a query of more
+// than maxQueryTokens tokens before it is validated, an unnamed pick among several operations, any operation but a
+// query, introspection and a second root field.
 func prepare(req request) (*ast.OperationDefinition, map[string]any, gqlerror.List) {
-	doc, list := gqlparser.LoadQueryWithRules(schema, req.Query, nil)
-	if len(list) > 0 {
+	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: req.Query}, maxQueryTokens)
+	if err != nil {
+		return nil, nil, gqlerror.List{gqlerror.WrapIfUnwrapped(err)}
+	}
+	if list := validator.ValidateWithRules(schema, doc, nil); len(list) > 0 {
 		return nil, nil, list
 	}
 	op := doc.Operations.ForName(req.OperationName)
@@ -139,10 +149,12 @@ type collected struct {
 }
 
 // collect gathers the fields a selection set asks of typeName, through fragments, honouring @skip and @include, in
-// the order they are first named. The schema has object types only, so a fragment applies when its type
+// the order they are first named. It reads a fragment once however often the selection names it: fragments that
+// each name the next several times would otherwise multiply the work with every one. The schema has object types only, so a fragment applies when its type
 // condition is absent or names typeName.
 func collect(set ast.SelectionSet, typeName string, vars map[string]any) []collected {
 	var out []collected
+	read := map[string]bool{}
 	var walk func(ast.SelectionSet)
 	walk = func(set ast.SelectionSet) {
 		for _, s := range set {
@@ -166,7 +178,8 @@ func collect(set ast.SelectionSet, typeName string, vars map[string]any) []colle
 					walk(s.SelectionSet)
 				}
 			case *ast.FragmentSpread:
-				if included(s.Directives, vars) && s.Definition.TypeCondition == typeName {
+				if included(s.Directives, vars) && s.Definition.TypeCondition == typeName && !read[s.Name] {
+					read[s.Name] = true
 					walk(s.Definition.SelectionSet)
 				}
 			}

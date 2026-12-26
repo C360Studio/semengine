@@ -2007,7 +2007,8 @@
     direction in any letter case, maxDepth, maxNodes, predicates [String] with a null item refused; paths[k] the run
     of edges from the start to entities[k], paths[0] empty, each step named as the graph holds it). Refused with
     HTTP 400 naming the field or argument: a document that does not parse or validate, a mutation or subscription,
-    two root fields, __schema and __type, trajectory and every other pin operation. A classified refusal answers 200
+    two root fields, __schema and __type, trajectory and every other pin operation. Refused with HTTP 400 naming the
+    limit, before it is validated: a query of more than 250 tokens. A classified refusal answers 200
     with the field null and class and code in extensions (ADR-060); no responder 500 naming the subject; past
     query_timeout_ms 504; a reply not fitting the schema 200 with the field null and the path named (the pin
     answered 500); not POST 405; before Start and once Stop begins 503. Lifecycle on component.Lifecycle, requests
@@ -2019,7 +2020,7 @@
     extensions.damagedEntities, absent at 0; data still holds exactly the selected fields
   dependencies_and_side_effects: >-
     production: component, graph, internal/httpadmission, natsclient, pkg/errs (in-set); github.com/vektah/gqlparser/v2
-    v2.5.64 and github.com/agnivade/levenshtein v1.2.2 (both MIT, new modules); one route on the service manager's mux;
+    v2.5.67 and github.com/agnivade/levenshtein v1.2.2 (both MIT, new modules); one route on the service manager's mux;
     one classified NATS request per answered root field, on the HTTP handler's goroutine; no goroutine, no NATS state,
     no bucket write, no metric of its own; tests also use nats.go, graph-ingest, graph-index and graph-query
   known_risks: >-
@@ -2035,11 +2036,12 @@
   proving_tests: >-
     gateway/graph-gateway execute_test.go (TestSchemaRefusesUnknownFieldNamingIt, its trajectory case included,
     TestMutationAndIntrospectionRefused, TestOneRootFieldPerRequest, TestTypenameAnswers,
-    TestReplyNotFittingSchemaNamesPath, TestExecutedQueryKeepsData), projection_prop_test.go
+    TestReplyNotFittingSchemaNamesPath, TestExecutedQueryKeepsData, TestRepeatedFragmentRead,
+    TestPredicatesAcceptOneValue), projection_prop_test.go
     (TestProjectionHoldsExactlySelectedNames, rapid), config_test.go (TestConfigRefusesRemovedKeys,
     TestConfigRefusesExtraPorts, TestConfigTimeoutDefaultAndRange, TestConfigBodyLimitDefaultAndRange,
     TestCreateGraphGatewayRequiresNATSClient, TestRegisterAddsGraphGateway, TestRefusedOutsideStartStop,
-    TestRequestBodyRefused, TestRequestBodyLimit), lifecycle_test.go
+    TestRequestBodyRefused, TestRequestBodyLimit, TestQueryTokenLimit), lifecycle_test.go
     (TestGraphGatewayLifecycleSuite, TestLifecycleBeforeStart), the integration-tagged gateway_integration_test.go
     (TestGatewayAnswersFourOperations, TestPathsFollowEdgesBack, TestPathReplyBreakingAlignmentRefused,
     TestDirectionIsCaseInsensitive, TestPredicatesRefuseANullItem, TestEntityZeroRevisionRefused,

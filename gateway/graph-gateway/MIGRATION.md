@@ -88,6 +88,11 @@ Each of these fails when the component is created, naming the key. Delete the li
   such as `graph.query.entity`; SemStreams said `query failed`. Past `query_timeout_ms` the answer is 504.
 - **A request body has a limit.** One larger than `max_request_bytes`, 1 MiB unless you set it, answers HTTP 413;
   SemStreams' gateway had none. Send a smaller request, or raise the key.
+- **A query has a limit.** One of more than 250 tokens (names, numbers, strings, punctuation marks and comments) answers
+  HTTP 400. Split it, or pass values as `variables`, which do not count. The limit is not a configuration key.
+- **Two forms of query are refused.** A number needs a space or a comma before the next name: write
+  `maxDepth: 1, maxNodes: 5`, not `maxDepth: 1maxNodes: 5`. A block string (`"""`) ends at its first three quotes, so a
+  fourth is an error.
 - **503 before start and during stop.** Until the component has started, and once it begins stopping, every request
   answers 503 `graph-gateway is stopping`. SemStreams' readiness route is not carried.
 - **Names inside arguments no longer route.** An ID such as `x.y.pathsearch.trajectory.a.b` passed to `entity` is

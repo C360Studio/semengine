@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -754,4 +755,35 @@ func TestStreamBoundsSentinel_IsOneIdentityAcrossBothSeams(t *testing.T) {
 	seamErr := natsclient.CheckStreamBounds(jetstream.StreamConfig{Name: "EVENTS"}, "test")
 	require.ErrorIs(t, seamErr, ErrStreamBoundsUndeclared,
 		"a programmatic refusal must satisfy a config-side errors.Is check")
+}
+
+// TestResolveStreamDeclarations_FrameworkEntryWithoutSubjects: every overridable framework stream keeps its
+// subjects under an entry that lists none, in each way JSON can say so, and takes the rest from the entry.
+func TestResolveStreamDeclarations_FrameworkEntryWithoutSubjects(t *testing.T) {
+	for stream, own := range map[string]string{
+		"LOGS": "logs.>", "HEALTH": "health.>", "METRICS": "metrics.>", "FLOWS": "flows.>",
+		"GOVERNANCE_VERDICT_AUDIT": "governance.verdict.>",
+	} {
+		for _, tt := range []struct{ name, subjects, want string }{
+			{"omitted", ``, own},
+			{"null", `"subjects": null,`, own},
+			{"empty", `"subjects": [],`, own},
+			{"listed", `"subjects": ["other.>"],`, "other.>"},
+		} {
+			t.Run(stream+" "+tt.name, func(t *testing.T) {
+				cfg := guardTestConfig()
+				require.NoError(t, json.Unmarshal([]byte(
+					`{"`+stream+`": {`+tt.subjects+` "max_age": "3h", "max_bytes": 77, "discard": "new"}}`), &cfg.Streams))
+
+				decls, err := resolveStreamDeclarations(cfg, nil)
+
+				require.NoError(t, err)
+				i := slices.IndexFunc(decls, func(d streamDeclaration) bool { return d.name == stream })
+				require.GreaterOrEqual(t, i, 0)
+				assert.Equal(t, StreamConfig{
+					Subjects: []string{tt.want}, MaxAge: "3h", MaxBytes: 77, Discard: StreamDiscardNew,
+				}, decls[i].cfg)
+			})
+		}
+	}
 }

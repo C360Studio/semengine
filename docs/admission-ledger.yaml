@@ -2013,9 +2013,10 @@
     answered 500); not POST 405; before Start and once Stop begins 503. Lifecycle on component.Lifecycle, requests
     admitted through internal/httpadmission, Stop waiting for every admitted request; mounted at
     /<instance>/graphql by the service manager. Strict configuration: ports (exactly one required graph_queries
-    nats-request output on graph.query.*, graph.query v1) and query_timeout_ms (default 60000); any other key or port
-    refused naming it. An answer whose root fields read a reply with damaged_entities above 0 carries the largest
-    count as the top-level extensions.damagedEntities, absent at 0; data still holds exactly the selected fields
+    nats-request output on graph.query.*, graph.query v1), query_timeout_ms (default 60000) and max_request_bytes
+    (default 1048576, a larger request body answered 413); any other key or port refused naming it. An answer whose
+    root fields read a reply with damaged_entities above 0 carries the largest count as the top-level
+    extensions.damagedEntities, absent at 0; data still holds exactly the selected fields
   dependencies_and_side_effects: >-
     production: component, graph, internal/httpadmission, natsclient, pkg/errs (in-set); github.com/vektah/gqlparser/v2
     v2.5.64 and github.com/agnivade/levenshtein v1.2.2 (both MIT, new modules); one route on the service manager's mux;
@@ -2036,8 +2037,9 @@
     TestMutationAndIntrospectionRefused, TestOneRootFieldPerRequest, TestTypenameAnswers,
     TestReplyNotFittingSchemaNamesPath, TestExecutedQueryKeepsData), projection_prop_test.go
     (TestProjectionHoldsExactlySelectedNames, rapid), config_test.go (TestConfigRefusesRemovedKeys,
-    TestConfigRefusesExtraPorts, TestConfigTimeoutDefaultAndRange, TestCreateGraphGatewayRequiresNATSClient,
-    TestRegisterAddsGraphGateway, TestRefusedOutsideStartStop, TestRequestBodyRefused), lifecycle_test.go
+    TestConfigRefusesExtraPorts, TestConfigTimeoutDefaultAndRange, TestConfigBodyLimitDefaultAndRange,
+    TestCreateGraphGatewayRequiresNATSClient, TestRegisterAddsGraphGateway, TestRefusedOutsideStartStop,
+    TestRequestBodyRefused, TestRequestBodyLimit), lifecycle_test.go
     (TestGraphGatewayLifecycleSuite, TestLifecycleBeforeStart), the integration-tagged gateway_integration_test.go
     (TestGatewayAnswersFourOperations, TestPathsFollowEdgesBack, TestPathReplyBreakingAlignmentRefused,
     TestDirectionIsCaseInsensitive, TestPredicatesRefuseANullItem, TestEntityZeroRevisionRefused,
@@ -3118,7 +3120,11 @@
     (refuse-negative-replicas, #1143). A streams entry's duplicates that is not a duration is refused in the same error,
     where the pin logged a warning and used the server's window (refuse-unparseable-duplicates, #1144).
     An archival_streams entry that names MAX_DELIVERY_EVENTS is refused there too, as a streams entry is, where the pin
-    lifted that stream's fixed bounds (refuse-archival-fixed-stream, #1141)
+    lifted that stream's fixed bounds (refuse-archival-fixed-stream, #1141). A streams entry without subjects keeps the
+    framework's on a framework stream and leaves those of any other existing stream as they are, where the pin replaced
+    them with the stream's name; a declaration without subjects is not compared with a port by validation, and
+    EnsureStreams refuses an output port the stream on the server does not cover, before any change
+    (keep-engine-stream-subjects, #1171, #1169)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),
@@ -5618,8 +5624,8 @@
     action as written; its four core fields are copies the decode fills. NewHandlers builds the one handler set (the
     nine built-ins and a product's). Load checks every rule, disabled ones included, and refuses, classified invalid
     and naming rule ID, source, position and cause: an unknown action type, a key a built-in does not read, a publish
-    subject that starts with $ (a storage bucket's) unless a template starts it, is in graph.mutation.> or
-    user.response.>, or is empty or has an empty token (every publish checks the filled subject again), an undeclared
+    subject that starts with $ (a storage bucket's) unless a template starts it, is in graph.mutation.>,
+    user.response.> or rule-deadline.>, or is empty or has an empty token (every publish checks the filled subject again), an undeclared
     or substituted triple predicate, a rule-opaque or undeclared condition field, a bad or templated regex, an ID that is not one KV literal token, a bad entity pattern, negative counts,
     rerun_on_recovery with nothing to re-run, and, for a cron rule, a missing or unparseable schedule, no action and a field a
     tick never reads. The firing-cap key is the action's id or a

@@ -47,9 +47,7 @@ func TestConfigValidate_RefusesUncapturedOutputSubjects(t *testing.T) {
 		{"two entry subjects miss one length", []string{"a.*", "a.*.*.>"}, []string{"a.>"}, []string{line("a.>", `"a.*", "a.*.*.>"`)}},
 		{"entry subjects with no tail", []string{"a.*", "a.*.*"}, []string{"a.>"}, []string{line("a.>", `"a.*", "a.*.*"`)}},
 		{"everything, split", []string{"*", "*.>"}, []string{">"}, nil},
-		{"no entry subjects, the stream's name", nil, []string{"WORK"}, nil},
-		{"no entry subjects, another subject", nil, []string{"work.a"},
-			[]string{line("work.a", `"WORK", because it has no subjects`)}},
+		{"no entry subjects", nil, []string{"WORK", "work.a", ">"}, nil},
 		{"malformed is another check's", []string{"work.>"}, []string{"work.a*", "other..x"}, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -178,6 +176,7 @@ func TestConfigValidate_RefusesUnreachableInputSubjects(t *testing.T) {
 		{"disjoint", []string{"work.a.>"}, []string{"work.b.>"}, []string{`subject "work.b.>", but config.streams["WORK"] captures only "work.a.>"`}},
 		{"one of two outside", []string{"work.a.>", "work.c"}, []string{"work.a.x", "work.b"},
 			[]string{`subject "work.b", but config.streams["WORK"] captures only "work.a.>", "work.c"`}},
+		{"no entry subjects", nil, []string{"WORK", "work.a", ">"}, nil},
 		{"malformed is another check's", []string{"work.>"}, []string{"other..x"}, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -242,6 +241,13 @@ func TestConfigValidate_PortSubjectsAgainstOtherDeclarations(t *testing.T) {
 			name:       "a framework stream the operator overrides",
 			streams:    StreamConfigs{"LOGS": boundedStreamConfig("logs.>", "audit.>")},
 			components: map[string]types.ComponentConfig{"w": subjectsComponent(t, "outputs", "LOGS", "logs.x", "audit.x")},
+		},
+		{
+			name:       "a framework stream whose entry lists no subjects",
+			streams:    StreamConfigs{"LOGS": boundedStreamConfig()},
+			components: map[string]types.ComponentConfig{"w": subjectsComponent(t, "outputs", "LOGS", "logs.x", "LOGS")},
+			want: []string{`- stream "LOGS", component "w" output port "port": subject "LOGS", ` +
+				`but config.streams["LOGS"] captures only "logs.>"`},
 		},
 		{
 			name:     "the first of two ports on an archival stream",

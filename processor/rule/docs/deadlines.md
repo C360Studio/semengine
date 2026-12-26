@@ -153,6 +153,11 @@ A pack's timer for one rule and entity is scheduled on `rule-deadline.<pack>.arm
 `rule-deadline.<pack>.due.<rule>.<entity>`. With one message per subject, a new entry's timer replaces the pending one
 (`TestDeadlineReentry`), and the stream holds at most two messages per rule and entity.
 
+Do not publish on `rule-deadline.>` yourself: a message on a timer's subject replaces the timer, and the deadline does
+not fire. A rule's `publish` action and a product's action handler are refused these subjects
+([actions.md](actions.md#subjects-a-rule-may-not-publish-to)); a program that publishes with its own NATS client is not
+checked.
+
 If the stream already exists, `Start` checks its subjects, scheduling, messages per subject, retention, discard,
 storage and limits, and fails naming the first setting that cannot keep the deadline contract (`TestDeadlineStream`).
 An age or size limit below the one in the table fails it, and so does no limit at all.

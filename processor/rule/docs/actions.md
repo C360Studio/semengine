@@ -149,6 +149,7 @@ core NATS message instead.
 | starts with `$`, such as `$KV.<bucket>.<key>` | NATS reserves these by convention, and stores a message sent to a storage bucket's own subject in that bucket | [`update_kv`](#update_kv), which writes a bucket no framework component owns |
 | in `graph.mutation.>` | These are graph change requests. A publish never hears that one was refused | the triple actions; in Go, `pkg/projection.MutationClient` |
 | in `user.response.>` | Reserved for typed user replies | |
+| in `rule-deadline.>` | The rules' [pending deadlines](deadlines.md#the-stream-and-the-consumer) are kept there, one message for each subject. A message on a timer's subject would replace the timer, and the deadline would never fire | a subject of your own. To cancel a deadline, make the deadline rule's condition stop matching |
 | empty, or with an empty part, such as `alerts..high` or `alerts.` | An empty subject names nowhere to send; a core NATS message to a subject with an empty part can be lost with no error | a template value that is never empty |
 
 A subject written in the rule is refused when the rule loads. A subject a template fills is checked again once it is

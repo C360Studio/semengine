@@ -1,6 +1,7 @@
 # Proposal: serve-main-listener-over-tls
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:443b5eee92b9
 
 Track: `design` (adds Requirements to `operator-surface` and `security-config`). Closes #1173, and #1020: this change
 corrects the outdated `security-config` requirement #1020 names. **Breaking**: a deployment that sets

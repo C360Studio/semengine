@@ -30,7 +30,8 @@ missing bounds.
 
 - **WHEN** a stream, archival or not, declares `replicas: -2`, with or without a port that sets `replicas: 3` for it
 - **THEN** `Validate` returns that error, naming the stream and the value
-- **AND** a stream whose `replicas` is omitted or `0` is accepted and created with one replica
+- **AND** a stream whose `replicas` is omitted or `0` is accepted when no port sets a replica count for it, and created
+  with one replica
 - **AND** the test that verifies this is `TestConfigValidate_RefusesNegativeReplicas`
 
 #### Scenario: An earlier check refuses first

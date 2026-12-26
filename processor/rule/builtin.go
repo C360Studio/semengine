@@ -4,18 +4,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/c360studio/semengine/graph/kvcatalog"
+	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/processor/rule/expression"
 	"github.com/c360studio/semengine/vocabulary"
 )
 
 // reservedUserResponseSubjectFamily is the subject family reserved for typed
-// user-response messages. A rule's publish action may not declare a subject
-// in it (ADR-093).
+// user-response messages. No rule publishes to it (ADR-093).
 const reservedUserResponseSubjectFamily = "user.response.>"
 
 // coreActionKeys are the body keys the engine reads for every action type.
@@ -65,8 +67,9 @@ type builtinHandler struct {
 }
 
 // Check refuses a body key that neither the core nor the type reads, naming
-// the key, and a value of the wrong JSON type. A publish action may not
-// declare a subject in user.response.>; a triple action is refused with
+// the key, and a value of the wrong JSON type. A publish action's written
+// subject passes checkPublishSubject; one a template starts may begin with
+// "$", and is checked again once filled, when the action runs. A triple action is refused with
 // triple writes off, and its predicate must be a declared literal; a
 // lifecycle action is refused with lifecycle actions off. An
 // update_kv action needs a bucket and a key, and a literal bucket must be one
@@ -87,9 +90,13 @@ func (h builtinHandler) Check(a Action) error {
 	}
 	switch h.actionType {
 	case ActionTypePublish:
-		if inReservedUserResponseFamily(settings.Subject) {
-			return fmt.Errorf("publish action subject %q is in the reserved family %q",
-				settings.Subject, reservedUserResponseSubjectFamily)
+		subject := settings.Subject
+		if hasAnyPrefix(subject, expression.SubstitutionPrefixes()) {
+			// This "$" starts a token, which is gone once the subject is filled.
+			subject = subject[1:]
+		}
+		if err := checkPublishSubject(subject); err != nil {
+			return fmt.Errorf("publish action subject %q %w", settings.Subject, err)
 		}
 	case ActionTypeAddTriple, ActionTypeRemoveTriple, ActionTypeUpdateTriple:
 		if !h.tripleWrites {
@@ -156,10 +163,33 @@ func checkBodyKeys(actionType string, body json.RawMessage, typeKeys []string) e
 	return nil
 }
 
-// inReservedUserResponseFamily reports whether subject is inside
-// user.response.>: three or more tokens, the first two `user` and
-// `response`.
-func inReservedUserResponseFamily(subject string) bool {
-	tokens := strings.Split(subject, ".")
-	return len(tokens) >= 3 && tokens[0] == "user" && tokens[1] == "response"
+// checkPublishSubject says why no rule may publish to subject, or returns nil.
+// The error reads on from the subject, which the caller names. Refused are a
+// subject that
+//
+//   - is empty or has an empty part: nats-server 2.15.3 takes such a message
+//     and delivers it to nobody, with no error;
+//   - starts with "$": NATS reserves these by convention, and stores a message
+//     sent to `$KV.<bucket>.`, `$O.<bucket>.` or, with a JetStream domain,
+//     `$JS.<domain>.API.$KV.<bucket>.` in that bucket, whoever owns it;
+//   - is a graph change request, whose refusal a publish never hears, and which
+//     would write the graph with triple writes off;
+//   - is in the family reserved for typed user replies.
+//
+// What the server does with these subjects is what 2.15.3 was seen to do, not
+// a promise about other versions.
+func checkPublishSubject(subject string) error {
+	if slices.Contains(strings.Split(subject, "."), "") {
+		return errors.New("is empty or has an empty part; a message sent to it can be lost with no error")
+	}
+	if strings.HasPrefix(subject, "$") {
+		return errors.New(`starts with "$", which NATS reserves for its own subjects, storage buckets among them; ` +
+			"write a bucket with update_kv")
+	}
+	for _, family := range []string{reservedUserResponseSubjectFamily, graphmutation.SubjectFamily} {
+		if subjectMatches(family, subject) {
+			return fmt.Errorf("is in the reserved family %q", family)
+		}
+	}
+	return nil
 }

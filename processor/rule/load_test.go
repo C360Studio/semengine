@@ -429,9 +429,6 @@ func TestLoadAccepts(t *testing.T) {
 	}
 }
 
-// TestLoadRefusesReservedSubject puts a publish action with a subject in
-// user.response.> in each action list, and expects each refused at its
-// position.
 // TestLoadLifecycleFieldsWithManager loads, with lifecycle actions on, the
 // three $entity.lifecycle. fields the rule processor fills from its manager,
 // in a condition and in a guard, and refuses any other: nothing fills it.
@@ -467,6 +464,8 @@ func TestLoadLifecycleFieldsWithManager(t *testing.T) {
 	}
 }
 
+// TestLoadRefusesReservedSubject puts a publish action with a refused subject
+// in each action list, and expects each refused at its position.
 func TestLoadRefusesReservedSubject(t *testing.T) {
 	declareTestPredicates()
 	h := builtinHandlers(t)
@@ -483,13 +482,19 @@ func TestLoadRefusesReservedSubject(t *testing.T) {
 		"actions":     cronRule,
 	}
 	for list, rule := range lists {
-		for _, subject := range []string{"user.response.cli.channel-1", "user.response.$entity.instance"} {
+		for subject, cause := range map[string]string{
+			"user.response.cli.channel-1":    "user.response.>",
+			"user.response.$entity.instance": "user.response.>",
+			"$KV.ENTITY_STATES.$entity.id":   "update_kv",
+			"graph.mutation.entity.delete":   "graph.mutation.>",
+			"alerts..high":                   "empty part",
+		} {
 			t.Run(list+"/"+subject, func(t *testing.T) {
 				action := `{"type": "publish", "subject": "` + subject + `"}`
 				def := decodeTestRule(t, fmt.Sprintf(rule, list, action))
 				_, err := Load(def, loadSource, h)
 				require.Error(t, err)
-				assertLoadRefusal(t, err, "reserved-subject-rule", list+"[0]", "user.response.>")
+				assertLoadRefusal(t, err, "reserved-subject-rule", list+"[0]", cause)
 				assert.Contains(t, err.Error(), ActionTypePublish)
 			})
 		}

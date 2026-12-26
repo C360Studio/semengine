@@ -22,7 +22,8 @@ One pull request, #1177. Premises are at `main` `321d46e7`. No task changes a ga
 - [x] 1.4 Docs: `processor/rule/docs/actions.md:145`, `docs/syntax.md:228`, `docs/deadlines.md`, `doc.go:34`, the
   `Outputs` comment (`outputs.go:23`), a `v0.1.0-alpha.24` section in `MIGRATION.md`, and the rule row of
   `docs/admission-ledger.yaml` (`:5620`). Check: `task docs:check`.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `574218e3`, run as its two groups, `checks` and
+  `integration`, at the same time.
 
 ## 2. Review and archive
 

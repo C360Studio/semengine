@@ -436,6 +436,20 @@ streams remain unlimited in age and size, whatever a port or an entry says. When
 boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
 port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
 
+The same error lists a port whose `subjects` do not fit its stream. The stream stores only the subjects its declaration
+lists, or only its own name when the declaration lists none:
+
+- An **output** port is refused when it can publish a subject the stream does not store, because that publish fails. The
+  stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more
+  widely than its stream is refused even when its component publishes only subjects the stream stores: narrow the port.
+- An **input** port is refused when one of its subjects matches nothing the stream stores, because it would never receive
+  a message. A subject wider than the stream is accepted, and receives what the stream stores.
+
+Correct the port's subject, or add it to the `subjects` of the stream's `streams` entry; on a stream that exists the new
+list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. When two output ports share an archival stream
+without an entry, the first port decides; if its subjects do not cover the second's, add an entry that lists the
+subjects of both. A malformed subject, such as `a*`, is not compared here; the composition check refuses it.
+
 `Validate` and `EnsureStreams` also refuse an enabled component whose `ports` block has an output port on a subject that
 starts with `$`, such as `$KV.<bucket>.<key>`, before any stream is created. A port that a component declares only in Go
 is refused when the component is declared or built, when the streams may already exist. `component/README.md` ("Ports")

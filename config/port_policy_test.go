@@ -18,7 +18,7 @@ import (
 const policyRemedy = "Remove the conflicting field from the port to keep the declared stream policy."
 
 // policyComponent is an enabled component with one JetStream port, named "port", in the given lane
-// ("inputs" or "outputs"), carrying the given policy fields as an operator writes them.
+// ("inputs" or "outputs") on subject work.>, carrying the given port fields as an operator writes them.
 func policyComponent(t *testing.T, lane, stream string, policy map[string]any) types.ComponentConfig {
 	t.Helper()
 	port := map[string]any{"kind": "jetstream", "stream_name": stream, "subjects": []string{"work.>"}}
@@ -132,8 +132,8 @@ func TestConfigValidate_RefusesPortPolicyMismatch(t *testing.T) {
 	t.Run("one error lists every mismatch in a stable order", func(t *testing.T) {
 		build := func() *Config {
 			cfg := guardTestConfig()
-			cfg.Streams["ZULU"] = boundedStreamConfig("zulu.>")
-			cfg.Streams["ALPHA"] = boundedStreamConfig("alpha.>")
+			cfg.Streams["ZULU"] = boundedStreamConfig("work.>")
+			cfg.Streams["ALPHA"] = boundedStreamConfig("work.>")
 			cfg.Components["a"] = policyComponent(t, "outputs", "ZULU", map[string]any{"storage": "memory", "retention": "interest"})
 			cfg.Components["b"] = policyComponent(t, "outputs", "ALPHA", map[string]any{"replicas": 3})
 			cfg.Components["c"] = policyComponent(t, "outputs", "ALPHA", map[string]any{"replicas": 5})
@@ -229,20 +229,20 @@ func TestConfigValidate_PortPolicyAgainstOtherDeclarations(t *testing.T) {
 	}{
 		{
 			name:       "a framework stream's own declaration",
-			components: map[string]types.ComponentConfig{"w": policyComponent(t, "outputs", "LOGS", map[string]any{"retention": "interest", "storage": "file"})},
+			components: map[string]types.ComponentConfig{"w": policyComponent(t, "outputs", "LOGS", map[string]any{"subjects": []string{"logs.x"}, "retention": "interest", "storage": "file"})},
 			want: []string{`- stream "LOGS", component "w" output port "port": retention "interest", ` +
 				`but framework constant (config/streams.go) has no retention`},
 		},
 		{
 			name:       "a framework stream the operator overrides",
 			streams:    StreamConfigs{"LOGS": boundedStreamConfig("logs.>")},
-			components: map[string]types.ComponentConfig{"w": policyComponent(t, "outputs", "LOGS", map[string]any{"storage": "file"})},
+			components: map[string]types.ComponentConfig{"w": policyComponent(t, "outputs", "LOGS", map[string]any{"subjects": []string{"logs.x"}, "storage": "file"})},
 			want: []string{`- stream "LOGS", component "w" output port "port": storage "file", ` +
 				`but config.streams["LOGS"] has no storage`},
 		},
 		{
 			name:       "the fixed framework stream, read by an input",
-			components: map[string]types.ComponentConfig{"r": policyComponent(t, "inputs", "MAX_DELIVERY_EVENTS", map[string]any{"storage": "memory"})},
+			components: map[string]types.ComponentConfig{"r": policyComponent(t, "inputs", "MAX_DELIVERY_EVENTS", map[string]any{"subjects": []string{"$JS.EVENT.ADVISORY.>"}, "storage": "memory"})},
 			want: []string{`- stream "MAX_DELIVERY_EVENTS", component "r" input port "port": storage "memory", ` +
 				`but framework constant (config/streams.go) has storage "file"`},
 		},

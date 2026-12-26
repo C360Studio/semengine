@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/internal/flowgraph"
 	"github.com/c360studio/semengine/natsclient"
 )
 
@@ -60,8 +61,8 @@ var (
 	// explicitly declared finite MaxAge, finite MaxBytes, or discard policy and
 	// is not admitted by an archival declaration. Validation checks bounds after
 	// everything else about a stream: a MaxAge that is written but is not a
-	// duration, or a port whose stream policy does not match the declaration, is
-	// refused first with another error.
+	// duration, or a port that does not match the declaration, is refused first
+	// with another error.
 	//
 	// It is natsclient's value rather than a second one of the same name. The same
 	// requirement is enforced at two seams — this declarative path and
@@ -131,9 +132,15 @@ type streamDeclaration struct {
 
 	exemption streamExemption
 
-	// mismatches describes each stream policy field a port sets and this
-	// declaration does not carry.
-	mismatches []string
+	// mismatches lists each stream policy field a port sets and this declaration
+	// does not carry, and each port subject its subjects do not capture.
+	mismatches []portMismatch
+}
+
+// portMismatch is one way a port does not fit its stream's declaration.
+type portMismatch struct {
+	line   string // the diagnostic's line, naming stream, component and port
+	remedy string // the way out for this kind of mismatch
 }
 
 // portAttribution is one component/port pair that derived a stream name.
@@ -145,7 +152,7 @@ type portAttribution struct {
 // resolveStreamDeclarations returns every ordinary stream this configuration
 // would provision — framework constants, operator-map entries, and port-derived
 // streams — in deterministic name order, each carrying its declaration source
-// and the policy fields its ports set that it does not carry.
+// and the ways its ports do not match it.
 //
 // The backing-stream prefix guard runs here in the same order EnsureStreams
 // applied it before this function existed (operator map first, sorted, then
@@ -158,7 +165,7 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 		source     string
 		derived    []portAttribution
 		explicit   bool // declared by a framework constant or the operator map
-		mismatches []string
+		mismatches []portMismatch
 	}
 	type inputPort struct {
 		component, port string
@@ -242,9 +249,11 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 			attribution := portAttribution{component: compName, port: definition.Name}
 			if existing, ok := decls[streamName]; ok {
 				existing.derived = append(existing.derived, attribution)
+				portName := fmt.Sprintf("component %q output port %q", compName, definition.Name)
 				existing.mismatches = append(existing.mismatches,
-					portPolicyMismatches(streamName, fmt.Sprintf("component %q output port %q", compName, definition.Name),
-						stream, streamConfig, existing.source, existing.cfg)...)
+					portPolicyMismatches(streamName, portName, stream, streamConfig, existing.source, existing.cfg)...)
+				existing.mismatches = append(existing.mismatches,
+					portSubjectMismatches(streamName, portName, subjects, capturesAll, existing.source, existing.cfg)...)
 				continue
 			}
 			decls[streamName] = &resolved{
@@ -265,8 +274,8 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 		}
 	}
 
-	// 4. JetStream input ports. They declare no stream; a policy field one sets is
-	//    compared with the stream's declaration. They come after every output, so
+	// 4. JetStream input ports. They declare no stream; a policy field one sets and
+	//    its subjects are compared with the stream's declaration. They come after every output, so
 	//    that component names do not decide which declarations are known.
 	for _, in := range inputs {
 		existing, ok := decls[in.stream.Name()]
@@ -277,9 +286,11 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 		if err != nil {
 			return nil, fmt.Errorf("project component %q input port %q stream policy: %w", in.component, in.port, err)
 		}
+		portName := fmt.Sprintf("component %q input port %q", in.component, in.port)
 		existing.mismatches = append(existing.mismatches,
-			portPolicyMismatches(in.stream.Name(), fmt.Sprintf("component %q input port %q", in.component, in.port),
-				in.stream, streamConfig, existing.source, existing.cfg)...)
+			portPolicyMismatches(in.stream.Name(), portName, in.stream, streamConfig, existing.source, existing.cfg)...)
+		existing.mismatches = append(existing.mismatches,
+			portSubjectMismatches(in.stream.Name(), portName, in.stream.Subjects(), capturesSome, existing.source, existing.cfg)...)
 	}
 
 	out := make([]streamDeclaration, 0, len(decls))
@@ -329,7 +340,7 @@ func portStreamFacts(
 // policy is what streamConfigFromFacts made of facts; source names the declaration.
 func portPolicyMismatches(
 	stream, port string, facts component.StreamFacts, policy StreamConfig, source string, declared StreamConfig,
-) []string {
+) []portMismatch {
 	quoted := func(value string) string {
 		if value = strings.TrimSpace(value); value == "" {
 			return ""
@@ -348,7 +359,7 @@ func portPolicyMismatches(
 		return wantErr == nil && gotErr == nil && want == got
 	}
 
-	var mismatches []string
+	var mismatches []portMismatch
 	for _, field := range []struct {
 		set, equal  bool
 		portValue   string
@@ -372,10 +383,81 @@ func portPolicyMismatches(
 		if field.value != "" {
 			has = "has " + field.name + " " + field.value
 		}
-		mismatches = append(mismatches,
-			fmt.Sprintf("  - stream %q, %s: %s, but %s %s", stream, port, field.portValue, source, has))
+		mismatches = append(mismatches, portMismatch{
+			line:   fmt.Sprintf("  - stream %q, %s: %s, but %s %s", stream, port, field.portValue, source, has),
+			remedy: portPolicyRemedy,
+		})
 	}
 	return mismatches
+}
+
+// portSubjectMismatches describes each of the port's subjects that the
+// declaration's subjects do not capture: capturesAll for an output, whose
+// publish outside the stream fails, and capturesSome for an input, which loses
+// nothing by asking for more than the stream holds. The server gives a stream
+// declared without subjects its own name as its one subject. A malformed subject
+// is left to the composition check, because the grammar here does not say what
+// the server does with it.
+func portSubjectMismatches(
+	stream, port string, subjects []string, captured func(declared []string, subject string) bool,
+	source string, declared StreamConfig,
+) []portMismatch {
+	filters, note := declared.Subjects, ""
+	if len(filters) == 0 {
+		filters, note = []string{stream}, ", because it has no subjects"
+	}
+	var mismatches []portMismatch
+	for _, subject := range subjects {
+		if !flowgraph.ValidSubject(subject) || captured(filters, subject) {
+			continue
+		}
+		quoted := make([]string, len(filters))
+		for i, filter := range filters {
+			quoted[i] = strconv.Quote(filter)
+		}
+		mismatches = append(mismatches, portMismatch{
+			line: fmt.Sprintf("  - stream %q, %s: subject %q, but %s captures only %s%s",
+				stream, port, subject, source, strings.Join(quoted, ", "), note),
+			remedy: portSubjectRemedy,
+		})
+	}
+	return mismatches
+}
+
+// capturesSome reports whether some concrete subject matches both subject and
+// one of the declared subjects.
+func capturesSome(declared []string, subject string) bool {
+	return slices.ContainsFunc(declared, func(filter string) bool { return flowgraph.SubjectsOverlap(filter, subject) })
+}
+
+// capturesAll reports whether every concrete subject that matches subject
+// matches one of the declared subjects, taken together: `a.*` and `a.*.>`
+// capture all of `a.>`.
+//
+// For a fixed number of tokens one declared subject must cover it alone: a `*`
+// can stand for a token no declaration spells, and only a filter with a wildcard
+// there matches that. A final `>` stands for one token or more, so each length
+// is checked in turn. The first length above the longest declared subject is the
+// last: only a filter ending in `>` covers it, and that one covers every
+// greater length.
+func capturesAll(declared []string, subject string) bool {
+	covered := func(pattern string) bool {
+		return slices.ContainsFunc(declared, func(filter string) bool { return flowgraph.SubjectCovers(filter, pattern) })
+	}
+	prefix, tail := strings.CutSuffix(subject, ">")
+	if !tail {
+		return covered(subject)
+	}
+	longest := 0
+	for _, filter := range declared {
+		longest = max(longest, strings.Count(filter, ".")+1)
+	}
+	for pattern := prefix + "*"; covered(pattern); pattern += ".*" {
+		if strings.Count(pattern, ".")+1 > longest {
+			return true
+		}
+	}
+	return false
 }
 
 // describeSource builds the declaration-source string for a diagnostic.
@@ -482,8 +564,8 @@ func logAt(logger *slog.Logger, level slog.Level, msg string, args ...any) {
 // and validation's list of the archival streams, sorted by stream name. Once the
 // ports' own values and the archival entries are valid, a storage or retention
 // value the engine does not know, or a max_age that is not a duration, is refused
-// first, then a port's stream policy the declaration does not carry, on every
-// stream: an archival declaration exempts a stream from bounds only.
+// first, then a port's stream policy the declaration does not carry or subject
+// it does not capture, on every stream: an archival declaration exempts a stream from bounds only.
 func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []ArchivalStreamStatus, error) {
 	decls, err := resolveStreamDeclarations(cfg, logger)
 	if err != nil {
@@ -505,13 +587,18 @@ func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []Archi
 		return nil, nil, fmt.Errorf("unknown stream storage, retention or max_age:\n%s", strings.Join(unknown, "\n"))
 	}
 
-	var mismatches []string
+	var mismatches, remedies []string
 	for _, decl := range decls {
-		mismatches = append(mismatches, decl.mismatches...)
+		for _, mismatch := range decl.mismatches {
+			mismatches = append(mismatches, mismatch.line)
+			if !slices.Contains(remedies, mismatch.remedy) {
+				remedies = append(remedies, mismatch.remedy)
+			}
+		}
 	}
 	if len(mismatches) > 0 {
-		return nil, nil, fmt.Errorf("a port's stream policy does not match the stream's declaration:\n%s\n\n%s",
-			strings.Join(mismatches, "\n"), portPolicyRemedy)
+		return nil, nil, fmt.Errorf("a port does not match its stream's declaration:\n%s\n\n%s",
+			strings.Join(mismatches, "\n"), strings.Join(remedies, "\n"))
 	}
 
 	var undeclared []string
@@ -534,6 +621,10 @@ func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []Archi
 // is not offered here, because the fixed framework stream refuses a streams entry
 // and an archival stream applies no age or size.
 const portPolicyRemedy = "Remove the conflicting field from the port to keep the declared stream policy."
+
+// portSubjectRemedy also holds whichever declaration decides: the fixed framework
+// stream is not operator-configurable.
+const portSubjectRemedy = "Correct the port subject, or change the stream's subjects if the stream is operator-configurable."
 
 // boundsRemedy tells the operator exactly what to write and what each choice
 // costs. It names the one escape, because an operator who cannot see it will

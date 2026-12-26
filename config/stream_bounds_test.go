@@ -328,8 +328,8 @@ func TestBoundsDiagnostic_NamesComponentWhereTheSourceRecordsOne(t *testing.T) {
 	// the ordering guarantee would be untested.
 	t.Run("several components deriving one stream are all named, sorted by component", func(t *testing.T) {
 		cfg := guardTestConfig()
-		cfg.Components["agentic-tools"] = namedPortComponent(t, "aaa-result", "AGENT", "tool.result.*")
-		cfg.Components["agentic-loop"] = namedPortComponent(t, "zzz-request", "AGENT", "agent.request.*")
+		cfg.Components["agentic-tools"] = namedPortComponent(t, "aaa-result", "AGENT", "agent.>")
+		cfg.Components["agentic-loop"] = namedPortComponent(t, "zzz-request", "AGENT", "agent.>")
 
 		_, _, err := planStreams(cfg, nil)
 

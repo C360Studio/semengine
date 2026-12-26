@@ -12,6 +12,8 @@ type JetStreamPort struct {
 	// configuration declares the stream elsewhere, such as in its streams section,
 	// a configured port that sets one of them is refused unless that declaration
 	// has the same value.
+	// Such a declaration's subjects must also fit Subjects: hold everything a configured
+	// output port can publish, or something a configured input port can receive.
 	StreamName      string   `json:"stream_name"`              // e.g., "ENTITY_EVENTS"
 	Subjects        []string `json:"subjects"`                 // e.g., ["events.graph.entity.>"]
 	Storage         string   `json:"storage,omitempty"`        // "file" or "memory" when declared

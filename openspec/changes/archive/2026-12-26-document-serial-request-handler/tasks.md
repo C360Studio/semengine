@@ -23,6 +23,7 @@ One pull request. Gate: `task verify`.
 - [x] 2.0.2 Review round 1: `TestHeldRequestHandlerDelaysOnlyItsOwnSubscription` requires the other handler's own answer.
   Check: `task mutate:check` with the reviewer's capacity limit is detected.
 - [x] 2.0.3 `task verify` passes on a clean tree after the round 1 fixes.
-- [ ] 2.1 Another agent's review record approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive document-serial-request-handler` in one documents-only commit. Check:
+- [x] 2.1 Another agent's review record approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1165#issuecomment-8099363806>.
+- [x] 2.2 Archive: `openspec archive document-serial-request-handler` in one documents-only commit. Check:
   `task spec:check`.

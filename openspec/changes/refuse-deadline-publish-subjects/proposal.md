@@ -1,6 +1,7 @@
 # Proposal: refuse-deadline-publish-subjects
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:fece897239a9
 
 Track: `quick`. It adds no spec Requirement and changes one, in `rule-actions`. Closes #1167. Milestone
 `v0.1.0-alpha.24`. **Breaking.** No gate file changes.

@@ -516,14 +516,15 @@ Mounted under `/message-logger/` and answering `GET` and `HEAD` (405 for any oth
   defaults to 100 and is capped at 1000. `status` keeps only records whose top-level JSON `status` equals it. Values
   are answered as stored (a value that is not JSON as a JSON string). A bucket that does not exist is 404 and is never
   created; a bucket name that is empty, `.`, `..` or holds `/`, `\`, `*` or `>` is 400; a lookup, listing or read
-  failure is 500, naming the key for a read.
+  failure is 500, naming the key for a read. A configuration bucket (`semengine_config_<org>_<stem>`) is 403 on this
+  route and the next, whether or not it exists: its settings can hold secrets, and the routes ask for no login.
 - `kv/{bucket}/watch`: a stream of Server-Sent Events (SSE), described next.
 
 ### The watch stream
 
 `kv/{bucket}/watch` answers 503 once `Stop` has begun, 400 for a bad bucket name or `pattern` (empty or `*` watches
-every key; anything else must be a NATS KV key filter, and a final `>` is accepted), 404 for a missing bucket and 500
-for another lookup failure; none of these opens a stream. Otherwise it sends:
+every key; anything else must be a NATS KV key filter, and a final `>` is accepted), 403 for a configuration bucket, 404
+for a missing bucket and 500 for another lookup failure, in that order; none of these opens a stream. Otherwise it sends:
 
 1. `event: connected` with `{"bucket","pattern","message"}`, then `retry: 5000`;
 2. one `event: kv_change` for each key's current value, then one with `operation` `initial_sync_complete`;

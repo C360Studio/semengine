@@ -122,8 +122,10 @@
 // semantic version selects the bucket, and so does a stored null, which
 // decodes as an empty string. A stored model_registry replaces the file's; a
 // stored nats is decoded over the file's nats section, so a key it leaves out
-// keeps the file's value. The stored platform key is a copy for readers and
-// is never applied. nats and model_registry are one key each: Start ignores a
+// keeps the file's value. Server URLs can carry a credential: Start writes the
+// nats section without them, and ignores any in a stored value with a warning,
+// so GetConfig always returns the file's. The stored platform key is a copy for
+// readers and is never applied. nats and model_registry are one key each: Start ignores a
 // key such as nats.x and logs a warning naming it. Start writes the version
 // key last, so a write cut short leaves the old version, or none; the next
 // boot writes again only when the file's version is newer than that. A file

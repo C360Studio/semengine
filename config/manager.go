@@ -827,7 +827,7 @@ func (cm *Manager) updateConfig(key string, value []byte) error {
 	// Returning errNoConfigChange from the mutation signals an ignored key without
 	// swapping — surfaced as a nil error to the caller.
 	err := cm.config.Mutate(func(currentConfig *Config) error {
-		return applyConfigKey(currentConfig, key, value)
+		return cm.applyConfigKey(currentConfig, key, value)
 	})
 	if errors.Is(err, errNoConfigChange) {
 		return nil
@@ -839,7 +839,7 @@ func (cm *Manager) updateConfig(key string, value []byte) error {
 // draft. An empty value deletes. It returns errNoConfigChange for a key it
 // ignores, before looking at the value: a key the Manager does not apply, such
 // as a registered key family's, holds bytes only its owner interprets.
-func applyConfigKey(currentConfig *Config, key string, value []byte) error {
+func (cm *Manager) applyConfigKey(currentConfig *Config, key string, value []byte) error {
 	// Parse the key to determine what part of config to update
 	// Expected format: "services.metrics", "components.udp-sensor", etc.
 	parts := strings.Split(key, ".")
@@ -913,8 +913,22 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 		if err != nil {
 			return err
 		}
+		// The server URLs stay as they are: they had to be known to reach this
+		// bucket, and a stored copy can hold a credential since replaced. The value
+		// decodes over an empty list, so it cannot write into the one kept.
+		urls := currentConfig.NATS.URLs
+		currentConfig.NATS.URLs = nil
 		if err := decodeConfigValue(checked, &currentConfig.NATS); err != nil {
 			return fmt.Errorf("parse NATS config: %w", err)
+		}
+		currentConfig.NATS.URLs = urls
+		var settings map[string]json.RawMessage
+		if err := json.Unmarshal(checked, &settings); err != nil {
+			return fmt.Errorf("parse NATS config: %w", err)
+		}
+		if _, ok := settings["urls"]; ok {
+			cm.logger.Warn("Ignoring stored server URLs, which can hold a credential: purge the key, and change any credential it held",
+				"key", key, "bucket", cm.bucketName)
 		}
 
 	case "model_registry":
@@ -1199,7 +1213,10 @@ func encodePush(cfg *Config) ([]kvWrite, error) {
 	if err := addSection("platform", cfg.Platform); err != nil {
 		return nil, err
 	}
-	if err := addSection("nats", cfg.NATS); err != nil {
+	// A server URL can hold a credential, and other programs read the bucket.
+	stored := cfg.NATS
+	stored.URLs = nil
+	if err := addSection("nats", stored); err != nil {
 		return nil, err
 	}
 	if cfg.ModelRegistry != nil {
@@ -1632,7 +1649,7 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 		current.Services = make(types.ServiceConfigs)
 		current.Components = make(ComponentConfigs)
 		for _, entry := range entries {
-			err := applyConfigKey(current, entry.key, entry.value)
+			err := cm.applyConfigKey(current, entry.key, entry.value)
 			if err == nil || errors.Is(err, errNoConfigChange) {
 				continue
 			}

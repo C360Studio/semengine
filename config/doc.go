@@ -184,12 +184,12 @@
 // its components' JetStream output ports imply. Every stream must declare a
 // finite max_age, a max_bytes above zero and a discard policy, unless it is
 // declared archival. MAX_DELIVERY_EVENTS has fixed bounds: an entry that names
-// it, in streams or archival_streams, is refused. A max_age that is written must
-// be a duration on every stream, and replicas must not be negative. A stream
-// policy field a configured JetStream port sets must have the same value in the
-// declaration that decides the stream, and that declaration's subjects must
-// capture an output port's subjects and share one with each of an input port's.
-// Config.Validate checks all of this without a server (ValidateStreamDeclarations).
+// it, in streams or archival_streams, is refused. A max_age or duplicates that
+// is written must be a duration on every stream, and replicas must not be
+// negative. A stream policy field a configured JetStream port sets must have the
+// same value in the declaration that decides the stream, and that declaration's
+// subjects must capture an output port's subjects and share one with each of an
+// input port's. Config.Validate checks all of this without a server (ValidateStreamDeclarations).
 //
 // The package README gives an example document and the rules in full.
 package config

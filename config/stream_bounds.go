@@ -562,9 +562,10 @@ func logAt(logger *slog.Logger, level slog.Level, msg string, args ...any) {
 // and enforces the bounds contract on it, returning the declarations to create
 // and validation's list of the archival streams, sorted by stream name. Once the
 // ports' own values and the archival entries are valid, a storage or retention
-// value the engine does not know, a max_age that is not a duration, or a negative
-// replicas is refused first, then a port's stream policy the declaration does not carry or subject
-// it does not capture, on every stream: an archival declaration exempts a stream from bounds only.
+// value the engine does not know, a max_age or duplicates that is not a duration,
+// or a negative replicas is refused first, then a port's stream policy the
+// declaration does not carry or subject it does not capture, on every stream: an
+// archival declaration exempts a stream from bounds only.
 func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []ArchivalStreamStatus, error) {
 	decls, err := resolveStreamDeclarations(cfg, logger)
 	if err != nil {

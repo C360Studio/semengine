@@ -45,7 +45,8 @@ type StreamConfig struct {
 	// leaves the window unset, so the NATS server applies its default of
 	// 2 minutes — adequate for steady-state redelivery but shorter than a
 	// restart/recovery replay horizon. Streams whose producers need
-	// dedup across that horizon set this explicitly. Must be <= MaxAge:
+	// dedup across that horizon set this explicitly. A value that is not a
+	// duration is refused. Must be <= MaxAge:
 	// the NATS server REJECTS (does not clamp) an explicit window larger
 	// than MaxAge, so createStream clamps it down to MaxAge with a warning
 	// rather than letting EnsureStreams abort boot.
@@ -396,18 +397,15 @@ func buildStreamConfig(decl streamDeclaration, logger *slog.Logger) (jetstream.S
 		return jetstream.StreamConfig{}, err
 	}
 
-	// Parse duplicate-detection window. Empty leaves Duplicates at zero so
-	// the NATS server applies its default (2 minutes); a parse failure falls
-	// back to that default rather than failing stream creation. See ADR-055
-	// §5 "T1".
+	// An empty window leaves Duplicates at zero, so the NATS server applies its
+	// default (2 minutes).
 	var duplicates time.Duration
 	if cfg.Duplicates != "" {
-		var dupErr error
-		duplicates, dupErr = parseDurationWithDays(cfg.Duplicates)
-		if dupErr != nil {
-			logAt(logger, slog.LevelWarn, "Invalid duplicates window, using server default",
-				"stream", decl.name, "duplicates", cfg.Duplicates, "error", dupErr)
-			duplicates = 0
+		duplicates, err = parseDurationWithDays(cfg.Duplicates)
+		if err != nil {
+			return jetstream.StreamConfig{}, fmt.Errorf(
+				"stream %q (declared by %s): duplicates %q is not a duration: %w",
+				decl.name, decl.source, cfg.Duplicates, err)
 		}
 	}
 	// The NATS server rejects an explicit duplicate window larger than MaxAge

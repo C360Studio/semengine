@@ -414,13 +414,17 @@ version accepted it in `archival_streams`, the next boot restores the fixed boun
 A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
 or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
 Any other value, such as `work_queue` or `Memory`, is refused by `Validate` and `EnsureStreams` with an error that lists
-each stream, field and value; it is never replaced by the default. The same error lists a `max_age` that is not a
-duration, such as `soon` or `106752d`, and a negative `replicas`, on every stream, archival or not. It does not match
-`ErrStreamBoundsUndeclared`.
+each stream, field and value; it is never replaced by the default. The same error lists a `max_age` or
+`duplicates` that is not a duration, such as `soon` or `106752d`, and a negative `replicas`, on every stream, archival
+or not. It does not match `ErrStreamBoundsUndeclared`.
 A `max_age` that is omitted, zero or negative on a stream that is not archival does, unless an earlier check refuses the
 configuration first, such as the comparison with a port's `retention_days` (below). An omitted `storage` or `retention`
 applies only when the stream is created, and is not compared with a stream that exists.
 `replicas` is how many NATS servers keep a copy of the stream; left out or `0`, it means one.
+`duplicates` is how long the server remembers a message ID, so that a repeated publish is dropped. Left out, the
+NATS server chooses the window when it creates the stream: usually 2 minutes, but it can be shorter under a short
+`max_age`. An existing stream keeps the window it has. SemEngine shortens a window you set, or one an existing stream
+has, to the `max_age` applied to the stream when it is longer, and logs a warning.
 
 A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
 create nothing when another declaration decides the stream, so each one a port sets must have the same value there:

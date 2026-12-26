@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -32,6 +33,13 @@ func streamWithAge(age string) StreamConfig {
 func streamWithReplicas(replicas int) StreamConfig {
 	cfg := boundedStreamConfig("work.>")
 	cfg.Replicas = replicas
+	return cfg
+}
+
+// streamWithDuplicates is a stream that declares every bound, with the given duplicate-detection window.
+func streamWithDuplicates(window string) StreamConfig {
+	cfg := boundedStreamConfig("work.>")
+	cfg.Duplicates = window
 	return cfg
 }
 
@@ -278,6 +286,75 @@ func TestConfigValidate_RefusesNegativeReplicas(t *testing.T) {
 	})
 }
 
+// TestConfigValidate_RefusesUnparseableDuplicates: a duplicate-detection window that is not a duration is
+// refused by its own value, archival or not, never replaced by the server's. An omitted window leaves the
+// choice to the server.
+func TestConfigValidate_RefusesUnparseableDuplicates(t *testing.T) {
+	configure := func(window string, archival bool) *Config {
+		cfg := guardTestConfig()
+		cfg.Streams["WORK"] = streamWithDuplicates(window)
+		if archival {
+			cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops", Reason: "permanent record"}}
+		}
+		return cfg
+	}
+
+	// The longest is two days plus 2^48 days: as nanoseconds in an int64 it wraps to exactly two days.
+	for _, window := range []string{"soon", "30", "106752d", "-106752d", "281474976710658d", " "} {
+		for _, archival := range []bool{false, true} {
+			t.Run(fmt.Sprintf("window %q archival %t", window, archival), func(t *testing.T) {
+				err := configure(window, archival).Validate()
+
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "invalid stream values:")
+				assert.Equal(t, []string{`- stream "WORK" (declared by config.streams["WORK"]): duplicates "` + window +
+					`", want a duration such as "2m" or "1h", at most "106751d"`}, refusalLines(err))
+				assert.NotErrorIs(t, err, ErrStreamBoundsUndeclared)
+			})
+		}
+	}
+
+	const day = 24 * time.Hour
+	for _, tt := range []struct {
+		window         string
+		want, archival time.Duration
+	}{
+		{"", 0, 0},
+		{"0s", 0, 0},
+		{"30m", 30 * time.Minute, 30 * time.Minute},
+		{"7d", day, 7 * day}, // the bounded stream's max_age is one day; an archival stream has none
+		{"106751d", day, 106751 * day},
+	} {
+		for archival, want := range map[bool]time.Duration{false: tt.want, true: tt.archival} {
+			t.Run(fmt.Sprintf("accepts %q archival %t", tt.window, archival), func(t *testing.T) {
+				cfg := configure(tt.window, archival)
+				require.NoError(t, cfg.Validate())
+
+				decls, _, err := planStreams(cfg, nil)
+				require.NoError(t, err)
+				built, err := buildStreamConfig(declarationNamed(t, decls, "WORK"), nil)
+				require.NoError(t, err)
+				assert.Equal(t, want, built.Duplicates)
+			})
+		}
+	}
+
+	t.Run("one error lists it beside a bad age", func(t *testing.T) {
+		cfg := guardTestConfig()
+		work := streamWithDuplicates("later")
+		work.MaxAge = "soon"
+		cfg.Streams["WORK"] = work
+
+		err := cfg.Validate()
+
+		require.Error(t, err)
+		assert.Equal(t, []string{
+			`- stream "WORK" (declared by config.streams["WORK"]): max_age "soon", want a duration such as "24h" or "7d", at most "106751d"`,
+			`- stream "WORK" (declared by config.streams["WORK"]): duplicates "later", want a duration such as "2m" or "1h", at most "106751d"`,
+		}, refusalLines(err))
+	})
+}
+
 // TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall: boot refuses the whole
 // configuration before NATS is touched, so no stream is created beside the refused one.
 func TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall(t *testing.T) {
@@ -289,6 +366,7 @@ func TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall(t *testing.
 		{"retention", streamWithValues("memory", "work_queue"), `retention "work_queue"`},
 		{"max_age", streamWithAge("soon"), `max_age "soon", want a duration`},
 		{"replicas", streamWithReplicas(-2), "replicas -2, must not be negative"},
+		{"duplicates", streamWithDuplicates("soon"), `duplicates "soon", want a duration`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := guardTestConfig()
@@ -310,6 +388,7 @@ func TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall(t *testing.
 func TestCreateStream_RefusesUnknownStreamValues(t *testing.T) {
 	cfg := streamWithValues("disk", "work_queue")
 	cfg.Replicas = -2
+	cfg.Duplicates = "soon"
 	err := guardTestManager().createStream(context.Background(), streamDeclaration{
 		name: "WORK", cfg: cfg, source: "test",
 	})
@@ -317,6 +396,7 @@ func TestCreateStream_RefusesUnknownStreamValues(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `storage "disk"`)
 	assert.Contains(t, err.Error(), "replicas -2")
+	assert.Contains(t, err.Error(), `duplicates "soon"`)
 	assert.Contains(t, err.Error(), `retention "work_queue"`)
 	assert.NotContains(t, err.Error(), jetStreamReached)
 }

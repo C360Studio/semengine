@@ -302,7 +302,9 @@ With `embedding_enabled` true, both searches are asked together for 100 entities
 `limit` of the merge, in the order `searchGraph` gives its matches (a hit missing or damaged in `searchGraph`'s
 `batch` read is the one difference, since `mergedSearch` reads none). `mergedSearch` waits for the embedding search at
 most `query_timeout_ms` or 4 seconds, whichever is less, so a caller on the default 5 second request timeout keeps
-about a second for the word search and the reply. The failure cases:
+about a second for the word search and the reply. That holds only when no other `mergedSearch` request is ahead:
+`graph-query` answers one request of a verb at a time, so a request sent while another waits for the embedding search
+starts after that one is answered, and its caller can time out first. The failure cases:
 
 - **The embedding search is refused, broken, or silent past that wait**, or returns a hit whose ID is not a literal
   entity ID: `results` is the word list, `merge` is not honoured with the reason, and one Warn,
@@ -326,7 +328,8 @@ search and `graph.embedding.query.search` together, each for 100 entities whatev
 `min_revision` on the embedding request: the embedding verbs claim no entity revision), and answers one list. The
 embedding wait is not added to the word wait, and is at most `query_timeout_ms` or 4 seconds, whichever is less. A
 caller on the default 5 second request timeout then keeps about a second for reading the matched entities and the reply;
-a graph-ingest slower than that can still time it out.
+a graph-ingest slower than that can still time it out, and so can another `searchGraph` request ahead of it, since
+`graph-query` answers one request of a verb at a time.
 
 Each entity scores the sum of 1 / (60 + place) over the lists holding it, place counting from 1. The list is ordered by
 score, highest first, entity ID ascending on ties, and cut to `limit`. Because both lists are always read 100 deep, the

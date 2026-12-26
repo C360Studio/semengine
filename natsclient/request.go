@@ -179,12 +179,16 @@ func (c *Client) ReplyWithHeaders(ctx context.Context, replyTo string, data []by
 }
 
 // SubscribeForRequests subscribes to a subject and handles request/reply patterns.
-// The handler receives the message data and reply subject, and should return
-// the response data or an error.
+// The handler receives the message data and returns the response data or an
+// error, which is sent as the reply when the handler returns.
 // Returns the Subscription so the caller can unsubscribe when done.
 // This is a convenience method for implementing request/reply services.
 // Once Close has begun it returns nats.ErrConnectionClosed and subscribes
 // nothing. Close joins every running invocation of handler.
+//
+// The subscription calls handler for one request at a time: the next request
+// waits until handler has returned. A handler cannot return first and reply
+// later: what it returns is the reply, and its context ends when it returns.
 //
 // When SubscribeForRequests returns a subscription, the server has read its
 // SUB: the call sends a PING on the connection it subscribed on and waits for

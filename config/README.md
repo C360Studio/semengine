@@ -418,6 +418,20 @@ streams remain unlimited in age and size, whatever a port or an entry says. When
 boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
 port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
 
+The same error lists a port whose `subjects` do not fit its stream. The stream stores only the subjects its declaration
+lists, or only its own name when the declaration lists none:
+
+- An **output** port is refused when it can publish a subject the stream does not store, because that publish fails. The
+  stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more
+  widely than its stream is refused even when its component publishes only subjects the stream stores: narrow the port.
+- An **input** port is refused when one of its subjects matches nothing the stream stores, because it would never receive
+  a message. A subject wider than the stream is accepted, and receives what the stream stores.
+
+Correct the port's subject, or add it to the `subjects` of the stream's `streams` entry; on a stream that exists the new
+list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. Two output ports that share an archival stream need an
+entry that lists the subjects of both, since otherwise the first port decides. A malformed subject, such as `a*`, is not
+compared here; the composition check refuses it.
+
 When a refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
 value it has. A different value is refused at boot, as the next paragraph says. `nats stream edit` can change `limits` to
 `interest` or back, and `interest` starts deleting acknowledged messages. The server refuses a change of storage, or to

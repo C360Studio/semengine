@@ -15,8 +15,9 @@ Issue #1149. Base `17bd6116`; every `file:line` is at that commit.
 - **Consumers**, read at bbops `c24bc2e3`, semsource `c3e8d55d`, semteams `6d329c7f`, semboids `b152b66d`: all four connect
   before `NewConfigManager`, from a flag, the environment or the file. bbops already removes the credential first
   (`internal/host/runtime.go:202`). semsource warns when the file's `nats` differs from the one after `Start`
-  (`cmd/semsource/config_drift.go:222`); outside its tests I found no place where it sets URLs there. A code search of these, semconnect, semmachina and semstreams-ui found no
-  read of a configuration bucket through the message logger; semteams' documents read `AGENT_LOOPS` and `PERSONAS`.
+  (`cmd/semsource/config_drift.go:222`); outside its tests I found no place
+  where it sets URLs there. A code search of these, semconnect, semmachina and semstreams-ui found no read of a
+  configuration bucket through the message logger; semteams' documents read `AGENT_LOOPS` and `PERSONAS`.
 
 Open pull request #1154 (`processor/rule`, `rule-actions`, `rule-definitions`) shares no file with this change. No order
 is needed.

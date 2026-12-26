@@ -397,6 +397,15 @@ differ. The streams come from three places: the framework's own
 streams, the `streams` section, and the JetStream output ports of the configured components. One declaration decides
 each stream: its `streams` entry, else the framework's own, else the first output port by component name.
 
+An entry's `subjects` are what the stream stores, and replace the ones it has. An entry may leave them out, for example
+to change only the bounds. For one of SemEngine's own streams, `LOGS`, `HEALTH`, `METRICS`, `FLOWS` and
+`GOVERNANCE_VERDICT_AUDIT`, the stream then keeps SemEngine's subjects, such as `logs.>`. An entry that does list
+subjects for one of them must repeat SemEngine's, or what SemEngine publishes there is no longer stored. For any other
+stream, one that already exists keeps the subjects it has, or none when it copies another stream (a source or a mirror),
+and a new one gets its own name as its only subject. To set an existing stream back to its name, list the name:
+`"subjects": ["WORK"]`. Two streams cannot store the same subject: boot fails when another stream stores `logs.>` and
+`LOGS` keeps its own.
+
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
 `7d`, at most `106751d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the
 stream is full, and `new` refuses new ones. No default fills these in. A stream that must keep everything is declared
@@ -446,8 +455,10 @@ streams remain unlimited in age and size, whatever a port or an entry says. When
 boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
 port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
 
-The same error lists a port whose `subjects` do not fit its stream. The stream stores only the subjects its declaration
-lists, or only its own name when the declaration lists none:
+The same error lists a port whose `subjects` do not fit the subjects its stream's declaration lists, which for one of
+SemEngine's own streams are SemEngine's when the entry leaves them out. When a declaration has none, ports are not
+compared, because it does not say what the stream stores. An output port on a new stream declared that way passes
+`Validate`, and its publishes fail unless they use the stream's name: list the subjects to have ports checked.
 
 - An **output** port is refused when it can publish a subject the stream does not store, because that publish fails. The
   stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more

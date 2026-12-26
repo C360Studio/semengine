@@ -23,8 +23,12 @@ import (
 // condition the bounds contract exists to end. The one way out is an explicit
 // declaration of its own: `archival_streams` for a stream whose contract is
 // permanence. See ValidateStreamDeclarations.
+//
+// An entry that lists no Subjects keeps the framework's on a stream the framework
+// declares. On any other stream the server gives a new one its own name as its
+// subject, and an existing one keeps the subjects it has.
 type StreamConfig struct {
-	Subjects  []string `json:"subjects"`            // Subjects captured by this stream
+	Subjects  []string `json:"subjects"`            // Subjects captured by this stream; see the type comment for none
 	Storage   string   `json:"storage,omitempty"`   // "file" or "memory" (default: file)
 	MaxAge    string   `json:"max_age,omitempty"`   // Required: message TTL (e.g., "168h", "7d")
 	MaxBytes  int64    `json:"max_bytes,omitempty"` // Required: max storage in bytes; must be > 0

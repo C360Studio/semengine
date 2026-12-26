@@ -185,7 +185,9 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 		}
 	}
 
-	// 2. Operator map. Highest priority for ordinary framework constants. Fixed
+	// 2. Operator map. Highest priority for ordinary framework constants, except
+	//    that an entry without subjects keeps the framework's: replacing them would
+	//    stop the stream storing what the framework publishes to it. Fixed
 	//    framework declarations reject even byte-for-byte identical duplicates:
 	//    accepting one would imply that this is an operator-owned policy surface.
 	for _, name := range slices.Sorted(maps.Keys(cfg.Streams)) {
@@ -197,7 +199,11 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 			return nil, fmt.Errorf("validate stream declaration %q: %w", name, err)
 		}
 		if existing, ok := decls[name]; ok {
-			existing.cfg = cfg.Streams[name]
+			entry := cfg.Streams[name]
+			if len(entry.Subjects) == 0 {
+				entry.Subjects = existing.cfg.Subjects
+			}
+			existing.cfg = entry
 			existing.source = source
 			existing.explicit = true
 			continue
@@ -393,30 +399,30 @@ func portPolicyMismatches(
 // portSubjectMismatches describes each of the port's subjects that the
 // declaration's subjects do not capture: capturesAll for an output, whose
 // publish outside the stream fails, and capturesSome for an input, which loses
-// nothing by asking for more than the stream holds. The server gives a stream
-// declared without subjects its own name as its one subject. A malformed subject
-// is left to the composition check, because the grammar here does not say what
-// the server does with it.
+// nothing by asking for more than the stream holds. A declaration without
+// subjects is not compared: it does not say what the stream stores, which can be
+// what an existing stream already lists or copies from another. A malformed
+// subject is left to the composition check, because the grammar here does not say
+// what the server does with it.
 func portSubjectMismatches(
 	stream, port string, subjects []string, captured func(declared []string, subject string) bool,
 	source string, declared StreamConfig,
 ) []portMismatch {
-	filters, note := declared.Subjects, ""
-	if len(filters) == 0 {
-		filters, note = []string{stream}, ", because it has no subjects"
+	if len(declared.Subjects) == 0 {
+		return nil
 	}
 	var mismatches []portMismatch
 	for _, subject := range subjects {
-		if !flowgraph.ValidSubject(subject) || captured(filters, subject) {
+		if !flowgraph.ValidSubject(subject) || captured(declared.Subjects, subject) {
 			continue
 		}
-		quoted := make([]string, len(filters))
-		for i, filter := range filters {
+		quoted := make([]string, len(declared.Subjects))
+		for i, filter := range declared.Subjects {
 			quoted[i] = strconv.Quote(filter)
 		}
 		mismatches = append(mismatches, portMismatch{
-			line: fmt.Sprintf("  - stream %q, %s: subject %q, but %s captures only %s%s",
-				stream, port, subject, source, strings.Join(quoted, ", "), note),
+			line: fmt.Sprintf("  - stream %q, %s: subject %q, but %s captures only %s",
+				stream, port, subject, source, strings.Join(quoted, ", ")),
 			remedy: portSubjectRemedy,
 		})
 	}

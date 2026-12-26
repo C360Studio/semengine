@@ -17,7 +17,6 @@ func TestPortSubjectVerdictsMatchTheServer(t *testing.T) {
 	streams := StreamConfigs{
 		"SPLIT": boundedStreamConfig("a.*", "a.*.>"),
 		"GAP":   boundedStreamConfig("b.*", "b.*.*.>"),
-		"NAMED": boundedStreamConfig(),
 	}
 	require.NoError(t, sm.EnsureStreams(ctx, &Config{
 		Version: "1.0.0", Platform: PlatformConfig{Org: "acme", ID: "test"}, Streams: streams,
@@ -36,8 +35,6 @@ func TestPortSubjectVerdictsMatchTheServer(t *testing.T) {
 	}{
 		{"SPLIT", "a.>", []string{"a.x", "a.x.y", "a.x.y.z", "a.x.y.z.w"}, ""},
 		{"GAP", "b.>", []string{"b.x", "b.x.y", "b.x.y.z"}, "b.x.y"},
-		{"NAMED", "NAMED", []string{"NAMED"}, ""},
-		{"NAMED", "named.x", []string{"named.x"}, "named.x"},
 	} {
 		t.Run("output "+tt.stream+" "+tt.port, func(t *testing.T) {
 			assert.Equal(t, tt.fails == "", validate("outputs", tt.stream, tt.port) == nil, "verdict")

@@ -28,6 +28,13 @@ func streamWithAge(age string) StreamConfig {
 	return cfg
 }
 
+// streamWithReplicas is a stream that declares every bound, with the given replicas.
+func streamWithReplicas(replicas int) StreamConfig {
+	cfg := boundedStreamConfig("work.>")
+	cfg.Replicas = replicas
+	return cfg
+}
+
 // TestConfigValidate_RefusesUnknownStreamValues: a storage or retention the engine does not know is
 // refused by name, never replaced by the default; every accepted name, and none, passes and creates
 // what it says. A max_age that is not a duration is refused in the same error.
@@ -184,7 +191,7 @@ func TestConfigValidate_RefusesUnknownStreamValues(t *testing.T) {
 		err := cfg.Validate()
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown stream storage, retention or max_age:")
+		assert.Contains(t, err.Error(), "invalid stream values:")
 		assert.Equal(t, []string{
 			`- stream "ALPHA" (declared by config.streams["ALPHA"]): max_age "later", want a duration such as "24h" or "7d", at most "106751d"`,
 			`- stream "WORK" (declared by config.streams["WORK"]): retention "work_queue", want one of limits, interest, workqueue`,
@@ -204,6 +211,73 @@ func TestConfigValidate_RefusesUnknownStreamValues(t *testing.T) {
 	})
 }
 
+// TestConfigValidate_RefusesNegativeReplicas: a negative replica count is refused by its own value,
+// whatever a port of the stream says and archival or not. An omitted count and zero create one replica.
+func TestConfigValidate_RefusesNegativeReplicas(t *testing.T) {
+	configure := func(t *testing.T, replicas int, archival bool, lane string) *Config {
+		cfg := guardTestConfig()
+		cfg.Streams["WORK"] = streamWithReplicas(replicas)
+		if archival {
+			cfg.ArchivalStreams = ArchivalStreams{"WORK": {Owner: "ops", Reason: "permanent record"}}
+		}
+		if lane != "" {
+			cfg.Components["worker"] = policyComponent(t, lane, "WORK", map[string]any{"replicas": 3})
+		}
+		return cfg
+	}
+
+	for _, replicas := range []int{-1, -2} {
+		for _, archival := range []bool{false, true} {
+			for _, lane := range []string{"", "outputs", "inputs"} {
+				t.Run(fmt.Sprintf("replicas %d archival %t port %q", replicas, archival, lane), func(t *testing.T) {
+					source := `config.streams["WORK"]`
+					if lane == "outputs" {
+						source += `; component "worker" port "port"`
+					}
+
+					err := configure(t, replicas, archival, lane).Validate()
+
+					require.Error(t, err)
+					assert.Contains(t, err.Error(), "invalid stream values:")
+					assert.Equal(t, []string{fmt.Sprintf(`- stream "WORK" (declared by %s): replicas %d, must not be negative`,
+						source, replicas)}, refusalLines(err))
+					assert.NotErrorIs(t, err, ErrStreamBoundsUndeclared)
+				})
+			}
+		}
+	}
+
+	for replicas, want := range map[int]int{0: 1, 1: 1, 3: 3} {
+		for _, archival := range []bool{false, true} {
+			t.Run(fmt.Sprintf("accepts %d archival %t", replicas, archival), func(t *testing.T) {
+				cfg := configure(t, replicas, archival, "")
+				require.NoError(t, cfg.Validate())
+
+				decls, _, err := planStreams(cfg, nil)
+				require.NoError(t, err)
+				built, err := buildStreamConfig(declarationNamed(t, decls, "WORK"), nil)
+				require.NoError(t, err)
+				assert.Equal(t, want, built.Replicas)
+			})
+		}
+	}
+
+	t.Run("one error lists it beside another bad value", func(t *testing.T) {
+		cfg := guardTestConfig()
+		work := streamWithReplicas(-1)
+		work.Retention = "work_queue"
+		cfg.Streams["WORK"] = work
+
+		err := cfg.Validate()
+
+		require.Error(t, err)
+		assert.Equal(t, []string{
+			`- stream "WORK" (declared by config.streams["WORK"]): retention "work_queue", want one of limits, interest, workqueue`,
+			`- stream "WORK" (declared by config.streams["WORK"]): replicas -1, must not be negative`,
+		}, refusalLines(err))
+	})
+}
+
 // TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall: boot refuses the whole
 // configuration before NATS is touched, so no stream is created beside the refused one.
 func TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall(t *testing.T) {
@@ -214,6 +288,7 @@ func TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall(t *testing.
 	}{
 		{"retention", streamWithValues("memory", "work_queue"), `retention "work_queue"`},
 		{"max_age", streamWithAge("soon"), `max_age "soon", want a duration`},
+		{"replicas", streamWithReplicas(-2), "replicas -2, must not be negative"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := guardTestConfig()
@@ -233,12 +308,15 @@ func TestEnsureStreams_UnknownStreamValueFailsBeforeAnyJetStreamCall(t *testing.
 // TestCreateStream_RefusesUnknownStreamValues: createStream writes the configuration to NATS, so a
 // declaration that skipped validation is refused there too.
 func TestCreateStream_RefusesUnknownStreamValues(t *testing.T) {
+	cfg := streamWithValues("disk", "work_queue")
+	cfg.Replicas = -2
 	err := guardTestManager().createStream(context.Background(), streamDeclaration{
-		name: "WORK", cfg: streamWithValues("disk", "work_queue"), source: "test",
+		name: "WORK", cfg: cfg, source: "test",
 	})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `storage "disk"`)
+	assert.Contains(t, err.Error(), "replicas -2")
 	assert.Contains(t, err.Error(), `retention "work_queue"`)
 	assert.NotContains(t, err.Error(), jetStreamReached)
 }

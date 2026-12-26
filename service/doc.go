@@ -120,8 +120,8 @@
 //
 // StartAll creates component-manager if no service has that name, seals the
 // composition (CreateService, RegisterInstance and ConfigureFromServices are
-// refused from then on), binds the main listener on http_host and http_port,
-// starts the metrics server it claims, starts every service in registration
+// refused from then on), loads security.tls.server, binds the main listener on
+// http_host and http_port, starts the metrics server it claims, starts every service in registration
 // order, builds the full route set and starts a publisher that sends each
 // service's health on health.service.<name> every 5 seconds. It runs once: a
 // second StartAll, and a StartAll after StopAll, are refused with
@@ -148,9 +148,15 @@
 // takes no middleware, and the framework supplies none (ADR-030,
 // docs/adr/030-http-middleware-and-identity-pattern.md).
 //
+// With security.tls.server enabled (in Dependencies.BootConfig, or in the
+// configuration manager when that is nil) the main listener serves every route
+// over TLS only, and only to clients with a certificate where the block requires
+// one. A block that cannot be applied fails StartAll before a listener of its own
+// is bound. The README's TLS section says how probes reach each deployment.
+//
 // StartHealthListener(ctx, port) binds a second listener that serves only
-// /health and /healthz, for container probes that want a port apart from
-// http_port. It binds every interface: http_host does not apply to it, nor to
+// /health, /healthz and /readyz, for container probes that want a port apart from
+// http_port. It serves plain HTTP whatever security.tls.server says. It binds every interface: http_host does not apply to it, nor to
 // the metrics server. It may be called before StartAll, so probes work while a
 // slow boot runs; port 0 does nothing, and a second call is refused. StopAll
 // stops it whether or not StartAll ran.
@@ -193,7 +199,7 @@
 // /openapi.json answers the API document in OpenAPI 3.0 form: the paths of every
 // HTTPHandler service under its prefix, and the schemas of the types registered
 // with RegisterOpenAPISpec. Its server URL is http://localhost:<http_port>, or "/"
-// when http_host is set. /docs serves a Swagger UI page that loads its script
+// when http_host is set or TLS is on. /docs serves a Swagger UI page that loads its script
 // and style sheet from unpkg.com, so a browser needs network access to it.
 //
 // # The component manager

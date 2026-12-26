@@ -11,11 +11,12 @@ import (
 	"github.com/c360studio/semengine/pkg/security"
 )
 
-// LoadServerTLSConfig creates a tls.Config for HTTP/WebSocket servers from platform config,
-// applying cfg.MTLS when it is enabled. Enabling mTLS while server TLS is disabled is refused
-// with errs.ErrInvalidConfig: a plain HTTP server cannot verify a client certificate, so there
-// is no config that honours both. An enabled server asking for ACME is refused too
-// (checkManualMode).
+// LoadServerTLSConfig creates a tls.Config for the main HTTP listener, the metrics server and the
+// websocket output from platform config, applying cfg.MTLS when it is enabled. Enabling mTLS
+// while server TLS is disabled is refused with errs.ErrInvalidConfig: a plain HTTP server cannot
+// verify a client certificate, so there is no config that honours both. An enabled server asking for ACME is refused too
+// (checkManualMode), and one whose every client needs a certificate with no ClientCAFiles to
+// check it by (applyMTLSConfig).
 func LoadServerTLSConfig(cfg security.ServerTLSConfig) (*tls.Config, error) {
 	if cfg.MTLS.Enabled && !cfg.Enabled {
 		return nil, errs.WrapInvalid(errs.ErrInvalidConfig, "tlsutil", "LoadServerTLSConfig",
@@ -133,8 +134,15 @@ func appendCAFiles(pool *x509.CertPool, files []string, method, label string) er
 	return nil
 }
 
-// applyMTLSConfig applies mTLS settings to existing tls.Config
+// applyMTLSConfig applies mTLS settings to existing tls.Config. With no client CA no client
+// certificate can be verified, so settings under which every client needs one (it is not optional,
+// or a list of names is set) are refused: a server started with them would refuse everyone.
 func applyMTLSConfig(tlsConfig *tls.Config, mtlsCfg security.ServerMTLSConfig) error {
+	if len(mtlsCfg.ClientCAFiles) == 0 && (!mtlsCfg.ClientCertOptional || len(mtlsCfg.AllowedClientCNs) > 0) {
+		return errs.WrapInvalid(errs.ErrInvalidConfig, "tlsutil", "applyMTLSConfig",
+			"client certificates are required but client_ca_files names no CA to check them")
+	}
+
 	// Load client CA certificates for validation
 	clientCAs := x509.NewCertPool()
 	if err := appendCAFiles(clientCAs, mtlsCfg.ClientCAFiles, "applyMTLSConfig", "client CA"); err != nil {

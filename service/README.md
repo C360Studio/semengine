@@ -144,11 +144,12 @@ only in letter case (`"Port"` for `"port"`), with both spellings named in the er
 ### Starting and stopping
 
 `StartAll(ctx)` creates `component-manager` if no service has that name, then seals the composition: `CreateService`,
-`RegisterInstance` and `ConfigureFromServices` are refused from then on. It binds the main listener on `http_host` and
-`http_port`, starts the metrics server it claims, starts every service in registration order, builds the full route
-set, and starts a publisher that sends each service's health on `health.service.<name>` every 5 seconds. It runs once:
-a second `StartAll`, and a `StartAll` after `StopAll`, are refused with `errs.ErrAlreadyStarted`. If a step fails,
-`StartAll` stops what it started and returns both errors; if that stop fails too, `StopAll` runs it again.
+`RegisterInstance` and `ConfigureFromServices` are refused from then on. It loads `security.tls.server` ([TLS](#tls)),
+binds the main listener on `http_host` and `http_port`, starts the metrics server it claims, starts every service in
+registration order, builds the full route set, and starts a publisher that sends each service's health on
+`health.service.<name>` every 5 seconds. It runs once: a second `StartAll`, and a `StartAll` after `StopAll`, are
+refused with `errs.ErrAlreadyStarted`. If a step fails, `StartAll` stops what it started and returns both errors; if
+that stop fails too, `StopAll` runs it again.
 
 The context given to `StartAll` bounds `StartAll` and nothing else. Ending it after `StartAll` returned stops no
 service, and no request's context derives from it (ADR-113). `StopAll(ctx)` is the only stop. It stops the services
@@ -163,10 +164,42 @@ and listeners have time to drain. A service whose `Stop` returns `errs.ErrAlread
 failure is returned naming the service, and the next `StopAll` runs the whole stop again. A `StopAll` after one that
 joined everything returns `nil` for any non-nil context; one while another runs is refused as transient.
 
-`StartHealthListener(ctx, port)` binds a second listener that serves only `/health` and `/healthz`, for container
-probes that want a port apart from `http_port`. Call it before `StartAll` and probes work while a slow boot runs. It
-binds every interface: `http_host` does not apply to it, nor to the metrics server. Port 0 does nothing, a second call
-is refused, and `StopAll` stops the listener whether or not `StartAll` ran.
+`StartHealthListener(ctx, port)` binds a second listener that serves only `/health`, `/healthz` and `/readyz`, for
+container probes that want a port apart from `http_port`. It serves plain HTTP whatever `security.tls.server` says.
+Call it before `StartAll` and probes work while a slow boot runs. It binds every interface: `http_host` does not apply
+to it, nor to the metrics server. Port 0 does nothing, a second call is refused, and `StopAll` stops the listener
+whether or not `StartAll` ran.
+
+### TLS
+
+With `security.tls.server` enabled in the configuration, the main listener serves every route over TLS only, `/healthz`,
+`/readyz` and `/docs` included, and speaks HTTP/1.1. A plain request gets `400` with the body
+`Client sent an HTTP request to an HTTPS server.` With client certificates (`mtls`) required, every route needs one, and
+a client without one is refused in the handshake, before any middleware runs. A browser that opens `/docs` must then
+hold one too. There is no exempt route and no setting that keeps this listener plain while the block is enabled.
+
+The same block applies to the metrics server and the websocket output, so `allowed_client_cns` is one list for all
+three. Two listeners stay plain: the health listener and the profiling server `MaybeStartPProf` starts.
+
+The block is `Dependencies.BootConfig`'s, or the configuration manager's when that is nil. `StartAll` loads it before it
+binds the main listener or starts anything. When it cannot be applied (a file that is not a certificate, a key of
+another certificate, an unreadable client CA, an `acme` mode, `mtls` without TLS, or required client certificates with
+no `client_ca_files`), `StartAll` fails with an error beginning
+`start HTTP diagnostics: main HTTP listener: load security.tls.server:`. The files are read once, so a renewed
+certificate needs a restart.
+
+How a container probe reads liveness (`/healthz`) and readiness (`/readyz`):
+
+| Deployment | Probe |
+| --- | --- |
+| no TLS | the main listener, or the health listener |
+| TLS | the main listener with the probe's scheme set to HTTPS, or the health listener |
+| client certificates required, health listener open | the health listener |
+| client certificates required, no health listener | a command against the main listener's HTTPS port |
+
+A Kubernetes HTTP probe cannot present a client certificate, hence the last row. The command verifies the server name
+and CA, presents a trusted client certificate and key, with an allowed name when `allowed_client_cns` is set, and
+requires a 200. A liveness probe left on `http` fails, and Kubernetes then restarts a healthy process.
 
 ### Middleware
 
@@ -199,7 +232,7 @@ the commit.
 | `/services/health` | each service's health and their aggregate; 503 when unhealthy |
 | `/graph/triples` | triples read from the graph's `ENTITY_STATES` bucket (below) |
 | each `HTTPHandler` service's routes | under a prefix taken from the service's name: the name with its hyphens removed, except `component-manager` at `/components` and `message-logger` and `storage-observability` as named |
-| `/openapi.json` | the API document, in OpenAPI 3.0 form: the paths of every `HTTPHandler` service under its prefix, and the schemas of the types registered with `RegisterOpenAPISpec`; its server URL is `http://localhost:<http_port>`, or `/` when `http_host` is set |
+| `/openapi.json` | the API document, in OpenAPI 3.0 form: the paths of every `HTTPHandler` service under its prefix, and the schemas of the types registered with `RegisterOpenAPISpec`; its server URL is `http://localhost:<http_port>`, or `/` when `http_host` is set or TLS is on |
 | `/docs` | a Swagger UI page for `/openapi.json`, only when `swagger_ui` is true; it loads its script and style sheet from `unpkg.com`, so the browser needs network access to it |
 
 The counts `/services` reports are also exported as the gauge `semengine_startup_units`, with an `owner` label

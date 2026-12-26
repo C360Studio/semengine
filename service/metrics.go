@@ -90,17 +90,9 @@ func NewMetrics(rawConfig json.RawMessage, deps *Dependencies) (Service, error) 
 		return nil, fmt.Errorf("validate metrics config: %w", err)
 	}
 
-	var securityCfg security.Config
-	if deps.BootConfig != nil {
-		bootConfig, err := deps.copyBootConfig()
-		if err != nil {
-			return nil, errs.WrapInvalid(err, "Metrics", "NewMetrics", "boot configuration check")
-		}
-		securityCfg = bootConfig.Security
-	} else if deps.Manager != nil {
-		if fullConfig := deps.Manager.GetConfig(); fullConfig != nil {
-			securityCfg = fullConfig.Get().Security
-		}
+	securityCfg, err := deps.bootSecurity()
+	if err != nil {
+		return nil, errs.WrapInvalid(err, "Metrics", "NewMetrics", "boot configuration check")
 	}
 
 	m := &Metrics{

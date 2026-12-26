@@ -147,9 +147,11 @@ deliver a message to one recipient, such as a player who may see only their own 
 
 ## TLS
 
-TLS comes from the deployment's server TLS configuration (`component.Dependencies.Security`), loaded in `Start`
-through `internal/tlsutil`: certificate and key files, with client certificates (mTLS) applied when that
-configuration asks. An `acme` mode is refused at `Start` naming the key; ACME is not supported.
+TLS comes from the deployment's server TLS configuration (`security.tls.server`, which the component manager passes as
+`component.Dependencies.Security`), loaded in `Start` through `internal/tlsutil`: certificate and key files, with client
+certificates (mTLS) applied when that configuration asks. The main HTTP listener and the metrics server apply the same
+block, so a name on `allowed_client_cns` is admitted to all three. An `acme` mode, and required client certificates with
+no `client_ca_files`, are refused at `Start` naming the key; ACME is not supported.
 With TLS enabled the server speaks HTTP/1.1 only, which the WebSocket upgrade needs, and clients dial `wss://`.
 
 ## Metrics

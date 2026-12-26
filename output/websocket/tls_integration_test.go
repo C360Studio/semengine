@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,4 +152,26 @@ func TestTLSServesWSS(t *testing.T) {
 
 	requireDialFails(t, &websocket.Dialer{TLSClientConfig: &tls.Config{RootCAs: ca.pool}}, url, "with no client certificate")
 	requireDialFails(t, websocket.DefaultDialer, "ws://"+o.listener+"/ws", "without TLS")
+}
+
+// TestStartRefusesMTLSWithoutClientCA: an output told to require client certificates and given no CA
+// to check them refuses to start, naming the key, and binds nothing.
+//
+// spec: security-config / Client certificates need a CA to check them
+func TestStartRefusesMTLSWithoutClientCA(t *testing.T) {
+	ca := newTestCA(t)
+	serverCert, serverKey := ca.issue(t, "server", x509.ExtKeyUsageServerAuth)
+	o := newOutputWith(t, "ws.tls.noca", "30s", component.Dependencies{
+		NATSClient: fixtureClient(t), MetricsRegistry: metric.NewMetricsRegistry(),
+		Security: security.Config{TLS: security.TLSConfig{Server: security.ServerTLSConfig{
+			Enabled: true, CertFile: serverCert, KeyFile: serverKey,
+			MTLS: security.ServerMTLSConfig{Enabled: true},
+		}}},
+	})
+	if err := o.c.Start(t.Context()); err == nil || !strings.Contains(err.Error(), "client_ca_files") {
+		t.Fatalf("Start = %v, want an error naming client_ca_files", err)
+	}
+	if o.c.listen != nil {
+		t.Fatalf("a refused Start holds the listener %s", o.c.listen.Addr())
+	}
 }

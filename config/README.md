@@ -102,7 +102,8 @@ The sections:
   deployments: give each deployment its own `id`. `platform.instance_id` was removed and is refused at load.
 - `nats`: the server URLs, and whether JetStream is used. `max_memory` and `max_file_store` are what the operator
   expects the server's account limits to be; `StreamsManager.VerifyJetStreamLimits` logs a warning when the server's
-  real limit is lower. They do not change the server's limits, which are set in the server's own configuration.
+  real limit is lower. They do not change the server's limits, which are set in the server's own configuration. The
+  URLs can carry a credential, so the `Manager` never stores them (see "Server URLs stay out of the bucket").
 - `services` and `components`: one entry per service or component instance, keyed by its name. Each `config` object
   is passed to that service or component unread. A component entry needs `type` (one of `input`, `processor`,
   `output`, `storage`, `gateway`) and `name` (the factory that builds it).
@@ -255,12 +256,29 @@ as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes 
 semantic version either, so the bucket wins. When the bucket wins, its `services` and `components` entries replace the
 file's, so a component deleted at run time stays deleted at the next boot; to bring the file's set back, raise the
 file's `version`. A stored `model_registry` replaces the file's; a stored `nats` is decoded over the file's `nats`
-section, so a key it leaves out keeps the file's value. The stored `platform` key is a copy for readers and is never
-applied. `nats` and `model_registry` are one key each: `Start` ignores a key such as `nats.x` or `model_registry.x` and
-logs a warning naming it. When the file is written, `version` is written last, so a write cut short leaves the bucket's
-old `version`, or none. The next boot writes the file again only when the file's `version` is newer than that. A file
-with no `version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the partly written bucket
-instead; raise the file's `version` to write it again.
+section, so a key it leaves out keeps the file's value, and its `urls` are ignored. The stored `platform` key is a copy
+for readers and is never applied. `nats` and `model_registry` are one key each: `Start` ignores a key such as `nats.x`
+or `model_registry.x` and logs a warning naming it. When the file is written, `version` is written last, so a write cut
+short leaves the bucket's old `version`, or none. The next boot writes the file again only when the file's `version` is
+newer than that. A file with no `version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the
+partly written bucket instead; raise the file's `version` to write it again.
+
+### Server URLs stay out of the bucket
+
+A server URL can carry a credential, such as `nats://user:password@host:4222`, and other programs read the bucket. So
+the `Manager` writes the `nats` section without its `urls`, and `GetConfig` always returns the URLs of the file, or of
+`SEMENGINE_NATS_URLS`. When a `nats` value it reads, at `Start` or while it runs, has `urls`, it ignores them, applies
+the other settings, and logs a warning that names the key and prints no URL.
+
+A bucket written by v0.1.0-alpha.22 or earlier holds the URLs, and any credential in them. To remove it:
+
+1. Stop every program that uses the bucket.
+2. Run `nats kv purge semengine_config_<org>_<stem> nats` and answer yes. This also removes the stored JetStream
+   settings, so the file's apply.
+3. Change the credential on the server and in the file, and start the program.
+
+Raising the file's `version` is not enough. It replaces the value, which ends the warning, but the bucket keeps up to
+four earlier values of each key, and the credential stays in those until the purge.
 
 ### Names
 

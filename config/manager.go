@@ -826,20 +826,33 @@ func (cm *Manager) updateConfig(key string, value []byte) error {
 	// DeleteComponentFromKV, or an engine deploy) cannot drop this change.
 	// Returning errNoConfigChange from the mutation signals an ignored key without
 	// swapping — surfaced as a nil error to the caller.
+	ignoredURLs := false
 	err := cm.config.Mutate(func(currentConfig *Config) error {
-		return applyConfigKey(currentConfig, key, value)
+		return applyConfigKey(currentConfig, key, value, &ignoredURLs)
 	})
+	if ignoredURLs {
+		cm.warnIgnoredURLs()
+	}
 	if errors.Is(err, errNoConfigChange) {
 		return nil
 	}
 	return err
 }
 
+// warnIgnoredURLs logs that a stored nats value held server URLs, without them.
+// Call it after Mutate returns: a log handler may read the configuration, which
+// Mutate keeps locked.
+func (cm *Manager) warnIgnoredURLs() {
+	cm.logger.Warn("Ignoring stored server URLs, which can hold a credential: purge the key, and change any credential it held",
+		"key", "nats", "bucket", cm.bucketName)
+}
+
 // applyConfigKey applies one KV entry to currentConfig, a SafeConfig.Mutate
-// draft. An empty value deletes. It returns errNoConfigChange for a key it
+// draft. It sets *ignoredURLs when the entry held server URLs, which it does not
+// apply; it logs nothing, because Mutate holds the configuration's lock. An empty value deletes. It returns errNoConfigChange for a key it
 // ignores, before looking at the value: a key the Manager does not apply, such
 // as a registered key family's, holds bytes only its owner interprets.
-func applyConfigKey(currentConfig *Config, key string, value []byte) error {
+func applyConfigKey(currentConfig *Config, key string, value []byte, ignoredURLs *bool) error {
 	// Parse the key to determine what part of config to update
 	// Expected format: "services.metrics", "components.udp-sensor", etc.
 	parts := strings.Split(key, ".")
@@ -913,8 +926,21 @@ func applyConfigKey(currentConfig *Config, key string, value []byte) error {
 		if err != nil {
 			return err
 		}
+		// The server URLs stay as they are: they had to be known to reach this
+		// bucket, and a stored copy can hold a credential since replaced. The value
+		// decodes over an empty list, so it cannot write into the one kept.
+		urls := currentConfig.NATS.URLs
+		currentConfig.NATS.URLs = nil
 		if err := decodeConfigValue(checked, &currentConfig.NATS); err != nil {
 			return fmt.Errorf("parse NATS config: %w", err)
+		}
+		currentConfig.NATS.URLs = urls
+		var settings map[string]json.RawMessage
+		if err := json.Unmarshal(checked, &settings); err != nil {
+			return fmt.Errorf("parse NATS config: %w", err)
+		}
+		if _, ok := settings["urls"]; ok {
+			*ignoredURLs = true
 		}
 
 	case "model_registry":
@@ -1199,7 +1225,10 @@ func encodePush(cfg *Config) ([]kvWrite, error) {
 	if err := addSection("platform", cfg.Platform); err != nil {
 		return nil, err
 	}
-	if err := addSection("nats", cfg.NATS); err != nil {
+	// A server URL can hold a credential, and other programs read the bucket.
+	stored := cfg.NATS
+	stored.URLs = nil
+	if err := addSection("nats", stored); err != nil {
 		return nil, err
 	}
 	if cfg.ModelRegistry != nil {
@@ -1627,12 +1656,12 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 	// the bucket's services.* and components.* keys replace the file maps instead
 	// of overlaying them. Other top-level sections overlay the file's.
 	// Mutate then validates the result, so a value that decodes can still fail here.
-	repairable := true
-	if err := cm.config.Mutate(func(current *Config) error {
+	repairable, ignoredURLs := true, false
+	err = cm.config.Mutate(func(current *Config) error {
 		current.Services = make(types.ServiceConfigs)
 		current.Components = make(ComponentConfigs)
 		for _, entry := range entries {
-			err := applyConfigKey(current, entry.key, entry.value)
+			err := applyConfigKey(current, entry.key, entry.value, &ignoredURLs)
 			if err == nil || errors.Is(err, errNoConfigChange) {
 				continue
 			}
@@ -1641,7 +1670,11 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 			return fmt.Errorf("apply stored %q: %w", entry.key, err)
 		}
 		return nil
-	}); err != nil {
+	})
+	if ignoredURLs {
+		cm.warnIgnoredURLs()
+	}
+	if err != nil {
 		err = fmt.Errorf("config bucket %q: %w", cm.bucketName, err)
 		if !repairable {
 			return err

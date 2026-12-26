@@ -3160,13 +3160,15 @@
     key-stored-rules-by-pack: a key family's prefix is a KV literal key of one or more tokens, at most 511 bytes and 63
     tokens so that its watch filter and every member's key are valid, NewConfigManager compares
     its first token with the Manager's own keys, and KeyFamily.ParentNames(ctx) lists the names of the keys one token
-    below the prefix's parent
+    below the prefix's parent. Changed by keep-nats-credential-out-of-bucket (#1149): a push writes the nats section
+    without its urls, and urls in a stored or watched nats value are ignored with a warning, where the pin stored and
+    applied them, credential included
   proving_tests: >-
     config/*_test.go, config/*_integration_test.go; PR 12: key_family_wait_test.go (TestKeyFamilyWaitInitialWatchLost,
     TestKeyFamilyWaitInitialHonoursItsContext) and key_family_wait_integration_test.go
     (TestKeyFamilyWaitInitialBacklogWitness, TestKeyFamilyWaitInitialStableFamily, TestKeyFamilyWaitInitialEmpty);
     key-stored-rules-by-pack: TestNewKeyFamilyPrefix, TestNestedKeyFamiliesAreSeparate, TestKeyFamilyParentNames,
-    TestKeyFamilyLongestMember
+    TestKeyFamilyLongestMember; #1149: nats_urls_integration_test.go
   owner: "setup-04a-03-boot-config-manager developer"
   disposition: adapt
 - source_path: config/stream_bounds.go
@@ -3437,7 +3439,8 @@
     middle * without letting prefix and suffix overlap (#371), answers 404 for a missing bucket and 500 for any other
     read failure naming the key; the watch reports put, delete or purge as NATS records them, answers 404 for a
     missing bucket, and a client that falls behind gets the buffered events, one error event and the end of the
-    stream. Retained, declared: one KV watcher per watch stream; two subscribed subjects that overlap without either
+    stream; both KV routes answer 403 for a configuration bucket, which the pin served to anyone who could reach the
+    port (#1149). Retained, declared: one KV watcher per watch stream; two subscribed subjects that overlap without either
     covering the other capture a message twice; a watch client slower than the bucket loses its stream; the subject
     grammar is stricter than NATS on a wildcard inside a token and on form feed; the routes answer GET only. Not
     covered (notes/2.3.md): the mid-start cancel between two subscribes, the two KV Get branches (key deleted after

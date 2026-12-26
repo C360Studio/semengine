@@ -1,6 +1,7 @@
 # Proposal: refuse-system-output-subjects
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:313f71b68c66
 
 Track: `design` (adds a Requirement to `component-registration`). Closes #1156. Milestone `v0.1.0-alpha.23`.
 **Breaking.** No gate file changes.

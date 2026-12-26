@@ -202,6 +202,41 @@ func TestReconcileStreamConfig_ClampsPreservedDuplicateWindowUnderRepairedMaxAge
 		"a preserved window above the repaired max_age must clamp, not be sent and rejected")
 }
 
+// TestReconcileStreamConfig_ZeroDuplicatesIsUnset: zero, however it is written, asks for no window, so the
+// live one stays, alone and beside a setting that is updated. Any other window is still compared.
+func TestReconcileStreamConfig_ZeroDuplicatesIsUnset(t *testing.T) {
+	reconcile := func(t *testing.T, window, maxAge string) (jetstream.StreamConfig, []string) {
+		decl := observedDeclaration()
+		decl.cfg.Duplicates = window
+		decl.cfg.MaxAge = maxAge
+		update, drifts := reconcileStreamConfig(decl, observedStream(), declaredFor(t, decl), nil)
+		return update, driftLabels(drifts)
+	}
+
+	for _, window := range []string{"0s", "0", "0d", "-0s"} {
+		t.Run(window, func(t *testing.T) {
+			update, drifts := reconcile(t, window, "24h")
+			assert.Empty(t, drifts)
+			assert.Equal(t, observedStream(), update)
+
+			update, drifts = reconcile(t, window, "48h")
+			assert.Equal(t, []string{"max_age: observed=24h0m0s declared=48h0m0s"}, drifts)
+			assert.Equal(t, 48*time.Hour, update.MaxAge)
+			assert.Equal(t, 3*time.Minute, update.Duplicates)
+		})
+	}
+
+	for window, want := range map[string]string{
+		"2m":  "duplicates: observed=3m0s declared=2m0s",
+		"-5h": "duplicates: observed=3m0s declared=-5h0m0s",
+	} {
+		t.Run(window, func(t *testing.T) {
+			_, drifts := reconcile(t, window, "24h")
+			assert.Equal(t, []string{want}, drifts)
+		})
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 5.6 — drift the provisioner will not change in place fails readiness
 // ---------------------------------------------------------------------------

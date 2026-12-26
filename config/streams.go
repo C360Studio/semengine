@@ -47,9 +47,10 @@ type StreamConfig struct {
 	// Nats-Msg-Id header (e.g. "2m", "30m", "1h"). Producers using
 	// Client.PublishToStreamWithMsgID rely on this window to collapse
 	// redeliveries of the same logical event (ADR-055 §5, "T1"). Empty
-	// leaves the window unset, so the NATS server applies its default of
-	// 2 minutes — adequate for steady-state redelivery but shorter than a
-	// restart/recovery replay horizon. Streams whose producers need
+	// or zero leaves the window unset: the NATS server applies its default of
+	// 2 minutes to a new stream — adequate for steady-state redelivery but
+	// shorter than a restart/recovery replay horizon — and an existing stream
+	// keeps the window it has. Streams whose producers need
 	// dedup across that horizon set this explicitly. A value that is not a
 	// duration is refused. Must be <= MaxAge:
 	// the NATS server REJECTS (does not clamp) an explicit window larger
@@ -446,7 +447,7 @@ func buildStreamConfig(decl streamDeclaration, logger *slog.Logger) (jetstream.S
 		return jetstream.StreamConfig{}, err
 	}
 
-	// An empty window leaves Duplicates at zero, so the NATS server applies its
+	// An empty or zero window leaves Duplicates at zero, so the NATS server applies its
 	// default (2 minutes).
 	var duplicates time.Duration
 	if cfg.Duplicates != "" {

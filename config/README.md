@@ -430,10 +430,12 @@ A `max_age` that is omitted, zero or negative on a stream that is not archival d
 configuration first, such as the comparison with a port's `retention_days` (below). An omitted `storage` or `retention`
 applies only when the stream is created, and is not compared with a stream that exists.
 `replicas` is how many NATS servers keep a copy of the stream; left out or `0`, it means one.
-`duplicates` is how long the server remembers a message ID, so that a repeated publish is dropped. Left out, the
-NATS server chooses the window when it creates the stream: usually 2 minutes, but it can be shorter under a short
-`max_age`. An existing stream keeps the window it has. SemEngine shortens a window you set, or one an existing stream
-has, to the `max_age` applied to the stream when it is longer, and logs a warning.
+`duplicates` is how long the server remembers a message ID, so that a repeated publish is dropped. Left out or
+zero, such as `0s`, the NATS server chooses the window when it creates the stream: usually 2 minutes, but it can be
+shorter under a short `max_age`. An existing stream keeps the window it has. Zero does not turn the check for repeated
+messages off. To shorten the window of an existing stream, write the one you want, such as `2m`. SemEngine shortens a
+window you set, or one an existing stream has, to the `max_age` applied to the stream when it is longer, and logs a
+warning.
 
 A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
 create nothing when another declaration decides the stream, so each one a port sets must have the same value there:

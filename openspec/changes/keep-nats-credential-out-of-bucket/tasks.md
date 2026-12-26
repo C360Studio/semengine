@@ -18,7 +18,7 @@ One pull request, #1155. Premises are at base `17bd6116`. No task changes a gate
   an old copy), `service/README.md` and the `config` and `service` ledger rows. Check: `task docs:check`,
   `task ledger:diff`.
 - [x] 1.5 The pull request body carries the release note, with the purge and the credential change. Check: the body.
-- [ ] 1.6 Check: `task verify` passes on a clean tree.
+- [x] 1.6 Check: `task verify` passes on a clean tree. Passed at `ce976f3d`, its `checks` and `integration` halves side by side.
 
 ## 2. Review and archive
 

@@ -19,7 +19,7 @@ One pull request. Premises are at `main` `c2e72891`. No task changes a gate file
   Check: the verdicts in `notes/1.md`.
 - [x] 1.4 `config/README.md` § Streams, `config/doc.go` § Streams, the `config` and `config/stream_bounds.go` rows of
   `docs/admission-ledger.yaml`. Check: `task docs:check`.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree (at `3fd4ed6a`; only this file changed after it).
 
 ## 2. Review and archive
 

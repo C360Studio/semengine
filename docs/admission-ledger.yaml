@@ -3120,8 +3120,9 @@
     An archival_streams entry that names MAX_DELIVERY_EVENTS is refused there too, as a streams entry is, where the pin
     lifted that stream's fixed bounds (refuse-archival-fixed-stream, #1141). A streams entry without subjects keeps the
     framework's on a framework stream and leaves those of any other existing stream as they are, where the pin replaced
-    them with the stream's name; no port is compared with a declaration without subjects (keep-engine-stream-subjects,
-    #1171, #1169)
+    them with the stream's name; a declaration without subjects is not compared with a port by validation, and
+    EnsureStreams refuses an output port the stream on the server does not cover, before any change
+    (keep-engine-stream-subjects, #1171, #1169)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),

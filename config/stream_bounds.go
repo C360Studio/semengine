@@ -135,6 +135,17 @@ type streamDeclaration struct {
 	// mismatches lists each stream policy field a port sets and this declaration
 	// does not carry, and each port subject its subjects do not capture.
 	mismatches []portMismatch
+
+	// outputs are the output ports of a declaration without subjects. Only the
+	// server knows what such a stream stores, so EnsureStreams compares them.
+	outputs []outputPort
+}
+
+// outputPort is one configured JetStream output port, named as a diagnostic
+// names it.
+type outputPort struct {
+	name     string
+	subjects []string
 }
 
 // portMismatch is one way a port does not fit its stream's declaration.
@@ -166,6 +177,7 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 		derived    []portAttribution
 		explicit   bool // declared by a framework constant or the operator map
 		mismatches []portMismatch
+		outputs    []outputPort
 	}
 	type inputPort struct {
 		component, port string
@@ -257,8 +269,12 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 				portName := fmt.Sprintf("component %q output port %q", compName, definition.Name)
 				existing.mismatches = append(existing.mismatches,
 					portPolicyMismatches(streamName, portName, stream, streamConfig, existing.source, existing.cfg)...)
+				if len(existing.cfg.Subjects) == 0 {
+					existing.outputs = append(existing.outputs, outputPort{name: portName, subjects: subjects})
+					continue
+				}
 				existing.mismatches = append(existing.mismatches,
-					portSubjectMismatches(streamName, portName, subjects, capturesAll, existing.source, existing.cfg)...)
+					portSubjectMismatches(streamName, portName, subjects, capturesAll, existing.source, existing.cfg.Subjects)...)
 				continue
 			}
 			decls[streamName] = &resolved{
@@ -294,8 +310,12 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 		portName := fmt.Sprintf("component %q input port %q", in.component, in.port)
 		existing.mismatches = append(existing.mismatches,
 			portPolicyMismatches(in.stream.Name(), portName, in.stream, streamConfig, existing.source, existing.cfg)...)
-		existing.mismatches = append(existing.mismatches,
-			portSubjectMismatches(in.stream.Name(), portName, in.stream.Subjects(), capturesSome, existing.source, existing.cfg)...)
+		// Without subjects the declaration does not say what the stream stores,
+		// which can be what it copies from another.
+		if len(existing.cfg.Subjects) > 0 {
+			existing.mismatches = append(existing.mismatches,
+				portSubjectMismatches(in.stream.Name(), portName, in.stream.Subjects(), capturesSome, existing.source, existing.cfg.Subjects)...)
+		}
 	}
 
 	out := make([]streamDeclaration, 0, len(decls))
@@ -306,6 +326,7 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 			cfg:        r.cfg,
 			source:     describeSource(r.source, r.explicit, r.derived),
 			mismatches: r.mismatches,
+			outputs:    r.outputs,
 		})
 	}
 	return out, nil
@@ -396,33 +417,32 @@ func portPolicyMismatches(
 	return mismatches
 }
 
-// portSubjectMismatches describes each of the port's subjects that the
-// declaration's subjects do not capture: capturesAll for an output, whose
-// publish outside the stream fails, and capturesSome for an input, which loses
-// nothing by asking for more than the stream holds. A declaration without
-// subjects is not compared: it does not say what the stream stores, which can be
-// what an existing stream already lists or copies from another. A malformed
-// subject is left to the composition check, because the grammar here does not say
-// what the server does with it.
+// portSubjectMismatches describes each of the port's subjects that the stream's
+// subjects do not capture: capturesAll for an output, whose publish outside the
+// stream fails or is stored by another stream, and capturesSome for an input,
+// which loses nothing by asking for more than the stream holds. source names what
+// says the stream has these subjects. A malformed subject is left to the
+// composition check, because the grammar here does not say what the server does
+// with it.
 func portSubjectMismatches(
 	stream, port string, subjects []string, captured func(declared []string, subject string) bool,
-	source string, declared StreamConfig,
+	source string, held []string,
 ) []portMismatch {
-	if len(declared.Subjects) == 0 {
-		return nil
+	quoted := make([]string, len(held))
+	for i, filter := range held {
+		quoted[i] = strconv.Quote(filter)
+	}
+	holds := "captures only " + strings.Join(quoted, ", ")
+	if len(held) == 0 {
+		holds = "has no subjects of its own"
 	}
 	var mismatches []portMismatch
 	for _, subject := range subjects {
-		if !flowgraph.ValidSubject(subject) || captured(declared.Subjects, subject) {
+		if !flowgraph.ValidSubject(subject) || captured(held, subject) {
 			continue
 		}
-		quoted := make([]string, len(declared.Subjects))
-		for i, filter := range declared.Subjects {
-			quoted[i] = strconv.Quote(filter)
-		}
 		mismatches = append(mismatches, portMismatch{
-			line: fmt.Sprintf("  - stream %q, %s: subject %q, but %s captures only %s",
-				stream, port, subject, source, strings.Join(quoted, ", ")),
+			line:   fmt.Sprintf("  - stream %q, %s: subject %q, but %s %s", stream, port, subject, source, holds),
 			remedy: portSubjectRemedy,
 		})
 	}

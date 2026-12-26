@@ -457,11 +457,10 @@ port whose stream this configuration does not declare, and a port that a compone
 
 The same error lists a port whose `subjects` do not fit the subjects its stream's declaration lists, which for one of
 SemEngine's own streams are SemEngine's when the entry leaves them out. When a declaration has none, ports are not
-compared, because it does not say what the stream stores. An output port on a new stream declared that way passes
-`Validate`, and its publishes fail unless they use the stream's name: list the subjects to have ports checked.
+compared here, because it does not say what the stream stores: `EnsureStreams` checks its output ports (below).
 
-- An **output** port is refused when it can publish a subject the stream does not store, because that publish fails. The
-  stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more
+- An **output** port is refused when it can publish a subject the stream does not store, because that publish fails, or
+  is stored by another stream that lists the subject and still counts as a success. The stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more
   widely than its stream is refused even when its component publishes only subjects the stream stores: narrow the port.
 - An **input** port is refused when one of its subjects matches nothing the stream stores, because it would never receive
   a message. A subject wider than the stream is accepted, and receives what the stream stores.
@@ -470,6 +469,14 @@ Correct the port's subject, or add it to the `subjects` of the stream's `streams
 list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. When two output ports share an archival stream
 without an entry, the first port decides; if its subjects do not cover the second's, add an entry that lists the
 subjects of both. A malformed subject, such as `a*`, is not compared here; the composition check refuses it.
+
+When a stream's declaration has no subjects, only the server knows what it stores. `EnsureStreams` then compares each
+configured output port with the subjects the stream has on the server, or with the stream's name when it is new, and
+refuses every port they do not cover. It does this before it creates or changes any stream, and also stops there when it
+cannot read the stream. A stream that only copies others stores no publish itself, so an output port on it is refused:
+name the stream it copies. `Validate` and the offline check do not report such a port, and nothing reports an input port
+that matches nothing on such a stream: it waits. List the subjects to have both checked without a server. A stream
+edited on the server later is not checked again until the next boot.
 
 `Validate` and `EnsureStreams` also refuse an enabled component whose `ports` block has an output port on a subject that
 starts with `$`, such as `$KV.<bucket>.<key>`, before any stream is created. A port that a component declares only in Go

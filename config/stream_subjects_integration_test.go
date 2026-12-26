@@ -4,6 +4,9 @@ package config
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +14,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/pkg/errs"
 )
 
 // reconciled returns the log lines that report a difference between the live stream and its declaration.
@@ -137,4 +142,125 @@ func TestEnsureStreams_EntryWithoutSubjectsOnACopyingStream(t *testing.T) {
 			assert.Empty(t, reconciled(logs, "AGG"))
 		})
 	}
+}
+
+// serverStreams lists every stream on the server with the settings a boot could change.
+func serverStreams(t *testing.T, js jetstream.JetStream, ctx context.Context) []string {
+	t.Helper()
+	var all []string
+	list := js.ListStreams(ctx)
+	for info := range list.Info() {
+		c := info.Config
+		all = append(all, fmt.Sprintf("%s %v %v %d %v", c.Name, c.Subjects, c.MaxAge, c.MaxBytes, c.Discard))
+	}
+	require.NoError(t, list.Err())
+	slices.Sort(all)
+	return all
+}
+
+// TestEnsureStreams_RefusesOutputTheLiveStreamDoesNotStore: NATS stores a message in whichever stream lists its
+// subject and reports success, so a port whose own stream does not store the subject is refused before any
+// stream is touched. AAA is a new stream and OLD one whose bounds would change, to show that neither happened.
+func TestEnsureStreams_RefusesOutputTheLiveStreamDoesNotStore(t *testing.T) {
+	stream := func(name string, subjects ...string) jetstream.StreamConfig {
+		return jetstream.StreamConfig{Name: name, Subjects: subjects}
+	}
+	copying := jetstream.StreamConfig{Name: "NAMED", Sources: []*jetstream.StreamSource{{Name: "OTHER"}}}
+	line := func(subject, holds string) string {
+		return `- stream "NAMED", component "w" output port "port": subject "` + subject + `", but ` + holds
+	}
+	for _, tt := range []struct {
+		name     string
+		live     []jetstream.StreamConfig
+		declared StreamConfigs // beside NAMED, whose entry lists no subjects
+		port     []string
+		want     []string // the refusal; nil when the port's publishes are stored in NAMED
+	}{
+		{"new, a declared stream would take it", nil, StreamConfigs{"OTHER": boundedStreamConfig("alerts.>")},
+			[]string{"alerts.raised"}, []string{line("alerts.raised", `the new stream captures only "NAMED"`)}},
+		{"new, a stream only on the server would take it", []jetstream.StreamConfig{stream("OTHER", "alerts.>")}, nil,
+			[]string{"alerts.raised"}, []string{line("alerts.raised", `the new stream captures only "NAMED"`)}},
+		{"new, no stream would take it", nil, nil,
+			[]string{"alerts.raised"}, []string{line("alerts.raised", `the new stream captures only "NAMED"`)}},
+		{"exists on other subjects", []jetstream.StreamConfig{stream("NAMED", "work.>"), stream("OTHER", "alerts.>")}, nil,
+			[]string{"alerts.raised"}, []string{line("alerts.raised", `the stream on the server captures only "work.>"`)}},
+		{"exists on other subjects, port on its name", []jetstream.StreamConfig{stream("NAMED", "work.>"), stream("OTHER", "NAMED")}, nil,
+			[]string{"NAMED"}, []string{line("NAMED", `the stream on the server captures only "work.>"`)}},
+		{"exists on part of a wide port", []jetstream.StreamConfig{stream("NAMED", "alerts.a")}, nil,
+			[]string{"alerts.a", "alerts.>"}, []string{line("alerts.>", `the stream on the server captures only "alerts.a"`)}},
+		{"only copies the stream that would take it", []jetstream.StreamConfig{stream("OTHER", "alerts.>"), copying}, nil,
+			[]string{"alerts.raised"}, []string{line("alerts.raised", `the stream on the server has no subjects of its own`)}},
+		{"exists on the port's subject", []jetstream.StreamConfig{stream("NAMED", "alerts.>")}, nil,
+			[]string{"alerts.raised"}, nil},
+		{"new, port on its name", nil, nil, []string{"NAMED"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sm, js, ctx, _ := driftTestManager(t)
+			for _, live := range append(tt.live, stream("OLD", "old.>")) {
+				_, err := js.CreateStream(ctx, live)
+				require.NoError(t, err)
+			}
+			before := serverStreams(t, js, ctx)
+			cfg := streamsConfig(StreamConfigs{
+				"AAA": boundedStreamConfig("aaa.>"), "NAMED": boundedStreamConfig(), "OLD": boundedStreamConfig("old.>"),
+			})
+			for name, entry := range tt.declared {
+				cfg.Streams[name] = entry
+			}
+			cfg.Components["w"] = subjectsComponent(t, "outputs", "NAMED", tt.port...)
+			require.NoError(t, cfg.Validate(), "validation has no server to ask")
+
+			err := sm.EnsureStreams(ctx, cfg)
+
+			if tt.want == nil {
+				require.NoError(t, err)
+				for _, subject := range tt.port {
+					ack, err := js.Publish(ctx, subject, []byte("m"))
+					require.NoError(t, err)
+					assert.Equal(t, "NAMED", ack.Stream)
+				}
+				return
+			}
+			require.Error(t, err)
+			assert.True(t, errs.IsFatal(err), "a configuration error is not retryable: %v", err)
+			assert.Equal(t, tt.want, refusalLines(err))
+			assert.Contains(t, err.Error(), subjectRemedy)
+			assert.Equal(t, before, serverStreams(t, js, ctx), "no stream is created or changed")
+		})
+	}
+
+	t.Run("every port in one error", func(t *testing.T) {
+		sm, js, ctx, _ := driftTestManager(t)
+		before := serverStreams(t, js, ctx)
+		cfg := streamsConfig(StreamConfigs{"ALERTS": boundedStreamConfig(), "NAMED": boundedStreamConfig()})
+		cfg.Components["a"] = subjectsComponent(t, "outputs", "NAMED", "x.1")
+		cfg.Components["b"] = subjectsComponent(t, "outputs", "NAMED", "x.2")
+		// No stream name: the port's stream is named from its subject.
+		cfg.Components["c"] = subjectsComponent(t, "outputs", "", "alerts.raised")
+
+		err := sm.EnsureStreams(ctx, cfg)
+
+		require.Error(t, err)
+		assert.Equal(t, []string{
+			`- stream "ALERTS", component "c" output port "port": subject "alerts.raised", but the new stream captures only "ALERTS"`,
+			`- stream "NAMED", component "a" output port "port": subject "x.1", but the new stream captures only "NAMED"`,
+			`- stream "NAMED", component "b" output port "port": subject "x.2", but the new stream captures only "NAMED"`,
+		}, refusalLines(err))
+		assert.Equal(t, before, serverStreams(t, js, ctx))
+	})
+}
+
+// TestEnsureStreams_UnreadableOutputStreamFailsBeforeAnyChange: a stream that cannot be read is not taken for a
+// new one. nats.go refuses to read a stream whose name has a dot, while the server still answers for AAA.
+func TestEnsureStreams_UnreadableOutputStreamFailsBeforeAnyChange(t *testing.T) {
+	sm, js, ctx, _ := driftTestManager(t)
+	cfg := streamsConfig(StreamConfigs{"AAA": boundedStreamConfig("aaa.>"), "BAD.NAME": boundedStreamConfig()})
+	cfg.Components["w"] = subjectsComponent(t, "outputs", "BAD.NAME", "BAD.NAME")
+	require.NoError(t, cfg.Validate())
+
+	err := sm.EnsureStreams(ctx, cfg)
+
+	require.ErrorIs(t, err, jetstream.ErrInvalidStreamName)
+	assert.Contains(t, err.Error(), "BAD.NAME")
+	assert.Empty(t, serverStreams(t, js, ctx), "no stream is created")
 }

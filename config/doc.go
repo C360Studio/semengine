@@ -192,6 +192,8 @@
 // declaration that decides the stream, and that declaration's subjects, when it
 // has any, must capture an output port's subjects and share one with each of an
 // input port's. Config.Validate checks all of this without a server (ValidateStreamDeclarations).
+// When the declaration has no subjects, EnsureStreams compares an output port with
+// the stream on the server, before it creates or changes any stream.
 //
 // The package README gives an example document and the rules in full.
 package config

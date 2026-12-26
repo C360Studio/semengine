@@ -48,7 +48,7 @@ One pull request. Premises are at `main` `321d46e7`. No task changes a gate file
 - [x] 2.5 `config/README.md` and `config/doc.go` § Streams say that provisioning refuses such a port, in place of "its
   publishes fail"; the ledger row and the pull request's release note too. Check: `task docs:check`.
 - [x] 2.6 A pull request comment answers the finding: the invariant, each other path checked, and the test for each.
-- [ ] 2.7 Check: `task verify` passes on a clean tree.
+- [x] 2.7 Check: `task verify` passes on a clean tree (at `53a53527`; only this file changed after it).
 
 ## 3. Review and archive
 

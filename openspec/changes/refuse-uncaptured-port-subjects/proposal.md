@@ -1,6 +1,7 @@
 # Proposal: refuse-uncaptured-port-subjects
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:c06d8ec561ef
 
 Track: `design` (adds Requirements to `config-loading`). Closes #1142. Milestone `v0.1.0-alpha.23`. **Breaking.**
 No gate file changes.

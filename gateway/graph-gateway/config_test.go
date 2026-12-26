@@ -276,8 +276,8 @@ func TestRefusedOutsideStartStop(t *testing.T) {
 	})
 }
 
-// startGateway returns a running gateway built from raw, stopped when the test ends.
-func startGateway(t *testing.T, raw string) *Component {
+// startUnconnected returns a running gateway built from raw whose NATS client is never connected, stopped when the test ends.
+func startUnconnected(t *testing.T, raw string) *Component {
 	t.Helper()
 	c, err := createFromJSON(t, raw)
 	if err != nil {
@@ -302,7 +302,7 @@ func startGateway(t *testing.T, raw string) *Component {
 // TestRequestBodyRefused: a body that is not one GraphQL request object is HTTP 400 with an errors
 // entry and no data.
 func TestRequestBodyRefused(t *testing.T) {
-	c := startGateway(t, `{}`)
+	c := startUnconnected(t, `{}`)
 	for _, body := range []string{``, `not json`, `{"query":"{ __typename }"} {}`, `{"query":1}`} {
 		rec := serve(t, c, http.MethodPost, body)
 		var got map[string]any
@@ -317,7 +317,7 @@ func TestRequestBodyRefused(t *testing.T) {
 // the limit is served. No refusal reaches a resolver or counts as an error.
 func TestRequestBodyLimit(t *testing.T) {
 	const limit = 100
-	c := startGateway(t, `{"max_request_bytes":100}`)
+	c := startUnconnected(t, `{"max_request_bytes":100}`)
 	asked := &recorder{replies: map[string]any{"entity": exactEntityReply()}}
 	c.resolvers = asked.resolvers()
 

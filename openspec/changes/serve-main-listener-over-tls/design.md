@@ -106,8 +106,8 @@ For the release note. Only for a deployment with `security.tls.server.enabled` o
    `client_ca_files` signed, and add its name to `allowed_client_cns` if that is set; metrics and the websocket then
    admit it too.
 3. Change probes in the same rollout as the program: the old one does not answer `https`, and the new one answers
-   `http` with 400, on which Kubernetes restarts it. Or first move liveness to the health listener, which both serve.
-   The health listener's readiness check exists only after the upgrade.
+   `http` with 400, on which Kubernetes restarts it when the probe is a liveness probe. Or, if the program opens the
+   health listener, first move liveness there: both versions serve it. Its readiness check needs the new version.
 4. Check that the block can be applied. `StartAll` fails for the rows above; validation does not report them.
 5. To keep the API plain, remove the block; metrics and the websocket become plain too.
 6. To go back, return clients and probes to `http`, and readiness to the main listener, with the old program.

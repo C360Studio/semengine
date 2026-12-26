@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -239,7 +240,8 @@ var refusedNATSValues = []struct{ name, value, want string }{
 }
 
 // appliedNATSValues are values of the bucket key nats that are applied, with what
-// they make of priorNATS: a setting the value leaves out keeps its value.
+// they make of priorNATS: a setting the value leaves out keeps its value, and
+// urls always do.
 var appliedNATSValues = []struct {
 	name, value string
 	want        NATSConfig
@@ -251,7 +253,10 @@ var appliedNATSValues = []struct {
 		NATSConfig{URLs: priorNATS().URLs, JetStream: JetStreamConfig{MaxMemory: 9007199254740993}}},
 	{"null", `null`, priorNATS()},
 	{"null section", `{"jetstream":null}`, priorNATS()},
-	{"null urls", `{"urls":null}`, NATSConfig{JetStream: JetStreamConfig{MaxMemory: 7}}},
+	{"null urls", `{"urls":null}`, priorNATS()},
+	{"empty urls", `{"urls":[]}`, priorNATS()},
+	{"other urls", `{"urls":["nats://user:hidden@other.invalid:14222"],"jetstream":{"max_memory":123}}`,
+		NATSConfig{URLs: priorNATS().URLs, JetStream: JetStreamConfig{MaxMemory: 123}}},
 }
 
 // priorNATS is the nats section before a stored value is applied.
@@ -290,14 +295,29 @@ func TestUpdateConfigAppliesTheCheckedNATSValue(t *testing.T) {
 
 			assert.Equal(t, tc.want, cm.GetConfig().Get().NATS)
 			assert.NotContains(t, log.String(), "level=ERROR")
+			assertStoredURLsWarning(t, log.String(), cm.bucketName, strings.Contains(tc.value, `"urls"`))
 		})
 	}
+}
+
+// assertStoredURLsWarning checks that log warns about stored server URLs exactly when want says so,
+// naming the bucket and the key and no part of a URL.
+func assertStoredURLsWarning(t *testing.T, log, bucket string, want bool) {
+	t.Helper()
+	if !want {
+		assert.NotContains(t, log, "server URLs")
+		return
+	}
+	assert.Regexp(t, `level=WARN msg="[^"]*server URLs[^"]*" key=nats bucket=`+regexp.QuoteMeta(bucket)+`\n`, log)
+	assert.NotContains(t, log, "hidden")
+	assert.NotContains(t, log, ".invalid")
 }
 
 func newNATSUpdateManager(t *testing.T) (*Manager, *bytes.Buffer) {
 	t.Helper()
 	log := &bytes.Buffer{}
 	cm := newReconcileTestManager()
+	cm.bucketName = "semengine_config_acme_dep"
 	cm.logger = slog.New(slog.NewTextHandler(log, nil))
 	require.NoError(t, cm.config.Mutate(func(cfg *Config) error {
 		cfg.NATS = priorNATS()

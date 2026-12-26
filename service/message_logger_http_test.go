@@ -449,6 +449,39 @@ func TestKVRoutesRejectMalformedBucket(t *testing.T) {
 	}
 }
 
+// TestKVRoutesRefuseConfigurationBuckets: both KV routes answer 403 for any configuration bucket
+// without a lookup, which on this never-connected client would answer 500. A malformed name or
+// watch pattern is still refused first with 400, and a stopped logger's watch with 503. The bare
+// prefix, and a name that only contains it, are not configuration buckets.
+//
+// spec: operator-surface / The message logger's KV routes refuse a configuration bucket
+func TestKVRoutesRefuseConfigurationBuckets(t *testing.T) {
+	rl := newRouteLogger(t, `{"monitor_subjects":["watch.logger"]}`)
+	const query, bucket = "/message-logger/kv/", "semengine_config_acme_dep"
+	check := func(name, target string, want int) {
+		t.Run(name, func(t *testing.T) {
+			rec := rl.serve(t, http.MethodGet, target)
+			require.Equal(t, want, rec.Code, rec.Body.String())
+		})
+	}
+	check("query", query+bucket, http.StatusForbidden)
+	check("query for one key", query+bucket+"?pattern=nats", http.StatusForbidden)
+	check("watch", query+bucket+"/watch", http.StatusForbidden)
+	check("watch one key", query+bucket+"/watch?pattern=nats", http.StatusForbidden)
+	check("query malformed name", query+bucket+"%3E", http.StatusBadRequest)
+	check("watch malformed name", query+bucket+"%3E/watch", http.StatusBadRequest)
+	check("watch malformed pattern", query+bucket+"/watch?pattern=a..b", http.StatusBadRequest)
+	for _, other := range []string{"semengine_config", "semengine_config_", "my_semengine_config_acme_dep"} {
+		check("query "+other, query+other, http.StatusInternalServerError)
+		check("watch "+other, query+other+"/watch", http.StatusInternalServerError)
+	}
+
+	require.NoError(t, rl.ml.Stop(t.Context()))
+	check("watch after Stop", query+bucket+"/watch", http.StatusServiceUnavailable)
+	check("watch malformed pattern after Stop", query+bucket+"/watch?pattern=a..b", http.StatusServiceUnavailable)
+	check("query after Stop", query+bucket, http.StatusForbidden)
+}
+
 // TestRecordMatchesStatus pins the KV query's opt-in status filter: an empty filter matches every
 // value, a non-empty one only a JSON object whose top-level "status" string equals it, and a
 // non-object never.

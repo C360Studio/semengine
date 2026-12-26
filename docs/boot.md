@@ -45,7 +45,9 @@ file fails at step 3 instead.
 
 Credentials and TLS are not file keys. A file that sets `nats.username`, `password`, `token`, `tls`, `max_reconnects`
 or `reconnect_wait` is refused at load, naming the key (`config/config.go:707-713`). You build those into the NATS
-client in step 2 with `natsclient` options.
+client in step 2 with `natsclient` options. A credential written inside a server URL is accepted, and step 3 does not
+store it. A bucket written by v0.1.0-alpha.22 or earlier can still hold one:
+[config/README.md](../config/README.md#server-urls-stay-out-of-the-bucket) says how to remove it.
 
 ### 2. Connect, and wait for the connection
 

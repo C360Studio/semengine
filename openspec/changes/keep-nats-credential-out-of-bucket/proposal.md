@@ -1,6 +1,7 @@
 # Proposal: keep-nats-credential-out-of-bucket
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:0f109621c5bc
 
 Track: `design` (adds Requirements to `config-manager` and `operator-surface`). Closes #1149. **Breaking**: stored
 configuration and one HTTP answer. No gate file changes.

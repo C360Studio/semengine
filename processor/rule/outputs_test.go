@@ -8,21 +8,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Requirement: rule-actions/"Every publish refuses the reserved reply space".
+// Requirement: rule-actions/"Every publish refuses a reserved or empty subject".
 func TestOutputsPublish(t *testing.T) {
-	for _, subject := range []string{"user.response.x", "user.response.a.b"} {
+	refused := []struct{ subject, cause string }{
+		{"user.response.x", "user.response.>"},
+		{"user.response.a.b", "user.response.>"},
+		{"$KV.B.k", "update_kv"},
+		{"$O.B.M.x", "update_kv"},
+		{"$JS.d.API.$KV.B.k", "update_kv"},
+		{"$message.topic", "update_kv"}, // sent as it is: the outputs fill no template
+		{"graph.mutation.entity.delete", "graph.mutation.>"},
+		{"a..b", "empty part"},
+		{"a.", "empty part"},
+		{".a", "empty part"},
+	}
+	for _, tc := range refused {
+		subject := tc.subject
 		t.Run("refuses "+subject, func(t *testing.T) {
 			product := &recordingHandler{publish: subject}
 			executor := newTestExecutor(t, writingHandlers(t, map[string]ActionHandler{"test_family": product}))
 			err := executor.run(t.Context(), "r1", loadedTestAction(t, "r1", `{"type": "test_family"}`),
 				&ExecutionContext{EntityID: droneID(t)})
-			requireInvalidNaming(t, err, subject, "user.response.>")
+			requireInvalidNaming(t, err, subject, tc.cause)
 			assert.Empty(t, executor.publisher.messages(), "the publisher is not called")
 		})
 	}
 
-	// Subjects next to the reserved family are a product's to publish to.
-	for _, subject := range []string{"user.response", "user.responses.x", "users.response.x"} {
+	// Subjects next to a refused one are a product's to publish to.
+	for _, subject := range []string{
+		"user.response", "user.responses.x", "users.response.x",
+		"KV.x", "a.$KV.b", "graph.mutation", "graph.mutations.x", "_INBOX.x", "a.*.b", "a.>",
+	} {
 		t.Run("publishes "+subject, func(t *testing.T) {
 			product := &recordingHandler{publish: subject}
 			executor := newTestExecutor(t, writingHandlers(t, map[string]ActionHandler{"test_family": product}))

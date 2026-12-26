@@ -113,6 +113,33 @@ These stop the build, the boot or the rule load with a message naming what to ch
 
 ## From an earlier SemEngine release
 
+### v0.1.0-alpha.23: a rule may not publish into a storage bucket
+
+This affects you if a rule's `publish` action, or an action handler of your own that calls `Outputs.Publish`, sends to
+one of these subjects:
+
+- one that starts with `$`, such as `$KV.<bucket>.<key>`, a bucket of your own included;
+- one in `graph.mutation.>`;
+- one that is empty or has an empty part, such as `alerts..high`.
+
+A rule with such a subject written in it no longer loads. That includes a rule stored in the configuration bucket: the
+processor does not start until the rule is corrected or deleted, so do that before you upgrade. When a template fills
+the subject, the rule loads and the action fails, with nothing sent.
+
+This search finds the most likely written ones:
+
+```sh
+grep -rnE '"subject": *"(\$(KV|O|JS|SYS)\.|graph\.mutation\.)' <rule files>
+```
+
+A clean search does not prove that the upgrade is safe. It misses any other subject that starts with `$` (such as
+`$custom.x`), subjects with an empty part (`a..b`), JSON laid out another way, stored rules, and every subject a
+template fills or a handler builds. Load your rule files and your stored rules with the new version in a test
+environment, and watch `semengine_rule_action_failures_total{action_type="publish",class="invalid"}` once the rules run.
+
+To write a bucket of your own, use `update_kv`; it stores the action's `payload`, without the envelope `publish` adds.
+To change the graph, use the triple actions, or `pkg/projection.MutationClient` in Go.
+
 ### v0.1.0-alpha.22: three metrics gain the `pack_id` label
 
 This affects you if a dashboard, an alert or a script reads one of these. Names and what is counted stay the same.

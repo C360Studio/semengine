@@ -21,6 +21,7 @@ One pull request, #1158. Premises are at base `17bd6116`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-uncaptured-port-subjects` in one documents-only commit, syncing the spec
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1158#issuecomment-8096989551>.
+- [x] 2.2 Archive: `openspec archive refuse-uncaptured-port-subjects` in one documents-only commit, syncing the spec
   delta. Check: `task spec:check`.

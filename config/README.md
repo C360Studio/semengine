@@ -446,9 +446,9 @@ lists, or only its own name when the declaration lists none:
   a message. A subject wider than the stream is accepted, and receives what the stream stores.
 
 Correct the port's subject, or add it to the `subjects` of the stream's `streams` entry; on a stream that exists the new
-list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. Two output ports that share an archival stream need an
-entry that lists the subjects of both, since otherwise the first port decides. A malformed subject, such as `a*`, is not
-compared here; the composition check refuses it.
+list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. When two output ports share an archival stream
+without an entry, the first port decides; if its subjects do not cover the second's, add an entry that lists the
+subjects of both. A malformed subject, such as `a*`, is not compared here; the composition check refuses it.
 
 `Validate` and `EnsureStreams` also refuse an enabled component whose `ports` block has an output port on a subject that
 starts with `$`, such as `$KV.<bucket>.<key>`, before any stream is created. A port that a component declares only in Go

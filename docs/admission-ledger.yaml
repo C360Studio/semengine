@@ -3105,14 +3105,16 @@
     pin created a file or limits stream (refuse-unknown-stream-values, #1088). A stream policy field (retention,
     storage, replicas, retention_days, max_size_gb) that a configured JetStream port sets and the stream's declaration
     does not carry with the same value is refused there too, where the pin dropped the port's value without a word
-    (refuse-port-policy-mismatch, #1118). A duration written in days is refused above 106751 days, where the pin wrapped
+    (refuse-port-policy-mismatch, #1118). In the same error a configured JetStream output port is refused when it can
+    publish a subject the stream's declaration does not capture, and an input port when one of its subjects shares none
+    with it, where the pin let the publish fail and the input wait (refuse-uncaptured-port-subjects, #1142). A duration written in days is refused above 106751 days, where the pin wrapped
     it to another duration (#1118). A streams entry's max_age that is not a duration is refused as an unknown value on
     every stream, archival included, before any stream is created, and does not match ErrStreamBoundsUndeclared; the pin
     reported it as undeclared, and accepted it on an archival stream until creation (refuse-unparseable-max-age, #1135)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
-    internal/lifecycleguard (all in tree), internal/kvwatch (in-set; no exported signature names it), nats.go
-    jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
+    internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),
+    nats.go jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
     writes the configuration bucket semengine_config_<org>_<stem> and watches it, with watch goroutines joined in
     Stop; Manager stops each watch through internal/kvwatch.Stop, which drains the watch's updates until nats.go closes the channel, for at most kvwatch.DrainBudget (5 s) counted from when the watcher's own Stop returns
   known_risks: >-

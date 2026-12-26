@@ -183,8 +183,9 @@
 // finite max_age, a max_bytes above zero and a discard policy, unless it is
 // declared archival. A max_age that is written must be a duration on every
 // stream. A stream policy field a configured JetStream port sets must have the
-// same value in the declaration that decides the stream. Config.Validate checks
-// all of this without a server (ValidateStreamDeclarations).
+// same value in the declaration that decides the stream, and that declaration's
+// subjects must capture an output port's subjects and share one with each of an
+// input port's. Config.Validate checks all of this without a server (ValidateStreamDeclarations).
 //
 // The package README gives an example document and the rules in full.
 package config

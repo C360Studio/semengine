@@ -73,6 +73,35 @@ func TestPortPolicyMismatchRefused(t *testing.T) {
 	}
 }
 
+// TestUncapturedPortSubjectRefused: the offline check reports a port whose subject its stream does not
+// capture, naming the stream, the component and the subject, and accepts one it does.
+func TestUncapturedPortSubjectRefused(t *testing.T) {
+	for subject, want := range map[string]int{"work.b": 1, "work.a": 0} {
+		t.Run(subject, func(t *testing.T) {
+			cfg := compositionOf(map[string]types.ComponentConfig{"worker": {
+				Type: types.ComponentTypeProcessor, Name: "worker", Enabled: true,
+				Config: json.RawMessage(`{"ports":{"outputs":[{"name":"out","config":{"kind":"jetstream",` +
+					`"stream_name":"WORK","subjects":["` + subject + `"]}}]}}`),
+			}})
+			cfg.Streams = config.StreamConfigs{"WORK": {
+				Subjects: []string{"work.a"}, MaxAge: "1h", MaxBytes: 1024, Discard: config.StreamDiscardNew,
+			}}
+			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
+			if len(got) != want {
+				t.Fatalf("config_invalid = %+v; want %d", got, want)
+			}
+			if want == 0 {
+				return
+			}
+			for _, name := range []string{`stream "WORK"`, `component "worker"`, `subject "work.b"`} {
+				if !strings.Contains(got[0].Message, name) {
+					t.Errorf("message = %q; want it to name %s", got[0].Message, name)
+				}
+			}
+		})
+	}
+}
+
 // TestArchivalAgeRefused: the offline check reports an archival stream whose max_age is not a duration,
 // so it does not pass a configuration that boot refuses.
 func TestArchivalAgeRefused(t *testing.T) {

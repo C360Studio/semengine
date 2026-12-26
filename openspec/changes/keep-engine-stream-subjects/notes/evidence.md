@@ -11,7 +11,7 @@ subjects are shown.
 | The same entry at the next boot | logs `subjects: observed=NAMED declared=` and updates | no difference |
 | Then an entry that lists `NAMED` | subjects `NAMED` | subjects set to `NAMED` |
 | New `NAMED`, entry without subjects, second boot | logs that difference and updates | created with subject `NAMED`; no difference |
-| Output port on `named.x` beside that entry | refused by `Validate` | accepted; the publish fails, no stream stores it |
+| Output port on `named.x` beside that entry | refused by `Validate` | accepted by `Validate` (see the next section) |
 | `LOGS` live on `LOGS`, entry without subjects | stays `LOGS`; a publish on `logs.INFO.x` fails | set to `logs.>`; the publish is stored |
 | `LOGS` without subjects, `APPLOGS` on `logs.>` | boots; `LOGS` stores `LOGS` | `Validate` passes, `EnsureStreams` fails |
 | The same with `"subjects": ["LOGS"]` | boots | boots |
@@ -30,6 +30,39 @@ and the second boot reports no difference.
 
 With the change overlaid, the unit tests of `composition` pass, and those of `config` pass except the row "no entry
 subjects, another subject" of `TestConfigValidate_RefusesUncapturedOutputSubjects`, which states the old rule.
+
+## Output ports on a stream whose entry lists no subjects
+
+Run on 2026-12-26 on the same server, on `main` (`924bb859`), at the reviewed head `fc8d72a5` and with the revised change
+overlaid. Each configuration also declares a new stream `AAA`, to show whether anything was created. The port publishes
+`alerts.raised` unless stated. "Stored in" is where a publish through `PublishToStream`, which returned no error, went.
+
+| Case | `main` | `fc8d72a5` | Revised |
+| --- | --- | --- | --- |
+| `NAMED` new, `OTHER` declared on `alerts.>` | refused | stored in `OTHER` | refused at boot |
+| `NAMED` new, `OTHER` only on the server | refused | stored in `OTHER` | refused at boot |
+| `NAMED` live on `work.>`, `OTHER` only on the server | refused | stored in `OTHER` | refused at boot |
+| `ALERTS`, named from the subject, `OTHER` only on the server | refused | stored in `OTHER` | refused at boot |
+| `AGG`, which copies `SRC` on `alerts.>` | refused | stored in `SRC` | refused at boot |
+| `NAMED` live on `alerts.a`, port on `alerts.a` and `alerts.>` | refused | boots | `alerts.>` refused at boot |
+| `NAMED` new, no other stream | refused | the publish fails | refused at boot |
+| `NAMED` live on `alerts.>` | refused | stored in `NAMED` | stored in `NAMED` |
+| `NAMED` new, port on `NAMED` | stored in `NAMED` | stored in `NAMED` | stored in `NAMED` |
+| `NAMED` live on `work.>`, port on `NAMED` | reset, stored in `NAMED` | the publish fails | refused at boot |
+
+On `main` `Validate` refuses, so nothing is touched. In every "refused at boot" row `Validate` passes and the streams on
+the server, their subjects and their `max_age` are the same before and after `EnsureStreams`: `AAA` was not created. With
+the connection closed `EnsureStreams` returns the read's error. The unit and integration tests of `config` and the unit
+tests of `composition` pass with the revised change overlaid. The error:
+
+```text
+a port does not match its stream:
+  - stream "NAMED", component "w" output port "port": subject "alerts.raised", but the stream on the server captures only "work.>"
+
+Correct the port subject, or change the stream's subjects if the stream is operator-configurable.
+```
+
+The rule processor was not driven here; the review did that, and task 2.3 adds the test.
 
 ## Consumers
 

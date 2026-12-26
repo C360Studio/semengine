@@ -4,7 +4,9 @@ One pull request. Premises are at `main` `321d46e7`. No task changes a gate file
 
 ## 0. Approval
 
-- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`. Open
+  again since review round 1, which added section 2.
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 
@@ -30,8 +32,27 @@ One pull request. Premises are at `main` `321d46e7`. No task changes a gate file
   the `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
 - [x] 1.7 Check: `task verify` passes on a clean tree (at `a38e27f0`; only this file changed after it).
 
-## 2. Review and archive
+## 2. Review round 1: output ports against the server
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive keep-engine-stream-subjects` in one documents-only commit, syncing the spec delta.
+- [ ] 2.1 `resolveStreamDeclarations` keeps the output ports of a declaration without subjects, and `EnsureStreams`
+  (`config/streams.go:333`) compares them, before the loop that creates streams, with the live subjects or the new
+  stream's name, through `portSubjectMismatches`. Check, seen to fail first, on a real server: a new `NAMED` with the
+  competing stream declared and with it only on the server, `NAMED` live on `work.>`, a name derived from the subject,
+  a partly covered port and a stream that only copies are each refused, with every stream as it was before; two such ports
+  give one error with both. Passing cases: `NAMED` live on `alerts.>` and a new `NAMED` with a port on `NAMED`, each with
+  the publish stored in `NAMED`.
+- [ ] 2.2 A failed read is returned before any change. Check, seen to fail first:
+  `TestEnsureStreams_UnreadableOutputStreamFailsBeforeAnyChange`.
+- [ ] 2.3 The rule processor's own path. Check, seen to fail first, in `processor/rule` on a real server: with the
+  review's configuration `EnsureStreams` refuses, and with `NAMED` live on `alerts.>` the event is stored in `NAMED`.
+- [ ] 2.4 Each new branch shown able to fail with `task mutate:check`. Check: the verdicts in `notes/2.md`.
+- [ ] 2.5 `config/README.md` and `config/doc.go` § Streams say that provisioning refuses such a port, in place of "its
+  publishes fail"; the ledger row and the pull request's release note too. Check: `task docs:check`.
+- [ ] 2.6 A pull request comment answers the finding: the invariant, each other path checked, and the test for each.
+- [ ] 2.7 Check: `task verify` passes on a clean tree.
+
+## 3. Review and archive
+
+- [ ] 3.1 Another agent's review approves the head. Check: the record's URL.
+- [ ] 3.2 Archive: `openspec archive keep-engine-stream-subjects` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

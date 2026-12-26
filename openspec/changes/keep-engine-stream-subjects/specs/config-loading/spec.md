@@ -63,9 +63,9 @@ the stream's declaration, and SHALL accept one that is wider than the declaratio
 
 A port's subjects, on an output and on an input, SHALL be compared with the declaration its stream policy is compared
 with. A `streams` entry that lists no subjects for a stream the framework declares SHALL keep the framework's subjects,
-in that comparison and in `EnsureStreams`. Any other declaration without subjects SHALL NOT be compared with a port, and
-`EnsureStreams` SHALL leave the subjects of an existing stream as they are, none included, and report no difference in
-them.
+in that comparison and in `EnsureStreams`. `Validate` SHALL NOT compare any other declaration without subjects with a
+port, and `EnsureStreams` SHALL leave the subjects of an existing stream as they are, none included, and report no
+difference in them.
 
 #### Scenario: Another declaration decides
 
@@ -111,3 +111,39 @@ them.
 - **THEN** `Validate` accepts the configuration, `EnsureStreams` applies the bounds and adds no subject, and a consumer
   on those subjects receives the copied messages
 - **AND** the test that verifies this is `TestEnsureStreams_EntryWithoutSubjectsOnACopyingStream`
+
+## ADDED Requirements
+
+### Requirement: Boot checks output ports on a stream declared without subjects
+
+`StreamsManager.EnsureStreams` SHALL compare each configured JetStream output port on a stream whose deciding declaration
+has no subjects with the subjects that stream has on the server, or with its name when it does not exist. It SHALL refuse
+every well-formed subject they do not cover as a whole, in one fatal error, before it creates or changes any stream.
+
+#### Scenario: Another stream would take the message
+
+- **WHEN** an output port on `NAMED` publishes `alerts.raised`, the entry for `NAMED` lists no subjects, and another
+  stream, declared or only on the server, stores `alerts.>`
+- **THEN** `Validate` accepts the configuration and `EnsureStreams` refuses it, naming the port, the subject and what
+  `NAMED` stores, whether `NAMED` is new or exists on `work.>`
+- **AND** no stream has been created or changed
+- **AND** the test that verifies this is `TestEnsureStreams_RefusesOutputTheLiveStreamDoesNotStore`
+
+#### Scenario: The stream on the server stores the subject
+
+- **WHEN** the entry for `NAMED` lists no subjects and `NAMED` exists on `alerts.>`, or is new and the port's subject is
+  `NAMED`
+- **THEN** `EnsureStreams` succeeds and the port's publish is stored in `NAMED`
+- **AND** the test that verifies this is `TestEnsureStreams_RefusesOutputTheLiveStreamDoesNotStore`
+
+#### Scenario: An output port on a stream that only copies others
+
+- **WHEN** an existing stream has a source and no subjects of its own, its entry lists none, and an output port names it
+- **THEN** `EnsureStreams` refuses the port before any change
+- **AND** the test that verifies this is `TestEnsureStreams_RefusesOutputTheLiveStreamDoesNotStore`
+
+#### Scenario: The stream cannot be read
+
+- **WHEN** reading such a stream fails for another reason than that it does not exist
+- **THEN** `EnsureStreams` returns that error before it creates or changes any stream
+- **AND** the test that verifies this is `TestEnsureStreams_UnreadableOutputStreamFailsBeforeAnyChange`

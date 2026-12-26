@@ -17,7 +17,7 @@ One pull request, #1158. Premises are at base `17bd6116`. No task changes a gate
   `notes/1.md`.
 - [x] 1.4 Docs: `config/README.md` § Streams, `config/doc.go`, the comment on `Subjects` in `component/port_jetstream.go`,
   and the `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
-- [ ] 1.5 Check: `task verify` passes on a clean tree.
+- [x] 1.5 Check: `task verify` passes on a clean tree. Passed at `78fae2b7`, as its groups `checks` and `integration`.
 
 ## 2. Review and archive
 

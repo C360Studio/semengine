@@ -72,6 +72,18 @@ A handler that returns without settling its message is not Nak'd for it. The ser
 its ack wait ends, as `TestIntegrationConsumeDeliveryWithHeartbeatStoppedRenewalUsesBackOff` shows for a consumer with
 `BackOff`. For a plain consumer handler, that redelivery is not measured here.
 
+### Request handlers run one at a time
+
+One `SubscribeForRequests` subscription calls its handler for one request at a time; the next request waits until the
+handler has returned (`TestRequestHandlerRunsOneRequestAtATime`). State that only this handler uses needs no lock
+against another call of it. Separate subscriptions do not wait for each other, even on one client, so state that two
+handlers share does need one.
+
+A slow handler therefore delays every later request on its subscription. A caller can time out while its request is
+still queued, and the handler runs for that request all the same, because a NATS request does not carry the caller's
+deadline (`TestHeldRequestHandlerDelaysOnlyItsOwnSubscription`). Keep a handler short. One that must answer several
+requests at once has to arrange that itself.
+
 ### Distributed Tracing
 
 All publish and request methods automatically propagate W3C-compliant trace context. If no trace exists in the context,

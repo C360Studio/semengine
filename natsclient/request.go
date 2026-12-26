@@ -186,6 +186,10 @@ func (c *Client) ReplyWithHeaders(ctx context.Context, replyTo string, data []by
 // Once Close has begun it returns nats.ErrConnectionClosed and subscribes
 // nothing. Close joins every running invocation of handler.
 //
+// The subscription calls handler for one request at a time: the next request
+// waits until handler has returned. A handler that must answer several requests
+// at once has to arrange that itself.
+//
 // When SubscribeForRequests returns a subscription, the server has read its
 // SUB: the call sends a PING on the connection it subscribed on and waits for
 // the PONG, which the server sends once it has read the SUB, so a request sent

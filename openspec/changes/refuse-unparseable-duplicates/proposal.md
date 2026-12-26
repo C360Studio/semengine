@@ -1,7 +1,6 @@
 # Proposal: refuse-unparseable-duplicates
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:cbe42e794eb3
 
 Track: `quick`. It adds no spec Requirement; the two Requirements of `config-loading` that cover unknown stream values
 also cover `duplicates`. Closes #1144. Milestone `v0.1.0-alpha.23`. No gate file changes.
@@ -32,8 +31,8 @@ The owner decided on #1144 on 2026-12-26 to refuse such a value in this mileston
 
 ## Who breaks
 
-A configuration with such a value no longer loads. Write the window that was meant. Removing the field keeps what the
-stream has today.
+A configuration with such a value fails validation and stream provisioning. Write the window that was meant. Removing
+the field keeps what the stream has today.
 
 None is known. The Go, JSON, YAML and Markdown files of the default branches of semsource, semconnect, semteams,
 semboids, semmachina and bbops were searched on 2026-12-26. Only semmachina sets `duplicates` in a `streams` entry, to
@@ -57,5 +56,4 @@ Approving accepts the recommended option of each decision unless you name anothe
 Code: `config/stream_drift.go`, `config/streams.go`. Tests: `config`, `composition`. Docs: `config/README.md`,
 `config/doc.go`, the `config` row of `docs/admission-ledger.yaml`. No exported name changes.
 
-Merge order: #1160 (#1141), then #1162 (#1143), then this. The spec delta and the error's first line above are written
-on #1162's proposed text, which is not on `main` yet; if that text changes, this proposal is revised.
+Merge order: #1160 (#1141) and #1162 (#1143) are on `main` at `33e33a99`, and this change is written on their text.

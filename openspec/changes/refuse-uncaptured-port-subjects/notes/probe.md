@@ -19,3 +19,20 @@ consumer filter [probe.a.> probe.b.>] create err=<nil> delivered=1
 ```
 
 Each fetch waited 500 ms. `TestPortSubjectVerdictsMatchTheServer` will keep the four cases the design rests on.
+
+## Several stream subjects together
+
+The same method and versions, on 2026-12-26. `SPLIT` lists `["a.*", "a.*.>"]` and `GAP` lists `["b.*", "b.*.*.>"]`.
+
+```text
+publish a.x err=<nil>
+publish a.x.y err=<nil>
+publish a.x.y.z err=<nil>
+publish a.x.y.z.w err=<nil>
+publish b.x err=<nil>
+publish b.x.y err=nats: no response from stream
+publish b.x.y.z err=<nil>
+publish b.x.y.z.w err=<nil>
+```
+
+`SPLIT` stores every length `a.>` can name; `GAP` misses one.

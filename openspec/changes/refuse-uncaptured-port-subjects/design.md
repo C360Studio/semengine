@@ -51,10 +51,16 @@ built in Go, streams declared elsewhere, malformed subjects, and #1141, #1143, #
 
 ## Decisions
 
-- **D1. Output: one of the stream's subjects must cover each of the port's subjects.** The alternative, any overlap,
-  leaves the failure for part of what the port names. "Cover" is judged against one stream subject at a time, as
-  `composition` does: `a.>` is refused on a stream that lists `a.*` and `a.*.>`, though together they cover it. The way
-  out is to list `a.>`. Judging the union would need a new algorithm for a case no consumer has.
+- **D1. Output: the declaration as a whole must cover each of the port's subjects.** For each well-formed output subject,
+  refuse the port if any concrete subject it can publish falls outside all subjects of the deciding stream declaration.
+  Accept coverage by the declaration as a whole. For output `a.>`, accept `a.*` plus `a.*.>`. Refuse `a.*` plus
+  `a.*.*.>` because `a.x.y` is missing. Two alternatives: any overlap leaves the failure for part of what the port names,
+  and judging one stream subject at a time refuses the first example, which works (probe).
+  - *A subject with a fixed number of tokens* needs one stream subject that covers it. Its `*` can stand for a token no
+    declaration spells, so only a stream subject with a wildcard there matches, and that one covers the whole.
+  - *A subject that ends in `>`* names one more token or more. Replace the `>` with `*`, then `*.*`, and so on, and check
+    each as above. The first length above the longest stream subject is the last to check: only a stream subject that
+    ends in `>` can cover it, and that one covers every greater length too.
 - **D2. Input: each of the port's subjects must overlap one of the stream's.** An input loses nothing when it is wider:
   what the stream does not store, D1 reports on the port that publishes it. Holding inputs to D1 would refuse working
   configurations, and graph-ingest's input takes one subject only (`processor/graph-ingest/consume.go:72`), so it could
@@ -65,11 +71,13 @@ built in Go, streams declared elsewhere, malformed subjects, and #1141, #1143, #
 - **D4. An entry without `subjects` is compared as the stream's own name,** which is what the server stores for it. The
   error then says that the declaration has no subjects.
 - **D5. One error for a port's policy and its subjects,** as the issue asks. Its heading becomes "a port does not match
-  its stream's declaration", and each kind of line that is present brings its own way out. The subject lines come after
-  the policy lines of the same port. Order against the other refusals in `planStreams` does not change.
+  its stream's declaration". The subject lines come after the policy lines of the same port, and each kind present brings
+  its own way out. For a subject: "Correct the port subject, or change the stream's subjects if the stream is
+  operator-configurable.", which also holds for the fixed `MAX_DELIVERY_EVENTS` stream. Order in `planStreams` stays.
 - **D6. A malformed port subject is skipped here,** because the grammar would call `orders.a*` outside `orders.>`, which
   is not true of the server. Its own check refuses it, as today.
-- **D7. The comparison uses `flowgraph`'s functions.** A second matcher in `config` would be a second grammar.
+- **D7. The comparison uses `flowgraph`'s functions,** `SubjectCovers` for every step of D1. A second matcher in `config`
+  would be a second grammar.
 
 What a developer who never opens this file must know: nothing. The error names the port, the subject and the stream's list.
 
@@ -79,24 +87,28 @@ All tests are new, in `config` unless named, and are seen to fail first.
 
 | Behaviour | Test |
 | --- | --- |
-| D1: equal, covered by `*` and `>`, wider, disjoint, one bad of two; an entry without subjects (D4); a malformed subject (D6); a disabled component | `TestConfigValidate_RefusesUncapturedOutputSubjects` |
+| D1: equal, covered by `*` and `>`, wider, disjoint, one bad of two; `a.>` accepted on `a.*` plus `a.*.>` and refused on `a.*` plus `a.*.*.>`; an entry without subjects (D4); a malformed subject (D6); a disabled component | `TestConfigValidate_RefusesUncapturedOutputSubjects` |
+| D1 for every set of one to three stream subjects, and every output subject, of up to three tokens over `a`, `*` and a final `>`: the verdict equals an oracle that lists concrete subjects of up to four tokens and matches them with its own few lines | `TestOutputSubjectCoverMatchesEnumeration` |
 | D2: covered, wider, partly shared, disjoint, one bad of two; an undeclared stream; a stream that a later component's output declares | `TestConfigValidate_RefusesUnreachableInputSubjects` |
 | D3: a framework stream, its operator override, two ports on an archival stream with and without an entry | `TestConfigValidate_PortSubjectsAgainstOtherDeclarations` |
 | D5: a policy and a subject mismatch in one error, with both ways out | `TestConfigValidate_ListsPolicyAndSubjectMismatchesTogether` |
 | boot refuses with a fatal error before any JetStream call | `TestEnsureStreams_UncapturedSubjectFailsBeforeAnyJetStreamCall` |
 | the offline check reports `config_invalid` | `TestUncapturedPortSubjectRefused` (`composition`) |
-| the verdict agrees with a real server: a refused output's publish fails and an accepted one's is stored; a refused input gets nothing and an accepted wider one gets the message | `TestPortSubjectVerdictsMatchTheServer` (integration) |
+| the verdict agrees with a real server: a refused output's publish fails and an accepted one's is stored, on the split declaration `a.*` plus `a.*.>` at each length and at the missing length of `a.*` plus `a.*.*.>`; a refused input gets nothing and an accepted wider one gets the message | `TestPortSubjectVerdictsMatchTheServer` (integration) |
 
-Named examples suffice for `config`: matching itself is `flowgraph`'s and has its own tests
-(`internal/flowgraph/subject_cover_test.go`, `composition/reserved_test.go:147`). Each refusal is shown able to
-fail with `task mutate:check`.
+Generated checks: D1 over a list is new logic whose inputs interact, so it gets the enumeration above. It is exhaustive
+in its bounds, so it has no seed. Four tokens are enough, because D1 checks one length above the longest stream subject.
+Examples suffice for the rest: matching two subjects is `flowgraph`'s and has its own tests
+(`internal/flowgraph/subject_cover_test.go`, `composition/reserved_test.go:147`), and D2 to D6 only choose which lists to
+compare. Each refusal is shown able to fail with `task mutate:check`.
 
 ## Risks / Trade-offs
 
 - A deployment outside the repositories read stops booting when it has such a port. The error says what to change.
 - An input that reads what is left of a subject its stream's entry no longer lists is refused, though it would receive
   those messages. Keep the subject in the entry until they are read.
-- A port whose declared subject is wider than what its component publishes is refused though it works (D1).
+- A port declared more widely than its stream is refused even when its component publishes only subjects the stream
+  stores, though it works today (D1).
 
 ## Migration Plan
 

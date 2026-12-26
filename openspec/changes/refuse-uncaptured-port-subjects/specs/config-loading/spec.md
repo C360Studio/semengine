@@ -5,24 +5,24 @@
 ### Requirement: A stream captures its output ports' subjects
 
 When a JetStream output port in an enabled component's configuration names a stream that the configuration declares
-elsewhere, `Config.Validate` and `Config.ValidateDocument` SHALL refuse each well-formed port subject that no single
-subject of the stream's declaration covers. A declaration without subjects SHALL be compared as the stream's own name.
-The declaration SHALL be the one the port's stream policy is compared with.
+elsewhere, `Config.Validate` and `Config.ValidateDocument` SHALL refuse each well-formed port subject when any concrete
+subject it can publish falls outside all subjects of that declaration, and SHALL accept one that the declaration covers
+as a whole.
 
 #### Scenario: A subject outside the entry
 
-- **WHEN** an output port's subject is outside the stream's `streams` entry, or is wider than each subject there
+- **WHEN** an output port's subject is outside the stream's `streams` entry, or is wider than the entry as a whole
 - **THEN** `Validate` returns an error naming the stream, the component, the port, the subject and the entry's subjects
 - **AND** a subject the entry lists, or covers with a wildcard, is accepted
 - **AND** the test that verifies this is `TestConfigValidate_RefusesUncapturedOutputSubjects`
 
-#### Scenario: Another declaration decides
+#### Scenario: Several entry subjects cover one port subject
 
-- **WHEN** an output port's subject is outside the framework's own declaration of its stream, or outside the first output
-  port's subjects on an archival stream with no entry
-- **THEN** `Validate` refuses the configuration
-- **AND** it accepts two output ports of an archival stream whose entry lists the subjects of both
-- **AND** the test that verifies this is `TestConfigValidate_PortSubjectsAgainstOtherDeclarations`
+- **WHEN** an output port's subject is `a.>` and the entry lists `a.*` and `a.*.>`
+- **THEN** `Validate` accepts the configuration
+- **AND** it refuses the same port when the entry lists `a.*` and `a.*.*.>`, because `a.x.y` is missing
+- **AND** the tests that verify this are `TestConfigValidate_RefusesUncapturedOutputSubjects` and
+  `TestOutputSubjectCoverMatchesEnumeration`
 
 #### Scenario: The offline check reports it
 
@@ -53,10 +53,30 @@ the stream's declaration, and SHALL accept one that is wider than the declaratio
 #### Scenario: The verdict agrees with the server
 
 - **WHEN** ports with accepted and refused subjects are tried on a stream created from the declaration
-- **THEN** a publish outside the stream's subjects fails and an accepted one is stored
+- **THEN** a publish outside the stream's subjects fails and an accepted one is stored, also when several of the stream's
+  subjects together cover the port's
 - **AND** a consumer on a refused input subject receives nothing, and one on an accepted wider subject receives the
   stored message
 - **AND** the test that verifies this is `TestPortSubjectVerdictsMatchTheServer`
+
+### Requirement: One declaration decides a stream's subjects
+
+A port's subjects, on an output and on an input, SHALL be compared with the declaration its stream policy is compared
+with. A declaration without subjects SHALL be compared as the stream's own name.
+
+#### Scenario: Another declaration decides
+
+- **WHEN** an output port's subject is outside the framework's own declaration of its stream, or outside the first output
+  port's subjects on an archival stream with no entry
+- **THEN** `Validate` refuses the configuration
+- **AND** it accepts two output ports of an archival stream whose entry lists the subjects of both
+- **AND** the test that verifies this is `TestConfigValidate_PortSubjectsAgainstOtherDeclarations`
+
+#### Scenario: An entry without subjects
+
+- **WHEN** the stream's `streams` entry lists no subjects
+- **THEN** `Validate` accepts an output port whose subject is the stream's name and refuses any other
+- **AND** the test that verifies this is `TestConfigValidate_RefusesUncapturedOutputSubjects`
 
 ### Requirement: One error lists a port's policy and subject mismatches
 

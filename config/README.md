@@ -460,8 +460,9 @@ SemEngine's own streams are SemEngine's when the entry leaves them out. When a d
 compared here, because it does not say what the stream stores: `EnsureStreams` checks its output ports (below).
 
 - An **output** port is refused when it can publish a subject the stream does not store, because that publish fails, or
-  is stored by another stream that lists the subject and still counts as a success. The stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more
-  widely than its stream is refused even when its component publishes only subjects the stream stores: narrow the port.
+  is stored by another stream that lists the subject and still counts as a success. The stream's subjects are taken
+  together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more widely than its stream is
+  refused even when its component publishes only subjects the stream stores: narrow the port.
 - An **input** port is refused when one of its subjects matches nothing the stream stores, because it would never receive
   a message. A subject wider than the stream is accepted, and receives what the stream stores.
 

@@ -132,6 +132,8 @@ func TestBuiltinCheck(t *testing.T) {
 		{"a misspelt token that starts the subject", `{"type": "publish", "subject": "$mesage.topic"}`, "$mesage.topic"},
 		{"a graph change request", `{"type": "publish", "subject": "graph.mutation.entity.delete"}`, "graph.mutation.>"},
 		{"a graph change request with a template", `{"type": "publish", "subject": "graph.mutation.$message.op"}`, "graph.mutation.>"},
+		{"a deadline timer's subject", `{"type": "publish", "subject": "rule-deadline.p.arm.r.$entity.id"}`, "rule-deadline.>"},
+		{"a fired deadline's subject", `{"type": "publish", "subject": "rule-deadline.p.due.r.e"}`, "rule-deadline.>"},
 		{"a subject with an empty part", `{"type": "publish", "subject": "alerts..high"}`, "empty part"},
 		{"a subject ending in a dot", `{"type": "publish", "subject": "alerts."}`, "empty part"},
 		{"a template followed by an empty part", `{"type": "publish", "subject": "$message.zone..high"}`, "empty part"},
@@ -283,6 +285,8 @@ func TestBuiltinCheck(t *testing.T) {
 		for _, subject := range []string{
 			"user.response", "user.responses.x", "users.response.x",
 			"KV.x", "a.$KV.b", "graph.mutation", "graph.mutations.x", "_INBOX.x", "a.*.b", "a.>",
+			"rule-deadline", "rule-deadlines.x", "a.rule-deadline.x",
+			"flows.x", "health.x", "metrics.x", "logs.x", "governance.verdict.x",
 			"$message.topic", "$entity.id", "$state.iteration.x", "$schedule.id", "$now", "graph.$message.op.x",
 		} {
 			assert.NoError(t, h.byType[ActionTypePublish].Check(

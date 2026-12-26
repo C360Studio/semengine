@@ -226,7 +226,7 @@ A built-in action refuses a key its type does not read. A product adds its own t
 handler checks its actions' keys. An `add_triple`, `remove_triple` or `update_triple` action's `predicate` must be a
 declared literal, never a template, and with triple writes off (`HandlerConfig`'s zero value) `Load` refuses every
 triple action. A `publish` subject may not start with `$` unless a template starts it, be in
-`graph.mutation.>` or `user.response.>`, or be empty or have an empty part
+`graph.mutation.>`, `user.response.>` or `rule-deadline.>`, or be empty or have an empty part
 ([the reasons](actions.md#subjects-a-rule-may-not-publish-to)). The three `lifecycle_*` types are refused unless the
 handler set was built with lifecycle actions on, and a `reconcile_predicates` action must name a group of the rule
 pack's projection contracts. What each built-in does when its rule fires is in [actions.md](actions.md).

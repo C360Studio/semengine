@@ -52,16 +52,17 @@ sent as that literal text.
 
 ### D2. Request ports
 
-- **(a) Refuse them too (recommended).** A request is a message with a reply address, so a bucket stores it. One rule
-  for all three kinds.
+- **(a) Refuse them too (recommended).** A request adds a reply address and still targets the declared
+  subject. The probes did not test a request port separately. The same prefix check covers all three kinds.
 - (b) Leave `nats-request` open, so that a product can declare a request to NATS itself. It leaves the hole for a
   product component that sends on such a port. No component here does.
 
 ### D3. Where
 
-- **(a) In `resolveAndProjectPort` (recommended).** Covers both ways a port is declared, configuration and Go code, and
-  runs before any stream is created. The offline check reports it as `config_invalid` and `port_declaration_error`, as
-  it does an unsupported `deliver_policy`; no finding type is added.
+- **(a) In `resolveAndProjectPort` (recommended).** Configuration validation rejects a bad port in an enabled
+  component's `ports` block before `EnsureStreams`. The offline check reports that error as `config_invalid` and
+  `port_declaration_error`. A port declared only in Go is checked when the registry resolves the declaration or
+  captures the built component's ports. At startup, streams may already exist by then.
 - (b) A finding in `composition.Analyze`, beside `malformed_subject`. It would list every bad port at once, but needs an
   eighteenth finding type and runs after the streams are created (`docs/boot.md`, step 5 before the component manager).
 - (c) In each component. Misses a product's own.
@@ -86,7 +87,7 @@ first.
 - `composition`: the rule processor and the object store with such a port get one `port_declaration_error` each.
 - `service`: a component manager given a product component whose Go code declares such a port refuses to build.
 
-No integration test: the refusal comes before a connection exists, and that NATS stores the message is NATS's own.
+Port resolution needs no NATS connection. The tests above can prove the refusal without a running server.
 
 ## Risks / Trade-offs
 

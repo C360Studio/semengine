@@ -42,7 +42,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **An output port may not name any subject that starts with a dollar sign** (D1, recommended). It is the rule approved
   for a rule's publish action, and covers every way found to reach a bucket. The other option refuses only the bucket
   subjects, which takes a list that must be kept complete.
-- **Request ports are held to it too** (D2, recommended). A request to a bucket's subject is stored like any message.
+- **Request ports are held to it too** (D2, recommended). A request sends a message to the same subject.
   The cost: a product component that asks NATS itself something, such as `$SRV.PING`, cannot declare that request as an
   output port. It can still send it. No consumer declares one today. The other option leaves request ports open.
 - **The refusal is part of reading a port, not a finding of the composition check** (D3, recommended). It then stops

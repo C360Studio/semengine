@@ -120,3 +120,21 @@ func TestArchivalAgeRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestArchivalFixedStreamRefused: the offline check reports an archival entry for the framework's fixed
+// stream, and accepts one for a framework stream an operator may declare.
+func TestArchivalFixedStreamRefused(t *testing.T) {
+	for stream, want := range map[string]int{"MAX_DELIVERY_EVENTS": 1, "LOGS": 0} {
+		t.Run(stream, func(t *testing.T) {
+			cfg := compositionOf(nil)
+			cfg.ArchivalStreams = config.ArchivalStreams{stream: {Owner: "ops", Reason: "permanent record"}}
+			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
+			if len(got) != want {
+				t.Fatalf("config_invalid = %+v; want %d", got, want)
+			}
+			if want == 1 && !strings.Contains(got[0].Message, `archival_streams["MAX_DELIVERY_EVENTS"]`) {
+				t.Fatalf("message = %q; want it to name the entry", got[0].Message)
+			}
+		})
+	}
+}

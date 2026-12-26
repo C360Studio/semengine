@@ -3115,7 +3115,8 @@
     every stream, archival included, before any stream is created, and does not match ErrStreamBoundsUndeclared; the pin
     reported it as undeclared, and accepted it on an archival stream until creation (refuse-unparseable-max-age, #1135).
     A streams entry's negative replicas is refused in the same error, where the pin created one replica without a word
-    (refuse-negative-replicas, #1143).
+    (refuse-negative-replicas, #1143). A streams entry's duplicates that is not a duration is refused in the same error,
+    where the pin logged a warning and used the server's window (refuse-unparseable-duplicates, #1144).
     An archival_streams entry that names MAX_DELIVERY_EVENTS is refused there too, as a streams entry is, where the pin
     lifted that stream's fixed bounds (refuse-archival-fixed-stream, #1141)
   dependencies_and_side_effects: >-

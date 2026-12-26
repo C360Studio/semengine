@@ -115,10 +115,10 @@ func declaredRetention(cfg StreamConfig) (jetstream.RetentionPolicy, bool) {
 }
 
 // unknownStreamValues describes each storage or retention value the declaration
-// carries and the engine does not know, a max_age that is not a duration, and a
-// negative replicas. Spaces around a storage or retention are ignored, and one of
-// only spaces is an omitted one. Zero replicas is an omitted count, which creates
-// one replica.
+// carries and the engine does not know, a max_age or duplicates that is not a
+// duration, and a negative replicas. Spaces around a storage or retention are
+// ignored, and one of only spaces is an omitted one. Zero replicas is an omitted
+// count, which creates one replica.
 func unknownStreamValues(cfg StreamConfig) []string {
 	var unknown []string
 	if _, known := declaredStorage(cfg); !known && strings.TrimSpace(cfg.Storage) != "" {
@@ -133,6 +133,9 @@ func unknownStreamValues(cfg StreamConfig) []string {
 	if cfg.Replicas < 0 {
 		unknown = append(unknown, fmt.Sprintf("replicas %d, must not be negative", cfg.Replicas))
 	}
+	if value := unparseableDuplicates(cfg); value != "" {
+		unknown = append(unknown, value)
+	}
 	return unknown
 }
 
@@ -145,6 +148,17 @@ func unparseableMaxAge(cfg StreamConfig) string {
 	}
 	if _, err := parseDurationWithDays(cfg.MaxAge); err != nil {
 		return fmt.Sprintf(`max_age %q, want a duration such as "24h" or "7d", at most "106751d"`, cfg.MaxAge)
+	}
+	return ""
+}
+
+// unparseableDuplicates is unparseableMaxAge for the duplicate-detection window.
+func unparseableDuplicates(cfg StreamConfig) string {
+	if cfg.Duplicates == "" {
+		return ""
+	}
+	if _, err := parseDurationWithDays(cfg.Duplicates); err != nil {
+		return fmt.Sprintf(`duplicates %q, want a duration such as "2m" or "1h", at most "106751d"`, cfg.Duplicates)
 	}
 	return ""
 }

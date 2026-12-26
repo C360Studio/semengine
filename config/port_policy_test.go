@@ -336,11 +336,10 @@ func TestParseDurationWithDays_RefusesDaysOutOfRange(t *testing.T) {
 		require.ErrorContains(t, cfg.Validate(), `max_age "281474976710658d", want a duration`)
 	})
 
-	t.Run("a duplicates window falls back to the server default", func(t *testing.T) {
+	t.Run("a duplicates window", func(t *testing.T) {
 		decl := boundedDeclaration("WORK", "work.>")
 		decl.cfg.Duplicates = "281474976710658d"
-		built, err := buildStreamConfig(decl, nil)
-		require.NoError(t, err)
-		assert.Zero(t, built.Duplicates)
+		_, err := buildStreamConfig(decl, nil)
+		require.ErrorContains(t, err, `duplicates "281474976710658d", want a duration`)
 	})
 }

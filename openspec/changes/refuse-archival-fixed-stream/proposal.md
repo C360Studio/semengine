@@ -1,6 +1,7 @@
 # Proposal: refuse-archival-fixed-stream
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:99d8c42e7cc9
 
 Track: `quick`. It adds no spec Requirement and changes one, in `max-delivery-observability`. Closes #1141. Milestone
 `v0.1.0-alpha.23`. No gate file changes.

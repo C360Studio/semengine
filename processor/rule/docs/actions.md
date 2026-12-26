@@ -119,9 +119,8 @@ Sends one message to a NATS subject:
 }
 ```
 
-Keys: `subject`, `properties`. The subject is filled as a template and must not be empty. A subject in
-`user.response.>`, the family reserved for typed user replies, is refused at load when written and at send when a
-template fills it there.
+Keys: `subject`, `properties`. The subject is filled as a template, and some subjects are refused
+([below](#subjects-a-rule-may-not-publish-to)).
 
 The message is a JSON object with exactly these keys:
 
@@ -142,6 +141,19 @@ subject of an output port of kind `jetstream`, wildcards included; any other sub
 message. [configuration.md](configuration.md#outputs) gives the matching rule. A publish whose send fails, a missing
 stream included, returns the publisher's error, classified transient and naming the subject; it is never sent as a
 core NATS message instead.
+
+### Subjects a rule may not publish to
+
+| Refused subject | Why | Use instead |
+| --- | --- | --- |
+| starts with `$`, such as `$KV.<bucket>.<key>` | NATS reserves these by convention, and stores a message sent to a storage bucket's own subject in that bucket | [`update_kv`](#update_kv), which writes a bucket no framework component owns |
+| in `graph.mutation.>` | These are graph change requests. A publish never hears that one was refused | the triple actions; in Go, `pkg/projection.MutationClient` |
+| in `user.response.>` | Reserved for typed user replies | |
+| empty, or with an empty part, such as `alerts..high` or `alerts.` | The message can be lost with no error | a template value that is never empty |
+
+A subject written in the rule is refused when the rule loads. A subject a template fills is checked again once it is
+filled: the action fails, classified invalid, and nothing is sent. A `$` that starts a template, as in
+`$message.topic`, is not refused at load; a misspelt one, as in `$mesage.topic`, is.
 
 ## The rule-event notification
 
@@ -323,8 +335,8 @@ The name may not reuse a built-in type's. A handler has two methods:
 
 `out` is the handler's way to change the world, and it is the easiest one to use:
 
-- `out.Publish(ctx, subject, data)` sends `data` to `subject`, refusing a subject in `user.response.>` before
-  anything is sent.
+- `out.Publish(ctx, subject, data)` sends `data` to `subject`, refusing the same
+  [subjects](#subjects-a-rule-may-not-publish-to) as `publish` before anything is sent.
 - `out.AddTriple(ctx, subject, predicate, object)` appends one statement, exactly as `add_triple` does: source
   `rule_engine`, the write time, confidence 1, subject and predicate checked first. With triple writes off it fails,
   classified invalid, saying the rule processor writes no triples, and sends nothing; the handler decides whether

@@ -38,7 +38,7 @@ func rawString(t *testing.T, raw json.RawMessage) string {
 }
 
 // Requirement: rule-actions/"A publish action sends the rule envelope" and
-// "Every publish refuses the reserved reply space".
+// "Every publish refuses a reserved or empty subject".
 func TestPublishAction(t *testing.T) {
 	entity := droneID(t)
 	run := func(t *testing.T, body string, messageData map[string]any) (testExecutor, error) {
@@ -175,12 +175,18 @@ func TestPublishAction(t *testing.T) {
 		assert.ErrorContains(t, err, `"r1"`)
 	})
 
-	t.Run("a subject filled into the reserved family is refused", func(t *testing.T) {
-		executor, err := run(t, `{"type": "publish", "subject": "$message.reply"}`,
-			map[string]any{"reply": "user.response.x"})
-		requireInvalidNaming(t, err, "user.response.x")
-		assert.Empty(t, executor.publisher.messages(), "nothing is published")
-	})
+	for _, tc := range []struct{ template, value, filled, cause string }{
+		{"$message.value", "user.response.x", "user.response.x", "user.response.>"},
+		{"$message.value", "$KV.ENTITY_STATES.x", "$KV.ENTITY_STATES.x", "update_kv"},
+		{"graph.$message.value", "mutation.entity.delete", "graph.mutation.entity.delete", "graph.mutation.>"},
+		{"alerts.$message.value", "", "alerts.", "empty part"},
+	} {
+		t.Run("a subject filled to "+tc.filled+" is refused", func(t *testing.T) {
+			executor, err := run(t, `{"type": "publish", "subject": "`+tc.template+`"}`, map[string]any{"value": tc.value})
+			requireInvalidNaming(t, err, tc.filled, tc.cause)
+			assert.Empty(t, executor.publisher.messages(), "nothing is published")
+		})
+	}
 }
 
 // captureLogs points the process logger at a buffer, every level included, for

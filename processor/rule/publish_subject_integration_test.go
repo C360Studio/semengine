@@ -1,0 +1,52 @@
+//go:build integration
+
+package rule
+
+import (
+	"testing"
+
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/message"
+)
+
+// Requirement: rule-actions/"Every publish refuses a reserved or empty
+// subject". A message fills a publish action's subject with a bucket's own
+// subject. The action fails and the bucket's key keeps the value and revision
+// it had.
+func TestPublishNeverWritesABucket(t *testing.T) {
+	rig := newRig(t)
+	bucket, err := rig.js.CreateOrUpdateKeyValue(t.Context(), jetstream.KeyValueConfig{Bucket: graph.BucketEntityStates})
+	require.NoError(t, err)
+	const key = "c360.platform1.robotics.mav1.drone.007"
+	revision, err := bucket.Put(t.Context(), key, []byte("as stored"))
+	require.NoError(t, err)
+
+	rig.p = rig.build(t, testPackID, nil, map[string]any{"ports": map[string]any{
+		"inputs": []any{streamPort("in", "rule.input.events", nil)},
+	}}, `{"id": "forward", "type": "expression",
+	  "conditions": [{"field": "$message.level", "operator": "gt", "value": 3}],
+	  "on_enter": [{"type": "publish", "subject": "$message.topic", "max_iterations": 0}]}`)
+	require.NoError(t, rig.p.Start(t.Context()))
+
+	seq := rig.publish(t, "rule.input.events", wireMessage(t, message.NewGenericJSON(map[string]any{
+		"level": 5, "topic": "$KV." + graph.BucketEntityStates + "." + key,
+	})))
+	// The action ran, and its publish was sent or refused, before the message
+	// was acknowledged. The bucket's stream stores in the order it receives, so
+	// a write acknowledged after that is stored behind anything the rule sent.
+	rig.awaitAcked(t, "in", seq)
+	_, err = bucket.Put(t.Context(), "after", nil)
+	require.NoError(t, err)
+
+	entry, err := bucket.Get(t.Context(), key)
+	require.NoError(t, err)
+	assert.Equal(t, "as stored", string(entry.Value()))
+	assert.Equal(t, revision, entry.Revision())
+	failures := testutil.ToFloat64(rig.p.executor.metrics.failures.WithLabelValues(testPackID, ActionTypePublish, "invalid"))
+	assert.Equal(t, 1.0, failures, "the action ran and was refused, classified invalid")
+}

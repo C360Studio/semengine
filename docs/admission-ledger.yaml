@@ -5603,8 +5603,8 @@
     naming rule and source; absent enabled, required and logic mean true, false and and. An Action's Body is the
     action as written; its four core fields are copies the decode fills. NewHandlers builds the one handler set (the
     nine built-ins and a product's). Load checks every rule, disabled ones included, and refuses, classified invalid
-    and naming rule ID, source, position and cause: an unknown action type, a key a built-in does not read, a reserved
-    user.response.> publish subject, an undeclared or substituted triple predicate, a rule-opaque or undeclared condition
+    and naming rule ID, source, position and cause: an unknown action type, a key a built-in does not read, a publish
+    subject that starts with $ (a storage bucket's), is in graph.mutation.> or user.response.> or has an empty token, an undeclared or substituted triple predicate, a rule-opaque or undeclared condition
     field, a bad or templated regex, an ID that is not one KV literal token, a bad entity pattern, negative counts,
     rerun_on_recovery with nothing to re-run, and, for a cron rule, a missing or unparseable schedule, no action and a field a
     tick never reads. The firing-cap key is the action's id or a
@@ -5638,7 +5638,7 @@
     unexported executor, built once from a NewHandlers set, a publisher and the triple writer exactly when the set
     writes triples, runs an action through its type's handler, refusing a nil context, a nil execution context and
     a type the set lacks, classified invalid, and returns a handler's error wrapped with %w, so a *DenyVerdict and a
-    class pass through. Outputs, built per run for the rule, publishes (a user.response.> subject refused before
+    class pass through. Outputs, built per run for the rule, publishes (the same subjects refused before
     sending) and adds a triple; the built-ins also remove and replace through it and refuse any other Outputs.
     NewHandlers(product, cfg HandlerConfig): with TripleWrites off every triple type is refused at load and a
     product's AddTriple fails at fire, classified invalid. The built-ins publish, add_triple, remove_triple and

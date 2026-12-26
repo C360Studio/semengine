@@ -127,11 +127,15 @@ protection uses the generation read before the bind".
   saved. A message being processed for a long time signals progress, so the broker does not hand it out again.
 - A message that cannot be decoded is acknowledged, dropped and counted, so that it does not block the queue.
 - A message the ingest component cannot apply, because storage does not answer for example, is delivered again after 5
-  seconds the first time and after 30 seconds each later time. With the default of 3 deliveries it survives an outage
-  of about 35 seconds. A longer one needs a larger `max_deliver` on the input port
+  seconds the first time and after 30 seconds each later time. With the default of 3 deliveries, none of them used up
+  by a stop or a crash (next item), it survives an outage of about 35 seconds. A longer one needs a larger
+  `max_deliver` on the input port
   ([graph-ingest README](../processor/graph-ingest/README.md#when-an-input-cannot-be-applied)).
-- After 3 failed deliveries, the broker stops retrying. Three is the engine's own default for a JetStream input
-  (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The engine records each such
+- After 3 deliveries without an acknowledgement, the broker stops retrying. Three is the engine's own default for a
+  JetStream input (`MaxDeliver`); a plain NATS consumer retries without limit unless you set it. The broker counts
+  deliveries, not attempts: a stop that runs out of time, or a crash, can use up a delivery of a message the ingest
+  component had received but not started to apply. A parked message may therefore never have been tried
+  ([graph-ingest README](../processor/graph-ingest/README.md#when-an-input-cannot-be-applied)). The engine records each
   **parked** message in the `MAX_DELIVERY_EVENTS` stream (kept on disk for 7 days), which stores the NATS server's
   notice for each one, so a parked message is visible rather than silently gone. The `max-delivery-observer` service,
   on by default in every composition that does not set `"enabled": false`, reads those notices: for each it adds one

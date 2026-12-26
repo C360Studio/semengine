@@ -407,14 +407,20 @@ turn on the storage observability service with `"storage-observability": {"enabl
 and `EnsureStreams` checks it again before it creates anything, so a configuration with a missing bound creates no
 streams at all.
 
+The bounds of SemEngine's own `MAX_DELIVERY_EVENTS` stream are fixed: 7 days, 64 MiB and `discard: old`. `Validate` and
+`EnsureStreams` refuse an entry that names it, in `archival_streams` as in `streams`. Remove such an entry. If an earlier
+version accepted it in `archival_streams`, the next boot restores the fixed bounds, which deletes notices outside them.
+
 A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
 or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
 Any other value, such as `work_queue` or `Memory`, is refused by `Validate` and `EnsureStreams` with an error that lists
 each stream, field and value; it is never replaced by the default. The same error lists a `max_age` that is not a
-duration, such as `soon` or `106752d`, on every stream, archival or not. It does not match `ErrStreamBoundsUndeclared`.
+duration, such as `soon` or `106752d`, and a negative `replicas`, on every stream, archival or not. It does not match
+`ErrStreamBoundsUndeclared`.
 A `max_age` that is omitted, zero or negative on a stream that is not archival does, unless an earlier check refuses the
 configuration first, such as the comparison with a port's `retention_days` (below). An omitted `storage` or `retention`
 applies only when the stream is created, and is not compared with a stream that exists.
+`replicas` is how many NATS servers keep a copy of the stream; left out or `0`, it means one.
 
 A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
 create nothing when another declaration decides the stream, so each one a port sets must have the same value there:

@@ -12,19 +12,25 @@ import (
 )
 
 // TestUnknownStreamValueRefused: the offline check reports a stream retention the engine does not know,
-// and a max_age that is not a duration, naming the stream and the value, and accepts the known spelling.
+// a max_age that is not a duration, and a negative replicas, naming the stream and the value, and accepts the known spelling.
 func TestUnknownStreamValueRefused(t *testing.T) {
-	for _, tt := range []struct{ name, retention, age, want string }{
-		{"work_queue", "work_queue", "1h", `retention "work_queue"`},
-		{"workqueue", "workqueue", "1h", ""},
-		{"age soon", "", "soon", `max_age "soon"`},
-		{"age 7d", "", "7d", ""},
+	for _, tt := range []struct {
+		name, retention, age string
+		replicas             int
+		want                 string
+	}{
+		{"work_queue", "work_queue", "1h", 0, `retention "work_queue"`},
+		{"workqueue", "workqueue", "1h", 0, ""},
+		{"age soon", "", "soon", 0, `max_age "soon"`},
+		{"age 7d", "", "7d", 0, ""},
+		{"replicas -2", "", "1h", -2, "replicas -2"},
+		{"replicas 3", "", "1h", 3, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := compositionOf(nil)
 			cfg.Streams = config.StreamConfigs{"WORK": {
 				Subjects: []string{"work.>"}, MaxAge: tt.age, MaxBytes: 1024, Discard: config.StreamDiscardNew,
-				Retention: tt.retention,
+				Retention: tt.retention, Replicas: tt.replicas,
 			}}
 			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
 			if tt.want == "" {
@@ -116,6 +122,24 @@ func TestArchivalAgeRefused(t *testing.T) {
 			}
 			if want == 1 && (!strings.Contains(got[0].Message, `"WORK"`) || !strings.Contains(got[0].Message, age)) {
 				t.Fatalf("message = %q; want the stream and the value", got[0].Message)
+			}
+		})
+	}
+}
+
+// TestArchivalFixedStreamRefused: the offline check reports an archival entry for the framework's fixed
+// stream, and accepts one for a framework stream an operator may declare.
+func TestArchivalFixedStreamRefused(t *testing.T) {
+	for stream, want := range map[string]int{"MAX_DELIVERY_EVENTS": 1, "LOGS": 0} {
+		t.Run(stream, func(t *testing.T) {
+			cfg := compositionOf(nil)
+			cfg.ArchivalStreams = config.ArchivalStreams{stream: {Owner: "ops", Reason: "permanent record"}}
+			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
+			if len(got) != want {
+				t.Fatalf("config_invalid = %+v; want %d", got, want)
+			}
+			if want == 1 && !strings.Contains(got[0].Message, `archival_streams["MAX_DELIVERY_EVENTS"]`) {
+				t.Fatalf("message = %q; want it to name the entry", got[0].Message)
 			}
 		})
 	}

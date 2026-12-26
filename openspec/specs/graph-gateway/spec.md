@@ -57,12 +57,18 @@ NOT choose an operation by searching the query text. A request body larger than
 
 The gateway SHALL answer each root field with the fields its selection set names, under their aliases, through
 fragments, with `__typename` answered from the schema. It SHALL return no other field. An answer holds exactly the
-selected names, at every level, for every selection and every reply.
+selected names, at every level, for every selection and every reply. It SHALL read a fragment once in one
+selection, however often the selection names it.
 
 #### Scenario: A narrow selection
 
 - **WHEN** a client asks `entity(id: $id) { kvRevision }` for a stored entity
 - **THEN** `data.entity` has the one key `kvRevision` (`TestProjectionHoldsExactlySelectedNames`)
+
+#### Scenario: Fragments that name each other many times
+
+- **WHEN** a query holds 14 fragments that each name the next one five times
+- **THEN** it is answered with the fields of the last fragment (`TestRepeatedFragmentRead`)
 
 ### Requirement: Answers follow the gateway's schema and are checked
 
@@ -99,7 +105,7 @@ SHALL be accepted in any letter case. `predicates` SHALL accept `[String]`, refu
 A classified refusal SHALL answer HTTP 200 with the root field `null` and `errors[0].extensions` carrying `class` and
 `code` (ADR-060), and none of the responder's text when its code is `internal` or it has class `fatal` and no code.
 A request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request
-past `query_timeout_ms` SHALL answer HTTP 504. A method other than POST SHALL answer HTTP 405.
+past `query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a query of over 250 tokens 400.
 
 #### Scenario: An entity that does not exist
 
@@ -132,6 +138,12 @@ past `query_timeout_ms` SHALL answer HTTP 504. A method other than POST SHALL an
 - **THEN** the answer is HTTP 200, `data.pathSearch` is `null`, `errors[0].extensions` is
   `{class: transient, code: internal}`, the message names `graph.query.pathSearch`, and no part of the answer holds
   the internal detail (`TestInternalRefusalDisclosesNoDetail`)
+
+#### Scenario: A query over the token limit
+
+- **WHEN** a client posts a query of 251 tokens, comments counted
+- **THEN** the answer is HTTP 400 with an `errors` entry naming 250, no `data`, and no request reaches NATS
+- **AND** a query of exactly 250 tokens is served (`TestQueryTokenLimit`)
 
 ### Requirement: Requests are served only while running
 

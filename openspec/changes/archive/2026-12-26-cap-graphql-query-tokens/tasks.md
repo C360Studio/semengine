@@ -24,10 +24,11 @@ One pull request. Premises are at `main` `924bb859`. No task changes a gate file
 - [x] 1.6 The new conditions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.7 `README.md`, `MIGRATION.md` and `doc.go` of the package, `docs/repository-map.md`, and the ledger row, which
   names the gqlparser version. Check: `task docs:check`.
-- [x] 1.8 Check: `task verify` passes on a clean tree (at `e7bc9e9b`; only this file changed after it).
+- [x] 1.8 Check: `task verify` passes on a clean tree (at `78a5e31d`, with `main` at `7189e07c` merged in).
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive cap-graphql-query-tokens` in one documents-only commit, syncing the spec delta.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1185#issuecomment-8105614265>.
+- [x] 2.2 Archive: `openspec archive cap-graphql-query-tokens` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

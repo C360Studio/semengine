@@ -52,8 +52,7 @@ and none uses the two forms above.
 
 Approving accepts the recommended option of each decision unless you name another. No choice is open.
 
-- **The owner's three decisions as written here**: the cap of 250, the fragment fix, and gqlparser v2.5.67 with the
-  changes under "Who breaks" that come with it.
+- **The owner's three decisions as written here**, with the changes under "Who breaks" that the upgrade brings.
 
 ## Impact
 

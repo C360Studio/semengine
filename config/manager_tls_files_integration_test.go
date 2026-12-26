@@ -33,7 +33,7 @@ func TestStartRefusesAServerTLSBlockValidateRefuses(t *testing.T) {
 			require.NoError(t, err)
 			err = manager.Start(testContext(t))
 			if err == nil {
-				stopManager(t, manager)
+				defer stopManager(t, manager)
 			}
 			require.ErrorContains(t, err, tt.want)
 		})

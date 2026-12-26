@@ -33,9 +33,10 @@
 // built-in name, with the settings in HandlerConfig. A built-in handler
 // refuses a body key its type does not read, a `publish` subject no
 // rule may send to (one that starts with `$`, such as a storage bucket's,
-// unless a template starts it; one in `graph.mutation.>` or `user.response.>`;
-// or one that is empty or has an empty part), a triple predicate that is
-// substituted or not declared, and, with triple writes off, any triple action.
+// unless a template starts it; one in `graph.mutation.>`, `user.response.>`
+// or `rule-deadline.>`; or one that is empty or has an empty part), a triple
+// predicate that is substituted or not declared, and, with triple writes off,
+// any triple action.
 // A publish checks its subject again once it is filled.
 //
 // When a rule fires, its action runs through the handler for its type:

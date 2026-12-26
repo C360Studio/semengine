@@ -18,6 +18,8 @@ func TestOutputsPublish(t *testing.T) {
 		{"$JS.d.API.$KV.B.k", "update_kv"},
 		{"$message.topic", "update_kv"}, // sent as it is: the outputs fill no template
 		{"graph.mutation.entity.delete", "graph.mutation.>"},
+		{"rule-deadline.p.arm.r.e", "rule-deadline.>"},
+		{"rule-deadline.p.due.r.e", "rule-deadline.>"},
 		{"a..b", "empty part"},
 		{"a.", "empty part"},
 		{".a", "empty part"},
@@ -38,6 +40,8 @@ func TestOutputsPublish(t *testing.T) {
 	for _, subject := range []string{
 		"user.response", "user.responses.x", "users.response.x",
 		"KV.x", "a.$KV.b", "graph.mutation", "graph.mutations.x", "_INBOX.x", "a.*.b", "a.>",
+		"rule-deadline", "rule-deadlines.x", "a.rule-deadline.x",
+		"flows.x", "health.x", "metrics.x", "logs.x", "governance.verdict.x",
 	} {
 		t.Run("publishes "+subject, func(t *testing.T) {
 			product := &recordingHandler{publish: subject}

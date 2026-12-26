@@ -1,6 +1,7 @@
 # Proposal: document-spent-deliveries
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:16b20d23202d
 
 Track: `quick`: two documents, and one sentence and one scenario of one spec. No spec Requirement is added, one capability
 is touched, and no default, behaviour or exported surface changes. Closes #1146.

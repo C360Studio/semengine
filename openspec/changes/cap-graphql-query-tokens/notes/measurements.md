@@ -1,10 +1,19 @@
 # Measurements
 
-At `main` `924bb859`, gqlparser v2.5.64, on an Apple silicon laptop that was also running other work. The probe is a test
+At `main` `924bb859`, on an Apple silicon laptop that was also running other work. The probe is a test
 compiled into the package with `-overlay`, not committed. "Check" is `validator.ValidateWithRules` with the default rules
-alone; parsing took under 1 ms every time.
+alone, unless a table says otherwise; parsing took under 1 ms every time.
 
-## The check, with the library's comparison
+## Where the slow comparison is
+
+gqlparser **v2.5.64**, package `validator/rules`, the rule `OverlappingFieldsCanBeMergedRule`: its method
+`(*overlappingFieldsCanBeMergedManager).collectConflictsWithin` (`overlapping_fields_can_be_merged.go:467`) calls
+`findConflict` for every pair of fields with the same response name. `findConflictsWithinSelectionSet` (line 295) calls
+it again for each operation, field and inline fragment. The gateway reaches it through `gqlparser.LoadQueryWithRules` and
+`validator.ValidateWithRules`. v2.5.66 has the same file. **v2.5.67** fixes it (vektah/gqlparser#556): it first tries to
+show in linear time that there is no conflict, and otherwise stops at 100 conflicts or 1,000,000 comparisons.
+
+## The check on v2.5.64
 
 The slow shape is `N` operations, each `{...F}`, over
 `fragment F on Query {entity(id: "x") {...{...{ kvRevision kvRevision ... }}}}`. Four tokens add an operation, three an
@@ -25,16 +34,12 @@ slowest there are.
 Fields that conflict, `a a a k a:b` repeated 50 times under 10 operations and 10 inline fragments: 434 tokens, 902,769
 errors, a 172 MB answer.
 
-## The check without the library's comparison
-
-| Query | Tokens | Check |
-| --- | --- | --- |
-| 121 operations, 166 inline fragments, 1,000 fields | 1,996 | 7 ms |
-| 245 operations, 1 inline fragment, 1,000 unknown fields | 1,997 | 0.11 s, 246,489 errors, a 25 MB answer (#1186) |
+The same queries on v2.5.67: the 81 operations take 5 ms, and the 504 tokens 0.5 ms.
 
 ## Answering: fragments that name each other
 
-`execute` with a resolver that returns one entity. Each fragment names the next one several times; `collect` follows each.
+v2.5.64, `execute` with a resolver that returns one entity. Each fragment names the next one several times;
+`collect` follows each.
 
 | Names in each fragment | Fragments before the last | Tokens | Time | Memory taken from the system |
 | --- | --- | --- | --- | --- |
@@ -45,17 +50,31 @@ errors, a 172 MB answer.
 | 5 | 10 | 179 | 0.32 s | 350 MB |
 | 5 | 11 | 195 | 1.6 s | 1.5 GB |
 
-## A cap of 250
+## At 250 tokens, on both versions
 
-A sweep of the numbers of operations and inline fragments, in steps of four, for each kind of field. Four sweeps ran at
-once.
+A sweep over the numbers of operations and inline fragments, 94 queries for each kind of field on each version, found the
+slowest and the ones with the most errors. Those were then run alone, three times each; the slowest time is given. This
+is parsing and checking together. "Conflicting" is a run of `a` followed by a run of `a:b`.
 
-| Fields | Slowest check | Largest answer |
+| Query | v2.5.64 | v2.5.67 |
 | --- | --- | --- |
-| `kvRevision` | 0.39 s | 5 KB |
-| unknown | 0.40 s | 349 KB |
-| conflicting, `k:id` | 0.14 s | 120 KB |
-| conflicting, `a a a k a:b` | 0.57 s | 50 MB |
+| 7 operations, 25 inline fragments, 133 unknown fields | 0.16 s, 0.1 MB of errors | 0.06 s, 0.1 MB |
+| 11 operations, 25 inline fragments, 117 unknown fields | 0.09 s, 0.1 MB | 0.05 s, 0.1 MB |
+| 16 operations, 20 inline fragments, 112 conflicting fields | 0.27 s, 372,987 errors, 71 MB | 1 ms, 1,424 errors, 0.2 MB |
+| 26 operations, 10 inline fragments, 102 conflicting fields | 0.19 s, 49 MB | 4 ms, 0.2 MB |
+| 31 operations, 112 unknown fields | 0.01 s, 0.4 MB | 0.02 s, 0.4 MB |
+
+While other sweeps ran beside it, one query took up to 0.53 s on v2.5.64 and 0.22 s on v2.5.67.
+
+A name counts as one token however long it is, and errors repeat it:
+
+| Query | v2.5.64 | v2.5.67 |
+| --- | --- | --- |
+| the 16 operations above, names of 300 characters, a 23 KB query | 0.40 s, 289 MB of errors, 1.5 GB of memory | 9 ms, 0.5 MB |
+| the same, names of 9,000 characters, a 0.7 MB query | not run | 0.40 s, 11 MB |
+| the 31 operations above, names of 9,000 characters, a 1 MB query | not run | 0.76 s, 32 MB |
+
+The answers of accepted queries at 250 tokens are measured in #1186.
 
 ## The longest query of a known consumer
 
@@ -69,3 +88,5 @@ Tokens counted with a script over the clients listed in `notes/consumers.md` of 
 | semsource | the `pathSearch` of its smoke script | 59 |
 | semmachina | `SemMachinaLocationPaths` | 59 |
 | semconnect | `GlobalSearch`, which this gateway does not serve | 54 |
+
+None of these clients uses a block string, or a number with a name directly after it.

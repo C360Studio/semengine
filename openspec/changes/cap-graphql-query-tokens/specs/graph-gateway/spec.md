@@ -6,31 +6,25 @@
 
 The gateway SHALL answer each root field with the fields its selection set names, under their aliases, through
 fragments, with `__typename` answered from the schema. It SHALL return no other field. An answer holds exactly the
-selected names, at every level, for every selection and every reply. It SHALL compare a field with the first of its
-response name in a selection, not with every other, and SHALL read a fragment once in one selection.
+selected names, at every level, for every selection and every reply. It SHALL read a fragment once in one
+selection, however often the selection names it.
 
 #### Scenario: A narrow selection
 
 - **WHEN** a client asks `entity(id: $id) { kvRevision }` for a stored entity
 - **THEN** `data.entity` has the one key `kvRevision` (`TestProjectionHoldsExactlySelectedNames`)
 
-#### Scenario: Many operations over nested inline fragments
-
-- **WHEN** a query holds 81 operations that name one fragment, whose 1,000 equal fields sit inside 166 nested inline
-  fragments
-- **THEN** it is answered (`TestSlowestCheckAnswers`)
-
 #### Scenario: Fragments that name each other many times
 
-- **WHEN** a query holds 100 fragments that each name the next one five times
-- **THEN** it is answered with the fields of the last fragment (`TestRepeatedFragmentsAnswer`)
+- **WHEN** a query holds 14 fragments that each name the next one five times
+- **THEN** it is answered with the fields of the last fragment (`TestRepeatedFragmentRead`)
 
 ### Requirement: Refusals keep their class and code
 
 A classified refusal SHALL answer HTTP 200 with the root field `null` and `errors[0].extensions` carrying `class` and
 `code` (ADR-060), and none of the responder's text when its code is `internal` or it has class `fatal` and no code.
 A request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request
-past `query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a query of over 2,000 tokens 400.
+past `query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a query of over 250 tokens 400.
 
 #### Scenario: An entity that does not exist
 
@@ -66,6 +60,6 @@ past `query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a q
 
 #### Scenario: A query over the token limit
 
-- **WHEN** a client posts a query of 2,001 tokens, comments counted
-- **THEN** the answer is HTTP 400 with an `errors` entry naming 2000, no `data`, and no request reaches NATS
-- **AND** a query of exactly 2,000 tokens is served (`TestQueryTokenLimit`)
+- **WHEN** a client posts a query of 251 tokens, comments counted
+- **THEN** the answer is HTTP 400 with an `errors` entry naming 250, no `data`, and no request reaches NATS
+- **AND** a query of exactly 250 tokens is served (`TestQueryTokenLimit`)

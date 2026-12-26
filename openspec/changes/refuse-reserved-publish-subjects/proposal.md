@@ -1,6 +1,7 @@
 # Proposal: refuse-reserved-publish-subjects
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:5aefdabcef4a
 
 Track: `design` (changes a Requirement in `rule-definitions` and one in `rule-actions`). Closes #1147. Milestone
 `v0.1.0-alpha.23`. **Breaking.** No gate file changes.

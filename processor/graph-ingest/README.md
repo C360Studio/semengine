@@ -185,6 +185,18 @@ delivery above three adds 30 seconds: `"max_deliver": 20` keeps an input for abo
 are fixed. An input the server gave up is *parked*: the server does not deliver that message to graph-ingest again. Its
 effects may already be visible, because an attempt can store the entity and fail afterwards. If it still has to be
 applied, publish it again once the cause is gone.
+
+A parked input may also never have been tried. The server counts deliveries, not attempts, and two things can use up a
+delivery of an input graph-ingest has not started to apply:
+
+- **A stop that runs out of time.** When the context given to `Stop` ends before the queued inputs are applied, each
+  input still queued is sent back untried.
+- **A crash.** Every input the server had delivered and graph-ingest had not acknowledged, tried or not, has used up
+  that delivery. If it has another, the server delivers it again after the acknowledgement wait.
+
+With the default, three of these in a row with the same input still waiting park it without one attempt. A delivery
+used up this way leaves fewer attempts, so the estimate of 35 seconds above may no longer apply. Give `Stop` enough time
+to apply what is queued, and raise `max_deliver` if restarts can come close together.
 [The delivery contract](../../docs/contract.md#delivery-and-parked-input) says how a parked input is reported.
 
 While an input waits:
@@ -198,7 +210,8 @@ While an input waits:
 - A newer input of the same entity can be applied first; the waiting one is then
   [applied late](#inputs-applied-late).
 
-An input sent back because graph-ingest is stopping carries no wait.
+An input sent back untried because graph-ingest is stopping carries no wait. An application the stop cuts short, if it
+fails, waits as in the table above.
 
 ## Ports
 

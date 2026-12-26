@@ -24,7 +24,7 @@ One pull request. Premises are at `main` `924bb859`. No task changes a gate file
 - [x] 1.6 The new conditions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.7 `README.md`, `MIGRATION.md` and `doc.go` of the package, `docs/repository-map.md`, and the ledger row, which
   names the gqlparser version. Check: `task docs:check`.
-- [ ] 1.8 Check: `task verify` passes on a clean tree.
+- [x] 1.8 Check: `task verify` passes on a clean tree (at `e7bc9e9b`; only this file changed after it).
 
 ## 2. Review and archive
 

@@ -212,11 +212,11 @@ The other port types are `NATSRequestPort` (request and reply), `KVReadPort`, `H
 `TimerPort`, `StoreReadPort` and `StoreProvidePort`, each in a `port_*.go` file.
 
 An output port of kind `nats`, `jetstream` or `nats-request` may not name a subject that starts with `$`: NATS stores a
-message sent to `$KV.<bucket>.<key>` in that bucket, so the component would write a bucket it may not own. A port in a
-configuration's `ports` block is refused when the configuration is validated, before any stream is created. A port
-that only Go code declares is refused when the component is declared or built, when the streams may already exist. To
-write a bucket of your own, write it through the key-value client and declare a `KVWritePort`; to change the graph, use
-`pkg/projection.MutationClient`. An input port may listen on such a subject.
+message sent to `$KV.<bucket>.<key>` in that bucket, so the component would write a bucket it may not own. A port in
+an enabled component's `ports` block is refused when the configuration is validated, before any stream is created. A
+port that only Go code declares is refused when the component is declared or built, when the streams may already exist.
+To write a bucket of your own, write it through the key-value client and declare a `KVWritePort`; to change the graph,
+use `pkg/projection.MutationClient`. An input port may listen on such a subject.
 
 A component that writes a bucket of the framework KV catalog (`graph/kvcatalog`) declares each bucket it alone writes
 as a `KVWritePort` output in code, from its port declarer and its `OutputPorts`, whatever its configuration says, and

@@ -1,6 +1,7 @@
 # Proposal: refuse-negative-replicas
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:d1cab60e6910
 
 Track: `quick`. It adds no spec Requirement; the two Requirements of `config-loading` that cover unknown stream values
 also cover `replicas`. Closes #1143. Milestone `v0.1.0-alpha.23`. No gate file changes.

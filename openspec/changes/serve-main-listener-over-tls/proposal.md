@@ -43,10 +43,11 @@ Measured on a trial build (`notes/probe.md`), asking the main listener for `/rea
 Approving accepts the recommended option of each decision unless you name another.
 
 - **Health checks when client certificates are required: the plain health listener also answers the readiness check**
-  (recommended). Today it answers only the health and liveness checks, so readiness could be read only with a client
-  certificate, which a Kubernetes HTTP probe cannot present. A program must open that listener itself; one that does
-  not has to make client certificates optional, or probe with a command that presents one. Other options: only
-  document the gap; or add a setting that opens the listener, which can come later without breaking anyone.
+  (recommended). A Kubernetes HTTP probe cannot present a client certificate. A program must open that listener itself.
+  With required client certificates and no health listener, use a command probe against the main HTTPS port. Verify the
+  server name and CA, present a trusted client certificate and key with an allowed CN when configured, and require HTTP
+  200 from `/healthz` for liveness and `/readyz` for readiness. Other options: only document this; or add a setting
+  that opens the listener, which can come later.
 - **No switch to keep the API in clear text** (recommended). A deployment that wants that must remove the block, which
   makes metrics and the websocket plain too. The other option adds a setting; it can come later.
 - **A certificate that cannot be used stops the start before any port of the manager's own is opened** (recommended),

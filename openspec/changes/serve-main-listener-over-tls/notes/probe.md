@@ -30,7 +30,8 @@ Before `StartAll`: `/healthz` 200 `OK`, `/readyz` 503 `NOT READY`. After: 200 `O
 
 ## A block that cannot be applied
 
-`StartAll` returned these and bound no main listener. Each begins
+`StartAll`, called on a block no validation had read, returned these and bound no main listener. In a deployment,
+`config.Manager.Start` refuses the first and last rows earlier. Each begins
 `start HTTP diagnostics: main HTTP listener: load security.tls.server:`.
 
 | Block | Rest of the error |

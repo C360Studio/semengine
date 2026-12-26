@@ -1,6 +1,7 @@
 # Design: serve-main-listener-over-tls
 
-Issue #1173. Base `321d46e7`; every `file:line` is at that commit. Probe output: `notes/probe.md`.
+Issue #1173. Base `924bb859`; every `file:line` is at that commit. Probe output: `notes/probe.md`, run at `321d46e7`,
+since which no cited code has changed.
 
 ## Context
 
@@ -22,12 +23,11 @@ Issue #1173. Base `321d46e7`; every `file:line` is at that commit. Probe output:
   without `enabled`.
 - **API document.** The server URL is `http://localhost:<port>`, or `/` when `http_host` is set
   (`service/service_manager_http.go:329-335`).
-- **Consumers.** bbops at `c24bc2e3` passes `BootConfig`, never opens the health listener, and builds
-  `http://` URLs to its own API (`internal/host/runtime.go:458`, `internal/host/config.go:658`), which it must change
-  before it sets a block. Other consumers were not read for this question.
+- **Consumers.** bbops at `c24bc2e3` never opens the health listener, and builds `http://` URLs to its own API
+  (`internal/host/runtime.go:458`, `internal/host/config.go:658`), to change before it sets a block. No other was read.
 - **A fourth listener.** The profiling server, which a program starts to debug (`service/pprof.go:41`), stays plain.
-- **Open pull requests.** #1177 (rules), #1178 (streams) and the #1174 lane (graph-gateway) change other code. No order
-  is needed; where a document overlaps, whichever merges second merges `main`.
+- **Open pull requests.** #1178, #1181 and #1182 (streams), #1179 and #1185 (graph-gateway) change other code. No order
+  is needed; where a document or ledger file overlaps, whichever merges second merges `main`.
 
 ## Goals / Non-Goals
 
@@ -52,14 +52,16 @@ reloading a certificate without a restart, a setting that opens the health liste
   run there (ADR-030); it says only ready or not. Alternatives: only document the gap; or a configuration key.
 - **D4. No opt-out.** Alternative: a key on the `service-manager` entry. It adds a second spelling of one fact, and
   leaves an open API one setting away.
-- **D5. Errors fail `StartAll`.** The load runs before the bind, so the manager's main and metrics listeners are never
-  opened and no service starts. The error reads `main HTTP listener: load security.tls.server: <cause>`. The
-  existing rollback closes a health listener already open.
+- **D5. Load errors fail `StartAll`.** What `Config.Validate` refuses still fails there, earlier. The load runs before
+  the bind, so the manager's main and metrics listeners are never opened and no service starts. The error reads
+  `main HTTP listener: load security.tls.server: <cause>`. The existing rollback closes a health listener already open.
 - **D6. The API document's server URL is `/` when TLS is on.**
 - **D7. `mtls` with no `client_ca_files` is refused** by `LoadServerTLSConfig`, unless client certificates are optional
-  and no `allowed_client_cns` is set. All three listeners get the check. Every configuration it refuses serves nobody
-  today.
-- **D8. One Info line when the main listener is up:** its address, TLS on or off, client certificate required or not.
+  and no `allowed_client_cns` is set. The loader's error is of the invalid class and names `client_ca_files`. The main
+  listener, metrics and the websocket each fail to start with an error naming that key; its outer class is each
+  server's own (metrics wraps it as fatal, `metric/handler.go:151-154`). Every block refused serves nobody today.
+- **D8. No new log line.** Keep the existing startup summary (`service/service_manager.go:388`) and report TLS load
+  failures through D5.
 
 ### Probes, by deployment
 
@@ -68,16 +70,18 @@ reloading a certificate without a restart, a setting that opens the health liste
 | no TLS | main or health listener, as today | main listener as today, or health listener |
 | TLS | main listener with the probe's scheme set to HTTPS, or health listener | the same |
 | client certificate required, program opens the health listener | health listener | health listener (D3) |
-| client certificate required, program does not open it | a command that presents a certificate, or `client_cert_optional` | the same |
+| client certificate required, no health listener | command probe of `/healthz` on the main listener | command probe of `/readyz` on the main listener |
 
-`client_cert_optional` also loosens metrics and the websocket, and does not help where `allowed_client_cns` is set.
+With required client certificates and no health listener, use a command probe against the main HTTPS port. Verify the
+server name and CA, present a trusted client certificate and key with an allowed CN when configured, and require HTTP
+200 from `/healthz` for liveness and `/readyz` for readiness.
 
 ### What the start does with a bad block
 
 | Block | Today, metrics off and no websocket | After |
 | --- | --- | --- |
-| certificate or key file absent | `config.Manager.Start` fails validation | the same |
-| certificate not PEM, or key of another certificate | starts | `StartAll` fails |
+| certificate or key file absent, or a bad `min_version` | `config.Manager.Start` fails validation | the same |
+| certificate or key file removed after validation or not PEM, or key of another certificate | starts | `StartAll` fails |
 | client CA file absent or not PEM | starts | `StartAll` fails |
 | `mode` `acme` or `acme.enabled`, with `enabled` true | starts | `StartAll` fails |
 | `mtls.enabled` with `enabled` false | starts | `StartAll` fails |
@@ -87,9 +91,9 @@ With `enabled` false, ACME settings are ignored and the listener is plain, as on
 
 ### What an adopter must know
 
-With no block, nothing. With one, the boot says so (D5, D8), and so does the 400's body, `Client sent an HTTP request to
-an HTTPS server.` Only the documents (`docs/boot.md`, `service/README.md`) say that readiness under required client
-certificates needs `StartHealthListener`.
+With no block, nothing. A block that cannot be applied fails the start (D5); with one that can, a plain request's 400
+says `Client sent an HTTP request to an HTTPS server.` Only the documents (`docs/boot.md`, `service/README.md`) say how
+to probe under required client certificates.
 
 ## Risks / Trade-offs
 
@@ -108,10 +112,7 @@ For the release note. Only for a deployment with `security.tls.server.enabled` o
 3. Change probes in the same rollout as the program: the old one does not answer `https`, and the new one answers
    `http` with 400, on which Kubernetes restarts it when the probe is a liveness probe. Or, if the program opens the
    health listener, first move liveness there: both versions serve it. Its readiness check needs the new version.
-4. Check that the block can be applied. `StartAll` fails for the rows above; validation does not report them.
+   With required client certificates and no health listener, use the command probe under "Probes" above.
+4. Check that the block can be applied. Validation does not report the rows above that fail `StartAll`.
 5. To keep the API plain, remove the block; metrics and the websocket become plain too.
 6. To go back, return clients and probes to `http`, and readiness to the main listener, with the old program.
-
-## Open Questions
-
-None beyond the proposal's decisions.

@@ -6,8 +6,7 @@
 
 With `security.tls.server` enabled, the main listener SHALL serve every route, before and after the commit, over TLS
 only, and SHALL require a client certificate where the block does. Otherwise it SHALL serve plain HTTP. The block is
-`Dependencies.BootConfig`'s, or the configuration manager's when that is nil. After the bind it SHALL log its address,
-whether TLS is on and whether a client certificate is required.
+`Dependencies.BootConfig`'s, or the configuration manager's when that is nil.
 
 #### Scenario: TLS without client certificates
 
@@ -32,10 +31,12 @@ whether TLS is on and whether a client certificate is required.
   configuration manager's block enables it
 - **THEN** the main listener serves TLS in both
 
-#### Scenario: What the start logs
+#### Scenario: Probes with a client certificate and no health listener
 
-- **WHEN** managers start without the block, with TLS, and with a client certificate required
-- **THEN** each logs one line with its address, and the three lines differ in the TLS and client certificate values
+- **WHEN** no health listener is open, a client certificate is required, and a client presenting a trusted one requests
+  `/healthz` and `/readyz` on the main listener before boot commits and after a healthy commit
+- **THEN** `/healthz` answers 200 both times, `/readyz` answers 503 before and 200 after, and a client presenting no
+  certificate is refused both times
 
 #### Scenario: No block
 
@@ -50,9 +51,10 @@ and no service started.
 
 #### Scenario: The block is refused
 
-- **WHEN** `StartAll` runs with a certificate that is not PEM, a key of another certificate, a client CA file that is
-  absent or not PEM, `mode` `acme` with the block enabled, or `mtls` enabled while the block is not
-- **THEN** it returns that error, and the main listener's port can be bound by another process
+- **WHEN** `StartAll` runs with a certificate file removed after validation, a certificate that is not PEM, a key of
+  another certificate, a client CA file that is absent or not PEM, `mode` `acme` with the block enabled, or `mtls`
+  enabled while the block is not
+- **THEN** it returns that error, the main and metrics ports can be bound by another process, and no service started
 
 ## MODIFIED Requirements
 

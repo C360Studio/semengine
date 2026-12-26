@@ -27,14 +27,21 @@ value SHALL leave server TLS off, so a server built from it serves plain HTTP.
 
 ### Requirement: Client certificates need a CA to check them
 
-With server TLS and server mTLS enabled and `client_ca_files` empty, a server SHALL refuse to start, with an
-invalid-class error naming `client_ca_files`, unless `client_cert_optional` is true and `allowed_client_cns` is empty.
-This holds for the main HTTP listener, the metrics server and the websocket output.
+With server TLS and mTLS enabled, if a certificate is required by policy or by a nonempty CN list and
+`client_ca_files` is empty, the loader SHALL return an invalid-class error naming `client_ca_files`. The main listener,
+metrics and websocket SHALL each fail to start with an error naming that key.
+
+#### Scenario: The loader's refusal
+
+- **WHEN** the block is loaded with server TLS and mTLS enabled and no `client_ca_files`, once with
+  `client_cert_optional` false, and once with it true and a name in `allowed_client_cns`
+- **THEN** each load returns an invalid-class error naming `client_ca_files`
 
 #### Scenario: Required certificates and no CA
 
-- **WHEN** the metrics server is started with server TLS and mTLS enabled and no `client_ca_files`
-- **THEN** `Start` returns an error naming `client_ca_files`, and serves nothing
+- **WHEN** the metrics server and the websocket output are each started with server TLS and mTLS enabled,
+  `client_cert_optional` false and no `client_ca_files`
+- **THEN** each `Start` returns an error naming `client_ca_files`, and serves nothing
 
 #### Scenario: Required certificates and no CA on the main listener
 

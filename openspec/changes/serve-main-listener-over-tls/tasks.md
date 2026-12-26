@@ -1,6 +1,6 @@
 # Tasks: serve-main-listener-over-tls
 
-One pull request, #1176. Premises are at base `321d46e7`. No task changes a gate file.
+One pull request, #1176. Premises are at base `924bb859`. No task changes a gate file.
 
 ## 0. Approval
 
@@ -9,11 +9,10 @@ One pull request, #1176. Premises are at base `321d46e7`. No task changes a gate
 
 ## 1. The change
 
-- [ ] 1.1 `internal/tlsutil/tlsutil.go` (`applyMTLSConfig`): refuse client certificates with no CA to check them (D7).
-  Check, seen to fail first: the D7 rows of the table below.
+- [ ] 1.1 `internal/tlsutil/tlsutil.go` (`applyMTLSConfig`): refuse client certificates with no CA to check them (D7),
+  for the main listener, metrics and the websocket. Check, seen to fail first: the D7 rows of the table below.
 - [ ] 1.2 `service/service_manager.go`, `service/service_manager_http.go:60-107`, `service/metrics.go:93-104`: the main
-  listener applies the block, reports it, and fails the start when it cannot (D1, D2, D5, D8). Check, seen to fail
-  first: those rows.
+  listener applies the block and fails the start when it cannot (D1, D2, D5). Check, seen to fail first: those rows.
 - [ ] 1.3 `service/service_manager_http.go:121-170`: `/readyz` on the health listener, its doc comment and its logged
   route list (D3). `:329-335`: the server URL (D6). Check, seen to fail first: those rows.
 - [ ] 1.3b The test #1020 asks for: a factory receives the configured block (`service/component_manager.go:536`).
@@ -45,7 +44,9 @@ Each is seen to fail first. The oracle is a `crypto/tls` client, with certificat
 | D1 streaming | the message logger's KV watch delivers an event over TLS, and `StopAll` ends it |
 | `Dependencies.Security` (#1020) | a component factory built by the component manager receives the configured block |
 | D3 | the health listener stays plain with client certificates required; `/readyz` is 503 before the commit and 200 after |
-| D5, D7 | each row of the bad-block table: the error names the main listener, its port is free, no service started |
+| D3, no health listener | with client certificates required, on the main port: an authenticated `/healthz` is 200 and `/readyz` is 503 before the commit, both are 200 after a healthy commit, and a client without a certificate is refused |
+| D5, validation | an absent certificate or key file, and a bad `min_version`: `config.Manager.Start` returns the validation error |
+| D5, `StartAll` | each bad-block row that reaches it, a certificate file removed after validation included: the error names the main listener and `security.tls.server`, the main and metrics ports are free, no service started |
 | D6 | the server URL with TLS on and `http_host` empty |
-| D7 | the loader's cases: required, optional, optional with a name list; and `StartAll` refusing the required case |
-| D8 | the line's fields with TLS off, on, and with a certificate required |
+| D7, loader | no CA with certificates required, and optional with a name list: an invalid-class error naming `client_ca_files`; optional with no list: loads |
+| D7, each server | with certificates required and no CA, the main listener (`StartAll`), metrics and the websocket each fail to start with an error naming `client_ca_files`; its class is not asserted |

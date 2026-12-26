@@ -1,6 +1,7 @@
 # Proposal: cap-graphql-query-tokens
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:f37e246b8239
 
 Track: `quick`: two Requirements of `graph-gateway` change, none is added. Closes #1180. Milestone `v0.1.0-alpha.24`. No
 gate file changes. Merges after #1179, which changes the same package and two other Requirements.

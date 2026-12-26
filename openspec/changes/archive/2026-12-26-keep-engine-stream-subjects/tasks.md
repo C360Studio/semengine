@@ -52,6 +52,7 @@ One pull request. Premises are at `main` `321d46e7`. No task changes a gate file
 
 ## 3. Review and archive
 
-- [ ] 3.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 3.2 Archive: `openspec archive keep-engine-stream-subjects` in one documents-only commit, syncing the spec delta.
+- [x] 3.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1178#issuecomment-8104435726> (at `9f339e3e`).
+- [x] 3.2 Archive: `openspec archive keep-engine-stream-subjects` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

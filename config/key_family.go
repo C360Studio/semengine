@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -41,7 +42,9 @@ const (
 
 // KeyFamilyEntry is one entry of a key family, delivered to its handler.
 type KeyFamilyEntry struct {
-	// Name is the member name: the key with "<prefix>." removed.
+	// Name is the member name: the key with "<prefix>." removed. It is not
+	// checked: a key written outside the family can hold a name the family's
+	// own calls refuse, such as one over natsclient.MaxKVLiteralTokenBytes.
 	Name string
 	// Value is the entry's value. It is empty for a delete.
 	Value []byte
@@ -60,9 +63,10 @@ var errFamilyNotRegistered = errors.New(
 // bucket, together with the handler that receives the family's entries.
 //
 // Its reads and writes are scoped to the family's "<prefix>." keys, and
-// NewConfigManager refuses a family whose prefix is one of the Manager's own
-// key prefixes, so a holder cannot reach the identity record or any other key
-// the Manager owns, and never learns the bucket's name. They return the not-acquired error until a Manager that
+// NewConfigManager refuses a family whose prefix begins with one of the
+// Manager's own first tokens, so a holder cannot reach the identity record or
+// any other key the Manager owns, and never learns the bucket's name. The one
+// read outside the prefix is ParentNames. They return the not-acquired error until a Manager that
 // registered the family has started successfully.
 type KeyFamily struct {
 	prefix string
@@ -81,18 +85,26 @@ type KeyFamily struct {
 
 // NewKeyFamily builds a family for the keys "<prefix>.<name>".
 //
-// prefix and every member name are each one NATS KV literal token
-// (natsclient.ValidateKVLiteralToken): the family's watch is "<prefix>.*",
-// which matches exactly one token after the prefix, so a member name holding a
-// "." would be stored but never delivered.
+// prefix is one NATS KV literal key of one or more tokens
+// (natsclient.ValidateKVLiteralKey), such as "rules.semteams", of at most 511
+// bytes and 63 tokens. That leaves room for the longest member name, so the
+// family's watch filter and every member's key are valid. Every member
+// name is one literal token (natsclient.ValidateKVLiteralToken): the family's
+// watch is "<prefix>.*", which matches exactly one token after the prefix, so
+// a member name holding a "." would be stored but never delivered. For the
+// same reason a family "rules" and a family "rules.a" do not overlap.
 //
 // handle runs on the Manager's watch goroutine, in delivery order, and MUST
 // NOT block: the Manager's Stop waits for that goroutine. A handler that has
 // real work to do should signal a goroutine it owns.
 func NewKeyFamily(prefix string, handle func(KeyFamilyEntry)) (*KeyFamily, error) {
-	if err := natsclient.ValidateKVLiteralToken(prefix); err != nil {
+	// The longest member's key has as many tokens as the watch filter and more
+	// bytes, so when it is valid the filter is too.
+	longest := prefix + "." + strings.Repeat("n", natsclient.MaxKVLiteralTokenBytes)
+	if err := natsclient.ValidateKVLiteralKey(longest); err != nil {
 		return nil, errs.WrapInvalid(err, "KeyFamily", "NewKeyFamily",
-			fmt.Sprintf("key family prefix %q must be one KV literal token", prefix))
+			fmt.Sprintf("key family prefix %q must be a KV literal key of at most %d bytes and %d tokens, to leave room for a member name",
+				prefix, natsclient.MaxKVLiteralKeyBytes-natsclient.MaxKVLiteralTokenBytes-1, natsclient.MaxKVLiteralKeyTokens-1))
 	}
 	if handle == nil {
 		return nil, errs.WrapInvalid(errs.ErrInvalidConfig, "KeyFamily", "NewKeyFamily",
@@ -265,8 +277,8 @@ func (f *KeyFamily) Delete(ctx context.Context, name string) error {
 }
 
 // Names lists the family's current member names. A key under "<prefix>."
-// with more than one token after it is not a member, because the family's
-// watch never delivers it, so Names omits it too, and logs a Warn naming it.
+// whose remainder is not one KV literal token, because it has several tokens
+// or is too long, is not a member: Names omits it and logs a Warn naming it.
 func (f *KeyFamily) Names(ctx context.Context) ([]string, error) {
 	if err := requireContext(ctx, "Names"); err != nil {
 		return nil, err
@@ -290,18 +302,49 @@ func (f *KeyFamily) Names(ctx context.Context) ([]string, error) {
 			continue
 		}
 		if err := natsclient.ValidateKVLiteralToken(name); err != nil {
-			// Declared skip, log-only: only an out-of-band writer can store such a
-			// key (every family write refuses it), the skip is re-evaluated on
-			// every listing so the Warn repeats until an operator removes the
-			// key, and this package has no metrics surface to count it on.
+			// Declared skip, log-only: this family's own writes refuse such a key,
+			// so it is a member of a family registered under a longer prefix or an
+			// out-of-band write. The skip is re-evaluated on every listing, so the
+			// Warn repeats while the key exists, and this package has no metrics
+			// surface to count it on.
 			logger.Warn("Configuration key under a key family is not a member; skipped",
 				"key", key, "family", f.prefix,
-				"reason", "a member is one KV literal token after the prefix; the family's watch never delivers this key",
+				"reason", "a member name is one KV literal token after the prefix",
 				"error", err)
 			continue
 		}
 		names = append(names, name)
 	}
+	return names, nil
+}
+
+// ParentNames lists, sorted, the names of the current keys exactly one token
+// below the prefix's parent: for the prefix "rules.a", the x of each key
+// "rules.x". Such a key belongs to no family beside this one, so an owner that
+// moved its members under a longer prefix finds the ones left behind. It reads
+// no value. It refuses a nil ctx, and a one-token prefix, which has no parent.
+func (f *KeyFamily) ParentNames(ctx context.Context) ([]string, error) {
+	if err := requireContext(ctx, "ParentNames"); err != nil {
+		return nil, err
+	}
+	last := strings.LastIndexByte(f.prefix, '.')
+	if last < 0 {
+		return nil, errs.WrapInvalid(fmt.Errorf("key family prefix %q has one token, so no parent", f.prefix),
+			"KeyFamily", "ParentNames", "find the parent prefix")
+	}
+	store, err := f.bound()
+	if err != nil {
+		return nil, err
+	}
+	parent := f.prefix[:last+1]
+	names, err := store.KeysByFilter(ctx, parent+"*")
+	if err != nil {
+		return nil, err
+	}
+	for i, key := range names {
+		names[i] = strings.TrimPrefix(key, parent)
+	}
+	slices.Sort(names)
 	return names, nil
 }
 

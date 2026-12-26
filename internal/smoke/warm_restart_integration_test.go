@@ -143,10 +143,10 @@ func progress(format string, args ...any) {
 }
 
 // awaitBootstrapped waits until key's GRAPH_STATUS envelope is one this child wrote (its entry
-// revision above before, read before the child started), reports the initial build done
+// revision above the one read before the child started), reports the initial build done
 // (BootstrapComplete, which a new process publishes false until its snapshot is applied) and is
 // indexed through revision.
-func (o observer) awaitBootstrapped(t *testing.T, s stack, key string, before, revision uint64) {
+func (o observer) awaitBootstrapped(t *testing.T, s stack, key string, revision uint64) {
 	t.Helper()
 	type envelope struct {
 		entry  uint64
@@ -166,7 +166,7 @@ func (o observer) awaitBootstrapped(t *testing.T, s stack, key string, before, r
 			err = json.Unmarshal(entry.Value(), &status)
 			return envelope{entry: entry.Revision(), status: status}, err
 		}, func(e envelope) bool {
-			return e.entry > before && e.status.BootstrapComplete && e.status.IndexedRevision >= revision
+			return e.entry > s.statusBefore[key] && e.status.BootstrapComplete && e.status.IndexedRevision >= revision
 		})
 }
 
@@ -215,11 +215,6 @@ func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
 	stopStack(t, first)
 	progress("the first stack stopped")
 
-	// Read before the second child exists, so an envelope above these revisions is its own.
-	before := map[string]uint64{}
-	for _, key := range first.composition.indexKeys {
-		before[key] = o.statusRevision(t, key)
-	}
 	slowBefore := o.slowConsumers(t)
 
 	restarting := time.Now()
@@ -231,7 +226,7 @@ func TestSmoke_WarmRestartOverALargeStore(t *testing.T) {
 	// the snapshot through revision, then the output's health reads healthy.
 	o.awaitIndexed(t, second)
 	for _, key := range second.composition.indexKeys {
-		o.awaitBootstrapped(t, second, key, before[key], revision)
+		o.awaitBootstrapped(t, second, key, revision)
 	}
 	progress("the restarted stack applied every snapshot in %s", time.Since(restarting).Round(time.Millisecond))
 	// Ordered by the waits above: the server counts a slow consumer when it closes the connection,

@@ -7,13 +7,19 @@ import (
 
 // JetStreamPort - NATS JetStream for durable, at-least-once messaging
 type JetStreamPort struct {
-	// Stream configuration (for outputs)
+	// Stream configuration. Storage, RetentionPolicy, RetentionDays, MaxSizeGB and
+	// Replicas shape a stream only when an output port alone declares it. When the
+	// configuration declares the stream elsewhere, such as in its streams section,
+	// a configured port that sets one of them is refused unless that declaration
+	// has the same value.
+	// Such a declaration's subjects must also fit Subjects: hold everything a configured
+	// output port can publish, or something a configured input port can receive.
 	StreamName      string   `json:"stream_name"`              // e.g., "ENTITY_EVENTS"
 	Subjects        []string `json:"subjects"`                 // e.g., ["events.graph.entity.>"]
 	Storage         string   `json:"storage,omitempty"`        // "file" or "memory" when declared
-	RetentionPolicy string   `json:"retention,omitempty"`      // "limits", "interest", or "work_queue" when declared
-	RetentionDays   int      `json:"retention_days,omitempty"` // Declared message retention in days
-	MaxSizeGB       int      `json:"max_size_gb,omitempty"`    // Declared maximum stream size in GiB
+	RetentionPolicy string   `json:"retention,omitempty"`      // "limits", "interest", or "workqueue" when declared
+	RetentionDays   int      `json:"retention_days,omitempty"` // Declared message retention in days (max_age in a streams entry)
+	MaxSizeGB       int      `json:"max_size_gb,omitempty"`    // Declared maximum stream size in GiB (max_bytes in a streams entry)
 	Replicas        int      `json:"replicas,omitempty"`       // Declared replica count
 
 	// Consumer configuration (for inputs)

@@ -91,12 +91,13 @@ answers `temporal` with `results` (each `entity_id` at its indexed `time`, earli
   default 0), `query` and optionally `limit` (1 to 100, default 10), and searches that group only. `globalSearch`
   takes a free-text `query`, `level` and `limit`, searches every entity and lists the groups holding the matches.
   `searchGraph` is the same handler under a second name, with the same request; with `embedding_enabled` true it also asks
-  the embedding search and answers one merged list, each match with `word_rank` and `vector_rank`.
+  the embedding search and answers one merged list, each match with `word_rank` and `vector_rank`. It waits at most 4
+  seconds, or `query_timeout_ms` when shorter, for the embedding search, and a slower one gives the word list with
+  `merge` not honoured.
   - **`mergedSearch`** takes the word search's request (`query`, `limit`, `scope`, `min_revision`) and answers only the
     ranked entity IDs of that merge, each with `score` and, when it came from the embedding list, `vector_rank`; it
     reads no entity. Use it when you need the IDs and will read the entities yourself (fusion's `nl` resolve does);
-    it waits at most 4 seconds, or `query_timeout_ms` when shorter, for the embedding search, and a slower one gives
-    the word list with `merge` not honoured.
+    it waits for the embedding search as long as `searchGraph` does.
   - Word search helps only entities that have text. Metric-heavy entities, such as sensor or drone telemetry, have no
     words to match and gain nothing from it; reach them by prefix, predicate, name, alias or relationship.
   - A group's `COMMUNITY_INDEX` record is attached when there is one, and never decides the answer: `record_state` is

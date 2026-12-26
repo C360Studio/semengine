@@ -133,7 +133,7 @@ var catalog = func() []natsclient.BucketSpec {
 	//
 	// Owner-only is not about who may write the bucket: config.Manager acquires
 	// it and consults no policy. The rule engine, once in SemEngine, writes
-	// rules.* through the key family config.Manager serves and consults this
+	// rules.<pack_id>.* through the key families config.Manager serves and consults this
 	// policy at load validation, update_kv and writer acquisition. It is about
 	// who may NOT. A generic update_kv into
 	// platform_identity plain-Puts over the create-once record: a forged id
@@ -149,7 +149,7 @@ var catalog = func() []natsclient.BucketSpec {
 	// prevent. History 5 keeps five versions of each configuration key.
 	semengineConfig := natsclient.BucketSpec{
 		Name:        graph.BucketSemEngineConfig,
-		Owner:       "config.Manager (configuration keys, and rules.* through the key family it serves processor/rule.ConfigManager)",
+		Owner:       "config.Manager (configuration keys, and rules.<pack_id>.* through the key family it serves each processor/rule.ConfigManager)",
 		Description: "SemEngine runtime configuration",
 		Class:       natsclient.ClassOperational,
 		Retention:   natsclient.RetentionPolicy{Kind: natsclient.RetentionNoLifecycleStrict},

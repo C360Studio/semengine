@@ -210,8 +210,8 @@ holds; a rollback that fails SHALL be joined into Start's error and SHALL leave 
 
 Start SHALL fail in the way the requirement "Start fails closed on the bucket it cannot use" states when reading the
 stored `version` fails other than as not-found, when a stored `services.*`, `components.*`, `nats` or `model_registry`
-entry does not decode, or when a stored `nats` value sets a key `config-loading` refuses at load, matched in any letter
-case.
+entry does not decode, or when a stored `nats` value sets a key `config-loading` refuses in that section of a document.
+Start SHALL ignore a key that adds a name to `nats` or `model_registry`, such as `nats.x`, and log a warning naming it.
 
 #### Scenario: A malformed stored service
 
@@ -224,6 +224,24 @@ case.
 - **WHEN** the selected bucket's `nats` value sets `"token"`
 - **THEN** Start returns an error naming `nats.token`
 - **AND** the test that verifies this is `TestStoredNATSTokenFailsStart`
+
+#### Scenario: A stored undeclared NATS key
+
+- **WHEN** the selected bucket's `nats` value sets `"extra"`
+- **THEN** Start returns an error naming `nats.extra`
+- **AND** the test that verifies this is `TestStoredUndeclaredNATSKeyFailsStart`
+
+#### Scenario: A newer file replaces the stored value
+
+- **WHEN** the bucket's `nats` value sets `"extra"` and the file's `version` is newer than the stored one
+- **THEN** Start succeeds and the bucket's `nats` value is the file's without its `urls`
+- **AND** the test that verifies this is `TestStoredUndeclaredNATSKeyFailsStart`
+
+#### Scenario: A key beside the stored NATS settings
+
+- **WHEN** the selected bucket holds `nats.anything` with other `urls`, or `model_registry.anything` with another registry
+- **THEN** Start succeeds, `GetConfig` returns the settings it would return without that key, and a warning names the key
+- **AND** the test that verifies this is `TestStartIgnoresKeysBesideASingleKeySection`
 
 ### Requirement: Component writes are next-boot desired state
 
@@ -291,14 +309,30 @@ one key SHALL NOT suppress another key's event.
 
 ### Requirement: A registered key family is delivered to its owner
 
-`NewConfigManager` SHALL accept `WithKeyFamily(family)` and SHALL refuse a nil family or a prefix the Manager owns.
-Start SHALL read the family's last stream sequence, then open the family's watch `<prefix>.*` before publishing its
-handles, and SHALL fail when it cannot do either.
+`NewKeyFamily` SHALL require a literal NATS KV key of 1 to 63 tokens and at most 511 bytes as the prefix. The handler
+SHALL receive matching names unchecked, even for writes outside the family API. `NewConfigManager` SHALL accept
+`WithKeyFamily(family)` and SHALL refuse a nil family or a prefix whose first token the Manager owns. Start SHALL read
+the family's last stream sequence, then open its `<prefix>.*` watch before publishing handles, and SHALL fail if either
+step fails.
 
 #### Scenario: Nil family or a prefix the Manager owns
 
-- **WHEN** `NewConfigManager` is given `WithKeyFamily` with a nil family, or with a prefix the Manager owns
+- **WHEN** `NewConfigManager` is given `WithKeyFamily` with a nil family, or with a prefix whose first token the
+  Manager owns, such as `services` or `services.x`
 - **THEN** it refuses; `TestNewConfigManagerRefusesAFamilyOnTheManagersOwnKeys` verifies the prefix the Manager owns
+
+#### Scenario: The longest prefix
+
+- **WHEN** a prefix has 511 bytes, and another 512, or one has 63 tokens, and another 64
+- **THEN** the first of each pair is accepted, and a member with a 512-byte name is stored, delivered and listed; the
+  second is refused, classified invalid
+- **AND** the tests that verify this are `TestNewKeyFamilyPrefix` and `TestKeyFamilyLongestMember`
+
+#### Scenario: Two families under one parent
+
+- **WHEN** families `rules.a` and `rules.b` are registered and a member of each is put
+- **THEN** each handler receives only its own member, and the write to one leaves the other's last sequence unchanged
+- **AND** the test that verifies this is `TestNestedKeyFamiliesAreSeparate`
 
 ### Requirement: A key family handler receives its snapshot and then its changes
 
@@ -320,7 +354,8 @@ Manager stops.
 
 The family's `Get`, `Put`, `Create`, `Delete` and `Names` SHALL be scoped to `<prefix>.<name>`. They SHALL refuse a nil
 context or a name that is not one KV literal token before any bucket access, and SHALL return the not-acquired error
-until Start succeeds. `Names` SHALL omit a key with more than one token after the prefix, and log it.
+until Start succeeds. The one read outside the prefix is `ParentNames`. `Names` SHALL omit a key with more than one
+token after the prefix, and log it.
 
 #### Scenario: A nested key
 
@@ -404,3 +439,92 @@ stops before the marker. The caller's context SHALL bound the wait. An empty fam
 - **WHEN** the family's watch ends before its marker while a caller waits
 - **THEN** `WaitInitial` returns an error and the caller is released
 - **AND** the test that verifies this is `TestKeyFamilyWaitInitialWatchLost`
+
+### Requirement: A watched nats value is checked before it is applied
+
+When a watched `nats` value sets a key `config-loading` refuses in a document's `nats` section, the Manager SHALL log an
+error naming the key and SHALL leave the configuration `GetConfig` returns unchanged.
+
+#### Scenario: An undeclared key written while running
+
+- **WHEN** a `nats` value with new `urls` and the key `"extra"` is applied from the watch
+- **THEN** the update is refused with an error naming `nats.extra` and `NATS.URLs` keeps its previous value
+- **AND** the test that verifies this is `TestUpdateConfigRefusesUndeclaredNATSKey`
+
+### Requirement: A nested key family can list the keys beside it
+
+For a family whose prefix has more than one token, `KeyFamily.ParentNames(ctx)` SHALL return the names of the current keys
+exactly one token below the prefix's parent, sorted, and SHALL NOT return their values. It SHALL refuse a nil context or
+a prefix of one token before any bucket access, and SHALL return the not-acquired error until Start succeeds.
+
+#### Scenario: Keys with no family of their own
+
+- **WHEN** the bucket holds `rules.x`, `rules.a.y`, a deleted `rules.z` and `services.s`, and the family `rules.a` calls
+  `ParentNames`
+- **THEN** it returns `x` alone
+- **AND** the test that verifies this is `TestKeyFamilyParentNames`
+
+### Requirement: Stored service, component and model registry keys are checked
+
+Start SHALL fail in the way the requirement "Start fails closed on the bucket it cannot use" states when it reads a
+stored `services.<name>`, `components.<name>` or `model_registry` value that sets a key `config-loading` refuses in that
+section of a document: an undeclared key, or a key in another letter case. When such a value arrives from the watch, the
+Manager SHALL log an error naming the key and SHALL leave the configuration `GetConfig` returns unchanged.
+
+#### Scenario: A stored component with a misspelt key
+
+- **WHEN** the selected bucket holds `components.udp` with the key `"confg"`
+- **THEN** Start returns an error naming `components.udp.confg`
+- **AND** the test that verifies this is `TestStoredUndeclaredKeyFailsStart`
+
+#### Scenario: A model registry written while running
+
+- **WHEN** a `model_registry` value with the key `"endpoint"` is applied from the watch
+- **THEN** the update is refused with an error naming `model_registry.endpoint` and the registry keeps its previous value
+- **AND** the test that verifies this is `TestUpdateConfigRefusesUndeclaredKey`
+
+#### Scenario: A stored service with a key in another letter case
+
+- **WHEN** the selected bucket holds `services.metrics` with the key `"Enabled"`
+- **THEN** Start returns an error saying that `services.metrics.Enabled` must be written `services.metrics.enabled`
+- **AND** the test that verifies this is `TestStoredUndeclaredKeyFailsStart`
+
+### Requirement: A stored value Start cannot apply names its repair
+
+When Start fails because it cannot apply a stored `services.*`, `components.*`, `nats` or `model_registry` value, the
+error SHALL say how to repair it: correct the stored value or, if the file has the same entry and the versions compare,
+set the file's `version` higher than the bucket's to push the file's settings, which can overwrite other stored settings
+too.
+
+#### Scenario: The operator reads the repair at the failed boot
+
+- **WHEN** the selected bucket holds `components.udp` with the key `"confg"`
+- **THEN** the error Start returns names both repairs, and that the second needs the entry in the file
+- **AND** the test that verifies this is `TestStoredUndeclaredKeyFailsStart`
+
+### Requirement: Server URLs are neither stored nor read back
+
+A push SHALL store the `nats` section without its `urls`, which can carry a credential. When a stored or watched `nats`
+value sets `urls`, the Manager SHALL keep the URLs it already has, apply the value's other settings, and log a warning
+that names the bucket and the key and holds no part of the URLs.
+
+#### Scenario: A credential in the file's URL
+
+- **WHEN** a file whose URL is `nats://user:password@host:4222` is pushed at a first boot, or because its `version` is newer
+- **THEN** no value in the bucket holds the user, the password or the host
+
+#### Scenario: The next boot selects the bucket
+
+- **WHEN** a Manager with the same file and `version` starts again over that bucket
+- **THEN** `GetConfig` returns the file's URLs, and a client that dials them connects
+
+#### Scenario: A bucket that already holds URLs
+
+- **WHEN** the selected bucket's `nats` value, or a value written while the Manager runs, sets other `urls` and
+  `jetstream.max_memory`
+- **THEN** `GetConfig` returns the file's URLs and the stored `max_memory`, and a warning names the bucket and `nats`
+
+#### Scenario: Only an older revision holds URLs
+
+- **WHEN** a newer file has been pushed over a `nats` value that set `urls`, and a Manager starts again at that version
+- **THEN** no warning about stored URLs is logged, although the key's history still holds them

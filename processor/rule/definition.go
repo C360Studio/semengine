@@ -92,7 +92,7 @@ type EntityConfig struct {
 
 // DecodeDefinition decodes one rule object from data. source names where the
 // bytes came from (a rules file's path, `inline_rules[<index>]`,
-// `rules.<id>@<revision>`) and is named in every error.
+// `rules.<pack_id>.<id>`) and is named in every error.
 //
 // It refuses a key that Definition, its entity config, a condition or an
 // action's core keys do not declare, a key of the rule, its entity config or

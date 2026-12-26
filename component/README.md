@@ -211,6 +211,13 @@ component.NetworkPort{Protocol: "udp", Host: "0.0.0.0", Port: 14550}
 The other port types are `NATSRequestPort` (request and reply), `KVReadPort`, `HTTPClientPort`, `FilePort`,
 `TimerPort`, `StoreReadPort` and `StoreProvidePort`, each in a `port_*.go` file.
 
+An output port of kind `nats`, `jetstream` or `nats-request` may not name a subject that starts with `$`: NATS stores a
+message sent to `$KV.<bucket>.<key>` in that bucket, so the component would write a bucket it may not own. A port in
+an enabled component's `ports` block is refused when the configuration is validated, before any stream is created. A
+port that only Go code declares is refused when the component is declared or built, when the streams may already exist.
+To write a bucket of your own, write it through the key-value client and declare a `KVWritePort`; to change the graph,
+use `pkg/projection.MutationClient`. An input port may listen on such a subject.
+
 A component that writes a bucket of the framework KV catalog (`graph/kvcatalog`) declares each bucket it alone writes
 as a `KVWritePort` output in code, from its port declarer and its `OutputPorts`, whatever its configuration says, and
 refuses a configuration that lists `ports.outputs`. The composition check refuses a bucket that two components declare
@@ -252,26 +259,17 @@ graph-clustering and graph-embedding follow this rule (`component-registration` 
 
 ### Decoding a configuration
 
-`SafeUnmarshal(rawConfig, target)` is offered to component factories and port declarers to decode their
-configuration. It checks, in this order, and refuses with an error of the invalid class:
+`DecodeConfig(rawConfig, target)` is how a component factory or port declarer decodes its configuration: decode, then
+apply defaults, then validate. It refuses, with an error of the invalid class, a nil or non-pointer target, a key that
+matches a field only in letter case (`"Workers"` for `workers`; the error names both spellings), a key the target does
+not define, a value of the wrong type, and data after the first value. An empty configuration leaves the target as it
+is.
 
-1. The target: nil, a nil pointer, or a value that is not a pointer.
-2. The configuration, through `ValidateFactoryConfig`: its size, nesting depth, array length, string and key length,
-   control characters, numbers a `float64` cannot hold, and anything but whitespace after the first JSON value.
-   `CreateComponent` and `Declare` run the same check before a factory or declarer sees the configuration.
-3. The decode: a key the target struct does not define (the error names the key), a value of the wrong type, or data
-   after the first value.
-
-An empty configuration returns at once: it leaves the target's defaults and does not call `Validate`, so a factory
-whose defaults need checking checks them itself. After a nonempty configuration decodes, if the target implements
-`Validatable`, its `Validate` runs last; its error is returned wrapped, keeping whatever class it carries.
-
-`DecodeConfig(rawConfig, target)` is the decode for a factory or declarer that applies defaults after decoding and
-validates last: decode, then defaults, then `Validate`. It refuses, with an error of the invalid class, a nil or
-non-pointer target, a key that matches a field only in letter case (`"Workers"` for `workers`; the error names both
-spellings), a key the target does not define, a value of the wrong type, and data after the first value. An empty
-configuration leaves the target as it is. It runs neither `ValidateFactoryConfig`, which `CreateComponent` and `Declare`
-have already run, nor `Validate`.
+`DecodeConfig` does not run `ValidateFactoryConfig`, the check of a configuration's size, nesting depth, array length,
+string and key length, control characters, numbers a `float64` cannot hold, and data after the first JSON value:
+`CreateComponent` and `Declare` run it before they call a factory or declarer. Code that decodes a configuration outside
+the registry calls `ValidateFactoryConfig` first. Nor does `DecodeConfig` run the target's own `Validate`, which the
+caller runs once its defaults are applied.
 
 The letter-case check follows struct fields, pointers and map values only. Inside a slice or array, an embedded
 struct's promoted fields, or a value that decodes itself (a port definition under `ports`, for example), a key in

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"reflect"
 	"slices"
@@ -56,6 +57,11 @@ type Config struct {
 	// ArchivalStreams declares ordinary streams whose contract is permanence:
 	// the one exception to the finite-bounds requirement.
 	ArchivalStreams ArchivalStreams `json:"archival_streams,omitempty"`
+
+	// Product is a product's own data: any JSON value, which SemEngine carries and
+	// never reads. It is empty when the document leaves the key out or sets it to
+	// null. It comes from the document on every boot and is never in the bucket.
+	Product json.RawMessage `json:"product,omitempty"`
 }
 
 // SafeConfig provides thread-safe access to configuration
@@ -432,17 +438,25 @@ func (l *Loader) loadRawJSONFromBytes(data []byte) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := rejectRemovedPlatformFields(rawConfig); err != nil {
+	if err := rejectKeys(rawConfig); err != nil {
 		return nil, err
 	}
-	if err := rejectUnappliedNATSKeys(rawConfig); err != nil {
-		return nil, err
-	}
-	if err := rejectCaseVariantKeys(rawConfig); err != nil {
-		return nil, err
-	}
-
 	return rawConfig, nil
+}
+
+// rejectKeys refuses a document that sets a key loading does not accept. The
+// refusals with a more useful message run first: an undeclared key is the rest.
+func rejectKeys(raw map[string]any) error {
+	if err := rejectRemovedPlatformFields(raw); err != nil {
+		return err
+	}
+	if err := rejectUnappliedNATSKeys(raw); err != nil {
+		return err
+	}
+	if err := rejectCaseVariantKeys(raw); err != nil {
+		return err
+	}
+	return rejectUndeclaredKeys(raw)
 }
 
 // decodeObject decodes exactly one JSON value into a map, keeping each number
@@ -550,13 +564,19 @@ func (l *Loader) deepMergeMaps(base, override map[string]any) map[string]any {
 	return result
 }
 
-// parseDurationWithDays parses durations that may include days (e.g., "14d")
+// parseDurationWithDays parses durations that may include days (e.g., "14d").
+// A day count a time.Duration cannot hold is refused, because the multiplication
+// would wrap to an unrelated duration.
 func parseDurationWithDays(s string) (time.Duration, error) {
 	if strings.HasSuffix(s, "d") {
 		days := strings.TrimSuffix(s, "d")
 		n, err := strconv.Atoi(days)
 		if err != nil {
 			return 0, err
+		}
+		const maxDays = int(math.MaxInt64 / (24 * time.Hour))
+		if n > maxDays || n < -maxDays {
+			return 0, fmt.Errorf("day count %d is outside the supported range of %d days", n, maxDays)
 		}
 		return time.Duration(n) * 24 * time.Hour, nil
 	}
@@ -743,6 +763,104 @@ func rejectUnappliedNATSKeys(raw map[string]any) error {
 // service entry decodes itself into its own tagged fields, so the check enters it.
 func rejectCaseVariantKeys(raw map[string]any) error {
 	return keycase.Check(raw, reflect.TypeFor[Config](), "", reflect.TypeFor[types.ServiceConfig]())
+}
+
+// closedTypes are the types in which a key no field declares is refused. Inside
+// any other type an undeclared key is left to the decoder, which ignores it
+// unless the type decodes itself strictly, as a service entry does.
+var closedTypes = []reflect.Type{
+	reflect.TypeFor[Config](),
+	reflect.TypeFor[PlatformConfig](),
+	reflect.TypeFor[NATSConfig](),
+	reflect.TypeFor[JetStreamConfig](),
+	reflect.TypeFor[StreamConfig](),
+	reflect.TypeFor[ArchivalStream](),
+	reflect.TypeFor[types.ComponentConfig](),
+	reflect.TypeFor[security.Config](),
+	reflect.TypeFor[security.TLSConfig](),
+	reflect.TypeFor[security.ServerTLSConfig](),
+	reflect.TypeFor[security.ServerMTLSConfig](),
+	reflect.TypeFor[security.ClientTLSConfig](),
+	reflect.TypeFor[security.ClientMTLSConfig](),
+	reflect.TypeFor[security.ACMEConfig](),
+	reflect.TypeFor[model.Registry](),
+	reflect.TypeFor[model.EndpointConfig](),
+	reflect.TypeFor[model.CapabilityConfig](),
+	reflect.TypeFor[model.DefaultsConfig](),
+}
+
+// rejectUndeclaredKeys fails when raw sets a key its closed types do not declare,
+// which the decoder would drop without a word. The error names every such key and
+// the names declared beside it. It mentions product last: a misspelt section
+// moved there would be ignored again.
+func rejectUndeclaredKeys(raw map[string]any) error {
+	keys, levels := undeclaredKeys(raw, reflect.TypeFor[Config](), "", closedTypes)
+	if len(keys) == 0 {
+		return nil
+	}
+	message := "config keys not declared: " + strings.Join(keys, ", ") + "."
+	for _, level := range levels {
+		where := "in " + level.path
+		if level.path == "" {
+			where = "at the top level"
+		}
+		message += " Declared " + where + ": " + strings.Join(level.declared, ", ") + "."
+	}
+	message += " Correct the name"
+	if levels[0].path == "" {
+		message += "; only your product's own data goes under product"
+	}
+	return errors.New(message)
+}
+
+// keyLevel is one object of a document that holds an undeclared key, with the
+// names its type declares.
+type keyLevel struct {
+	path     string
+	declared []string
+}
+
+// undeclaredKeys walks value, a document decoded into any, beside t, the type it
+// will be decoded into, through pointers, map values and the fields of the closed
+// types, in key order at each level. It returns the dotted path of each key a
+// closed type does not declare, and each object that holds one, a parent before
+// its children. path prefixes the names; "" is the document's top level. Map keys
+// are names a deployment chooses.
+func undeclaredKeys(value any, t reflect.Type, path string, closed []reflect.Type) (keys []string, levels []keyLevel) {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	object, ok := value.(map[string]any)
+	if !ok || (t.Kind() != reflect.Map && !slices.Contains(closed, t)) {
+		return nil, nil
+	}
+	var fields map[string]reflect.Type
+	if t.Kind() == reflect.Struct {
+		fields = keycase.Fields(t)
+	}
+	own := false
+	for _, key := range slices.Sorted(maps.Keys(object)) {
+		next := key
+		if path != "" {
+			next = path + "." + key
+		}
+		elem, declared := fields[key]
+		if t.Kind() == reflect.Map {
+			elem, declared = t.Elem(), true
+		}
+		if !declared {
+			own = true
+			keys = append(keys, next)
+			continue
+		}
+		innerKeys, innerLevels := undeclaredKeys(object[key], elem, next, closed)
+		keys = append(keys, innerKeys...)
+		levels = append(levels, innerLevels...)
+	}
+	if own {
+		levels = slices.Insert(levels, 0, keyLevel{path, slices.Sorted(maps.Keys(fields))})
+	}
+	return keys, levels
 }
 
 // objectsFolded returns every object in the given maps stored under a key

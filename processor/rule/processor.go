@@ -172,7 +172,7 @@ func newProcessor(cfg config, ports resolvedPorts, deps component.Dependencies, 
 			"input port %q is the entity input and no rule has an entity pattern: give a rule an entity.pattern, or remove the port",
 			ports.entity), processorName, "create", "entity input")
 	}
-	metrics, err := newProcessorMetrics(deps.MetricsRegistry)
+	metrics, err := newProcessorMetrics(deps.MetricsRegistry, cfg.PackID)
 	if err != nil {
 		return nil, errs.Wrap(err, processorName, "create", "metrics")
 	}
@@ -375,7 +375,7 @@ func (p *Processor) start(ctx context.Context) error {
 	if err != nil {
 		return errs.Wrap(err, processorName, "Start", "KV writer")
 	}
-	deps := executorDeps{publisher: publisher, kv: kv, registry: p.registry}
+	deps := executorDeps{publisher: publisher, kv: kv, registry: p.registry, packID: p.packID}
 	// Each optional writer is assigned only where it was built: an interface
 	// holding a nil pointer would pass the executor's checks and fail at the
 	// first write.

@@ -362,8 +362,11 @@
   destination: internal/resource
   contract: >-
     WaitForStartup retries up to StartupAttempts at StartupInterval and stops on ctx; Name, and
-    the StartupAttempts and StartupInterval defaults as at the pin; WaitForStartup returns false on a
-    nil context without calling the check
+    the StartupAttempts and StartupInterval defaults as at the pin. In bucket-wait-reason (#1092):
+    WaitForStartup returns an error, where the pin returned a bool: the last check's error once the
+    attempts are used up, or ctx's error joined with the last check's own; the log line carries it; each
+    check's context ends after 5 s, and a check that does not return then holds the wait; a nil
+    context is refused without calling the check
   dependencies_and_side_effects: stdlib only; starts no goroutine
   known_risks: >-
     no context roots; StartBackgroundCheck and Stop removed along with their cancel/wg fields (no
@@ -373,7 +376,7 @@
     production caller here or in a consumer
   proving_tests: >-
     internal/resource/watcher_test.go (synctest-based unit tests of WaitForStartup, including
-    TestWatcher_WaitForStartup_NilContextRefused)
+    TestWatcher_WaitForStartup_NilContextRefused and TestWatcher_WaitForStartup_UnansweredCheck)
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -925,6 +928,10 @@
     WatchFiltered (it took one offering ListKeysFiltered), completes as KeysByFilter does, and returns
     nil and no error when no key matches (TestIntegration_FilteredKeyListingsNoMatch).
     collectFilteredKeys and the ErrNoKeysFound and ErrKeyNotFound branches are removed.
+    Changed surface, batched-incoming-1016 (#1016): Client.KeysByPrefixDirect reads the live keys under a
+    prefix with one batched direct get and lists when the server declines, and newJetStreamMetrics also
+    registers semengine_nats_direct_read_fallbacks_total{reason} (13 collectors in all), which counts each
+    decline (TestKeysByPrefixDirectListsWhenDeclined).
     Changed surface, simplify-04a-17 (#133): IsKVTombstone, moved from graph/kvcatalog.
     Changed surface, graph-ingest-metering (#300 section B; owner answer 2026-10-18, question 3):
     ErrorCodeResponseTooLarge exports "response_too_large", the code SubscribeForRequests answers a
@@ -1180,6 +1187,18 @@
     (TestClientCloseDuringConnectStartsNothing, default and metrics subtests). Consumers delete their
     WithHealthInterval line: semsource cmd/semsource/run.go, semteams internal/natstest/natstest.go. Records below
     that name the health monitor, its tests or requestMsgReady describe earlier changes and are history.
+    Changed surface, refuse-unknown-stream-values (#1088): with AutoCreate set, StreamAutoCreateConfig.Retention
+    spells work queue workqueue (was work_queue), and a Storage or Retention name outside the accepted ones is an
+    invalid-input error before the stream lookup, not a file or limits stream
+    (TestIntegration_AutoCreateRefusesUnknownStreamValues).
+    Changed surface, bucket-wait-reason (#1092): WaitForBucket's timeout is how long the wait may take, not a count
+    of lookups, and zero or less is refused, class invalid; each lookup's context ends after 5 s, and a lookup
+    behind a write the server is not reading outlasts that and timeout (ADR-112); the error names the bucket
+    and matches context.DeadlineExceeded or the caller's context error, and the last lookup's own error.
+    Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
+    StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
+    (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so
+    they do not check it; their comments say the consumer must be explicit.
   dependencies_and_side_effects: >-
     metric, pkg/errs, pkg/retry, internal/resource, internal/kvwatch (in-set; no exported signature names it);
     storagereport's report consumer stops its STORAGE_REPORT watch through internal/kvwatch.Stop, which drains the
@@ -1871,8 +1890,9 @@
     TestWaitConsumerHandlersContextEndsFirst, TestWaitConsumerHandlersRefusesUnknownHandle,
     TestWaitConsumerHandlersAfterClose and TestWaitConsumerHandlersRefusesNilContext; each red against a mutant
     recorded in that change's notes/4.1.md.
-    WaitForBucket (#930): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan
-    and TestWaitForBucket_ShortTimeoutMakesTwoLookups.
+    WaitForBucket (#930, #1092): wait_for_bucket_integration_test.go, TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan,
+    TestWaitForBucket_MissingBucketSaysSo and TestWaitForBucket_RefusesATimeoutThatAllowsNoWait;
+    wait_for_bucket_test.go, TestWaitForBucket_EndsWithItsTimeoutOrContext.
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -2409,8 +2429,8 @@
     stops no lane and drops no queued item (simplify-04a-12-dispatch D1); SubmitBlocking(ctx, key,
     work) takes the key, KeyOf removed (D2); Logger and MetricsRegistry are KeyedConfig fields,
     NewKeyedPool(ctx, cfg), KeyedDeps removed (D3); Process returns nothing (D4);
-    dispatch_queue_depth counts items accepted and not yet passed to Process, summed over pools of
-    one name (D5); NewKeyedPool registers metrics via metric.RegisterOrGet and returns registration
+    semengine_dispatch_queue_depth counts items accepted and not yet passed to Process, summed over
+    pools of one name (D5); NewKeyedPool registers metrics via metric.RegisterOrGet and returns registration
     refusals (setup-04a-02-ingest-kernel design D4, D5)
   dependencies_and_side_effects: >-
     metric (in-set); prometheus/client_golang; stdlib; one goroutine per lane and Shutdown's
@@ -2568,8 +2588,8 @@
     dropped (#29); (2) Dependencies.LifecycleManager dropped (#102, ruling D); (3) CreateComponent,
     SealComposition, and Snapshots take no internal/componentadmission access token (ruling C,
     design D14); and, in simplify-04a-09-component (#153, #189, #197): (4) the config check refuses
-    data after the first JSON value (D1); (5) SafeUnmarshal refuses a nil or non-pointer target and
-    decodes strictly, refusing unknown keys and trailing data (D2); (6) generated array item schemas
+    data after the first JSON value (D1); (5) SafeUnmarshal and the Validatable interface only it read are
+    removed, leaving DecodeConfig (16) the one configuration decoder (#1096); (6) generated array item schemas
     use int, float and bool (D3); (7) one Registry.Register(Registration) call replaces
     RegisterFactory, RegisterWithConfig and RegistrationConfig, Registration.Type is
     types.ComponentType checked by ComponentType.Validate, and the registry keeps its own copy (D4);
@@ -2596,7 +2616,13 @@
     wrong type and trailing data, all invalid; it runs neither ValidateFactoryConfig nor Validate
     (TestDecodeConfig); and, in port-870-graph-index-temporal (#110): (17) HealthStatus.Status has the
     type HealthState, whose constants HealthRunning, HealthDegraded and HealthStopped (running, degraded,
-    stopped on the wire) are the only words Lifecycle.Health writes (TestHealthStatesOnTheWire)
+    stopped on the wire) are the only words Lifecycle.Health writes (TestHealthStatesOnTheWire); and, in
+    refuse-unknown-stream-values (#1088): (18) a JetStream port's retention spells work queue workqueue and
+    refuses the pin's work_queue; the refusal of a storage, retention, deliver_policy or ack_policy value lists
+    the accepted names (TestResolvePortRejectsInvalidDeclarations); and, in refuse-system-output-subjects
+    (#1156): (19) port resolution refuses a nats, jetstream or nats-request output port with a subject that
+    starts with a dollar sign; an input port may name one
+    (TestResolveRefusesSystemOutputSubjects, TestResolveAcceptsOtherSubjects)
   dependencies_and_side_effects: >-
     internal/cache, internal/keycase, internal/lifecycleguard, metric, model, natsclient, payloadregistry, pkg/errs,
     pkg/security, storage, storage/storeregistry, types (in-set); stdlib
@@ -2661,7 +2687,10 @@
     refused naming the remedy, where the pin required the ENTITY_STATES output in configuration (spec
     component-registration; feat-875-declare-catalog-buckets, #875); (11) every query verb decodes its request with
     graph.DecodeQueryRequest, refusing an unknown key by name; entity, batch, prefix and prefixIDs accept and ignore
-    min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887)
+    min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887); (12) an input whose
+    application fails is sent back with a wait of 5 s on its first delivery and 30 s on a later one, and with none
+    on the last delivery its consumer allows or while stopping, where the pin sent it back at once
+    (spec graph-ingest-recovery; wait-between-ingest-retries, #859)
   dependencies_and_side_effects: >-
     component, graph, graph/inference, graph/kvcatalog, graph/readiness, internal/cache,
     internal/damage, internal/dispatch, internal/graphmutation, message, metric, natsclient,
@@ -2694,6 +2723,7 @@
     entity_writes_seam_test.go, write_modes_test.go, hierarchy_birth_test.go,
     metrics_registry_test.go, config_strict_test.go, failed_start_callbacks_integration_test.go,
     query_refusal_codes_test.go (TestQueryRequestsDecodeStrictly),
+    keyed_ingest_test.go (TestIngestRetryWaits), retry_wait_integration_test.go,
     poison_scoping_test.go, mutation_port_contract_test.go (TestConfigValidateMutationProviderRefusals),
     commit_ambiguity_integration_test.go,
     unconfirmed_write_integration_test.go, dataflow_integration_test.go
@@ -3073,11 +3103,26 @@
     decision 7 and ADR-104 as at the pin; the config-manager spec; ADR-113. Config.ValidateDocument runs every check
     Validate runs except the host checks (that the configured TLS files exist, and the insecure_skip_verify warning
     on standard error), so it reads no file and writes nothing; Validate is ValidateDocument then the host checks;
-    both visit component entries in instance-name order (port-composition, #347, #348)
+    both visit component entries in instance-name order (port-composition, #347, #348). A streams entry
+    whose storage or retention is not an accepted name is refused by ValidateDocument and EnsureStreams, where the
+    pin created a file or limits stream (refuse-unknown-stream-values, #1088). A stream policy field (retention,
+    storage, replicas, retention_days, max_size_gb) that a configured JetStream port sets and the stream's declaration
+    does not carry with the same value is refused there too, where the pin dropped the port's value without a word
+    (refuse-port-policy-mismatch, #1118). In the same error a configured JetStream output port is refused when it can
+    publish a subject the stream's declaration does not capture, and an input port when one of its subjects shares none
+    with it, where the pin let the publish fail and the input wait (refuse-uncaptured-port-subjects, #1142). A duration written in days is refused above 106751 days, where the pin wrapped
+    it to another duration (#1118). A streams entry's max_age that is not a duration is refused as an unknown value on
+    every stream, archival included, before any stream is created, and does not match ErrStreamBoundsUndeclared; the pin
+    reported it as undeclared, and accepted it on an archival stream until creation (refuse-unparseable-max-age, #1135).
+    A streams entry's negative replicas is refused in the same error, where the pin created one replica without a word
+    (refuse-negative-replicas, #1143). A streams entry's duplicates that is not a duration is refused in the same error,
+    where the pin logged a warning and used the server's window (refuse-unparseable-duplicates, #1144).
+    An archival_streams entry that names MAX_DELIVERY_EVENTS is refused there too, as a streams entry is, where the pin
+    lifted that stream's fixed bounds (refuse-archival-fixed-stream, #1141)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
-    internal/lifecycleguard (all in tree), internal/kvwatch (in-set; no exported signature names it), nats.go
-    jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
+    internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),
+    nats.go jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
     writes the configuration bucket semengine_config_<org>_<stem> and watches it, with watch goroutines joined in
     Stop; Manager stops each watch through internal/kvwatch.Stop, which drains the watch's updates until nats.go closes the channel, for at most kvwatch.DrainBudget (5 s) counted from when the watcher's own Stop returns
   known_risks: >-
@@ -3090,15 +3135,21 @@
     in any letter case, as encoding/json does; a malformed document or trailing data fails the load (Q2); numbers
     are kept as written through the merge (json.Number), so a large integer in a raw config and a fraction in an
     integer field are not rounded; env prefix SEMENGINE_ (#69); the pin's dormant discovery default, for a service
-    that exists neither at the pin nor here, is dropped, so heartbeat is the only default service (#384). Retained: unknown keys elsewhere accepted,
-    gulf_mexico default region, framework streams for writers not yet ported. Manager (change 3, config part 2):
+    that exists neither at the pin nor here, is dropped, so heartbeat is the only default service (#384). An
+    undeclared key at the top level, inside platform, nats, security or model_registry, or inside a streams,
+    archival_streams or components entry (outside a component's config and an endpoint's options) is refused, where
+    the pin ignored it; a product's own data goes under the top-level key product (Config.Product), and the values
+    under the bucket keys nats, model_registry, services.<name> and components.<name> are checked the same way at
+    Start and on the watch (#1086, #1108, #1120). Start ignores a key such as nats.<x> or model_registry.<x> and logs
+    a warning naming it (#1120). Retained: gulf_mexico default region, framework streams for writers not yet ported.
+    Manager (change 3, config part 2):
     OnChange and Update unexported, PushToKV dropped; Stop takes a context and Start is one-shot, a run context
     created in Start and ended in Stop, so ending Start's context stops nothing (Q1); Stop closes the subscriber
     channels before it waits, stops the watchers concurrently on a goroutine it waits on under its context, and
     logs a failed watcher stop at WARN without returning it (Q4); KV selection replaces components as well as
     services (#17), and service and component names must be one KV token after spaces map to '_', a spaced name
     is re-keyed to its key name at Start and two names sharing a key are refused (Q2); Start fails closed on bucket
-    I/O, decode, a failed push and any watch that does not open, and a stored nats value is refused like loading
+    I/O, decode, a failed push and any watch that does not open, and a stored nats, model_registry, service or component value is refused like loading
     (Q3); the push writes version last; the bucket-wide revision watermark is a per-key applied revision, so a
     write to one key no longer suppresses another key's event; a key family's values are not decoded as Manager
     configuration. Validation (port-composition): with both a document fault and a missing TLS file, Validate names
@@ -3115,11 +3166,19 @@
     when the two are equal and nothing removes a message without a write on this bucket (no age or TTL limit). A
     failed first read fails Start. KeyFamilyEntry.Initial keeps its meaning. Not covered: removing messages outside
     the key-value API (stream purge or rmm), an operator act the docs name. The pin has no such wait. The probe
-    (P13-P17, notes/probe-boot-cut.md of the change) measured nats.go v1.55.0 and the pinned server image
+    (P13-P17, notes/probe-boot-cut.md of the change) measured nats.go v1.55.0 and the pinned server image. Changed by
+    key-stored-rules-by-pack: a key family's prefix is a KV literal key of one or more tokens, at most 511 bytes and 63
+    tokens so that its watch filter and every member's key are valid, NewConfigManager compares
+    its first token with the Manager's own keys, and KeyFamily.ParentNames(ctx) lists the names of the keys one token
+    below the prefix's parent. Changed by keep-nats-credential-out-of-bucket (#1149): a push writes the nats section
+    without its urls, and urls in a stored or watched nats value are ignored with a warning, where the pin stored and
+    applied them, credential included
   proving_tests: >-
     config/*_test.go, config/*_integration_test.go; PR 12: key_family_wait_test.go (TestKeyFamilyWaitInitialWatchLost,
     TestKeyFamilyWaitInitialHonoursItsContext) and key_family_wait_integration_test.go
-    (TestKeyFamilyWaitInitialBacklogWitness, TestKeyFamilyWaitInitialStableFamily, TestKeyFamilyWaitInitialEmpty)
+    (TestKeyFamilyWaitInitialBacklogWitness, TestKeyFamilyWaitInitialStableFamily, TestKeyFamilyWaitInitialEmpty);
+    key-stored-rules-by-pack: TestNewKeyFamilyPrefix, TestNestedKeyFamiliesAreSeparate, TestKeyFamilyParentNames,
+    TestKeyFamilyLongestMember; #1149: nats_urls_integration_test.go
   owner: "setup-04a-03-boot-config-manager developer"
   disposition: adapt
 - source_path: config/stream_bounds.go
@@ -3131,7 +3190,8 @@
   known_risks: >-
     Changed from the pin: the override types, sentinels, loop and ExpiredMigrationOverrides removed;
     StreamExceptionReport replaced by a list of ArchivalStreamStatus; the now parameter dropped, so validation
-    reads no clock; the archival boot hint names the storage-observability service
+    reads no clock; the archival boot hint names the storage-observability service; an archival entry for a fixed
+    framework stream is refused (#1141)
   proving_tests: config/stream_bounds_test.go, config/stream_bounds_integration_test.go
   owner: "setup-04a-03-boot-config developer"
   disposition: adapt
@@ -3390,7 +3450,8 @@
     middle * without letting prefix and suffix overlap (#371), answers 404 for a missing bucket and 500 for any other
     read failure naming the key; the watch reports put, delete or purge as NATS records them, answers 404 for a
     missing bucket, and a client that falls behind gets the buffered events, one error event and the end of the
-    stream. Retained, declared: one KV watcher per watch stream; two subscribed subjects that overlap without either
+    stream; both KV routes answer 403 for a configuration bucket, which the pin served to anyone who could reach the
+    port (#1149). Retained, declared: one KV watcher per watch stream; two subscribed subjects that overlap without either
     covering the other capture a message twice; a watch client slower than the bucket loses its stream; the subject
     grammar is stricter than NATS on a wildcard inside a token and on form feed; the routes answer GET only. Not
     covered (notes/2.3.md): the mid-start cancel between two subscribes, the two KV Get branches (key deleted after
@@ -3844,7 +3905,10 @@
     (*Follower).QueryPosition, a query handler's first step before its read (QueryReady, then the indexed revision,
     then the min_revision refusal, then the damaged count under one filter), and Position.Reply, which answers in
     graph.QueryResponse with the follower's status key as producer, the position's revision, and the larger of the
-    damaged count before and after the read; a Position QueryPosition did not make is refused internal
+    damaged count before and after the read; a Position QueryPosition did not make is refused internal. In
+    bucket-wait-reason (#1092): Open's error after a failed wait wraps the last lookup's, so a missing bucket carries
+    code index_not_ready and the owner, and each lookup's context ends after 5 s; a lookup behind a write the server
+    is not reading outlasts that (ADR-112)
   dependencies_and_side_effects: >-
     component, graph, graph/kvcatalog, graph/readiness, internal/damage, internal/resource, internal/revlag, metric, natsclient,
     pkg/errs (in-set); nats.go/jetstream; one KV watch on ENTITY_STATES, status reads on its stream, writes to GRAPH_STATUS,
@@ -4655,7 +4719,8 @@
     ranked entity IDs of searchGraph's merge and reads no entity: a score and, for a result from the embedding
     list, a vector_rank; it waits for the embedding search at most min(query_timeout_ms, 4 s), and a failed
     embedding search counts on the shared merge-failed counter. searchGraph's use of the embedding search is adapted: only with
-    embedding_enabled, it merges the word and embedding lists by rank, or answers the embedding list alone when the
+    embedding_enabled, it waits for the embedding search as long as mergedSearch does and merges the word and
+    embedding lists by rank, or answers the embedding list alone when the
     word index is not ready, labelled in a merge hint entry, and a failed merge named, never hidden; the pin's
     strategy and degraded_reason reply fields are not carried. Not carried: max_communities,
     summarize_threshold, include_summaries, include_relationships, include_sources, auto-summary, entity digests,
@@ -4692,13 +4757,14 @@
     search; a path start is the hyphenated word the classifier finds, never a whole ID. Until change 7 brings the
     responders nothing reads a time range or an area, and those hints are never honoured. The scorecard's reference
     is a BM25 computed in the test, so it bounds how far below a plain BM25 a verb may fall, not how good the
-    ranking is for a consumer's questions. An embedder slower than mergedSearch's 4 s wait gives the word list;
-    searchGraph's own wait for the embedding search is query_timeout_ms alone. searchGraph's embedding results are as good as the embedding provider's
+    ranking is for a consumer's questions. An embedder slower than the 4 s wait of searchGraph and
+    mergedSearch gives the word list. searchGraph's embedding results are as good as the embedding provider's
     model; what happens when a semantic answer pushes the reply past the NATS payload limit is not specified or
     tested. Not
     carried: the pin's searchgraph.go strategy and degraded_reason reply fields
   proving_tests: >-
-    processor/graph-query tests (TestMergedSearchMatchesSearchGraphOrder, TestMergedSearchScopesBothSearches,
+    processor/graph-query tests (TestSearchGraphEmbeddingWaitBound, TestEmbeddingWaitIsTheShorterBound,
+    TestMergedSearchMatchesSearchGraphOrder, TestMergedSearchScopesBothSearches,
     TestMergedSearchDecodesStrictly, TestMergedSearchReplyShape, TestMergedSearchTierZeroAsksOnlyWords,
     TestMergedSearchFailedMergeKeepsWords, TestMergedSearchEmbeddingWaitBound,
     TestMergedSearchBrokenEmbeddingIDKeepsWords, TestMergedSearchBrokenWordIDRefused,
@@ -5551,9 +5617,10 @@
     naming rule and source; absent enabled, required and logic mean true, false and and. An Action's Body is the
     action as written; its four core fields are copies the decode fills. NewHandlers builds the one handler set (the
     nine built-ins and a product's). Load checks every rule, disabled ones included, and refuses, classified invalid
-    and naming rule ID, source, position and cause: an unknown action type, a key a built-in does not read, a reserved
-    user.response.> publish subject, an undeclared or substituted triple predicate, a rule-opaque or undeclared condition
-    field, a bad or templated regex, an ID that is not one KV literal token, a bad entity pattern, negative counts,
+    and naming rule ID, source, position and cause: an unknown action type, a key a built-in does not read, a publish
+    subject that starts with $ (a storage bucket's) unless a template starts it, is in graph.mutation.>,
+    user.response.> or rule-deadline.>, or is empty or has an empty token (every publish checks the filled subject again), an undeclared
+    or substituted triple predicate, a rule-opaque or undeclared condition field, a bad or templated regex, an ID that is not one KV literal token, a bad entity pattern, negative counts,
     rerun_on_recovery with nothing to re-run, and, for a cron rule, a missing or unparseable schedule, no action and a field a
     tick never reads. The firing-cap key is the action's id or a
     SHA-256 over rule ID, type and the canonical body. Added by rule-core-03-context (the rule-substitution and
@@ -5586,8 +5653,9 @@
     unexported executor, built once from a NewHandlers set, a publisher and the triple writer exactly when the set
     writes triples, runs an action through its type's handler, refusing a nil context, a nil execution context and
     a type the set lacks, classified invalid, and returns a handler's error wrapped with %w, so a *DenyVerdict and a
-    class pass through. Outputs, built per run for the rule, publishes (a user.response.> subject refused before
-    sending) and adds a triple; the built-ins also remove and replace through it and refuse any other Outputs.
+    class pass through. Outputs, built per run for the rule, publishes (those subjects refused before
+    sending, one still starting with $ always) and adds a triple; the built-ins also remove and replace through it
+    and refuse any other Outputs.
     NewHandlers(product, cfg HandlerConfig): with TripleWrites off every triple type is refused at load and a
     product's AddTriple fails at fire, classified invalid. The built-ins publish, add_triple, remove_triple and
     update_triple run: each fills its templates with the one scan and an unfilled token fails the action, naming
@@ -5636,11 +5704,12 @@
     exit or a recovery, a held call saves nothing, and nothing re-checks a key when its window ends.
     fire_every_n_events is per key in MatchCount, counts entries and while_true, never resets, and an entry it
     stops is not recorded. An action's firing cap counts attempts before the run, failed ones included, never
-    resets, and 0 means none (#702). A skip at the cap moves semengine_rule_action_capped_total, logs a Warn and, on
-    the first skip per rule, cap key and entity, adds one rule.action.capped statement `<rule ID>:<cap key>`
+    resets, and 0 means none (#702). A skip at the cap moves
+    semengine_rule_action_capped_total{pack_id,rule_id,action_type}, logs a Warn and, on the first skip per rule, cap key
+    and entity, adds one rule.action.capped statement `<rule ID>:<cap key>`
     through the triple writer, noted in ReportedCaps. A failed action is logged, counted in
-    semengine_rule_action_failures_total{action_type,class} and the list goes on; a `when` that cannot be evaluated
-    is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
+    semengine_rule_action_failures_total{pack_id,action_type,class} and the list goes on; a `when` that cannot be
+    evaluated is a counted failure, not a skip; a *DenyVerdict stops the list and the record is saved (#28). Load refuses a
     `when` the rule's path can never fill, a `when` on a $state. field other than $state.iteration and
     $state.max_iterations, and a negative cooldown, and checks the cooldown for every rule type, cron included.
     NewHandlers with a product's handlers fires the semboids steering pack (#25). Added by rule-core-08-processor
@@ -5650,9 +5719,10 @@
     a nil handler, an empty or built-in name and a lifecycle manager that is a nil pointer, registering nothing; a
     manager turns HandlerConfig.LifecycleActions on, none leaves it off, so Load refuses a lifecycle action. The
     configuration decodes strictly onto its defaults (pack_id, ports, rules_files, inline_rules,
-    enable_graph_integration, projection_contracts): a key it does not define, a repeated key, a key of other
-    capitals, trailing data, a missing or invalid pack_id, a null projection_contracts and every input port are
-    refused naming the cause; DeclarePorts refuses the same from the raw configuration and reads no file. Absent
+    enable_graph_integration, projection_contracts) through component.DecodeConfig: a key it does not define, a
+    repeated key, a key in another letter case (naming both spellings), trailing data, a missing or invalid
+    pack_id, a null projection_contracts and every input port are refused naming the cause; DeclarePorts refuses
+    the same from the raw configuration and reads no file. Absent
     ports, the pack has the graph_mutations output only. Construction reads each rules file once (an array for a
     first byte of [, source <path>[<i>]; else one object, source the path; inline rules inline_rules[<i>]), loads
     every rule, disabled ones included, derives the projection contracts and builds the handler set; the first
@@ -5671,7 +5741,7 @@
     error matches errs.ErrRevisionMismatch, is classified invalid, never transient, and satisfies
     natsclient.IsKVConflictError. Metrics on the component's registry through RegisterOrGet, none without one:
     semengine_rule_active_rules{pack_id} (enabled rules, set at Start, deleted at Stop) and
-    semengine_rule_events_published_total{event_type} (action_publish per message a publish action sent); the
+    semengine_rule_events_published_total{pack_id,event_type} (action_publish per message a publish action sent); the
     executor's firing counters register on the same registry. DebugStatus returns {rules_loaded, rules_enabled},
     fixed at construction. The rule.action.capped predicate is vocabulary.RuleActionCapped, declared in the
     vocabulary package's init, so a cap statement is refused only for a reason the triple writer gives. Added by
@@ -5744,8 +5814,10 @@
     the timer, an unchanged schedule keeps its entry, a tick of a rule ID queued or running skips another of that ID
     across an edit or a remove and re-add, and an obsolete callback admits nothing. semengine_rule_reloads_total
     {pack_id,outcome} counts each attempted activation, applied or refused, once. ConfigManager
-    (NewConfigManager(logger), KeyFamily, Start(ctx, processors), Stop, SaveRule, DeleteRule, GetRule, ListRules)
-    applies the rules stored under rules.<id> to exactly one processor, on internal/lifecycleguard: Start waits for
+    (NewConfigManager(packID, logger), KeyFamily, Start(ctx, processors), Stop, SaveRule, DeleteRule, GetRule,
+    ListRules) applies the rules stored under rules.<pack_id>.<id> to the one processor of processors that runs its
+    pack, on internal/lifecycleguard (keyed by pack since key-stored-rules-by-pack, which also makes Start refuse a
+    bucket holding rules.<id> keys, naming each and its key in that pack): Start waits for
     KeyFamily.WaitInitial, applies the file and inline rules overlaid by the stored ones (stored-only IDs appended in
     ID order, nothing written at boot) before the processor starts, and refuses an initial set the processor refuses,
     naming the member; its worker applies each later change from the delivered values, with no read of the bucket,
@@ -5924,18 +5996,17 @@
     and nothing is written at boot), the per-rule apply that left half a set live (F1), and the deletion of a cron
     rule's schedule record on removal or retype (F12; records follow the rule ID). Changed from the pin: the apply
     is the whole set or nothing (F1); the run context is the ConfigManager's own, ended only by Stop (F2); the
-    lifecycle is internal/lifecycleguard (F3); the manager binds exactly one pack and refuses any other selection
-    (F4; shortcut: one hot-reloading pack per deployment, key by pack when a product runs two); the initial set comes
+    lifecycle is internal/lifecycleguard (F3); a manager binds the one processor of its pack and refuses any
+    other selection (F4; one manager per pack, keyed by pack since key-stored-rules-by-pack); the initial set comes
     from KeyFamily.WaitInitial, which fails startup rather than start from a snapshot a concurrent write may have
     changed, where the pin listed the family and a key overwritten during the listing could be left out, removing a
     live rule until the next change (F6). Ruled departure from the issue and from ADR-094's per-revision
     contract: no activation receipt, per-revision outcome, activation bucket or dependent status read; the direct
     result, the manager's log and the reloads counter are the outcome (Q4). Declared, not prevented: SaveRule or
     DeleteRule returning nil says the change is stored, not that it was accepted; a stored rule that boots and later
-    meets a changed handler set fails the next boot; a rules write while the process starts fails the boot and a
+    meets a changed handler set fails the next boot; a write to the pack's rules during their first read fails the boot and a
     restart takes a fresh snapshot; removing messages from the configuration stream outside the key-value API is not
-    detected. Consumers not yet qualified: semboids' move from its rule-control binding to Rules and ApplyRules, and
-    semteams' target discovery and boot ordering for stored rules. The probe of the boot check (P13-P17) measured
+    detected. Rules stored for a pack with no manager stay in the bucket, unused and unlogged. The probe of the boot check (P13-P17) measured
     nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
@@ -6030,7 +6101,8 @@
     TestApplyFirstCronRule, TestApplyCronReplaceWhileHeld), config_manager_test.go and
     config_manager_integration_test.go (TestConfigManagerAppliesStoredRules, TestConfigManagerRefusedInitialSet,
     TestConfigManagerRefusesAmbiguousSelection, TestConfigManagerLiveChange, TestConfigManagerInvalidMemberRetried,
-    TestSaveRuleChecksTheDefinition, TestConfigManagerLifecycleSuite); notes/2.1.md and 3.1.md of change
+    TestSaveRuleChecksTheDefinition, TestConfigManagerLifecycleSuite, TestNewConfigManagerTakesEveryPackID,
+    TestConfigManagersKeepPacksApart, TestConfigManagerRefusesRulesWithoutAPack); notes/2.1.md and 3.1.md of change
     rule-core-12-hot-reload record failing-first output, and probe-boot-cut.md the boot check's measurements
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;

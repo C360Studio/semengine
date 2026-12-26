@@ -3,8 +3,11 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -311,6 +314,165 @@ func TestStoredNATSTokenFailsStart(t *testing.T) {
 	}
 }
 
+// startWithStoredNATS starts a Manager whose file has the given version and priorNATS, over a bucket
+// at version 1.0.0 whose nats key holds exactly the given bytes. A Manager that started is stopped
+// when the test ends.
+func startWithStoredNATS(t *testing.T, fileVersion, nats string) (*Manager, error) {
+	t.Helper()
+	ctx := testContext(t)
+	cfg := arbitrationConfig(fileVersion, nil, nil)
+	cfg.NATS = priorNATS()
+	return startOverStoredValue(t, ctx, cfg, "nats", nats)
+}
+
+// startOverStoredValue starts a Manager with the given file configuration over a bucket at version
+// 1.0.0 whose key holds exactly the given bytes. A Manager that started is stopped when the test ends.
+func startOverStoredValue(t *testing.T, ctx context.Context, cfg *Config, key, value string) (*Manager, error) {
+	t.Helper()
+	manager, err := NewConfigManager(cfg, fixtureClient(t), nil)
+	require.NoError(t, err)
+	seedDeclaredIdentity(t, ctx, manager)
+	putConfigValue(t, ctx, manager, "version", "1.0.0")
+	_, err = directKVStore(t, ctx, manager).Put(ctx, key, []byte(value))
+	require.NoError(t, err)
+	err = manager.Start(ctx)
+	if err == nil {
+		t.Cleanup(func() { stopManager(t, manager) })
+	}
+	return manager, err
+}
+
+// storedValueRepair is the end of Start's error on a stored value it cannot apply.
+const storedValueRepair = "; correct the stored value or, if the file has this entry too and both versions are " +
+	`semantic versions, set the file's "version" higher than the bucket's to push the file's settings, ` +
+	"which can overwrite other stored settings too"
+
+// TestStoredUndeclaredNATSKeyFailsStart: a selected bucket's nats value that sets a key a document's
+// nats section may not set fails Start, naming the key and both repairs, and changes nothing. A newer
+// file is the second repair: its nats value overwrites the stored one.
+//
+// spec: config-manager / Start fails closed on a stored value it cannot use
+func TestStoredUndeclaredNATSKeyFailsStart(t *testing.T) {
+	for _, tc := range refusedNATSValues {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := startWithStoredNATS(t, "1.0.0", tc.value)
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, storedValueRepair)
+			require.Equal(t, priorNATS(), manager.GetConfig().Get().NATS)
+		})
+	}
+
+	t.Run("a newer file overwrites it", func(t *testing.T) {
+		manager, err := startWithStoredNATS(t, "1.0.1", `{"urls":["nats://new.invalid:14222"],"extra":1}`)
+		require.NoError(t, err)
+		store, err := manager.natsClient.GetKeyValueBucket(t.Context(), manager.bucketName)
+		require.NoError(t, err)
+		entry, err := store.Get(t.Context(), "nats")
+		require.NoError(t, err)
+		require.JSONEq(t, `{"jetstream":{"enabled":false,"max_memory":7}}`,
+			string(entry.Value()))
+	})
+}
+
+// TestStartAppliesTheCheckedNATSValue: what Start applies from a selected bucket is the nats value it
+// checked, over the file's settings.
+//
+// spec: config-manager / Start fails closed on a stored value it cannot use
+func TestStartAppliesTheCheckedNATSValue(t *testing.T) {
+	for _, tc := range appliedNATSValues {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := startWithStoredNATS(t, "1.0.0", tc.value)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, manager.GetConfig().Get().NATS)
+		})
+	}
+}
+
+// TestStoredUndeclaredKeyFailsStart: a selected bucket's service, component or model registry value that sets a
+// key a document may not set there fails Start, naming the key and both repairs, and changes nothing. A
+// newer file repairs an entry it has. It leaves one it lacks in the bucket, for the next Start to refuse.
+//
+// spec: config-manager / Stored service, component and model registry keys are checked
+func TestStoredUndeclaredKeyFailsStart(t *testing.T) {
+	file := func(version string) *Config {
+		cfg := arbitrationConfig(version, nil, nil)
+		priorEntries(cfg)
+		return cfg
+	}
+	for _, tc := range refusedStoredValues {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := startOverStoredValue(t, testContext(t), file("1.0.0"), tc.key, tc.value)
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, storedValueRepair)
+			require.Equal(t, file("").Services, manager.GetConfig().Get().Services)
+			require.Equal(t, file("").Components, manager.GetConfig().Get().Components)
+			require.Equal(t, file("").ModelRegistry, manager.GetConfig().Get().ModelRegistry)
+		})
+	}
+
+	for key, value := range map[string]string{
+		"components.udp": `{"type":"input","name":"new","confg":{}}`,
+		"model_registry": `{"endpoint":{}}`,
+	} {
+		t.Run("a newer file overwrites "+key, func(t *testing.T) {
+			ctx := testContext(t)
+			manager, err := startOverStoredValue(t, ctx, file("1.0.1"), key, value)
+			require.NoError(t, err)
+			entry := bucketEntries(t, ctx, manager.natsClient, manager.bucketName)[key]
+			require.Contains(t, entry, "prior")
+			require.NotContains(t, entry, "confg")
+			require.NotContains(t, entry, `"endpoint"`)
+		})
+
+		t.Run("a newer file without "+key, func(t *testing.T) {
+			ctx := testContext(t)
+			manager, err := startOverStoredValue(t, ctx, arbitrationConfig("1.0.1", nil, nil), key, value)
+			require.NoError(t, err)
+			require.NoError(t, manager.Stop(ctx))
+
+			next, err := NewConfigManager(arbitrationConfig("1.0.1", nil, nil), manager.natsClient, nil)
+			require.NoError(t, err)
+			err = next.Start(ctx)
+			require.ErrorContains(t, err, "config keys not declared: "+key)
+			require.ErrorContains(t, err, storedValueRepair)
+		})
+	}
+
+	// Values refused for another reason than a key name the same repair: a service entry, which checks its
+	// own keys, and values that decode but do not pass validation.
+	for _, tc := range []struct{ name, key, value, want string }{
+		{"service", "services.metrics", `{"enable":true}`, `apply stored "services.metrics"`},
+		{"invalid component", "components.udp", `{"type":"bogus","name":"new","enabled":true}`, "udp"},
+		{"invalid registry", "model_registry", `{` + registryEndpoints + `,"defaults":{"model":"missing"}}`, "missing"},
+	} {
+		t.Run("repair of a stored "+tc.name, func(t *testing.T) {
+			_, err := startOverStoredValue(t, testContext(t), file("1.0.0"), tc.key, tc.value)
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, storedValueRepair)
+		})
+	}
+
+	t.Run("a key without a name has neither repair", func(t *testing.T) {
+		_, err := startOverStoredValue(t, testContext(t), file("1.0.0"), "components", `{}`)
+		require.ErrorContains(t, err, "invalid component key format")
+		require.NotContains(t, err.Error(), "correct the stored value")
+	})
+}
+
+// TestStartAppliesTheCheckedValue: what Start applies from a selected bucket is the service, component or model
+// registry value it checked.
+//
+// spec: config-manager / Stored service, component and model registry keys are checked
+func TestStartAppliesTheCheckedValue(t *testing.T) {
+	for _, tc := range appliedStoredValues {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, err := startOverStoredValue(t, testContext(t), arbitrationConfig("1.0.0", nil, nil), tc.key, tc.value)
+			require.NoError(t, err)
+			assertStoredValueApplied(t, tc, manager.GetConfig().Get())
+		})
+	}
+}
+
 // TestPushEncodingFailureFailsStart: a push whose value cannot be encoded fails Start, naming the
 // entry, and writes nothing the push would have written. encoding/json refuses to marshal a
 // json.RawMessage that is not valid JSON; this test drives that refusal. The driver is a service,
@@ -361,4 +523,42 @@ func TestPushEncodingFailureFailsStart(t *testing.T) {
 		require.Equal(t, before, bucketEntries(t, ctx, tc, newer.bucketName),
 			"a newer file's push that cannot encode a value leaves the bucket unchanged")
 	})
+}
+
+// TestStartIgnoresKeysBesideASingleKeySection: a key that adds a name to nats or model_registry is not
+// the Manager's, so Start applies none of its value, whatever it holds, and warns naming the key.
+//
+// spec: config-manager / Start fails closed on a stored value it cannot use
+func TestStartIgnoresKeysBesideASingleKeySection(t *testing.T) {
+	for _, tc := range []struct{ name, key, value string }{
+		{"nats settings", "nats.anything", `{"urls":["nats://other.invalid:14222"],"token":"secret"}`},
+		{"nats malformed", "nats.anything", `{`},
+		{"nats empty", "nats.anything", ``},
+		{"registry", "model_registry.anything", `{` + registryEndpoints + `,"defaults":{"model":"e"}}`},
+		{"registry malformed", "model_registry.anything", `{`},
+		{"registry empty", "model_registry.anything", ``},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := testContext(t)
+			file := arbitrationConfig("1.0.0", nil, nil)
+			priorEntries(file)
+			wantNATS, wantRegistry := file.Clone().NATS, file.Clone().ModelRegistry
+			log := &bytes.Buffer{}
+			manager, err := NewConfigManager(file, fixtureClient(t), slog.New(slog.NewTextHandler(log, nil)))
+			require.NoError(t, err)
+			seedDeclaredIdentity(t, ctx, manager)
+			putConfigValue(t, ctx, manager, "version", "1.0.0")
+			_, err = directKVStore(t, ctx, manager).Put(ctx, tc.key, []byte(tc.value))
+			require.NoError(t, err)
+
+			require.NoError(t, manager.Start(ctx))
+			// Stop joins the watches, which share the log.
+			require.NoError(t, manager.Stop(ctx))
+
+			require.Equal(t, wantNATS, manager.GetConfig().Get().NATS)
+			require.Equal(t, wantRegistry, manager.GetConfig().Get().ModelRegistry)
+			require.Regexp(t, `level=WARN .* key=`+regexp.QuoteMeta(tc.key)+`\b`, log.String())
+			require.NotContains(t, log.String(), "secret")
+		})
+	}
 }

@@ -96,7 +96,7 @@ saying to build the action by decoding its JSON. `Load` SHALL leave the definiti
 
 Each built-in type SHALL refuse at load a body key neither the core nor it reads, naming key, position, rule and
 source: `add_triple` and `update_triple` read `subject`, `predicate`, `object`; `remove_triple` `subject`,
-`predicate`; `publish` `subject`, `properties`. `publish` SHALL refuse a declared `user.response.>` subject; triple
+`predicate`; `publish` `subject`, `properties`. `publish` SHALL refuse a declared subject every publish refuses; triple
 types an undeclared predicate, and any action with triple writes off, saying the rule processor writes no triples;
 `max_iterations` SHALL be 0 or more.
 
@@ -113,8 +113,14 @@ types an undeclared predicate, and any action with triple writes off, saying the
 
 #### Scenario: Reserved subject and dynamic predicate
 
-- **WHEN** a `publish` action declares `user.response.x`, or an `add_triple` predicate holds `$`
+- **WHEN** a `publish` action declares `user.response.x`, `$KV.ENTITY_STATES.$entity.id`, `graph.mutation.x`, `a..b` or
+  no subject, or an `add_triple` predicate holds `$`
 - **THEN** `Load` fails naming the cause
+
+#### Scenario: A subject a template starts
+
+- **WHEN** a `publish` action declares `$message.topic`
+- **THEN** `Load` accepts it, and the filled subject is checked when the action runs
 
 #### Scenario: Triple writes off
 
@@ -220,7 +226,7 @@ rule type, enabled or not.
 
 `Load` SHALL return a rule only when every condition and every action `when` has compiled and every action has passed
 the check of its type's handler in the handler set given to `Load`. Otherwise it SHALL return an error classified
-invalid that names the rule ID, the source (a file path, `inline_rules[<index>]`, or `rules.<id>@<revision>`), the
+invalid that names the rule ID, the source (a file path, `inline_rules[<index>]`, or `rules.<pack_id>.<id>`), the
 position (such as `on_enter[1].when[0]`) and the cause. A disabled rule SHALL be checked the same way. Nothing SHALL
 skip a refused rule and continue.
 

@@ -3,10 +3,11 @@
 package natsclient
 
 import (
-	"strings"
+	"context"
 	"testing"
 	"time"
 
+	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 )
@@ -46,37 +47,64 @@ func TestWaitForBucket_ReturnsABucketCreatedAfterTheWaitBegan(t *testing.T) {
 	require.Equal(t, bucket, got.kv.Bucket())
 }
 
-// TestWaitForBucket_ShortTimeoutMakesTwoLookups: a timeout is a budget of lookups, not a deadline.
-// 750 ms buys one lookup at once plus 750/500 = 1 watcher attempt, so a bucket that never appears
-// costs exactly two lookups, and the error names it. The test counts the lookups the client sent:
-// after WaitForBucket returns, it publishes a marker on the lookup subject from the same
-// connection, and NATS delivers one publisher's messages in order, so every lookup arrives before
-// the marker.
-func TestWaitForBucket_ShortTimeoutMakesTwoLookups(t *testing.T) {
+// TestWaitForBucket_MissingBucketSaysSo: when the wait ends after the server answered that the
+// bucket does not exist, the error names the bucket and matches the server's answer beside the
+// context's end. The second lookup is sent only once the first has failed, which is the server's
+// answer unless that took the first lookup's whole 5 s, so the test cancels after it sees the second. How a passed timeout reads is TestWaitForBucket_EndsWithItsTimeoutOrContext's.
+func TestWaitForBucket_MissingBucketSaysSo(t *testing.T) {
 	client := newFixtureClient(t).Client
-	ctx := t.Context()
 	const bucket = "NEVER_CREATED"
-	subject := "$JS.API.STREAM.INFO.KV_" + bucket
 
-	lookups, err := client.GetConnection().SubscribeSync(subject)
+	lookups, err := client.GetConnection().SubscribeSync("$JS.API.STREAM.INFO.KV_" + bucket)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lookups.Unsubscribe() })
 
-	kv, err := client.WaitForBucket(ctx, bucket, 750*time.Millisecond)
-	require.Error(t, err)
-	require.Nil(t, kv)
-	require.True(t, strings.Contains(err.Error(), `"NEVER_CREATED"`), "error %q does not name the bucket", err)
-
-	const marker = "lookup-count-marker"
-	require.NoError(t, client.GetConnection().Publish(subject, []byte(marker)))
-	count := 0
-	for {
-		msg, err := lookups.NextMsgWithContext(ctx)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.WaitForBucket(ctx, bucket, time.Hour)
+		done <- err
+	}()
+	for range 2 {
+		_, err := lookups.NextMsgWithContext(t.Context())
 		require.NoError(t, err)
-		if string(msg.Data) == marker {
-			break
-		}
-		count++
 	}
-	require.Equal(t, 2, count, "lookups for a 750 ms timeout: one at once plus one watcher attempt")
+	cancel()
+
+	err = <-done
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, jetstream.ErrBucketNotFound)
+	require.ErrorContains(t, err, `"NEVER_CREATED"`)
+}
+
+// TestWaitForBucket_RefusesATimeoutThatAllowsNoWait: zero and negative timeouts are refused as
+// invalid and send no lookup, for a bucket that exists and for one that does not. The test then
+// looks another bucket up on the same connection. One subscription sees both buckets' lookups in the
+// order they were sent, so a lookup sent before the refusal would come before that one.
+func TestWaitForBucket_RefusesATimeoutThatAllowsNoWait(t *testing.T) {
+	client := newFixtureClient(t).Client
+	ctx := t.Context()
+	_, err := client.CreateKeyValueBucket(ctx, jetstream.KeyValueConfig{Bucket: "EXISTS"})
+	require.NoError(t, err)
+
+	const lookup = "$JS.API.STREAM.INFO.KV_"
+	lookups, err := client.GetConnection().SubscribeSync("$JS.API.STREAM.INFO.*")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lookups.Unsubscribe() })
+
+	for _, bucket := range []string{"MISSING", "EXISTS"} {
+		for _, timeout := range []time.Duration{0, -time.Second} {
+			kv, err := client.WaitForBucket(ctx, bucket, timeout)
+
+			_, markerErr := client.GetKeyValueBucket(ctx, "MARKER")
+			require.ErrorIs(t, markerErr, jetstream.ErrBucketNotFound)
+			first, nextErr := lookups.NextMsgWithContext(ctx)
+			require.NoError(t, nextErr)
+			require.Equal(t, lookup+"MARKER", first.Subject, "WaitForBucket(%s, %s) sent a lookup", bucket, timeout)
+
+			require.Nil(t, kv, "WaitForBucket(%s, %s)", bucket, timeout)
+			require.True(t, errs.IsInvalid(err), "WaitForBucket(%s, %s) = %v, want class invalid", bucket, timeout, err)
+		}
+	}
 }

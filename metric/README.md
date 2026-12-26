@@ -171,7 +171,8 @@ func (r *MetricsRegistry) Unregister(serviceName, metricName string) bool  // Re
 
 #### `Metrics`
 
-Pre-defined platform-level metrics for consistent monitoring, returned by `CoreMetrics()`.
+Pre-defined platform-level metrics for consistent monitoring, returned by `CoreMetrics()`. The engine itself records
+only `ServiceStatus` and `ErrorsTotal`. The other six have no series until your program records them.
 
 ```go
 type Metrics struct {

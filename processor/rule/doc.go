@@ -31,9 +31,13 @@
 // builds the handler set: the nine built-in types (ActionTypePublish and the
 // others) plus a product's own, refusing a product type that reuses a
 // built-in name, with the settings in HandlerConfig. A built-in handler
-// refuses a body key its type does not read, a `publish` subject in the
-// reserved `user.response.>` family, a triple predicate that is substituted
-// or not declared, and, with triple writes off, any triple action.
+// refuses a body key its type does not read, a `publish` subject no
+// rule may send to (one that starts with `$`, such as a storage bucket's,
+// unless a template starts it; one in `graph.mutation.>`, `user.response.>`
+// or `rule-deadline.>`; or one that is empty or has an empty part), a triple
+// predicate that is substituted or not declared, and, with triple writes off,
+// any triple action.
+// A publish checks its subject again once it is filled.
 //
 // When a rule fires, its action runs through the handler for its type:
 // Check ran at load, and Run now gets the action, the execution context of
@@ -150,9 +154,10 @@
 // cron rule applied to a running processor starts the timer.
 // semengine_rule_reloads_total counts each attempt as applied or refused.
 //
-// A ConfigManager applies the rules stored in the configuration bucket under
-// "rules.<id>" to one processor: register its KeyFamily with the
-// configuration manager, call its Start after the configuration manager's and
+// A ConfigManager applies the rules stored in the configuration bucket for one
+// pack, under "rules.<pack_id>.<id>", to the processor that runs the pack; a
+// program builds one for each pack that reloads. Register its KeyFamily with
+// the configuration manager, call its Start after the configuration manager's and
 // before the processor's, and stop it before the processor.
 // docs/examples.md shows both.
 package rule

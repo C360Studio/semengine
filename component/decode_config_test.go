@@ -45,7 +45,7 @@ func TestDecodeConfig(t *testing.T) {
 		{name: "a nested key in another letter case", config: `{"inner":{"PORT":7}}`,
 			names: []string{"inner.PORT", "inner.port"}},
 		{name: "a value of the wrong type", config: `{"port":"seven"}`, names: []string{"port"}},
-		{name: "data after the object", config: `{"port":7} {"port":8}`},
+		{name: "data after the object", config: `{"port":7} {"port":8}`, names: []string{"data after the first JSON value"}},
 		{name: "malformed JSON", config: `{"port":`},
 	}
 	for _, tc := range refusals {
@@ -64,14 +64,17 @@ func TestDecodeConfig(t *testing.T) {
 	t.Run("a nil or non-pointer target", func(t *testing.T) {
 		var nilPointer *decodeConfigTarget
 		for _, target := range []any{nil, nilPointer, decodeConfigTarget{}} {
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						t.Fatalf("DecodeConfig(%T) panicked: %v", target, r)
-					}
+			// An empty configuration has nothing to decode, and its target is refused all the same.
+			for _, config := range []json.RawMessage{json.RawMessage(`{"port":7}`), nil} {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Fatalf("DecodeConfig(%q, %T) panicked: %v", config, target, r)
+						}
+					}()
+					requireInvalid(t, DecodeConfig(config, target))
 				}()
-				requireInvalid(t, DecodeConfig(json.RawMessage(`{"port":7}`), target))
-			}()
+			}
 		}
 	})
 

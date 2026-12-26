@@ -102,11 +102,16 @@ The sections:
   deployments: give each deployment its own `id`. `platform.instance_id` was removed and is refused at load.
 - `nats`: the server URLs, and whether JetStream is used. `max_memory` and `max_file_store` are what the operator
   expects the server's account limits to be; `StreamsManager.VerifyJetStreamLimits` logs a warning when the server's
-  real limit is lower. They do not change the server's limits, which are set in the server's own configuration.
+  real limit is lower. They do not change the server's limits, which are set in the server's own configuration. The
+  URLs can carry a credential, so the `Manager` never stores them (see "Server URLs stay out of the bucket").
 - `services` and `components`: one entry per service or component instance, keyed by its name. Each `config` object
   is passed to that service or component unread. A component entry needs `type` (one of `input`, `processor`,
   `output`, `storage`, `gateway`) and `name` (the factory that builds it).
 - `streams`: JetStream streams to create, keyed by stream name (see "Streams" below).
+- `product`: the place for your product's own data, any JSON value: `"product": {"tier": "edge"}`. SemEngine carries it
+  to your program as `Config.Product`, a `json.RawMessage`, and never reads it. `Config.Product` is empty when the key
+  is absent or `null`, so check its length before you decode it. It counts toward the size and nesting limits below. It
+  is not stored in the configuration bucket: the file supplies it on every boot.
 
 ### What loading refuses
 
@@ -126,8 +131,18 @@ Loading fails, and returns no `Config`, when:
 - A key differs from the key `Config` declares only in letter case, such as `"NATS"` or `"Enabled"` inside a
   `services` entry (above). When the document also sets one of the refused keys above, the error names that key
   instead.
+- The document sets a key SemEngine does not declare at the top level, inside `platform`, `nats`, `security` or
+  `model_registry` at any depth, or inside a `streams`, `archival_streams` or `components` entry, whatever its value,
+  `null` included. That covers a misspelling, such as `stream` for `streams` or `enable` for `enabled` in
+  `security.tls.server`, and keys other tools add, such as `$schema` or `_comment`. One error names every such key and
+  the names declared beside it. Correct the name, delete the key, or, only for your product's own data, move it under
+  `product`. A key refused by name or for its letter case (above) is reported first; a value that does not fit its
+  field, and a refused environment variable, only after every such key is gone.
 
-Other unknown keys at the top level, or inside `platform` or `nats`, are accepted and ignored.
+When one object repeats a key, only the last value counts: the earlier ones are dropped, their keys unchecked.
+
+Loading does not check the keys inside a component's `config` or a model endpoint's `options`: they belong to the
+component and to the model provider. A component's own constructor may still refuse one.
 
 ### Which files LoadFile reads
 
@@ -235,17 +250,35 @@ no record (ADR-104).
 | Either version is not a semantic version, including a file with no `version` | The bucket wins |
 
 Versions are compared with `CompareVersions`. The bucket's `version` is stored as a JSON string. A bucket with no
-`version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number
-(with a warning in the log), so a file at `1.0.0` wins over either. A stored JSON string that is not a semantic version,
-such as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes as an empty string, which is not a
-semantic version either, so the bucket wins. When the bucket wins, its `services` and `components` entries replace
-the file's, so a component deleted at run time stays deleted at the next boot; to bring the file's set back, raise the
+`version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number (with
+a warning in the log), so a file at `1.0.0` wins over either. A stored JSON string that is not a semantic version, such
+as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes as an empty string, which is not a
+semantic version either, so the bucket wins. When the bucket wins, its `services` and `components` entries replace the
+file's, so a component deleted at run time stays deleted at the next boot; to bring the file's set back, raise the
 file's `version`. A stored `model_registry` replaces the file's; a stored `nats` is decoded over the file's `nats`
-section, so a key it leaves out keeps the file's value. The stored `platform` key is a copy for readers and is never
-applied. When the file is written, `version` is written last, so a write cut short leaves the bucket's old `version`,
-or none. The next boot writes the file again only when the file's `version` is newer than that. A file with no
-`version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the partly written bucket instead; raise
-the file's `version` to write it again.
+section, so a key it leaves out keeps the file's value, and its `urls` are ignored. The stored `platform` key is a copy
+for readers and is never applied. `nats` and `model_registry` are one key each: `Start` ignores a key such as `nats.x`
+or `model_registry.x` and logs a warning naming it. When the file is written, `version` is written last, so a write cut
+short leaves the bucket's old `version`, or none. The next boot writes the file again only when the file's `version` is
+newer than that. A file with no `version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the
+partly written bucket instead; raise the file's `version` to write it again.
+
+### Server URLs stay out of the bucket
+
+A server URL can carry a credential, such as `nats://user:password@host:4222`, and other programs read the bucket. So
+the `Manager` writes the `nats` section without its `urls`, and `GetConfig` always returns the URLs of the file, or of
+`SEMENGINE_NATS_URLS`. When a `nats` value it reads, at `Start` or while it runs, has `urls`, it ignores them, applies
+the other settings, and logs a warning that names the key and prints no URL.
+
+A bucket written by v0.1.0-alpha.22 or earlier holds the URLs, and any credential in them. To remove it:
+
+1. Stop every program that uses the bucket.
+2. Run `nats kv purge semengine_config_<org>_<stem> nats` and answer yes. This also removes the stored JetStream
+   settings, so the file's apply.
+3. Change the credential on the server and in the file, and start the program.
+
+Raising the file's `version` is not enough. It replaces the value, which ends the warning, but the bucket keeps up to
+four earlier values of each key, and the credential stays in those until the purge.
 
 ### Names
 
@@ -261,17 +294,26 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
 - a name or a value cannot be written (found before the bucket is touched, so nothing is written, not even the
   identity record);
 - the bucket cannot be listed or read;
-- a stored `services`, `components`, `nats` or `model_registry` entry does not decode;
-- a stored `nats` entry sets a key loading refuses (see "What loading refuses");
+- a stored `services`, `components`, `nats` or `model_registry` entry does not decode, or the configuration with the
+  stored entries applied is not valid (that error names the setting);
+- the value stored under `nats`, `model_registry`, `services.<name>` or `components.<name>` sets a key loading refuses
+  in that section of a document (see "What loading refuses");
 - writing the file to the bucket fails;
 - any watch does not open.
+
+To repair a stored entry `Start` cannot apply, correct the stored value. If the file has the same entry and both versions
+are semantic versions, you can instead set the file's `version` higher than the bucket's: the file is then written over
+the bucket, which can overwrite other stored settings too. An entry the file lacks stays in the bucket as it is, so a
+higher version lets one `Start` pass and the next one at that version fails again.
 
 Before it returns, a failed `Start` rolls back what it acquired, such as a watch it opened, with a budget of five
 seconds of its own. When the rollback succeeds the `Manager` holds nothing. When it fails, its error is joined into
 `Start`'s error and the rest of the cleanup is kept for `Stop`, which is why the example above installs its bounded
 `Stop` before calling `Start`.
 
-A change written to the bucket while the `Manager` runs that does not decode is logged and skipped.
+A change written to the bucket while the `Manager` runs that does not decode, or a `nats`, `model_registry`,
+`services.<name>` or `components.<name>` value that sets a key loading refuses, is logged as an error and none of it is
+applied.
 
 ### Next-boot writes
 
@@ -284,10 +326,12 @@ its key changes, and closes when `Stop` runs.
 
 ### Key families
 
-A key family gives another owner its own keys, `<prefix>.<name>`, in the same bucket:
+A key family gives another owner its own keys, `<prefix>.<name>`, in the same bucket. The prefix is one token or several,
+such as `rules.semteams`; the name is one token. A prefix has at most 511 bytes and 63 tokens, which leaves room for the
+longest name (512 bytes) in a key; `NewKeyFamily` refuses a longer prefix:
 
 ```go
-rules, err := config.NewKeyFamily("rules", func(e config.KeyFamilyEntry) {
+rules, err := config.NewKeyFamily("rules.semteams", func(e config.KeyFamilyEntry) {
     logger.Info("rule changed", "name", e.Name, "deleted", e.Operation == config.KeyFamilyDelete, "initial", e.Initial)
 })
 if err != nil {
@@ -297,10 +341,18 @@ mgr, err := config.NewConfigManager(cfg, client, logger, config.WithKeyFamily(ru
 ```
 
 After `Start`, the handler receives every entry present when the watch opened (`Initial` is true), then each put and
-delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits for it. The family's `Get`, `Put`,
-`Create`, `Delete` and `Names` reach only `rules.*` keys, and return an error until `Start` has succeeded. The
-`Manager` never decodes a family's values. A prefix the `Manager` uses itself (`services`, `components`, `platform`,
-`nats`, `model_registry`, `platform_identity`) is refused by `NewConfigManager`.
+delete. It runs on the `Manager`'s goroutine and must not block: `Stop` waits for it. `Name` is not checked: a key some
+other program wrote to the bucket can hold a name that the family's own calls refuse, such as one over 512 bytes, and
+the handler receives it. The family's `Get`, `Put`,
+`Create`, `Delete` and `Names` reach only `rules.semteams.*` keys, and return an error until `Start` has succeeded. The
+`Manager` never decodes a family's values. `NewConfigManager` refuses a prefix whose first token the `Manager` uses
+itself (`services`, `components`, `platform`, `nats`, `model_registry`, `platform_identity`).
+
+Families with different prefixes do not overlap: `rules.a`, `rules.b` and `rules` each receive only their own members,
+and a write to one does not disturb another's initial set. Register each prefix once: `NewConfigManager` does not refuse
+a second family with the same prefix, and both would receive every entry. `ParentNames(ctx)` lists the names of the
+current keys one token below the prefix's parent, sorted. For `rules.semteams` those are the keys `rules.<name>`, which
+belong to no pack. It refuses a prefix of one token, which has no parent.
 
 #### Waiting for the complete initial set
 
@@ -342,17 +394,82 @@ nats.go or nats-server behave at other versions is not promised; a bump of eithe
 `NewStreamsManager(client, logger).EnsureStreams(ctx, cfg)` creates the JetStream streams the configuration needs. For
 a stream that already exists, it compares the stream's settings with the declaration and updates the ones that
 differ. The streams come from three places: the framework's own
-streams, the `streams` section, and the JetStream output ports of the configured components. A stream named in
-`streams` wins over one derived from a port.
+streams, the `streams` section, and the JetStream output ports of the configured components. One declaration decides
+each stream: its `streams` entry, else the framework's own, else the first output port by component name.
 
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
-`7d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the stream is full, and
-`new` refuses new ones. No default fills these in. A stream that must keep everything is declared under
-`archival_streams` with an `owner` and a `reason`; it is the only exception to the finite bounds. To watch an archival
-stream's size, turn on the storage observability service with `"storage-observability": {"enabled": true}` under
-`services` (see "Enabling it" in `service/README.md`). `Validate` checks all of this without a server
-(`ValidateStreamDeclarations`), and `EnsureStreams` checks it again before it creates anything, so a configuration
-with a missing bound creates no streams at all.
+`7d`, at most `106751d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the
+stream is full, and `new` refuses new ones. No default fills these in. A stream that must keep everything is declared
+under `archival_streams` with an `owner` and a `reason`; it is the only exception to the finite bounds. Its entry needs
+no `max_age`, and none is applied, but one that is written must still be a duration. To watch an archival stream's size,
+turn on the storage observability service with `"storage-observability": {"enabled": true}` under `services` (see
+"Enabling it" in `service/README.md`). `Validate` checks all of this without a server (`ValidateStreamDeclarations`),
+and `EnsureStreams` checks it again before it creates anything, so a configuration with a missing bound creates no
+streams at all.
+
+The bounds of SemEngine's own `MAX_DELIVERY_EVENTS` stream are fixed: 7 days, 64 MiB and `discard: old`. `Validate` and
+`EnsureStreams` refuse an entry that names it, in `archival_streams` as in `streams`. Remove such an entry. If an earlier
+version accepted it in `archival_streams`, the next boot restores the fixed bounds, which deletes notices outside them.
+
+A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
+or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
+Any other value, such as `work_queue` or `Memory`, is refused by `Validate` and `EnsureStreams` with an error that lists
+each stream, field and value; it is never replaced by the default. The same error lists a `max_age` or
+`duplicates` that is not a duration, such as `soon` or `106752d`, and a negative `replicas`, on every stream, archival
+or not. It does not match `ErrStreamBoundsUndeclared`.
+A `max_age` that is omitted, zero or negative on a stream that is not archival does, unless an earlier check refuses the
+configuration first, such as the comparison with a port's `retention_days` (below). An omitted `storage` or `retention`
+applies only when the stream is created, and is not compared with a stream that exists.
+`replicas` is how many NATS servers keep a copy of the stream; left out or `0`, it means one.
+`duplicates` is how long the server remembers a message ID, so that a repeated publish is dropped. Left out, the
+NATS server chooses the window when it creates the stream: usually 2 minutes, but it can be shorter under a short
+`max_age`. An existing stream keeps the window it has. SemEngine shortens a window you set, or one an existing stream
+has, to the `max_age` applied to the stream when it is longer, and logs a warning.
+
+A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
+create nothing when another declaration decides the stream, so each one a port sets must have the same value there:
+
+| Port field | Field in the `streams` entry | Compared as |
+| --- | --- | --- |
+| `retention` | `retention` | the name |
+| `storage` | `storage` | the name |
+| `replicas` | `replicas` | the number |
+| `retention_days` | `max_age` | the duration: 2 days equals `48h` |
+| `max_size_gb` | `max_bytes` | the bytes: 1 equals `1073741824` |
+
+`Validate` and `EnsureStreams` refuse a declaration that has another value or leaves the field out, even when the port
+names the default, with an error that lists every such port and field. Remove the conflicting field from the port to
+keep the declared stream policy. To get what the port says instead, write its value in the `streams` entry. Change the
+stream declaration only where operator overrides are allowed: `MAX_DELIVERY_EVENTS` refuses a `streams` entry. Archival
+streams remain unlimited in age and size, whatever a port or an entry says. When the stream already exists, a new
+`retention` or `storage` is refused at boot (next paragraph), a shorter `max_age` or smaller `max_bytes` is applied at
+boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
+port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
+
+The same error lists a port whose `subjects` do not fit its stream. The stream stores only the subjects its declaration
+lists, or only its own name when the declaration lists none:
+
+- An **output** port is refused when it can publish a subject the stream does not store, because that publish fails. The
+  stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more
+  widely than its stream is refused even when its component publishes only subjects the stream stores: narrow the port.
+- An **input** port is refused when one of its subjects matches nothing the stream stores, because it would never receive
+  a message. A subject wider than the stream is accepted, and receives what the stream stores.
+
+Correct the port's subject, or add it to the `subjects` of the stream's `streams` entry; on a stream that exists the new
+list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. When two output ports share an archival stream
+without an entry, the first port decides; if its subjects do not cover the second's, add an entry that lists the
+subjects of both. A malformed subject, such as `a*`, is not compared here; the composition check refuses it.
+
+`Validate` and `EnsureStreams` also refuse an enabled component whose `ports` block has an output port on a subject that
+starts with `$`, such as `$KV.<bucket>.<key>`, before any stream is created. A port that a component declares only in Go
+is refused when the component is declared or built, when the streams may already exist. `component/README.md` ("Ports")
+says why and what to use instead.
+
+When a refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
+value it has. A different value is refused at boot, as the next paragraph says. `nats stream edit` can change `limits` to
+`interest` or back, and `interest` starts deleting acknowledged messages. The server refuses a change of storage, or to
+or from `workqueue` (read at nats-server v2.15.3; later versions are not promised), so that means draining the stream and
+creating it again, which deletes the messages still in it.
 
 `EnsureStreams` also refuses to create a stream whose name belongs to a NATS key-value bucket or object store
 (`ErrBackingStreamNotProvisionable`). It fails, changing nothing on that stream, when an existing stream's storage

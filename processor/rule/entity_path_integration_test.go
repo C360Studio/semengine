@@ -720,7 +720,7 @@ func TestOwnWriteStopsAtCap(t *testing.T) {
 	require.NotEmpty(t, rig.script.recorded(), "the write was not evaluated")
 
 	capped := func() float64 {
-		return testutil.ToFloat64(rig.p.executor.metrics.capped.WithLabelValues("loop", scriptType))
+		return testutil.ToFloat64(rig.p.executor.metrics.capped.WithLabelValues(testPackID, "loop", scriptType))
 	}
 	_, err := probe.Await(t.Context(), func(context.Context) (float64, error) { return capped(), nil },
 		func(n float64) bool { return n >= 1 })

@@ -140,8 +140,8 @@ func TestFailedInputReturningAfterANewerOneIsAppliedLate(t *testing.T) {
 		older := lateInput(1, "entity", statement(latePredP, "carried by N", fixtureTime))
 		newer := lateInput(2, "widget", statement(latePredQ, "carried by N+1", fixtureTime.Add(time.Second)))
 
-		if got := f.settle(t, older); got != "nak" {
-			t.Fatalf("N, whose write failed, settled %s, want nak", got)
+		if got := f.settle(t, older); got != "nak after 5s" {
+			t.Fatalf("N, whose write failed, settled %s, want nak after 5s", got)
 		}
 		if got := f.settle(t, newer); got != "ack" {
 			t.Fatalf("N+1 settled %s, want ack", got)

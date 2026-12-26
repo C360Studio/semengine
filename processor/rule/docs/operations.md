@@ -125,21 +125,21 @@ global registry. With no registry it registers nothing, and the collectors still
 | `semengine_rule_unreadable_payloads_total` | counter | `pack_id`, `rule_id`, `payload_type` | For each message rule, messages whose payload declares no fields a rule can read |
 | `semengine_rule_entity_updates_total` | counter | `pack_id` | Entity updates whose evaluation ran, counted once its work has finished |
 | `semengine_rule_entity_failures_total` | counter | `pack_id`, `reason` | Entity updates not fully handled: `exhausted`, `invalid`, `conflict`, `save`, `panic`, `damaged`, `notification` |
-| `semengine_rule_events_published_total` | counter | `event_type` | Messages the processor sent: `action_publish`, a publish action's message, and `rule_event`, a rule-event notification. A failed send counts nothing |
-| `semengine_rule_action_capped_total` | counter | `rule_id`, `action_type` | Actions skipped because their firing count reached the cap |
-| `semengine_rule_action_failures_total` | counter | `action_type`, `class` | Actions that failed, `when` guards that could not be evaluated, and failed `rule.action.capped` writes (`action_type` is `cap_fact`) |
+| `semengine_rule_events_published_total` | counter | `pack_id`, `event_type` | Messages the processor sent: `action_publish`, a publish action's message, and `rule_event`, a rule-event notification. A failed send counts nothing |
+| `semengine_rule_action_capped_total` | counter | `pack_id`, `rule_id`, `action_type` | Actions skipped because their firing count reached the cap |
+| `semengine_rule_action_failures_total` | counter | `pack_id`, `action_type`, `class` | Actions that failed, `when` guards that could not be evaluated, and failed `rule.action.capped` writes (`action_type` is `cap_fact`) |
 | `semengine_rule_cron_ticks_total` | counter | `pack_id`, `rule_id`, `status` | Cron ticks by what became of them: `success`, `error` (an action failed or its guard could not be evaluated), `denied`, `cooldown_skipped`, `every_n_skipped`, `inflight_skipped` (the rule's previous tick was still queued or running) and `halted` (the processor had stopped taking input) |
 | `semengine_rule_cron_failures_total` | counter | `pack_id`, `reason` | Cron ticks not fully handled: `read` (the record could not be read, so the tick ran nothing; a failed read at start counts here too), `save` (the actions ran and the record was not saved) and `panic` |
 | `semengine_rule_cron_missed_ticks_total` | counter | `pack_id`, `rule_id` | Ticks the startup report counted as missed, summed over starts |
 | `semengine_rule_cron_next_tick_timestamp_seconds` | gauge | `pack_id`, `rule_id` | A running cron rule's next scheduled tick, in Unix seconds; removed by `Stop` |
 | `semengine_rule_deadlines_total` | counter | `pack_id`, `status` | Deadline timers by what became of them: `armed`, `fired`, `stale` and `waiting`; see [deadlines.md](deadlines.md#metrics) |
 
-Two processors on one registry share the collectors. Each pack's series is told apart by `pack_id` on every collector
-that carries it. Three do not: `semengine_rule_action_capped_total`, `semengine_rule_action_failures_total` and
-`semengine_rule_events_published_total` add up every pack on the registry, so a series with the same labels counts
-across packs. The action counters belong to the action executor, which `Start` builds on the same registry.
+Two processors on one registry share the collectors, and `pack_id`, which every one carries, tells their series apart.
+A rule ID is unique inside one pack only, so a query by `rule_id` names the `pack_id` too, or it returns one series for
+each pack that has a rule with that ID.
 
-The two `events_published_total` series exist from the start, so a scrape reads 0 rather than no answer.
+A pack's two `events_published_total` series exist from the moment its processor is built, so a scrape reads 0 rather
+than no answer.
 
 Not present: counters for evaluations, state transitions and evaluation latency, and, for a pack with an entity input,
 readiness gauges and a counter of failed status publishes. Such a pack's readiness is its envelope in `GRAPH_STATUS`,
@@ -322,12 +322,18 @@ active` at Error, with the cause and, when one stored rule is at fault, its name
 running. The next change to any stored rule tries the current whole set again, so a still-invalid rule keeps the set
 refused until it is corrected or deleted. A stored rule that is refused at boot fails `Start` instead.
 
-**One pack.** The `ConfigManager` serves exactly one processor, because stored rules live under the one `rules` key
-prefix; a deployment that runs two rule packs cannot reload both from stored rules.
+**One config manager per pack.** Each `ConfigManager` serves one pack, whose stored rules live under
+`rules.<pack_id>.<id>`. A stored rule for another pack never reaches it, and rules for a pack with no config manager stay
+in the bucket unused, with no log line.
 
-**The first read of stored rules.** `ConfigManager.Start` fails, before applying anything, if a write to the `rules`
-keys ran while the process was starting. The error names two sequence numbers; start the process again to read a fresh
-snapshot. See [config/README.md](../../../config/README.md#key-families).
+**Rules stored without a pack.** `ConfigManager.Start` fails, before applying anything, if the bucket holds a key
+`rules.<id>`. The error lists each one with the key it would have in this config manager's pack; if another
+pack owns the rule, use that pack's ID. Move them as [MIGRATION.md](../MIGRATION.md#from-an-earlier-semengine-release)
+shows, then start again.
+
+**The first read of stored rules.** `ConfigManager.Start` fails, before applying anything, if a write to the pack's
+stored rules landed while the configuration manager was first reading them. The error names two sequence numbers; start
+the process again to read a fresh snapshot. See [config/README.md](../../../config/README.md#key-families).
 
 ## Not available yet
 

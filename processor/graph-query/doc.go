@@ -73,7 +73,8 @@
 // a hyphenated word such as "real-time".
 //
 // When embedding_enabled is true, searchGraph sends the word search and graph-embedding's search
-// together, each 100 deep, and merges the two lists: each entity scores the sum of 1 / (60 + place)
+// together, each 100 deep, waits for the embedding search at most query_timeout_ms or 4 seconds,
+// whichever is less, and merges the two lists: each entity scores the sum of 1 / (60 + place)
 // over the lists holding it, and each match carries word_rank and vector_rank. The reply's merge
 // says whether vectors were used, honoured with the embedding reply's data in semantic, or not
 // honoured with the refusal's code and message, leaving the word list; a failed merge is never
@@ -91,8 +92,8 @@
 // list alone, and both failing returns the index_not_ready refusal.
 //
 // An empty configuration is enough. The one thing a configuration may set is query_timeout_ms, the
-// deadline on the reply to each downstream request in milliseconds, default 15000. It does not end a
-// wait to write to a broker that has stopped reading (ADR-112, "Time"). A key the configuration does
+// deadline on the reply to each downstream request in milliseconds, default 15000 (at most 4 seconds
+// for the embedding search of searchGraph and mergedSearch). It does not end a wait to write to a broker that has stopped reading (ADR-112, "Time"). A key the configuration does
 // not define is refused at construction, naming the key, and so is any input port other than the
 // required graph_queries nats-request port on graph.query.*, the port an empty configuration takes.
 //

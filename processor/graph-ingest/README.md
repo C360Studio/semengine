@@ -168,6 +168,51 @@ Earlier versions accepted both values on a JetStream input. For a deployment tha
    `deliver_policy` changed too. If you made the second consumer, delete it once the replacement has no message unread
    or waiting for an acknowledgement.
 
+### When an input cannot be applied
+
+An input whose application fails for a reason that can pass, such as storage that does not answer or a stored entity
+that needs repair, is sent back to the server and delivered again after a wait:
+
+| Failed delivery | Next delivery comes after |
+| --- | --- |
+| the first, if another is allowed | 5 seconds |
+| any later one that is not the last | 30 seconds |
+| the last one `max_deliver` allows | none; the server gives the input up |
+
+`max_deliver` on the input port sets how many deliveries an input gets; the default is 3. An input that keeps failing
+is therefore given up about 35 seconds after its first failure, plus the time the attempts themselves take. Each
+delivery above three adds 30 seconds: `"max_deliver": 20` keeps an input for about nine minutes. The waits themselves
+are fixed. An input the server gave up is *parked*: the server does not deliver that message to graph-ingest again. Its
+effects may already be visible, because an attempt can store the entity and fail afterwards. If it still has to be
+applied, publish it again once the cause is gone.
+
+A parked input may also never have been tried. The server counts deliveries, not attempts, and two things can use up a
+delivery of an input graph-ingest has not started to apply:
+
+- **A stop that runs out of time.** When the context given to `Stop` ends before the queued inputs are applied, each
+  input still queued is sent back untried.
+- **A crash.** Every input the server had delivered and graph-ingest had not acknowledged, tried or not, has used up
+  that delivery. If it has another, the server delivers it again after the acknowledgement wait.
+
+With the default, three of these in a row with the same input still waiting park it without one attempt. A delivery
+used up this way leaves fewer attempts, so the estimate of 35 seconds above may no longer apply. Give `Stop` enough time
+to apply what is queued, and raise `max_deliver` if restarts can come close together.
+[The delivery contract](../../docs/contract.md#delivery-and-parked-input) says how a parked input is reported.
+
+While an input waits:
+
+- It counts as backlog, so the readiness envelope's `ready` is false.
+- It holds one of the consumer's places for unfinished inputs. When all are taken, the port gets no other input until
+  one is free. `max_ack_pending` on the port sets the number; without it the server decides, and graph-ingest logs the
+  number in effect at start (`effective_max_ack_pending`). The server's own settings can cap it. With 1,000 places and
+  the default deliveries, about 29 inputs a second that can never be applied, for example for entities whose stored
+  value is damaged, are enough to stall the port. Repair or delete those entities, or raise `max_ack_pending`.
+- A newer input of the same entity can be applied first; the waiting one is then
+  [applied late](#inputs-applied-late).
+
+An input sent back untried because graph-ingest is stopping carries no wait. An application the stop cuts short, if it
+fails, waits as in the table above.
+
 ## Ports
 
 ### Inputs
@@ -273,7 +318,7 @@ runs two on one registry.
 
 | Metric | Type | Labels |
 | --- | --- | --- |
-| `semengine_datamanager_entities_updated_total` | counter | |
+| `semengine_graph_ingest_entities_updated_total` | counter | |
 | `semengine_graph_ingest_indexing_profile_default_total` | counter | `message_type` |
 | `semengine_graph_ingest_mutation_rejections_total` | counter | `subject`, `reason` |
 | `semengine_graph_ingest_graph_mutation_outcomes_total` | counter | `operation`, `outcome` |
@@ -294,7 +339,7 @@ runs two on one registry.
 
 The readiness gauges of `graph/readiness` (`readiness`, `lag`, `staleness_seconds`, `bootstrap_complete`,
 `readiness_state` and `status_publish_failures_total`, under the `graph_ingest` subsystem) and the ingest pool's
-`dispatch_*` collectors are registered on the same registry.
+`semengine_dispatch_*` collectors are registered on the same registry.
 
 `readiness` is 1 when the latest heartbeat observation reports caught-up coverage, otherwise 0, and it may
 remain 0 under continuous load. `staleness_seconds` is the age of the producer's view at that observation: 0 when
@@ -333,7 +378,7 @@ input messages and are not counted. `ErrorRate` is `ErrorCount` divided by the i
 messages counted; an append counts an error for each subject it cannot write, an absent one included, so the rate can
 exceed 1.
 
-`semengine_datamanager_entities_updated_total` counts every write that changed an entry: a create, a reconcile that
+`semengine_graph_ingest_entities_updated_total` counts every write that changed an entry: a create, a reconcile that
 applied, a stream merge, a container born by hierarchy inference, and each subject an append applied. A delete is not
 counted; deletes show on `graph_mutation_outcomes_total{operation="entity.delete"}`.
 

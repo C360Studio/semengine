@@ -38,8 +38,8 @@ func queriesPort() component.PortDefinition {
 	}
 }
 
-// Validate implements component.Validatable. It only checks; a Config that has not had its defaults
-// applied has no ports and is refused.
+// Validate refuses a configuration the component cannot run, naming the setting. It only
+// checks; a Config that has not had its defaults applied has no ports and is refused.
 //
 // The gateway requests only the graph.query.* verbs graph.QueryVerbs declares, so its one output
 // must match queriesPort in name, required and everything under config, as graph-query checks its

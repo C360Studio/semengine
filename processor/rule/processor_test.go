@@ -380,6 +380,20 @@ func requireRefusal(t *testing.T, err error, want ...string) {
 	}
 }
 
+// Requirement: component-registration/"Components refuse a top-level key in
+// another letter case". A key that matches one of the processor's only in
+// letter case is refused by construction and by the port declarer, naming the
+// key as given and as the processor spells it; spelt that way it builds.
+func TestConfigRefusesKeyInAnotherCase(t *testing.T) {
+	mustBuild(t, `{"pack_id": "p"}`)
+
+	raw := `{"PACK_ID": "p"}`
+	_, err := build(t, raw)
+	requireRefusal(t, err, "PACK_ID", "pack_id")
+	_, err = DeclarePorts(json.RawMessage(raw), processorName)
+	requireRefusal(t, err, "PACK_ID", "pack_id")
+}
+
 // Requirement: rule-processor/"The configuration is strict", scenario "A dead
 // key". Keys that nothing would read, the entity-watch pattern list included,
 // and a misspelling are each refused by construction and by the port
@@ -438,8 +452,8 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		want []string
 	}{
 		{"unknown key", configJSON(t, map[string]any{"rules": map[string]any{}}), []string{`"rules"`}},
-		{"a key in another case", `{"pack_id": "p", "Enable_Graph_Integration": true}`, []string{`"Enable_Graph_Integration"`}},
-		{"null projection_contracts in another case", `{"pack_id": "p", "Projection_Contracts": null}`, []string{`"Projection_Contracts"`}},
+		{"a key in another case", `{"pack_id": "p", "Enable_Graph_Integration": true}`, []string{"Enable_Graph_Integration", "enable_graph_integration"}},
+		{"null projection_contracts in another case", `{"pack_id": "p", "Projection_Contracts": null}`, []string{"Projection_Contracts", "projection_contracts"}},
 		{"a repeated key", `{"pack_id": "p", "enable_graph_integration": true, "pack_id": "q"}`, []string{`duplicate key "pack_id"`}},
 		{"a repeated key in a port", `{"pack_id": "p", "ports": {"outputs": [{"name": "a", "name": "b",
 		  "config": {"kind": "nats", "subject": "s"}}]}}`, []string{`duplicate key "name"`}},
@@ -468,6 +482,10 @@ func TestDeclarePortsMatchesConstruction(t *testing.T) {
 		{"pack_id too long", `{"pack_id": "` + strings.Repeat("p", 247) + `"}`, []string{"pack_id", "247"}},
 		{"null projection_contracts", `{"pack_id": "p", "projection_contracts": null}`, []string{"projection_contracts", "null"}},
 		{"data after the object", `{"pack_id": "p"} {"pack_id": "q"}`, []string{"after"}},
+		{"a string past the configuration check's limit", configJSON(t, map[string]any{
+			"rules_files": []string{strings.Repeat("a", component.MaxStringLength+1)}}), []string{"string length"}},
+		{"a key in another case beside a number no float64 holds", `{"PACK_ID": "p", "inline_rules": [{"value": 1e400}]}`,
+			[]string{"1e400"}},
 		{"not an object", `["pack_id"]`, nil},
 		{"empty", ``, []string{"pack_id"}},
 	}

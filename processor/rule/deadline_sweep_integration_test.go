@@ -55,6 +55,7 @@ func (r *entityRig) dropWhileDisabled(t *testing.T, p *Processor, ids ...string)
 func TestDeadlineReenabled(t *testing.T) {
 	rig := newEntityRig(t)
 	p := rig.start(t, deadlineEntityRule("linger", lingerDeadline))
+	awaitSwept(t, p)
 	stays, left := drone("d1"), drone("d2")
 	rig.dropWhileDisabled(t, p, stays, left)
 	// Written while the rule is disabled, so the rule's record does not see

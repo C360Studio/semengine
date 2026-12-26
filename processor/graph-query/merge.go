@@ -16,6 +16,18 @@ import (
 // tier 1 scorecard was measured with. A larger one weighs a list's lower places closer to its first.
 const mergeK = 60
 
+// maxEmbeddingWait is the longest searchGraph and mergedSearch wait for the embedding search. A
+// caller on natsclient's default request timeout of 5 seconds then has about a second left for the
+// rest, which in searchGraph includes reading the matched entities, so a slow embedder gives it the
+// word answer rather than a timeout.
+const maxEmbeddingWait = 4 * time.Second
+
+// embeddingWait is how long a search waits for the embedding search: query_timeout_ms or
+// maxEmbeddingWait, whichever is less.
+func (c *Component) embeddingWait() time.Duration {
+	return min(c.queryTimeout(), maxEmbeddingWait)
+}
+
 // detailMerged is the merge hint's Detail when a search asked both searches for a merged list.
 const detailMerged = "merged"
 
@@ -154,9 +166,9 @@ type bothSearches struct {
 // Any other word refusal, or checkWords' refusal, is returned as it arrived; the embedding request is
 // then cancelled and the call waits for it to end, never for its reply, so nothing it started
 // outlives it, and its end counts no error.
-func (c *Component) askBoth(ctx context.Context, lexicalSubject, semanticSubject string, request graph.LexicalSearchRequest, embeddingWait time.Duration, checkWords func([]graph.LexicalHit) error) (bothSearches, error) {
+func (c *Component) askBoth(ctx context.Context, lexicalSubject, semanticSubject string, request graph.LexicalSearchRequest, checkWords func([]graph.LexicalHit) error) (bothSearches, error) {
 	await, stop := goSearch(ctx, func(ctx context.Context) semanticOutcome {
-		return c.semanticSearch(ctx, semanticSubject, request.Query, request.Scope, embeddingWait)
+		return c.semanticSearch(ctx, semanticSubject, request.Query, request.Scope, c.embeddingWait())
 	})
 	defer stop()
 	request.Limit = graph.MaxSimilarityLimit

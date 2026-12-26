@@ -55,11 +55,10 @@ func (c *Component) globalText(ctx context.Context, verb string, subjects global
 }
 
 // mergedText is searchGraph's answer when the composition runs graph-embedding. It asks both
-// searches together (askBoth), with no scope and the embedding search waiting up to
-// query_timeout_ms, merges the two lists (bothSearches.merge) and keeps the first limit of the
-// merge. The merge hint says the embedding list was read. When the embedding search is refused,
-// broken or silent past query_timeout_ms, the answer is the word list in its own order, with the
-// merge hint not honoured, naming why: never a refusal. That answer is a declared degrade: once the
+// searches together (askBoth), with no scope, merges the two lists (bothSearches.merge) and
+// keeps the first limit of the merge. The merge hint says the embedding list was read. When the
+// embedding search is refused, broken or silent past the wait askBoth gives it, the answer is the
+// word list in its own order, with the merge hint not honoured, naming why: never a refusal. That answer is a declared degrade: once the
 // reply is encoded it logs one Warn and adds one to the merge-failed counter, so a request that
 // fails to fit counts nothing there. A word hit or an embedding hit whose ID names no group is its
 // index's broken reply: the first refuses, the second leaves the word list.
@@ -70,7 +69,7 @@ func (c *Component) mergedText(ctx context.Context, verb string, subjects global
 	var hitGroups map[string]searchGroup
 	both, err := c.askBoth(ctx, subjects.lexical, subjects.semantic, graph.LexicalSearchRequest{
 		Query: request.Query, MinRevisionField: request.MinRevisionField,
-	}, c.queryTimeout(), func(words []graph.LexicalHit) (err error) {
+	}, func(words []graph.LexicalHit) (err error) {
 		hitGroups, err = c.groupHits(subjects.lexical, words, request.Level)
 		return err
 	})

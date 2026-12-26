@@ -66,7 +66,7 @@ type loadedAction struct {
 
 // Load checks def and returns the rule ready to run, or refuses it. source
 // names where def came from (a rules file's path, `inline_rules[<index>]`,
-// `rules.<id>@<revision>`). handlers must be a set NewHandlers built; each
+// `rules.<pack_id>.<id>`). handlers must be a set NewHandlers built; each
 // action is checked by its type's handler in it.
 //
 // A cron rule's schedule is parsed here, once, and kept on the rule.
@@ -86,8 +86,8 @@ func Load(def Definition, source string, handlers Handlers) (*Rule, error) {
 	if handlers.byType == nil {
 		return refuse("handlers", errors.New("the handler set was not built by NewHandlers"))
 	}
-	// The rule ID is one token of the configuration bucket's `rules.<id>`
-	// keys, so it must be a single KV literal token.
+	// The rule ID is one token of the configuration bucket's
+	// `rules.<pack_id>.<id>` keys, so it must be a single KV literal token.
 	if err := natsclient.ValidateKVLiteralToken(def.ID); err != nil {
 		return refuse("id", fmt.Errorf(
 			"a rule ID must be one KV literal token (ASCII letters, digits, '-', '/', '_', '='; no '.'): %w", err))

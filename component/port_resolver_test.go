@@ -89,6 +89,8 @@ func TestResolvePortRejectsInvalidDeclarations(t *testing.T) {
 		{"jetstream empty subject", PortDefinition{Name: "p", Config: JetStreamPort{Subjects: []string{"events", " "}}}, DirectionInput, "subjects[1]"},
 		{"jetstream storage", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, Storage: "disk"}}, DirectionInput, "storage"},
 		{"jetstream retention", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, RetentionPolicy: "forever"}}, DirectionInput, "retention"},
+		{"jetstream work queue with an underscore", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, RetentionPolicy: "work_queue"}}, DirectionInput, `field "retention" has unsupported value "work_queue", want one of limits, interest, workqueue`},
+		{"jetstream work queue with an underscore on output", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, RetentionPolicy: "work_queue"}}, DirectionOutput, `field "retention" has unsupported value "work_queue", want one of limits, interest, workqueue`},
 		{"jetstream deliver policy", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, DeliverPolicy: "nwe"}}, DirectionInput, "deliver_policy"},
 		{"jetstream deliver policy by start time", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, DeliverPolicy: "by_start_time"}}, DirectionInput, "by_start_time"},
 		{"jetstream deliver policy by start time on output", PortDefinition{Name: "p", Config: JetStreamPort{StreamName: "S", Subjects: []string{"events.>"}, DeliverPolicy: "by_start_time"}}, DirectionOutput, "by_start_time"},

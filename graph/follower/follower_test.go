@@ -70,6 +70,34 @@ func TestOpenRefusesMissingInputs(t *testing.T) {
 	}
 }
 
+// TestOpenReportsWhyTheWaitFailed: with a client that is not connected, Open's error after its last
+// attempt is transient and carries the lookups' own reason, not only a missing bucket. The bubble's
+// fake clock passes the interval between the attempts; no nats.go connection runs in it.
+func TestOpenReportsWhyTheWaitFailed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, err := natsclient.NewClient("nats://unused")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := Open(t.Context(), Config{
+			Client:          client,
+			Key:             readiness.KeyGraphIndex,
+			StartupAttempts: 2,
+			Deliver:         func(context.Context, Entry) {},
+			Failed:          func() (int64, map[string]uint64) { return 0, nil },
+		})
+		if err == nil || f != nil {
+			t.Fatalf("Open = %v, %v; want a refusal", f, err)
+		}
+		if !errors.Is(err, natsclient.ErrNotConnected) {
+			t.Errorf("Open error %v does not match ErrNotConnected", err)
+		}
+		if !errs.IsTransient(err) || !strings.Contains(err.Error(), graph.BucketEntityStates) {
+			t.Errorf("Open error %v: want transient, naming %s", err, graph.BucketEntityStates)
+		}
+	})
+}
+
 // TestStartupWaitDefaults: a zero StartupAttempts or StartupInterval takes the follower's default of 30 attempts
 // 500 ms apart, and a set value is kept.
 func TestStartupWaitDefaults(t *testing.T) {

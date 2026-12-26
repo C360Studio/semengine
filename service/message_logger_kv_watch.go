@@ -90,12 +90,12 @@ func detectKVOperation(op jetstream.KeyValueOp) string {
 // handleKVWatch handles GET /message-logger/kv/{bucket}/watch.
 //
 // It answers 503 once the logger's Stop has begun, 400 for a malformed bucket name or pattern,
-// 404 when the bucket does not exist and 500 when the lookup fails otherwise; none of these
-// opens a stream or creates a bucket. Otherwise it streams the bucket until the client leaves,
-// the logger stops, or the client falls behind: when an event does not fit in the stream's
-// buffer, the stream stops its KV watcher, sends the events already buffered, then one error
-// event, and ends, so a client never reads initial_sync_complete or a change after a gap. The
-// KV watcher and its reader end before the handler returns.
+// 403 for a configuration bucket, 404 when the bucket does not exist and 500 when the lookup fails
+// otherwise, in that order; none of these opens a stream or creates a bucket. Otherwise it streams
+// the bucket until the client leaves, the logger stops, or the client falls behind: when an event
+// does not fit in the stream's buffer, the stream stops its KV watcher, sends the events already
+// buffered, then one error event, and ends, so a client never reads initial_sync_complete or a
+// change after a gap. The KV watcher and its reader end before the handler returns.
 func (ml *MessageLogger) handleKVWatch(w http.ResponseWriter, r *http.Request) {
 	stream, ok := ml.openWatchStream()
 	if !ok {
@@ -114,6 +114,9 @@ func (ml *MessageLogger) handleKVWatch(w http.ResponseWriter, r *http.Request) {
 	if !isValidWatchPattern(pattern) {
 		http.Error(w, fmt.Sprintf("invalid watch pattern %q: must be empty, '*', or a NATS KV key filter", pattern),
 			http.StatusBadRequest)
+		return
+	}
+	if refuseConfigBucket(w, bucket) {
 		return
 	}
 	if pattern == "" {

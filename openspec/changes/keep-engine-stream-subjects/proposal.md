@@ -1,6 +1,7 @@
 # Proposal: keep-engine-stream-subjects
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:01a68fd9da3a
 
 Track: `quick`: three Requirements of `config-loading` change, none is added. Closes #1171 and #1169. No gate file
 changes. Revised after the judge's [ruling](https://github.com/C360Studio/semengine/pull/1178#issuecomment-8101453251).

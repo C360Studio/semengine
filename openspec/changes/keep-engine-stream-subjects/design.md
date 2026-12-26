@@ -25,7 +25,8 @@ holds after boot, unless someone else edits the server in between. Boot makes th
 NATS permission is needed, and a configuration without such a port makes no extra call.
 
 Once a stream stores a subject itself, no other stream can take it: the server refuses two streams whose subjects
-overlap (error 10065 in the probe on nats-server 2.15.3, `notes/evidence.md`; other versions are not promised). So covering the port is enough, and other streams need not be read.
+overlap (error 10065 in the probe on nats-server 2.15.3, `notes/evidence.md`; other versions are not promised). So
+covering the port is enough, and other streams need not be read.
 
 ## Alternatives
 

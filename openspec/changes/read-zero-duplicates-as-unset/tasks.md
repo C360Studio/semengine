@@ -22,7 +22,8 @@ One pull request. Premises are at `main` `321d46e7`. No task changes a gate file
 - [x] 1.5 `config/README.md` § Streams (zero is the same as left out and does not turn the check off), the
   `StreamConfig.Duplicates` comment (`config/streams.go:41`), the comments at `config/streams.go:400` and
   `config/stream_drift.go:256`, the `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
-- [x] 1.6 Check: `task verify` passes on a clean tree (at `808f0958`; only this file changed after it).
+- [x] 1.6 Check: `task verify` passes on a clean tree (at `f5c2701a`, `main` at `ef7217fb` merged in;
+  only this file changed after it).
 
 ## 2. Review and archive
 

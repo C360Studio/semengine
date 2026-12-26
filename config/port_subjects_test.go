@@ -46,7 +46,7 @@ func TestConfigValidate_RefusesUncapturedOutputSubjects(t *testing.T) {
 		{"two entry subjects cover every length", []string{"a.*", "a.*.>"}, []string{"a.>"}, nil},
 		{"two entry subjects miss one length", []string{"a.*", "a.*.*.>"}, []string{"a.>"}, []string{line("a.>", `"a.*", "a.*.*.>"`)}},
 		{"entry subjects with no tail", []string{"a.*", "a.*.*"}, []string{"a.>"}, []string{line("a.>", `"a.*", "a.*.*"`)}},
-		{"everything, split", []string{"*", "*.>"}, []string{">"}, nil},
+		{"everything, one length only", []string{"*"}, []string{">"}, []string{line(">", `"*"`)}},
 		{"no entry subjects", nil, []string{"WORK", "work.a", ">"}, nil},
 		{"malformed is another check's", []string{"work.>"}, []string{"work.a*", "other..x"}, nil},
 	} {

@@ -112,6 +112,43 @@ func TestUncapturedPortSubjectRefused(t *testing.T) {
 	}
 }
 
+// TestUnusableStreamSubjectsRefused: the offline check reports a subject list the server would refuse, in one
+// finding naming the stream and the subject, and accepts one it stores.
+func TestUnusableStreamSubjectsRefused(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		subjects []string
+		want     []string
+	}{
+		{"malformed", []string{"work..a"}, []string{`stream "WORK"`, `"work..a"`}},
+		{"overlap in the list", []string{"work.a.>", "work.>"}, []string{`stream "WORK"`, `"work.a.>"`, `"work.>"`}},
+		{"overlap with a framework stream", []string{"logs.>"}, []string{`stream "WORK"`, `stream "LOGS"`, `"logs.>"`}},
+		{"usable", []string{"work.a", "work.b*"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := compositionOf(nil)
+			cfg.Streams = config.StreamConfigs{"WORK": {
+				Subjects: tt.subjects, MaxAge: "1h", MaxBytes: 1024, Discard: config.StreamDiscardNew,
+			}}
+			got := findingsOfType(validateRoundTrip(t, component.NewRegistry(), cfg).Errors, composition.TypeConfigInvalid)
+			if tt.want == nil {
+				if len(got) != 0 {
+					t.Fatalf("config_invalid = %+v; want none", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("config_invalid = %+v; want one", got)
+			}
+			for _, name := range tt.want {
+				if !strings.Contains(got[0].Message, name) {
+					t.Errorf("message = %q; want it to name %s", got[0].Message, name)
+				}
+			}
+		})
+	}
+}
+
 // TestArchivalAgeRefused: the offline check reports an archival stream whose max_age is not a duration,
 // so it does not pass a configuration that boot refuses.
 func TestArchivalAgeRefused(t *testing.T) {

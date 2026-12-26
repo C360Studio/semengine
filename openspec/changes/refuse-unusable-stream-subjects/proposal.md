@@ -1,6 +1,7 @@
 # Proposal: refuse-unusable-stream-subjects
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:87b41acfd816
 
 Track: `design`: four Requirements are added to `config-loading`, none is changed. Closes #1170. No gate file changes.
 Merges after PR #1178 (#1171 and #1169); no code is written before that. Each verdict below was tried on nats-server

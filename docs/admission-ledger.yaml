@@ -2013,9 +2013,10 @@
     answered 500); not POST 405; before Start and once Stop begins 503. Lifecycle on component.Lifecycle, requests
     admitted through internal/httpadmission, Stop waiting for every admitted request; mounted at
     /<instance>/graphql by the service manager. Strict configuration: ports (exactly one required graph_queries
-    nats-request output on graph.query.*, graph.query v1) and query_timeout_ms (default 60000); any other key or port
-    refused naming it. An answer whose root fields read a reply with damaged_entities above 0 carries the largest
-    count as the top-level extensions.damagedEntities, absent at 0; data still holds exactly the selected fields
+    nats-request output on graph.query.*, graph.query v1), query_timeout_ms (default 60000) and max_request_bytes
+    (default 1048576, a larger request body answered 413); any other key or port refused naming it. An answer whose
+    root fields read a reply with damaged_entities above 0 carries the largest count as the top-level
+    extensions.damagedEntities, absent at 0; data still holds exactly the selected fields
   dependencies_and_side_effects: >-
     production: component, graph, internal/httpadmission, natsclient, pkg/errs (in-set); github.com/vektah/gqlparser/v2
     v2.5.64 and github.com/agnivade/levenshtein v1.2.2 (both MIT, new modules); one route on the service manager's mux;
@@ -2036,8 +2037,9 @@
     TestMutationAndIntrospectionRefused, TestOneRootFieldPerRequest, TestTypenameAnswers,
     TestReplyNotFittingSchemaNamesPath, TestExecutedQueryKeepsData), projection_prop_test.go
     (TestProjectionHoldsExactlySelectedNames, rapid), config_test.go (TestConfigRefusesRemovedKeys,
-    TestConfigRefusesExtraPorts, TestConfigTimeoutDefaultAndRange, TestCreateGraphGatewayRequiresNATSClient,
-    TestRegisterAddsGraphGateway, TestRefusedOutsideStartStop, TestRequestBodyRefused), lifecycle_test.go
+    TestConfigRefusesExtraPorts, TestConfigTimeoutDefaultAndRange, TestConfigBodyLimitDefaultAndRange,
+    TestCreateGraphGatewayRequiresNATSClient, TestRegisterAddsGraphGateway, TestRefusedOutsideStartStop,
+    TestRequestBodyRefused, TestRequestBodyLimit), lifecycle_test.go
     (TestGraphGatewayLifecycleSuite, TestLifecycleBeforeStart), the integration-tagged gateway_integration_test.go
     (TestGatewayAnswersFourOperations, TestPathsFollowEdgesBack, TestPathReplyBreakingAlignmentRefused,
     TestDirectionIsCaseInsensitive, TestPredicatesRefuseANullItem, TestEntityZeroRevisionRefused,

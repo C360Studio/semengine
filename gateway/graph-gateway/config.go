@@ -17,6 +17,9 @@ const defaultQueryTimeoutMs = 60000
 // maxQueryTimeoutMs is the largest millisecond count a time.Duration holds; one more wraps negative.
 const maxQueryTimeoutMs = math.MaxInt64 / int64(time.Millisecond)
 
+// defaultMaxRequestBytes is the default limit on a request body, 1 MiB.
+const defaultMaxRequestBytes = 1 << 20
+
 // Config holds the graph-gateway configuration. Decoding is strict: a key it does not define is
 // refused, naming the key.
 type Config struct {
@@ -24,6 +27,9 @@ type Config struct {
 	// QueryTimeoutMs bounds each request the gateway sends for a root field, in milliseconds; 0 means
 	// the default, 60000. A request past it answers HTTP 504.
 	QueryTimeoutMs int `json:"query_timeout_ms,omitempty" schema:"type:int,description:Deadline on each graph.query request in milliseconds; past it the answer is HTTP 504,default:60000,category:basic"`
+	// MaxRequestBytes is the largest request body accepted, in bytes; 0 means the default, 1048576. A
+	// larger one answers HTTP 413.
+	MaxRequestBytes int `json:"max_request_bytes,omitempty" schema:"type:int,description:Largest request body in bytes; a larger one is answered with HTTP 413,default:1048576,category:basic"`
 }
 
 // queriesPort is the one output graph-gateway requests on.
@@ -52,6 +58,9 @@ func (c *Config) Validate() error {
 	if int64(c.QueryTimeoutMs) > maxQueryTimeoutMs {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate",
 			fmt.Sprintf("query_timeout_ms %d does not fit a duration, at most %d", c.QueryTimeoutMs, maxQueryTimeoutMs))
+	}
+	if c.MaxRequestBytes < 0 {
+		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "max_request_bytes cannot be negative")
 	}
 	if c.Ports == nil {
 		return errs.WrapInvalid(errs.ErrInvalidConfig, "Config", "Validate", "ports configuration required")
@@ -87,6 +96,9 @@ func (c *Config) ApplyDefaults() {
 	if c.QueryTimeoutMs == 0 {
 		c.QueryTimeoutMs = defaultQueryTimeoutMs
 	}
+	if c.MaxRequestBytes == 0 {
+		c.MaxRequestBytes = defaultMaxRequestBytes
+	}
 	if c.Ports == nil {
 		c.Ports = DefaultConfig().Ports
 	}
@@ -95,8 +107,9 @@ func (c *Config) ApplyDefaults() {
 // DefaultConfig returns a valid default configuration.
 func DefaultConfig() Config {
 	return Config{
-		Ports:          &component.PortConfig{Outputs: []component.PortDefinition{queriesPort()}},
-		QueryTimeoutMs: defaultQueryTimeoutMs,
+		Ports:           &component.PortConfig{Outputs: []component.PortDefinition{queriesPort()}},
+		QueryTimeoutMs:  defaultQueryTimeoutMs,
+		MaxRequestBytes: defaultMaxRequestBytes,
 	}
 }
 

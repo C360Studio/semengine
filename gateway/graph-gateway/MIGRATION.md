@@ -60,7 +60,7 @@ it. A query that worked because nothing checked it fails now, loudly. The route 
 
 Each of these fails when the component is created, naming the key. Delete the line before the first start.
 
-- **Keys left:** `ports` and `query_timeout_ms` (default 60000). An empty configuration is enough.
+- **Keys:** `ports`, `query_timeout_ms` (default 60000) and `max_request_bytes` (default 1048576). An empty configuration is enough.
 - **Refused:** `graphql_path` (the route is always `/<instance>/graphql`), `mcp_path`, `bind_address` and
   `standalone_server` (the service manager's HTTP server serves the route), `enable_playground`,
   `enable_inference_api`, `domain_examples_path`, `enable_embedding_classifier`, `readiness_keys` and
@@ -85,6 +85,8 @@ Each of these fails when the component is created, naming the key. Delete the li
   A client that decodes the answer strictly must accept the key.
 - **No responder names the subject.** When graph-query is not running, the answer is HTTP 500 naming the subject,
   such as `graph.query.entity`; SemStreams said `query failed`. Past `query_timeout_ms` the answer is 504.
+- **A request body has a limit.** One larger than `max_request_bytes`, 1 MiB unless you set it, answers HTTP 413;
+  SemStreams' gateway had none. Send a smaller request, or raise the key.
 - **503 before start and during stop.** Until the component has started, and once it begins stopping, every request
   answers 503 `graph-gateway is stopping`. SemStreams' readiness route is not carried.
 - **Names inside arguments no longer route.** An ID such as `x.y.pathsearch.trajectory.a.b` passed to `entity` is

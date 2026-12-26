@@ -1,6 +1,7 @@
 package graphgateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,8 +160,21 @@ func (c *Component) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.lifecycle.CountInput(max(0, int(r.ContentLength)))
+	// The whole body is read before any of it is decoded: a decoder stops at the end of the object or at
+	// the first bad byte, so a body over the limit would be answered 400.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(c.config.MaxRequestBytes)))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeResponse(w, http.StatusRequestEntityTooLarge,
+			response{Errors: refuse("request body: larger than max_request_bytes, %d", c.config.MaxRequestBytes)})
+		return
+	}
+	if err != nil {
+		writeResponse(w, http.StatusBadRequest, response{Errors: refuse("request body: %v", err)})
+		return
+	}
 	var req request
-	decoder := json.NewDecoder(r.Body)
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if err := decoder.Decode(&req); err != nil {
 		writeResponse(w, http.StatusBadRequest, response{Errors: refuse("request body: %v", err)})

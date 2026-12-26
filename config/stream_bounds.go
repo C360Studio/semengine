@@ -190,9 +190,8 @@ func resolveStreamDeclarations(cfg *Config, _ *slog.Logger) ([]streamDeclaration
 	//    accepting one would imply that this is an operator-owned policy surface.
 	for _, name := range slices.Sorted(maps.Keys(cfg.Streams)) {
 		source := fmt.Sprintf("config.streams[%q]", name)
-		if _, isFixed := fixed[name]; isFixed {
-			return nil, fmt.Errorf("%w: %s must not declare %q; remove the declaration and allow SemEngine to provision its fixed policy",
-				errFixedFrameworkStreamCollision, source, name)
+		if err := refuseFixedStream(name, source); err != nil {
+			return nil, err
 		}
 		if err := checkOrdinaryStream(name, source); err != nil {
 			return nil, fmt.Errorf("validate stream declaration %q: %w", name, err)
@@ -658,17 +657,33 @@ func missingBounds(decl streamDeclaration) []string {
 	return missing
 }
 
+// refuseFixedStream refuses an operator's entry, in streams or archival_streams,
+// that names a fixed framework stream: either would change its policy.
+func refuseFixedStream(name, source string) error {
+	for _, fc := range frameworkStreams() {
+		if fc.fixed && fc.name == name {
+			return fmt.Errorf("%w: %s must not declare %q; remove the declaration and allow SemEngine to provision its fixed policy",
+				errFixedFrameworkStreamCollision, source, name)
+		}
+	}
+	return nil
+}
+
 // validateExceptionDeclarations validates the archival block and builds
 // validation's list of it.
 //
 // Shape validation runs for EVERY entry, including one naming a stream this
-// configuration does not provision.
+// configuration does not provision. A fixed framework stream is refused before
+// its entry's fields are checked: the entry must go, so completing it is no fix.
 func validateExceptionDeclarations(cfg *Config) ([]ArchivalStreamStatus, map[string]streamExemption, error) {
 	exemptions := make(map[string]streamExemption)
 	var archival []ArchivalStreamStatus
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.ArchivalStreams)) {
 		source := fmt.Sprintf("archival_streams[%q]", name)
+		if err := refuseFixedStream(name, source); err != nil {
+			return nil, nil, err
+		}
 		if err := checkOrdinaryStream(name, source); err != nil {
 			return nil, nil, fmt.Errorf("validate stream declaration %q: %w", name, err)
 		}

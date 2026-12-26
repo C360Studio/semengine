@@ -3115,7 +3115,9 @@
     every stream, archival included, before any stream is created, and does not match ErrStreamBoundsUndeclared; the pin
     reported it as undeclared, and accepted it on an archival stream until creation (refuse-unparseable-max-age, #1135).
     A streams entry's negative replicas is refused in the same error, where the pin created one replica without a word
-    (refuse-negative-replicas, #1143)
+    (refuse-negative-replicas, #1143).
+    An archival_streams entry that names MAX_DELIVERY_EVENTS is refused there too, as a streams entry is, where the pin
+    lifted that stream's fixed bounds (refuse-archival-fixed-stream, #1141)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),
@@ -3187,7 +3189,8 @@
   known_risks: >-
     Changed from the pin: the override types, sentinels, loop and ExpiredMigrationOverrides removed;
     StreamExceptionReport replaced by a list of ArchivalStreamStatus; the now parameter dropped, so validation
-    reads no clock; the archival boot hint names the storage-observability service
+    reads no clock; the archival boot hint names the storage-observability service; an archival entry for a fixed
+    framework stream is refused (#1141)
   proving_tests: config/stream_bounds_test.go, config/stream_bounds_integration_test.go
   owner: "setup-04a-03-boot-config developer"
   disposition: adapt

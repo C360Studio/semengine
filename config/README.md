@@ -407,6 +407,10 @@ turn on the storage observability service with `"storage-observability": {"enabl
 and `EnsureStreams` checks it again before it creates anything, so a configuration with a missing bound creates no
 streams at all.
 
+The bounds of SemEngine's own `MAX_DELIVERY_EVENTS` stream are fixed: 7 days, 64 MiB and `discard: old`. `Validate` and
+`EnsureStreams` refuse an entry that names it, in `archival_streams` as in `streams`. Remove such an entry. If an earlier
+version accepted it in `archival_streams`, the next boot restores the fixed bounds, which deletes notices outside them.
+
 A stream may also set `storage`, `file` (the default) or `memory`, and `retention`, `limits` (the default), `interest`
 or `workqueue`. A JetStream port takes the same names, but may only repeat what the stream's declaration says (below).
 Any other value, such as `work_queue` or `Memory`, is refused by `Validate` and `EnsureStreams` with an error that lists

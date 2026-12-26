@@ -160,7 +160,7 @@ func TestConfigValidate_RefusesPortPolicyMismatch(t *testing.T) {
 		err := cfg.Validate()
 
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown stream storage, retention or max_age")
+		assert.Contains(t, err.Error(), "invalid stream values:")
 		assert.NotContains(t, err.Error(), policyRemedy)
 	})
 

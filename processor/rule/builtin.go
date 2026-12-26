@@ -175,6 +175,8 @@ func checkBodyKeys(actionType string, body json.RawMessage, typeKeys []string) e
 //     `$JS.<domain>.API.$KV.<bucket>.` in that bucket, whoever owns it;
 //   - is a graph change request, whose refusal a publish never hears, and which
 //     would write the graph with triple writes off;
+//   - is a deadline timer's: the stream keeps one message for each subject, so
+//     the message would replace a pending timer and that deadline never fire;
 //   - is in the family reserved for typed user replies.
 //
 // What the server does with these subjects is what 2.15.3 was seen to do, not
@@ -190,7 +192,9 @@ func checkPublishSubject(subject string) error {
 		return errors.New(`starts with "$", which NATS reserves for its own subjects, storage buckets among them; ` +
 			"write a bucket with update_kv")
 	}
-	for _, family := range []string{reservedUserResponseSubjectFamily, graphmutation.SubjectFamily} {
+	for _, family := range []string{
+		reservedUserResponseSubjectFamily, graphmutation.SubjectFamily, deadlineSubjectRoot + ".>",
+	} {
 		if subjectMatches(family, subject) {
 			return fmt.Errorf("is in the reserved family %q", family)
 		}

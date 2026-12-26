@@ -397,6 +397,15 @@ differ. The streams come from three places: the framework's own
 streams, the `streams` section, and the JetStream output ports of the configured components. One declaration decides
 each stream: its `streams` entry, else the framework's own, else the first output port by component name.
 
+An entry's `subjects` are what the stream stores, and replace the ones it has. An entry may leave them out, for example
+to change only the bounds. For one of SemEngine's own streams, `LOGS`, `HEALTH`, `METRICS`, `FLOWS` and
+`GOVERNANCE_VERDICT_AUDIT`, the stream then keeps SemEngine's subjects, such as `logs.>`. An entry that does list
+subjects for one of them must repeat SemEngine's, or what SemEngine publishes there is no longer stored. For any other
+stream, one that already exists keeps the subjects it has, or none when it copies another stream (a source or a mirror),
+and a new one gets its own name as its only subject. To set an existing stream back to its name, list the name:
+`"subjects": ["WORK"]`. Two streams cannot store the same subject: boot fails when another stream stores `logs.>` and
+`LOGS` keeps its own.
+
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
 `7d`, at most `106751d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the
 stream is full, and `new` refuses new ones. No default fills these in. A stream that must keep everything is declared
@@ -421,10 +430,12 @@ A `max_age` that is omitted, zero or negative on a stream that is not archival d
 configuration first, such as the comparison with a port's `retention_days` (below). An omitted `storage` or `retention`
 applies only when the stream is created, and is not compared with a stream that exists.
 `replicas` is how many NATS servers keep a copy of the stream; left out or `0`, it means one.
-`duplicates` is how long the server remembers a message ID, so that a repeated publish is dropped. Left out, the
-NATS server chooses the window when it creates the stream: usually 2 minutes, but it can be shorter under a short
-`max_age`. An existing stream keeps the window it has. SemEngine shortens a window you set, or one an existing stream
-has, to the `max_age` applied to the stream when it is longer, and logs a warning.
+`duplicates` is how long the server remembers a message ID, so that a repeated publish is dropped. Left out or
+zero, such as `0s`, the NATS server chooses the window when it creates the stream: usually 2 minutes, but it can be
+shorter under a short `max_age`. An existing stream keeps the window it has. Zero does not turn the check for repeated
+messages off. To shorten the window of an existing stream, write the one you want, such as `2m`. SemEngine shortens a
+window you set, or one an existing stream has, to the `max_age` applied to the stream when it is longer, and logs a
+warning.
 
 A JetStream port in a component's configuration, input or output, can also set policy for its stream. These fields
 create nothing when another declaration decides the stream, so each one a port sets must have the same value there:
@@ -446,12 +457,14 @@ streams remain unlimited in age and size, whatever a port or an entry says. When
 boot and can delete messages outside it (when the server does so is not promised), and `replicas` changes nothing. A
 port whose stream this configuration does not declare, and a port that a component builds in Go, are not compared.
 
-The same error lists a port whose `subjects` do not fit its stream. The stream stores only the subjects its declaration
-lists, or only its own name when the declaration lists none:
+The same error lists a port whose `subjects` do not fit the subjects its stream's declaration lists, which for one of
+SemEngine's own streams are SemEngine's when the entry leaves them out. When a declaration has none, ports are not
+compared here, because it does not say what the stream stores: `EnsureStreams` checks its output ports (below).
 
-- An **output** port is refused when it can publish a subject the stream does not store, because that publish fails. The
-  stream's subjects are taken together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more
-  widely than its stream is refused even when its component publishes only subjects the stream stores: narrow the port.
+- An **output** port is refused when it can publish a subject the stream does not store, because that publish fails, or
+  is stored by another stream that lists the subject and still counts as a success. The stream's subjects are taken
+  together: `a.>` is accepted when the stream lists `a.*` and `a.*.>`. A port declared more widely than its stream is
+  refused even when its component publishes only subjects the stream stores: narrow the port.
 - An **input** port is refused when one of its subjects matches nothing the stream stores, because it would never receive
   a message. A subject wider than the stream is accepted, and receives what the stream stores.
 
@@ -459,6 +472,14 @@ Correct the port's subject, or add it to the `subjects` of the stream's `streams
 list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. When two output ports share an archival stream
 without an entry, the first port decides; if its subjects do not cover the second's, add an entry that lists the
 subjects of both. A malformed subject, such as `a*`, is not compared here; the composition check refuses it.
+
+When a stream's declaration has no subjects, only the server knows what it stores. `EnsureStreams` then compares each
+configured output port with the subjects the stream has on the server, or with the stream's name when it is new, and
+refuses every port they do not cover. It does this before it creates or changes any stream, and also stops there when it
+cannot read the stream. A stream that only copies others stores no publish itself, so an output port on it is refused:
+name the stream it copies. `Validate` and the offline check do not report such a port, and nothing reports an input port
+that matches nothing on such a stream: it waits. List the subjects to have both checked without a server. A stream
+edited on the server later is not checked again until the next boot.
 
 `Validate` and `EnsureStreams` also refuse an enabled component whose `ports` block has an output port on a subject that
 starts with `$`, such as `$KV.<bucket>.<key>`, before any stream is created. A port that a component declares only in Go

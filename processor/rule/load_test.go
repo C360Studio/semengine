@@ -492,6 +492,7 @@ func TestLoadRefusesReservedSubject(t *testing.T) {
 			"user.response.$entity.instance": "user.response.>",
 			"$KV.ENTITY_STATES.$entity.id":   "update_kv",
 			"graph.mutation.entity.delete":   "graph.mutation.>",
+			"rule-deadline.p.arm.r.x":        "rule-deadline.>",
 			"alerts..high":                   "empty part",
 			"":                               "is empty",
 		} {

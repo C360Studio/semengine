@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -23,8 +24,12 @@ import (
 // condition the bounds contract exists to end. The one way out is an explicit
 // declaration of its own: `archival_streams` for a stream whose contract is
 // permanence. See ValidateStreamDeclarations.
+//
+// An entry that lists no Subjects keeps the framework's on a stream the framework
+// declares. On any other stream the server gives a new one its own name as its
+// subject, and an existing one keeps the subjects it has.
 type StreamConfig struct {
-	Subjects  []string `json:"subjects"`            // Subjects captured by this stream
+	Subjects  []string `json:"subjects"`            // Subjects captured by this stream; see the type comment for none
 	Storage   string   `json:"storage,omitempty"`   // "file" or "memory" (default: file)
 	MaxAge    string   `json:"max_age,omitempty"`   // Required: message TTL (e.g., "168h", "7d")
 	MaxBytes  int64    `json:"max_bytes,omitempty"` // Required: max storage in bytes; must be > 0
@@ -42,9 +47,10 @@ type StreamConfig struct {
 	// Nats-Msg-Id header (e.g. "2m", "30m", "1h"). Producers using
 	// Client.PublishToStreamWithMsgID rely on this window to collapse
 	// redeliveries of the same logical event (ADR-055 §5, "T1"). Empty
-	// leaves the window unset, so the NATS server applies its default of
-	// 2 minutes — adequate for steady-state redelivery but shorter than a
-	// restart/recovery replay horizon. Streams whose producers need
+	// or zero leaves the window unset: the NATS server applies its default of
+	// 2 minutes to a new stream — adequate for steady-state redelivery but
+	// shorter than a restart/recovery replay horizon — and an existing stream
+	// keeps the window it has. Streams whose producers need
 	// dedup across that horizon set this explicitly. A value that is not a
 	// duration is refused. Must be <= MaxAge:
 	// the NATS server REJECTS (does not clamp) an explicit window larger
@@ -325,7 +331,8 @@ func checkOrdinaryStream(name, source string) error {
 // any stream is created, so a configuration missing a bound fails closed with a
 // complete diagnostic rather than provisioning half its streams and then
 // stopping — a partially-provisioned account is harder to reason about than one
-// that never started.
+// that never started. For the same reason the output ports only the server can
+// judge (refuseUncapturedOutputs) are checked before any stream is touched.
 func (sm *StreamsManager) EnsureStreams(ctx context.Context, cfg *Config) error {
 	decls, archival, err := planStreams(cfg, sm.logger)
 	if err != nil {
@@ -333,6 +340,10 @@ func (sm *StreamsManager) EnsureStreams(ctx context.Context, cfg *Config) error 
 	}
 
 	logStreamExceptions(sm.logger, archival)
+
+	if err := sm.refuseUncapturedOutputs(ctx, decls); err != nil {
+		return err
+	}
 
 	for _, decl := range decls {
 		if err := sm.createStream(ctx, decl); err != nil {
@@ -343,6 +354,45 @@ func (sm *StreamsManager) EnsureStreams(ctx context.Context, cfg *Config) error 
 	sm.logger.Info("Ensured JetStream streams",
 		"count", len(decls),
 		"archival", len(archival))
+	return nil
+}
+
+// refuseUncapturedOutputs refuses every output port whose stream is declared
+// without subjects and does not store all the port can publish. The server stores
+// a message in whichever stream lists its subject and reports success, so such a
+// publish can end in another stream unnoticed.
+//
+// It compares with the subjects the stream has on the server, or with the name a
+// new stream will get as its subject. Provisioning never changes the subjects of
+// these streams, so the answer read before it still holds after it.
+func (sm *StreamsManager) refuseUncapturedOutputs(ctx context.Context, decls []streamDeclaration) error {
+	var mismatches []string
+	for _, decl := range decls {
+		if len(decl.outputs) == 0 {
+			continue
+		}
+		js, err := sm.natsClient.JetStream()
+		if err != nil {
+			return fmt.Errorf("get JetStream context: %w", err)
+		}
+		source, held := "the new stream", []string{decl.name}
+		stream, err := js.Stream(ctx, decl.name)
+		switch {
+		case err == nil:
+			source, held = "the stream on the server", stream.CachedInfo().Config.Subjects
+		case !errors.Is(err, jetstream.ErrStreamNotFound):
+			return fmt.Errorf("read stream %s: %w", decl.name, err)
+		}
+		for _, out := range decl.outputs {
+			for _, mismatch := range portSubjectMismatches(decl.name, out.name, out.subjects, capturesAll, source, held) {
+				mismatches = append(mismatches, mismatch.line)
+			}
+		}
+	}
+	if len(mismatches) > 0 {
+		return errs.WrapFatal(fmt.Errorf("a port does not match its stream:\n%s\n\n%s",
+			strings.Join(mismatches, "\n"), portSubjectRemedy), "StreamsManager", "EnsureStreams", "check output ports")
+	}
 	return nil
 }
 
@@ -397,7 +447,7 @@ func buildStreamConfig(decl streamDeclaration, logger *slog.Logger) (jetstream.S
 		return jetstream.StreamConfig{}, err
 	}
 
-	// An empty window leaves Duplicates at zero, so the NATS server applies its
+	// An empty or zero window leaves Duplicates at zero, so the NATS server applies its
 	// default (2 minutes).
 	var duplicates time.Duration
 	if cfg.Duplicates != "" {

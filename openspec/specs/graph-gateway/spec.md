@@ -32,7 +32,8 @@ subscription. Remote reads of the graph use these operations (pin ADR-090, decis
 The gateway SHALL parse each request and validate it against its schema before sending any request. It SHALL refuse,
 with HTTP 400 and an error naming the field or argument, a document that does not parse, an unknown field or argument,
 a variable of the wrong type, more than one root field other than `__typename`, and `__schema` or `__type`. It SHALL
-NOT choose an operation by searching the query text.
+NOT choose an operation by searching the query text. A request body larger than
+`max_request_bytes` SHALL answer HTTP 413.
 
 #### Scenario: A field the schema does not declare
 
@@ -44,16 +45,30 @@ NOT choose an operation by searching the query text.
 - **WHEN** a client asks `entity(id: "x.y.pathsearch.trajectory.a.b") { kvRevision }`
 - **THEN** the request goes to the `entity` verb only (`TestGatewayAnswersFourOperations`)
 
+#### Scenario: A body over the limit
+
+- **WHEN** a client posts a body one byte larger than `max_request_bytes`, with or without a declared length, valid JSON
+  or not
+- **THEN** the answer is HTTP 413 with an `errors` entry naming `max_request_bytes`, no `data`, and no request reaches
+  NATS
+- **AND** a body of exactly `max_request_bytes` is served (`TestRequestBodyLimit`)
+
 ### Requirement: An answer holds exactly the selected fields
 
 The gateway SHALL answer each root field with the fields its selection set names, under their aliases, through
 fragments, with `__typename` answered from the schema. It SHALL return no other field. An answer holds exactly the
-selected names, at every level, for every selection and every reply.
+selected names, at every level, for every selection and every reply. It SHALL read a fragment once in one
+selection, however often the selection names it.
 
 #### Scenario: A narrow selection
 
 - **WHEN** a client asks `entity(id: $id) { kvRevision }` for a stored entity
 - **THEN** `data.entity` has the one key `kvRevision` (`TestProjectionHoldsExactlySelectedNames`)
+
+#### Scenario: Fragments that name each other many times
+
+- **WHEN** a query holds 14 fragments that each name the next one five times
+- **THEN** it is answered with the fields of the last fragment (`TestRepeatedFragmentRead`)
 
 ### Requirement: Answers follow the gateway's schema and are checked
 
@@ -90,7 +105,7 @@ SHALL be accepted in any letter case. `predicates` SHALL accept `[String]`, refu
 A classified refusal SHALL answer HTTP 200 with the root field `null` and `errors[0].extensions` carrying `class` and
 `code` (ADR-060), and none of the responder's text when its code is `internal` or it has class `fatal` and no code.
 A request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request
-past `query_timeout_ms` SHALL answer HTTP 504. A method other than POST SHALL answer HTTP 405.
+past `query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a query of over 250 tokens 400.
 
 #### Scenario: An entity that does not exist
 
@@ -124,6 +139,12 @@ past `query_timeout_ms` SHALL answer HTTP 504. A method other than POST SHALL an
   `{class: transient, code: internal}`, the message names `graph.query.pathSearch`, and no part of the answer holds
   the internal detail (`TestInternalRefusalDisclosesNoDetail`)
 
+#### Scenario: A query over the token limit
+
+- **WHEN** a client posts a query of 251 tokens, comments counted
+- **THEN** the answer is HTTP 400 with an `errors` entry naming 250, no `data`, and no request reaches NATS
+- **AND** a query of exactly 250 tokens is served (`TestQueryTokenLimit`)
+
 ### Requirement: Requests are served only while running
 
 The gateway SHALL answer HTTP 503 to every request before `Start` and once `Stop` begins, admitting requests through
@@ -139,9 +160,9 @@ with that error.
 ### Requirement: Configuration is strict and read
 
 The gateway SHALL accept `ports`, with exactly one required `graph_queries` NATS-request output on `graph.query.*`,
-interface `graph.query v1`, and `query_timeout_ms` (default 60000). It SHALL refuse at construction any other key,
-naming it, and any other port. It SHALL be mounted at
-`/<instance>/graphql` by the service manager.
+interface `graph.query v1`, `query_timeout_ms` (default 60000) and `max_request_bytes` (default 1048576). It SHALL
+refuse at construction any other key, naming it, any other port, and a negative value of either number. It SHALL be
+mounted at `/<instance>/graphql` by the service manager.
 
 #### Scenario: A pin key
 
@@ -152,6 +173,12 @@ naming it, and any other port. It SHALL be mounted at
 
 - **WHEN** `query_timeout_ms` is 50 and the verb never answers
 - **THEN** the answer is HTTP 504 (`TestQueryTimeoutIsRead`)
+
+#### Scenario: The body limit is read
+
+- **WHEN** `max_request_bytes` is omitted or `0`
+- **THEN** the limit is 1048576 bytes
+- **AND** `-1`, `1.5` and `"1MiB"` fail construction, naming `max_request_bytes` (`TestConfigBodyLimitDefaultAndRange`)
 
 ### Requirement: An answer counts the damaged entities its replies left out
 
@@ -164,4 +191,3 @@ otherwise. No root field's selected fields change.
 - **WHEN** a client asks `pathSearch` and graph-query's reply carries `damaged_entities` 1
 - **THEN** the answer carries `extensions.damagedEntities` 1 and `data.pathSearch` holds exactly the selected fields
   (`TestAnswerCarriesDamagedCount`)
-

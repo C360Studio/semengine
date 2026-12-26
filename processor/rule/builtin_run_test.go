@@ -179,6 +179,7 @@ func TestPublishAction(t *testing.T) {
 		{"$message.value", "user.response.x", "user.response.x", "user.response.>"},
 		{"$message.value", "$KV.ENTITY_STATES.x", "$KV.ENTITY_STATES.x", "update_kv"},
 		{"graph.$message.value", "mutation.entity.delete", "graph.mutation.entity.delete", "graph.mutation.>"},
+		{"$message.value", "rule-deadline.p.arm.r.e", "rule-deadline.p.arm.r.e", "rule-deadline.>"},
 		{"alerts.$message.value", "", "alerts.", "empty part"},
 	} {
 		t.Run("a subject filled to "+tc.filled+" is refused", func(t *testing.T) {

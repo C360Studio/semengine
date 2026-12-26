@@ -137,6 +137,30 @@ func TestConfigTimeoutDefaultAndRange(t *testing.T) {
 	}
 }
 
+// TestConfigBodyLimitDefaultAndRange: max_request_bytes defaults to 1048576, zero means that default, a
+// value is kept, and a negative one, a fraction or a string is refused naming the key.
+func TestConfigBodyLimitDefaultAndRange(t *testing.T) {
+	for raw, want := range map[string]int{
+		``:                              1048576,
+		`{}`:                            1048576,
+		`{"max_request_bytes":0}`:       1048576,
+		`{"max_request_bytes":1}`:       1,
+		`{"max_request_bytes":2097152}`: 2097152,
+	} {
+		c, err := createFromJSON(t, raw)
+		if err != nil {
+			t.Errorf("CreateGraphGateway(%q): %v", raw, err)
+			continue
+		}
+		if c.config.MaxRequestBytes != want {
+			t.Errorf("CreateGraphGateway(%q) limit = %d, want %d", raw, c.config.MaxRequestBytes, want)
+		}
+	}
+	for _, value := range []string{`-1`, `1.5`, `"1MiB"`} {
+		requireRefusedNaming(t, `{"max_request_bytes":`+value+`}`, "max_request_bytes")
+	}
+}
+
 // TestCreateGraphGatewayRequiresNATSClient: a missing NATS client is a construction error.
 func TestCreateGraphGatewayRequiresNATSClient(t *testing.T) {
 	if built, err := CreateGraphGateway(json.RawMessage(`{}`), component.Dependencies{}); err == nil {
@@ -144,7 +168,7 @@ func TestCreateGraphGatewayRequiresNATSClient(t *testing.T) {
 	}
 }
 
-// TestRegisterAddsGraphGateway: Register adds the factory, whose schema lists exactly the two keys
+// TestRegisterAddsGraphGateway: Register adds the factory, whose schema lists exactly the three keys
 // and whose port declarer reports the ports the factory builds. Importing the package registers
 // nothing.
 func TestRegisterAddsGraphGateway(t *testing.T) {
@@ -159,10 +183,10 @@ func TestRegisterAddsGraphGateway(t *testing.T) {
 	if !ok {
 		t.Fatal("Register did not add graph-gateway")
 	}
-	if got := len(registration.Schema.Properties); got != 2 {
-		t.Errorf("schema properties = %v, want ports and query_timeout_ms", registration.Schema.Properties)
+	if got := len(registration.Schema.Properties); got != 3 {
+		t.Errorf("schema properties = %v, want ports, query_timeout_ms and max_request_bytes", registration.Schema.Properties)
 	}
-	for _, name := range []string{"ports", "query_timeout_ms"} {
+	for _, name := range []string{"ports", "query_timeout_ms", "max_request_bytes"} {
 		if _, ok := registration.Schema.Properties[name]; !ok {
 			t.Errorf("schema has no %q property", name)
 		}
@@ -252,10 +276,10 @@ func TestRefusedOutsideStartStop(t *testing.T) {
 	})
 }
 
-// TestRequestBodyRefused: a body that is not one GraphQL request object is HTTP 400 with an errors
-// entry and no data.
-func TestRequestBodyRefused(t *testing.T) {
-	c, err := createFromJSON(t, `{}`)
+// startUnconnected returns a running gateway built from raw whose NATS client is never connected, stopped when the test ends.
+func startUnconnected(t *testing.T, raw string) *Component {
+	t.Helper()
+	c, err := createFromJSON(t, raw)
 	if err != nil {
 		t.Fatalf("CreateGraphGateway: %v", err)
 	}
@@ -272,11 +296,148 @@ func TestRequestBodyRefused(t *testing.T) {
 			t.Errorf("Stop: %v", err)
 		}
 	})
+	return c
+}
+
+// TestRequestBodyRefused: a body that is not one GraphQL request object is HTTP 400 with an errors
+// entry and no data.
+func TestRequestBodyRefused(t *testing.T) {
+	c := startUnconnected(t, `{}`)
 	for _, body := range []string{``, `not json`, `{"query":"{ __typename }"} {}`, `{"query":1}`} {
 		rec := serve(t, c, http.MethodPost, body)
 		var got map[string]any
 		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got["errors"] == nil || got["data"] != nil {
 			t.Errorf("body %q: %d %q, want 400 with errors and no data", body, rec.Code, rec.Body)
 		}
+	}
+}
+
+// TestRequestBodyLimit: a body over max_request_bytes is HTTP 413 with one error naming the key and the
+// limit and no data, whatever the body holds and whether or not its length is declared; a body of exactly
+// the limit is served. No refusal reaches a resolver or counts as an error.
+func TestRequestBodyLimit(t *testing.T) {
+	const limit = 100
+	c := startUnconnected(t, `{"max_request_bytes":100}`)
+	asked := &recorder{replies: map[string]any{"entity": exactEntityReply()}}
+	c.resolvers = asked.resolvers()
+
+	// padded is a valid request for entity, filled out to size with trailing spaces.
+	padded := func(size int) string {
+		query := `{"query":"{ entity(id: \"x\") { kvRevision } }"}`
+		return query + strings.Repeat(" ", size-len(query))
+	}
+	// long is a valid request for entity, filled out to size with spaces at the end of its query, so its
+	// last byte closes the object.
+	long := func(size int) string {
+		head, tail := `{"query":"{ entity(id: \"x\") { kvRevision } }`, `"}`
+		return head + strings.Repeat(" ", size-len(head)-len(tail)) + tail
+	}
+	for _, tc := range []struct {
+		name, body string
+		over       bool
+	}{
+		{name: "exactly the limit", body: padded(limit)},
+		{name: "exactly the limit, all of it the request", body: long(limit)},
+		{name: "one byte over, all of it the request", body: long(limit + 1), over: true},
+		{name: "one byte over, trailing spaces", body: padded(limit + 1), over: true},
+		{name: "one byte over, not JSON", body: strings.Repeat("x", limit+1), over: true},
+		{name: "far over", body: padded(100 * limit), over: true},
+	} {
+		for _, declared := range []bool{true, false} {
+			name := tc.name + ", length declared"
+			if !declared {
+				name = tc.name + ", length not declared"
+			}
+			t.Run(name, func(t *testing.T) {
+				asked.called = nil
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graph-gateway/graphql", strings.NewReader(tc.body))
+				if !declared {
+					req.ContentLength = -1
+				}
+				mux := http.NewServeMux()
+				c.RegisterHTTPHandlers("/graph-gateway", mux)
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+
+				if !tc.over {
+					if want := `{"data":{"entity":{"kvRevision":7}}}`; rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+						t.Fatalf("%d %q, want 200 %s", rec.Code, rec.Body, want)
+					}
+					return
+				}
+				if rec.Code != http.StatusRequestEntityTooLarge {
+					t.Fatalf("%d %q, want 413", rec.Code, rec.Body)
+				}
+				var got struct {
+					Data   json.RawMessage            `json:"data"`
+					Errors []struct{ Message string } `json:"errors"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.Errors) != 1 || got.Data != nil {
+					t.Fatalf("body %q, want one error and no data (%v)", rec.Body, err)
+				}
+				if m := got.Errors[0].Message; !strings.Contains(m, "max_request_bytes") || !strings.Contains(m, "100") {
+					t.Errorf("error %q does not name max_request_bytes and its value", m)
+				}
+				if len(asked.called) != 0 {
+					t.Errorf("a refused body reached resolvers %v", asked.called)
+				}
+			})
+		}
+	}
+	if n := c.Health().ErrorCount; n != 0 {
+		t.Errorf("ErrorCount = %d after size refusals, want 0", n)
+	}
+}
+
+// TestQueryTokenLimit: a query of more than 250 tokens is HTTP 400 with one error naming the limit and no
+// data, and reaches no resolver; one of exactly 250 is served. A comment is a token. A string is one token
+// however long it is.
+func TestQueryTokenLimit(t *testing.T) {
+	c := startUnconnected(t, `{}`)
+	asked := &recorder{replies: map[string]any{"entity": exactEntityReply()}}
+	c.resolvers = asked.resolvers()
+
+	// query holds 10 tokens and one for each field: { entity ( id : "x" ) { ... } }.
+	query := func(id string, fields int, end string) string {
+		return `{ entity(id: "` + id + `") {` + strings.Repeat(" kvRevision", fields) + ` } }` + end
+	}
+	for _, tc := range []struct {
+		name, query string
+		over        bool
+	}{
+		{name: "exactly the limit", query: query("x", 240, "")},
+		{name: "one over", query: query("x", 241, ""), over: true},
+		{name: "a comment reaches the limit", query: query("x", 239, "# c")},
+		{name: "a comment goes over", query: query("x", 240, "# c"), over: true},
+		{name: "a long string at the limit", query: query(strings.Repeat("x ", 5000), 240, "")},
+		{name: "one over, and it does not validate", query: strings.Replace(query("x", 241, ""), "kvRevision", "nosuch", 1), over: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asked.called = nil
+			body, err := json.Marshal(map[string]string{"query": tc.query})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := serve(t, c, http.MethodPost, string(body))
+			if !tc.over {
+				if want := `{"data":{"entity":{"kvRevision":7}}}`; rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+					t.Fatalf("%d %q, want 200 %s", rec.Code, rec.Body, want)
+				}
+				return
+			}
+			var got struct {
+				Data   json.RawMessage            `json:"data"`
+				Errors []struct{ Message string } `json:"errors"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("body %q: %v", rec.Body, err)
+			}
+			if rec.Code != http.StatusBadRequest || got.Data != nil || len(got.Errors) != 1 || !strings.Contains(got.Errors[0].Message, "250") {
+				t.Errorf("%d %q, want 400 with one error naming 250 and no data", rec.Code, rec.Body)
+			}
+			if len(asked.called) != 0 {
+				t.Errorf("a refused query reached resolvers %v", asked.called)
+			}
+		})
 	}
 }

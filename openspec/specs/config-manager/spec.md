@@ -234,7 +234,7 @@ Start SHALL ignore a key that adds a name to `nats` or `model_registry`, such as
 #### Scenario: A newer file replaces the stored value
 
 - **WHEN** the bucket's `nats` value sets `"extra"` and the file's `version` is newer than the stored one
-- **THEN** Start succeeds and the bucket's `nats` value is the file's
+- **THEN** Start succeeds and the bucket's `nats` value is the file's without its `urls`
 - **AND** the test that verifies this is `TestStoredUndeclaredNATSKeyFailsStart`
 
 #### Scenario: A key beside the stored NATS settings
@@ -501,3 +501,30 @@ too.
 - **WHEN** the selected bucket holds `components.udp` with the key `"confg"`
 - **THEN** the error Start returns names both repairs, and that the second needs the entry in the file
 - **AND** the test that verifies this is `TestStoredUndeclaredKeyFailsStart`
+
+### Requirement: Server URLs are neither stored nor read back
+
+A push SHALL store the `nats` section without its `urls`, which can carry a credential. When a stored or watched `nats`
+value sets `urls`, the Manager SHALL keep the URLs it already has, apply the value's other settings, and log a warning
+that names the bucket and the key and holds no part of the URLs.
+
+#### Scenario: A credential in the file's URL
+
+- **WHEN** a file whose URL is `nats://user:password@host:4222` is pushed at a first boot, or because its `version` is newer
+- **THEN** no value in the bucket holds the user, the password or the host
+
+#### Scenario: The next boot selects the bucket
+
+- **WHEN** a Manager with the same file and `version` starts again over that bucket
+- **THEN** `GetConfig` returns the file's URLs, and a client that dials them connects
+
+#### Scenario: A bucket that already holds URLs
+
+- **WHEN** the selected bucket's `nats` value, or a value written while the Manager runs, sets other `urls` and
+  `jetstream.max_memory`
+- **THEN** `GetConfig` returns the file's URLs and the stored `max_memory`, and a warning names the bucket and `nats`
+
+#### Scenario: Only an older revision holds URLs
+
+- **WHEN** a newer file has been pushed over a `nats` value that set `urls`, and a Manager starts again at that version
+- **THEN** no warning about stored URLs is logged, although the key's history still holds them

@@ -28,6 +28,7 @@ One pull request, #1155. Premises are at base `17bd6116`. No task changes a gate
   logged after the configuration's lock is released, on both paths; task 1.3 narrowed; the search the scope does not
   allow excluded in `notes/1.md`. Check: the two "inside the lock" rows in `notes/1.md`.
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive keep-nats-credential-out-of-bucket` in one documents-only commit, syncing the spec
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL. Approved at `10815f19`:
+  <https://github.com/C360Studio/semengine/pull/1155#issuecomment-8094791097>
+- [x] 2.2 Archive: `openspec archive keep-nats-credential-out-of-bucket` in one documents-only commit, syncing the spec
   delta. Check: `task spec:check`.

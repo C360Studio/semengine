@@ -29,6 +29,7 @@ One pull request, #1195. Premises are at `main` `bf603ced`. No task changes a ga
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive limit-gateway-answer-size` in one documents-only commit, syncing the spec delta.
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1195#issuecomment-8120687794>.
+- [x] 2.2 Archive: `openspec archive limit-gateway-answer-size` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

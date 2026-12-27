@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/health"
 	"github.com/c360studio/semengine/internal/httpadmission"
+	"github.com/c360studio/semengine/internal/tlsutil"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -57,13 +59,20 @@ func (m *Manager) UseHTTPMiddleware(mws ...HTTPMiddleware) {
 
 // startMainListener binds http_port on http_host and serves the startup routes;
 // anything else answers 503 NOT READY until StartAll commits the full route set.
+// With security.tls.server enabled every route is served over TLS only. The block
+// is loaded before the bind, so one that cannot be applied binds nothing.
 func (m *Manager) startMainListener() error {
 	m.mu.Lock()
 	m.httpStarted = true
 	middleware := m.httpMiddleware
-	cfg := m.config
+	cfg, serverTLS := m.config, m.serverTLS
 	components, _ := m.services[componentManagerName].(*ComponentManager)
 	m.mu.Unlock()
+
+	tlsConfig, err := tlsutil.LoadServerTLSConfig(serverTLS)
+	if err != nil {
+		return fmt.Errorf("main HTTP listener: load security.tls.server: %w", err)
+	}
 
 	startup := http.NewServeMux()
 	m.registerDiagnosticEndpoints(startup)
@@ -93,6 +102,12 @@ func (m *Manager) startMainListener() error {
 		IdleTimeout:  60 * time.Second,
 	}
 
+	if tlsConfig != nil {
+		// A TLS listener rather than ServeTLS, which net/http documents as enabling
+		// HTTP/2: this listener speaks HTTP/1.1 with TLS as it does without.
+		listener = tls.NewListener(listener, tlsConfig)
+	}
+
 	m.mu.Lock()
 	m.httpServer, m.httpListener, m.httpRequests = server, listener, requests
 	m.httpServeDone = serveHTTP(server, listener, m.logger, "main")
@@ -118,8 +133,10 @@ func (m *Manager) stopMainListener(ctx context.Context) error {
 	return nil
 }
 
-// StartHealthListener binds a dedicated listener on port serving only /health
-// and /healthz, for container probes that want a port apart from http_port.
+// StartHealthListener binds a dedicated listener on port serving only /health,
+// /healthz and /readyz, for container probes that want a port apart from
+// http_port. It serves plain HTTP whatever security.tls.server says, so a probe
+// that has no client certificate can read readiness here.
 // It binds every interface; http_host does not apply to it. Port 0 does
 // nothing. A bind failure is returned. ctx bounds the bind only: ending it
 // after StartHealthListener returned stops nothing. A second call, and one after
@@ -155,6 +172,7 @@ func (m *Manager) startHealthListener(ctx context.Context, port int, listen func
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", m.handleSystemHealth)
 	mux.HandleFunc("/healthz", m.handleLiveness)
+	mux.HandleFunc("/readyz", m.handleReadiness)
 	requests := &httpadmission.Requests{}
 	server := &http.Server{
 		Handler: requests.Wrap(mux, "health listener is stopping"),
@@ -167,7 +185,7 @@ func (m *Manager) startHealthListener(ctx context.Context, port int, listen func
 	m.healthUsed = true
 	m.healthServer, m.healthRequests = server, requests
 	m.healthServeDone = serveHTTP(server, listener, m.logger, "health")
-	m.logger.Info("Started dedicated health listener", "port", port, "routes", []string{"/health", "/healthz"})
+	m.logger.Info("Started dedicated health listener", "port", port, "routes", []string{"/health", "/healthz", "/readyz"})
 	return nil
 }
 
@@ -328,9 +346,10 @@ func handleSwaggerUI(w http.ResponseWriter, _ *http.Request) {
 // prefix, and the schemas of every registered spec.
 func (m *Manager) generateOpenAPIDocument() *OpenAPIDocument {
 	serverURL := fmt.Sprintf("http://localhost:%d", m.config.HTTPPort)
-	if m.config.HTTPHost != "" {
-		// localhost may not reach the configured address. A relative URL sends
-		// Swagger UI's calls to the address it loaded the document from.
+	if m.config.HTTPHost != "" || m.serverTLS.Enabled {
+		// localhost may not reach the configured address, and under TLS the
+		// certificate need not name it. A relative URL sends Swagger UI's calls to
+		// the address and scheme it loaded the document from.
 		serverURL = "/"
 	}
 	doc := &OpenAPIDocument{

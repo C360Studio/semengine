@@ -20,6 +20,7 @@ import (
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/security"
 	"github.com/c360studio/semengine/types"
 )
 
@@ -64,7 +65,8 @@ type Manager struct {
 	stopCalled bool
 
 	config         ManagerConfig
-	httpMiddleware []HTTPMiddleware // applied outermost-first; see ADR-030
+	serverTLS      security.ServerTLSConfig // applied by the main listener
+	httpMiddleware []HTTPMiddleware         // applied outermost-first; see ADR-030
 	// httpStarted is set once StartAll built the main listener's handler; later
 	// middleware is ignored.
 	httpStarted bool
@@ -146,7 +148,9 @@ func (m *Manager) bindConstructorDependencies(deps *Dependencies) *Dependencies 
 // "SemEngine API", "SemEngine framework API" and "0.0.0". component-manager and
 // service-manager may not be disabled, and a composition whose component-manager
 // has no registered constructor is refused. Nothing is composed unless every
-// constructor succeeds. It is refused once StartAll sealed the composition.
+// constructor succeeds. The security.tls.server block of deps.BootConfig, or of
+// deps.Manager's configuration when that is nil, is kept: StartAll applies it to
+// the main listener. ConfigureFromServices is refused once StartAll sealed the composition.
 func (m *Manager) ConfigureFromServices(services types.ServiceConfigs, deps *Dependencies) error {
 	resolved, err := ResolveServiceConfigs(services)
 	if err != nil {
@@ -191,6 +195,15 @@ func (m *Manager) ConfigureFromServices(services types.ServiceConfigs, deps *Dep
 		return err
 	}
 
+	// After that check, so that a manager which accepts no configuration says so
+	// whatever BootConfig holds.
+	var bootSecurity security.Config
+	if deps != nil {
+		if bootSecurity, err = deps.bootSecurity(); err != nil {
+			return errs.WrapInvalid(err, "Manager", "ConfigureFromServices", "boot configuration check")
+		}
+	}
+
 	constructed := make([]admittedService, 0, len(names))
 	for _, name := range names {
 		serviceConfig := resolved[name]
@@ -217,6 +230,7 @@ func (m *Manager) ConfigureFromServices(services types.ServiceConfigs, deps *Dep
 	}
 
 	m.config = cfg
+	m.serverTLS = bootSecurity.TLS.Server
 	m.dependencies = m.bindConstructorDependencies(deps)
 	if deps != nil {
 		if deps.Logger != nil {
@@ -330,7 +344,8 @@ func (m *Manager) GetService(name string) (Service, bool) {
 // StartAll and a StartAll after StopAll (errs.ErrAlreadyStarted); a refused
 // StartAll starts nothing. Otherwise it creates component-manager from its
 // registered constructor if no service has that name, seals the composition,
-// binds the main listener (http_port) serving only the startup routes, starts
+// loads security.tls.server, binds the main listener (http_port) serving only the
+// startup routes, over TLS when that block is enabled, starts
 // the metrics server it claims from the metrics service, starts every service in
 // registration order with ctx, builds the full route set, starts the health
 // publisher, and commits the full route set. A failure is returned joined with

@@ -196,7 +196,7 @@ Each running engine serves the following. `{prefix}` is the path the component m
 
 | What | Where |
 | --- | --- |
-| liveness and readiness | `/health`, `/healthz`, `/readyz` (ready once every service and component has started and is healthy; see below) |
+| liveness and readiness | `/health`, `/healthz`, `/readyz` (ready once every service and component has started and is healthy; see below); also on the health listener, when the program opens it |
 | services and their health | `/services`, `/services/health` |
 | API description | `/openapi.json`, with a browsable version at `/docs` |
 | graph triples (read-only) | `/graph/triples` |
@@ -205,6 +205,10 @@ Each running engine serves the following. `{prefix}` is the path the component m
 | message trace by ID, KV query and watch | the message logger's HTTP endpoints |
 | storage report | the storage observability endpoint |
 | metrics | a Prometheus endpoint |
+
+With `security.tls.server` enabled, every route of the main listener is served over `https` only, and needs a client
+certificate where the block requires one. The metrics endpoint and the websocket output apply the same block; the
+health listener stays plain HTTP ([service/README.md](../service/README.md#tls)).
 
 `/readyz` does not wait for the indexes to finish their initial build. An index component's start returns before it
 has read the whole `ENTITY_STATES` bucket, and building is healthy, so `/readyz` can answer ready while queries are

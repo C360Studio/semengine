@@ -88,6 +88,10 @@ number of readers, not with the size of the store. On nats-server 2.15.0 ten rea
 `TestSmoke_WarmRestartOverALargeStore` restarts the stack over 132 MB with this setting. Revisit the number when a
 release adds a whole-bucket reader.
 
+**Decide whether to set `sync_interval: always` there too.** Without it, a power cut on the NATS host can lose
+acknowledged work and leave the graph wrong with no sign. With it, writes are much slower. A device whose data exists
+nowhere else should turn it on; [When the NATS host loses power](power-loss.md) has the cost and the recovery steps.
+
 ### 3. Start the configuration manager
 
 `config.NewConfigManager(cfg, client, logger)` then `Start(ctx)`. `Start` opens the configuration bucket, which is

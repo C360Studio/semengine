@@ -294,14 +294,16 @@ period you choose; NaN or a missing sample is not a pass.
   the rows themselves, so it does not repair: rows edited or deleted by hand; an index bucket emptied in place, or
   restored from a backup with its creation time; rows written by a graph-index that kept no records, when records
   already exist; rows left by two graph-index processes running on one store at once; and writes the NATS host lost to
-  a power cut. What SemEngine promises after the NATS host loses power is an open question for the whole store, not
-  for graph-index alone.
+  a power cut. A power cut can also take `ENTITY_STATES` back, so it needs more than the reset below:
+  [When the NATS host loses power](../../docs/power-loss.md) has the steps, and the server setting that prevents it.
 - **One graph-index per store.** Two graph-index processes writing one store at once can leave a row no record names.
   Stop the old process before starting the new one, as in an update. Nothing refuses a second process; the record's
   conditional writes catch only a second writer between one apply's read and its first write.
-- **The reset.** Deleting `GRAPH_INDEX_RECORDS` while graph-index is stopped makes the next start list every entity
-  once, repair its rows from `ENTITY_STATES`, and record it again: the same cost as a changed format name. Do this
-  after any of the cases above, and after two processes overlapped. Deleting it while graph-index runs fails the
+- **The reset.** Stop graph-index, delete `GRAPH_INDEX_RECORDS` and the five index buckets, and start it again: it
+  builds the whole index from `ENTITY_STATES`. Do this after any of the cases above but a power cut. Deleting only
+  `GRAPH_INDEX_RECORDS` makes the next start list every entity once, repair its rows and record it again, at the cost of
+  a changed format name, but it leaves the rows of entities that are no longer in `ENTITY_STATES`: a query can still
+  name them. Deleting `GRAPH_INDEX_RECORDS` while graph-index runs fails the
   pending record of every entity that changes after it, so those entities are failed and queries are refused until a
   restart.
 - **Too large to record.** An entity whose record would not fit in one message is listed on every apply (see The

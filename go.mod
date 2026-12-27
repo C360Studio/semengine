@@ -1,6 +1,6 @@
 module github.com/c360studio/semengine
 
-go 1.27.0
+go 1.27.5
 
 tool (
 	github.com/mgechev/revive

@@ -264,7 +264,7 @@ func messageInput(packID string, port component.Port) error {
 }
 
 // maxConsumerNameBytes is the longest consumer name the server accepts
-// (JSMaxNameLen, nats-server v2.15.3 server/jetstream_api.go:425; read, not
+// (JSMaxNameLen, nats-server v2.15.4 server/jetstream_api.go:425; read, not
 // probed).
 const maxConsumerNameBytes = 255
 

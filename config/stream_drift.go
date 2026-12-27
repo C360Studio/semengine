@@ -24,8 +24,8 @@ var ErrStreamNonEditableDrift = errors.New("existing stream diverges in a field 
 // diagnostic that blurs them sends someone to delete a stream they did not have
 // to delete.
 //
-// Read, not promised, at nats-server v2.15.3
-// `server/stream.go:2586 (*jsAccount).configUpdateCheckLocked`:
+// Read, not promised, at nats-server v2.15.4
+// `server/stream.go:2596 (*jsAccount).configUpdateCheckLocked`:
 //
 //   - storage type: refused outright ("stream configuration update can not
 //     change storage type").
@@ -168,7 +168,7 @@ func unparseableDuplicates(cfg StreamConfig) string {
 //
 // Storage is here because the server refuses it. Retention is here for a
 // different reason and the difference is worth stating: the server would accept
-// limits <-> interest (it refuses only to/from workqueue, nats-server v2.15.3
+// limits <-> interest (it refuses only to/from workqueue, nats-server v2.15.4
 // `configUpdateCheckLocked`, read). The framework declines anyway, because retention is not
 // a capacity bound — it is the stream's delivery contract, and moving a live
 // stream to InterestPolicy begins deleting messages every bound consumer has

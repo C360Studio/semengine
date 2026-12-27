@@ -24,7 +24,7 @@ gate file.
 - [x] 1.7 `config/README.md` § Streams: replace a narrower subject with the wider one, never list both, also for two
   ports of an archival stream; what is refused, and what is not and why. `config/doc.go` § Streams, the `planStreams`
   and `Subjects` comments, the `config` row of `docs/admission-ledger.yaml`. Check: `task docs:check`.
-- [x] 1.8 Check: `task verify` passes on a clean tree.
+- [ ] 1.8 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive
 

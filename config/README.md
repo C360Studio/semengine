@@ -424,8 +424,10 @@ Some lists pass this check and can still fail at boot, because the answer depend
 - A stream that this configuration does not declare can already store a subject.
 - A subject that moves from one existing stream to another can still belong to the old one when the new one is updated.
 
-A `*` or `>` inside a longer part, such as `a*`, is accepted in an entry: the server reads it as plain text, not as a
-wildcard (read and tried at nats-server v2.15.3; later versions are not promised).
+A `*` or `>` inside a longer part, such as `a*`, passes `Validate` and `EnsureStreams` in an entry, because the server
+reads it as plain text, not as a wildcard (read and tried at nats-server v2.15.3; later versions are not promised). The
+offline check and the component manager at boot are stricter: they refuse it as `malformed_subject`, in an entry as on a
+port. Only a program that provisions streams without the component manager can use such a subject.
 
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
 `7d`, at most `106751d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the

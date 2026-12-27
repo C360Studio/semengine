@@ -60,6 +60,12 @@ func TestConfigValidate_RefusesUnusableSubjectLists(t *testing.T) {
 			[]string{line(`subject "work.a.*" overlaps "work.*.x" in the same list`)}, listRemedy},
 		{"mixed wildcard beside a wider one", []string{"x.a*", "x.>"}, []string{line(`subject "x.>" overlaps "x.a*" in the same list`)}, listRemedy},
 
+		{"different bytes sent as the same text", []string{"w.\xc3", "w.\xe6"},
+			[]string{line(`subject "w.\xe6" overlaps "w.\xc3" in the same list`)}, listRemedy},
+
+		{"mixed wildcards beside invalid bytes", []string{"w.a*", "w.a\xfe", "w.b>", "w.b\xff"}, nil, ""},
+		{"one and two invalid bytes", []string{"w.\xc3", "w.\xc3\xc3"}, nil, ""},
+		{"text beyond ASCII", []string{"w.é", "w.東"}, nil, ""},
 		{"mixed wildcards are text", []string{"a*", "ab", "a>", "b.c>.d"}, nil, ""},
 		{"one part", []string{"*"}, nil, ""},
 		{"each length apart", []string{"a.*", "a.*.>"}, nil, ""},
@@ -101,6 +107,8 @@ func TestConfigValidate_RefusesOverlappingStreams(t *testing.T) {
 	}{
 		{"two entries", StreamConfigs{"V": boundedStreamConfig("w.>"), "W": boundedStreamConfig("x", "w.a")},
 			[]string{`- stream "W" (declared by config.streams["W"]): subject "w.a" overlaps "w.>" of stream "V" (declared by config.streams["V"])`}},
+		{"two entries sent as the same text", StreamConfigs{"V": boundedStreamConfig("w.\xc3"), "W": boundedStreamConfig("w.\xe6")},
+			[]string{`- stream "W" (declared by config.streams["W"]): subject "w.\xe6" overlaps "w.\xc3" of stream "V" (declared by config.streams["V"])`}},
 		{"two entries apart", StreamConfigs{"V": boundedStreamConfig("w.b"), "W": boundedStreamConfig("w.a")}, nil},
 		{"LOGS without an entry", StreamConfigs{"APPLOGS": boundedStreamConfig("logs.>")},
 			[]string{logs + frameworkSource + `: subject "logs.>" overlaps "logs.>" of stream "APPLOGS" (declared by config.streams["APPLOGS"])`}},
@@ -189,9 +197,11 @@ func TestConfigValidate_ListsEverySubjectFault(t *testing.T) {
 // NATS is touched, so no stream is created beside the refused one.
 func TestEnsureStreams_UnusableSubjectsFailBeforeAnyJetStreamCall(t *testing.T) {
 	for name, streams := range map[string]StreamConfigs{
-		"malformed":   {"W": boundedStreamConfig("a..b")},
-		"one list":    {"W": boundedStreamConfig("w.a.>", "w.>")},
-		"two streams": {"V": boundedStreamConfig("w.>"), "W": boundedStreamConfig("w.a")},
+		"malformed":                {"W": boundedStreamConfig("a..b")},
+		"one list":                 {"W": boundedStreamConfig("w.a.>", "w.>")},
+		"two streams":              {"V": boundedStreamConfig("w.>"), "W": boundedStreamConfig("w.a")},
+		"same text in one list":    {"W": boundedStreamConfig("w.\xc3", "w.\xe6")},
+		"same text in two streams": {"V": boundedStreamConfig("w.\xc3"), "W": boundedStreamConfig("w.\xe6")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := guardTestConfig()

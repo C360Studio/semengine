@@ -719,11 +719,13 @@ func streamSubjectsOverlap(a, b string) bool {
 }
 
 // mixedWildcardsAsText replaces a wildcard character inside a longer token, such
-// as a*, which the server stores as plain text and flowgraph calls malformed. The
-// replacements are bytes that are not valid UTF-8, so no subject from a
-// configuration file already holds one.
+// as a*, which the server stores as plain text and flowgraph calls malformed.
+//
+// The rune conversion first turns each byte that is not valid UTF-8 into U+FFFD,
+// as the JSON request to the server does: a subject built in Go can hold one. The
+// replacements are such bytes, so no converted subject already holds them.
 func mixedWildcardsAsText(subject string) string {
-	tokens := strings.Split(subject, ".")
+	tokens := strings.Split(string([]rune(subject)), ".")
 	for i, token := range tokens {
 		if len(token) > 1 {
 			tokens[i] = strings.NewReplacer("*", "\xfe", ">", "\xff").Replace(token)

@@ -210,7 +210,7 @@ func TestEnsureStreams_UnusableSubjectsFailBeforeAnyJetStreamCall(t *testing.T) 
 // TestStreamSubjectGrammarMatchesTheServer compares the check with the server's own functions, on every
 // subject of up to three parts from a fixed set and every pair of the valid ones.
 func TestStreamSubjectGrammarMatchesTheServer(t *testing.T) {
-	parts := []string{"a", "b", "*", ">", "a*", "b>", "", " "}
+	parts := []string{"a", "b", "*", ">", "a*", "a>", "", " "}
 	subjects, longest := []string{}, []string{""}
 	for range 3 {
 		var next []string

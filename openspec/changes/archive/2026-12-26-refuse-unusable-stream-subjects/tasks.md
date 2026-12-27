@@ -28,6 +28,7 @@ gate file.
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive refuse-unusable-stream-subjects` in one documents-only commit, syncing the spec
+- [x] 2.1 Another agent's review approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1181#issuecomment-8109446876>.
+- [x] 2.2 Archive: `openspec archive refuse-unusable-stream-subjects` in one documents-only commit, syncing the spec
   delta. Check: `task spec:check`.

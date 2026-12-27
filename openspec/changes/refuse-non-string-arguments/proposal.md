@@ -1,6 +1,7 @@
 # Proposal: refuse-non-string-arguments
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:a4507643629c
 
 Track: `quick`: one Requirement of `graph-gateway` changes, none is added. Closes #1196. Milestone `v0.1.0-beta.1`. No
 gate file changes. **Breaking.** Merges before #1190 (Go 1.27) and does not depend on `encoding/json` error texts.

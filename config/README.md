@@ -407,8 +407,31 @@ to change only the bounds. For one of SemEngine's own streams, `LOGS`, `HEALTH`,
 subjects for one of them must repeat SemEngine's, or what SemEngine publishes there is no longer stored. For any other
 stream, one that already exists keeps the subjects it has, or none when it copies another stream (a source or a mirror),
 and a new one gets its own name as its only subject. To set an existing stream back to its name, list the name:
-`"subjects": ["WORK"]`. Two streams cannot store the same subject: boot fails when another stream stores `logs.>` and
-`LOGS` keeps its own.
+`"subjects": ["WORK"]`.
+
+The server refuses some subject lists whatever streams it has. `Validate`, the offline check and `EnsureStreams` refuse
+them too, before any stream is created or changed, with one error that lists every such subject:
+
+- **A malformed subject:** an empty one, one with an empty part (`a..b`), one with `>` before the last part (`a.>.b`), or
+  one with whitespace.
+- **Two subjects in one list that can match the same message**, or one listed twice. When one covers the other, such as
+  `work.>` and `work.a.>`, list only the wider one. When neither covers the other, such as `work.*.x` and `work.a.*`,
+  list subjects that do not overlap and still cover the messages the stream must store, such as `work.*.*` alone.
+- **Two streams whose subjects overlap.** Only one stream can store a subject, so narrow or remove it in one of the two.
+  SemEngine's own streams count: `logs.>` in another entry is refused while `LOGS` keeps its own subjects, and so is `>`.
+
+Some lists pass this check and can still fail at boot, because the answer depends on the streams on the server:
+
+- A subject the server reserves for itself, such as `$JS.API.X`, is refused on a new stream. A stream that exists with
+  acknowledgements turned off (`no_ack`) can store it.
+- A new stream whose entry lists no subjects gets its name as its subject, which another stream may already store.
+- A stream that this configuration does not declare can already store a subject.
+- A subject that moves from one existing stream to another can still belong to the old one when the new one is updated.
+
+A `*` or `>` inside a longer part, such as `a*`, passes `Validate` and `EnsureStreams` in an entry, because the server
+reads it as plain text, not as a wildcard (read and tried at nats-server v2.15.3; later versions are not promised). The
+offline check and the component manager at boot are stricter: they refuse it as `malformed_subject`, in an entry as on a
+port. Only a program that provisions streams without the component manager can use such a subject.
 
 Every stream must be bounded. Each needs a finite `max_age` (a Go duration such as `168h`, or a number of days such as
 `7d`, at most `106751d`), a `max_bytes` above zero, and a `discard` policy: `old` drops the oldest messages when the
@@ -472,10 +495,14 @@ compared here, because it does not say what the stream stores: `EnsureStreams` c
 - An **input** port is refused when one of its subjects matches nothing the stream stores, because it would never receive
   a message. A subject wider than the stream is accepted, and receives what the stream stores.
 
-Correct the port's subject, or add it to the `subjects` of the stream's `streams` entry; on a stream that exists the new
-list is applied at boot. `MAX_DELIVERY_EVENTS` refuses an entry. When two output ports share an archival stream
-without an entry, the first port decides; if its subjects do not cover the second's, add an entry that lists the
-subjects of both. A malformed subject, such as `a*`, is not compared here; the composition check refuses it.
+Correct the port's subject, or change the `subjects` of the stream's `streams` entry so that they cover it; on a stream
+that exists the new list is applied at boot. Add the port's subject when it overlaps none in the list. When it is wider
+than one, put it in that one's place: for a port on `work.>` and an entry with `work.a.>`, the entry becomes
+`["work.>"]`, never both. When the two only cross, use subjects that cover both, as above. `MAX_DELIVERY_EVENTS`
+refuses an entry. When two output ports share an archival stream without an entry, the first port decides; if its
+subjects do not cover the second's, add an entry whose subjects cover both ports, following the same rule. A port
+subject that is malformed, or that has a wildcard inside a longer part, such as `a*`, is not compared here; the
+composition check refuses it.
 
 When a stream's declaration has no subjects, only the server knows what it stores. `EnsureStreams` then compares each
 configured output port with the subjects the stream has on the server, or with the stream's name when it is new, and

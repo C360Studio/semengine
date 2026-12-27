@@ -132,9 +132,10 @@ func TestConfigValidate_RefusesPortPolicyMismatch(t *testing.T) {
 	t.Run("one error lists every mismatch in a stable order", func(t *testing.T) {
 		build := func() *Config {
 			cfg := guardTestConfig()
-			cfg.Streams["ZULU"] = boundedStreamConfig("work.>")
+			cfg.Streams["ZULU"] = boundedStreamConfig("zulu.>")
 			cfg.Streams["ALPHA"] = boundedStreamConfig("work.>")
-			cfg.Components["a"] = policyComponent(t, "outputs", "ZULU", map[string]any{"storage": "memory", "retention": "interest"})
+			cfg.Components["a"] = policyComponent(t, "outputs", "ZULU",
+				map[string]any{"subjects": []string{"zulu.>"}, "storage": "memory", "retention": "interest"})
 			cfg.Components["b"] = policyComponent(t, "outputs", "ALPHA", map[string]any{"replicas": 3})
 			cfg.Components["c"] = policyComponent(t, "outputs", "ALPHA", map[string]any{"replicas": 5})
 			return cfg

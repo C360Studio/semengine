@@ -187,7 +187,9 @@
 // it, in streams or archival_streams, is refused. A max_age or duplicates that
 // is written must be a duration on every stream, and replicas must not be
 // negative. An entry that lists no subjects keeps the framework's on a framework
-// stream and leaves those of any other existing stream as they are. A stream
+// stream and leaves those of any other existing stream as they are. A listed
+// subject must be well formed and must not overlap another in the list or a
+// subject of another stream, the framework's included. A stream
 // policy field a configured JetStream port sets must have the same value in the
 // declaration that decides the stream, and that declaration's subjects, when it
 // has any, must capture an output port's subjects and share one with each of an

@@ -3130,7 +3130,10 @@
     them with the stream's name; a declaration without subjects is not compared with a port by validation, and
     EnsureStreams refuses an output port the stream on the server does not cover, before any change
     (keep-engine-stream-subjects, #1171, #1169). A streams entry's duplicates of zero is read as left out, so an existing
-    stream keeps its window, where the pin set it to the server's (read-zero-duplicates-as-unset, #1166)
+    stream keeps its window, where the pin set it to the server's (read-zero-duplicates-as-unset, #1166). A malformed
+    or repeated subject, two overlapping subjects in one stream, and two streams with overlapping subjects are refused by
+    ValidateDocument and EnsureStreams before any stream is created, where the pin left them to the server, partway
+    through provisioning (refuse-unusable-stream-subjects, #1170)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),

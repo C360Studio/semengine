@@ -2,6 +2,7 @@ package composition_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,6 +105,56 @@ func TestUncapturedPortSubjectRefused(t *testing.T) {
 				return
 			}
 			for _, name := range []string{`stream "WORK"`, `component "worker"`, `subject "work.b"`} {
+				if !strings.Contains(got[0].Message, name) {
+					t.Errorf("message = %q; want it to name %s", got[0].Message, name)
+				}
+			}
+		})
+	}
+}
+
+// TestUnusableStreamSubjectsRefused: the offline check reports a subject list the server would refuse, in one
+// finding naming the stream and the subject, and accepts one it stores. A wildcard inside a longer token is text to the
+// server, so it is no config_invalid; the check's own subject grammar refuses it.
+func TestUnusableStreamSubjectsRefused(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		subjects []string
+		want     []string
+		others   []string // the types of every other error
+	}{
+		{"malformed", []string{"work..a"}, []string{`stream "WORK"`, `"work..a"`}, []string{composition.TypeMalformedSubject}},
+		{"overlap in the list", []string{"work.a.>", "work.>"}, []string{`stream "WORK"`, `"work.a.>"`, `"work.>"`}, nil},
+		{"overlap with a framework stream", []string{"logs.>"}, []string{`stream "WORK"`, `stream "LOGS"`, `"logs.>"`}, nil},
+		{"usable", []string{"work.a", "work.b"}, nil, nil},
+		{"wildcard inside a token", []string{"work.a", "work.b*"}, nil, []string{composition.TypeMalformedSubject}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := compositionOf(nil)
+			cfg.Streams = config.StreamConfigs{"WORK": {
+				Subjects: tt.subjects, MaxAge: "1h", MaxBytes: 1024, Discard: config.StreamDiscardNew,
+			}}
+			errors := validateRoundTrip(t, component.NewRegistry(), cfg).Errors
+			var others []string
+			for _, finding := range errors {
+				if finding.Type != composition.TypeConfigInvalid {
+					others = append(others, finding.Type)
+				}
+			}
+			if !slices.Equal(others, tt.others) {
+				t.Errorf("other errors = %q; want %q (all errors %+v)", others, tt.others, errors)
+			}
+			got := findingsOfType(errors, composition.TypeConfigInvalid)
+			if tt.want == nil {
+				if len(got) != 0 {
+					t.Fatalf("config_invalid = %+v; want none", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("config_invalid = %+v; want one", got)
+			}
+			for _, name := range tt.want {
 				if !strings.Contains(got[0].Message, name) {
 					t.Errorf("message = %q; want it to name %s", got[0].Message, name)
 				}

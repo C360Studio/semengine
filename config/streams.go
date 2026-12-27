@@ -27,9 +27,11 @@ import (
 //
 // An entry that lists no Subjects keeps the framework's on a stream the framework
 // declares. On any other stream the server gives a new one its own name as its
-// subject, and an existing one keeps the subjects it has.
+// subject, and an existing one keeps the subjects it has. A subject may be listed
+// once, and must not overlap another in the list or a subject of another stream:
+// validation refuses both.
 type StreamConfig struct {
-	Subjects  []string `json:"subjects"`            // Subjects captured by this stream; see the type comment for none
+	Subjects  []string `json:"subjects"`            // Subjects captured by this stream; see the type comment
 	Storage   string   `json:"storage,omitempty"`   // "file" or "memory" (default: file)
 	MaxAge    string   `json:"max_age,omitempty"`   // Required: message TTL (e.g., "168h", "7d")
 	MaxBytes  int64    `json:"max_bytes,omitempty"` // Required: max storage in bytes; must be > 0
@@ -47,10 +49,10 @@ type StreamConfig struct {
 	// Nats-Msg-Id header (e.g. "2m", "30m", "1h"). Producers using
 	// Client.PublishToStreamWithMsgID rely on this window to collapse
 	// redeliveries of the same logical event (ADR-055 §5, "T1"). Empty
-	// or zero leaves the window unset: the NATS server applies its default of
-	// 2 minutes to a new stream — adequate for steady-state redelivery but
-	// shorter than a restart/recovery replay horizon — and an existing stream
-	// keeps the window it has. Streams whose producers need
+	// or zero leaves the window unset: the NATS server chooses one for a new
+	// stream, usually 2 minutes and shorter when max_age is shorter — adequate
+	// for steady-state redelivery but shorter than a restart/recovery replay
+	// horizon — and an existing stream keeps the window it has. Streams whose producers need
 	// dedup across that horizon set this explicitly. A value that is not a
 	// duration is refused. Must be <= MaxAge:
 	// the NATS server REJECTS (does not clamp) an explicit window larger
@@ -447,8 +449,8 @@ func buildStreamConfig(decl streamDeclaration, logger *slog.Logger) (jetstream.S
 		return jetstream.StreamConfig{}, err
 	}
 
-	// An empty or zero window leaves Duplicates at zero, so the NATS server applies its
-	// default (2 minutes).
+	// An empty or zero window leaves Duplicates at zero, so the NATS server chooses
+	// it: usually 2 minutes, and shorter when max_age is shorter.
 	var duplicates time.Duration
 	if cfg.Duplicates != "" {
 		duplicates, err = parseDurationWithDays(cfg.Duplicates)

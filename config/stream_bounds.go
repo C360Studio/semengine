@@ -589,9 +589,10 @@ func logAt(logger *slog.Logger, level slog.Level, msg string, args ...any) {
 // and validation's list of the archival streams, sorted by stream name. Once the
 // ports' own values and the archival entries are valid, a storage or retention
 // value the engine does not know, a max_age or duplicates that is not a duration,
-// or a negative replicas is refused first, then a port's stream policy the
-// declaration does not carry or subject it does not capture, on every stream: an
-// archival declaration exempts a stream from bounds only.
+// or a negative replicas is refused first, then a subject list the server would
+// refuse whatever streams it has, then a port's stream policy the declaration does
+// not carry or subject it does not capture, on every stream: an archival
+// declaration exempts a stream from bounds only.
 func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []ArchivalStreamStatus, error) {
 	decls, err := resolveStreamDeclarations(cfg, logger)
 	if err != nil {
@@ -611,6 +612,13 @@ func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []Archi
 	}
 	if len(unknown) > 0 {
 		return nil, nil, fmt.Errorf("invalid stream values:\n%s", strings.Join(unknown, "\n"))
+	}
+
+	// Before the ports: one compared with a broken list would report the same
+	// mistake a second time.
+	if faults, remedies := subjectFaults(decls); len(faults) > 0 {
+		return nil, nil, fmt.Errorf("stream subjects the server would refuse:\n%s\n\n%s",
+			strings.Join(faults, "\n"), strings.Join(remedies, "\n"))
 	}
 
 	var mismatches, remedies []string
@@ -641,6 +649,89 @@ func planStreams(cfg *Config, logger *slog.Logger) ([]streamDeclaration, []Archi
 	}
 
 	return decls, archival, nil
+}
+
+// The way out for each kind of subject fault. Two subjects of one list can cross
+// without either covering the other, so keeping the wider is not always possible.
+const (
+	malformedSubjectRemedy = `Correct each malformed subject: no part between dots may be empty, contain whitespace, or be ">" ` +
+		`before the last.`
+	overlappingListRemedy = `List each subject once. When one subject covers another, keep only the wider one. When neither ` +
+		`covers the other, such as "work.*.x" and "work.a.*", list subjects that do not overlap and still cover the messages ` +
+		`the stream must store, such as "work.*.*" alone.`
+	overlappingStreamsRemedy = `Only one stream can store a subject: narrow or remove it in one of the two declarations. ` +
+		`Do not take one of the framework's subjects from its own stream: change the other declaration.`
+)
+
+// subjectFaults returns a line for each declared subject the server would refuse
+// whatever streams it has, in stream name order, and the way out for each kind
+// present: a malformed subject, and one that can match a message another subject
+// in the same list, or of another stream, matches too.
+//
+// It leaves alone what depends on the streams that exist: a declaration without
+// subjects, and a subject the server reserves, such as $JS.API.X, which it stores
+// in a stream that sends no acknowledgements.
+func subjectFaults(decls []streamDeclaration) (faults, remedies []string) {
+	add := func(decl streamDeclaration, fault, remedy string) {
+		line := fmt.Sprintf("  - stream %q (declared by %s): %s", decl.name, decl.source, fault)
+		if !slices.Contains(faults, line) {
+			faults = append(faults, line)
+		}
+		if !slices.Contains(remedies, remedy) {
+			remedies = append(remedies, remedy)
+		}
+	}
+	for i, decl := range decls {
+		for j, subject := range decl.cfg.Subjects {
+			if !validStreamSubject(subject) {
+				add(decl, fmt.Sprintf("subject %q is malformed", subject), malformedSubjectRemedy)
+				continue
+			}
+			for _, other := range decl.cfg.Subjects[:j] {
+				if other == subject {
+					add(decl, fmt.Sprintf("subject %q is listed more than once", subject), overlappingListRemedy)
+				} else if streamSubjectsOverlap(other, subject) {
+					add(decl, fmt.Sprintf("subject %q overlaps %q in the same list", subject, other), overlappingListRemedy)
+				}
+			}
+			for _, earlier := range decls[:i] {
+				for _, other := range earlier.cfg.Subjects {
+					if streamSubjectsOverlap(other, subject) {
+						add(decl, fmt.Sprintf("subject %q overlaps %q of stream %q (declared by %s)",
+							subject, other, earlier.name, earlier.source), overlappingStreamsRemedy)
+					}
+				}
+			}
+		}
+	}
+	return faults, remedies
+}
+
+// validStreamSubject reports whether the server takes subject as well formed.
+func validStreamSubject(subject string) bool {
+	return flowgraph.ValidSubject(mixedWildcardsAsText(subject))
+}
+
+// streamSubjectsOverlap reports whether some message matches both subjects, as
+// the server reads them. A malformed subject overlaps nothing.
+func streamSubjectsOverlap(a, b string) bool {
+	return flowgraph.SubjectsOverlap(mixedWildcardsAsText(a), mixedWildcardsAsText(b))
+}
+
+// mixedWildcardsAsText replaces a wildcard character inside a longer token, such
+// as a*, which the server stores as plain text and flowgraph calls malformed.
+//
+// The rune conversion first turns each byte that is not valid UTF-8 into U+FFFD,
+// as the JSON request to the server does: a subject built in Go can hold one. The
+// replacements are such bytes, so no converted subject already holds them.
+func mixedWildcardsAsText(subject string) string {
+	tokens := strings.Split(string([]rune(subject)), ".")
+	for i, token := range tokens {
+		if len(token) > 1 {
+			tokens[i] = strings.NewReplacer("*", "\xfe", ">", "\xff").Replace(token)
+		}
+	}
+	return strings.Join(tokens, ".")
 }
 
 // portPolicyRemedy holds whichever declaration decides. Changing the declaration

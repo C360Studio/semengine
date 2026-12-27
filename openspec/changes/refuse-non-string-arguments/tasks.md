@@ -18,7 +18,7 @@ One pull request. Premises are at `main` `3b5ec2cc`. No task changes a gate file
   fail first: the error for a number, alone and in a list, names `predicates` and does not say null.
 - [x] 1.4 The new conditions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.5 `README.md` and `MIGRATION.md` of the package. Check: `task docs:check`.
-- [ ] 1.6 Check: `task verify` passes on a clean tree.
+- [x] 1.6 Check: `task verify` passes on a clean tree (at `6aa02e87`, as its two groups, `checks` and `integration`).
 
 ## 2. Review and archive
 

@@ -175,8 +175,7 @@ echo done
 Then start your program and send the data again. What comes back is what you send, and rules see it as new.
 
 The configuration bucket holds the platform ID, which is part of every entity ID, so keeping it keeps your IDs. If the
-cut took that bucket, empty the store directory instead: the next start creates a new platform ID, and your producers must
-use that one.
+cut took that bucket, this page has no reset for you: delete nothing and keep the copy.
 
 ### Reset from the input stream
 

@@ -4,7 +4,7 @@ One pull request. Premises are at `main` `3b5ec2cc`. No task changes a gate file
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
 
 ## 1. The change
 
@@ -19,6 +19,10 @@ One pull request. Premises are at `main` `3b5ec2cc`. No task changes a gate file
 - [x] 1.4 The new conditions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.5 `README.md` and `MIGRATION.md` of the package. Check: `task docs:check`.
 - [x] 1.6 Check: `task verify` passes on a clean tree (at `6aa02e87`, as its two groups, `checks` and `integration`).
+- [x] 1.7 After review round 1: a test that a number used only by a field the query leaves out is not refused, and the
+  README says so and says that an error can name the variable. Check: `TestStringArgumentOfSkippedField`, shown able to
+  fail in `notes/1.md`.
+- [ ] 1.8 Check: `task verify` passes on a clean tree with 1.7 and `main` at `38766cd3`.
 
 ## 2. Review and archive
 

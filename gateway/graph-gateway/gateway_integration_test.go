@@ -544,6 +544,31 @@ func TestStringArgumentRefusesNumber(t *testing.T) {
 	}
 }
 
+// TestStringArgumentOfSkippedField: a number used only by a field the query leaves out, by a directive on the field or on
+// a fragment holding it, is not refused: that field is not asked of the graph, and the rest is answered.
+func TestStringArgumentOfSkippedField(t *testing.T) {
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{}`)
+	asked := askedBy(t, client)
+	const byPrefix = `entitiesByPrefix(prefix: $v)`
+	for _, leftOut := range []string{
+		byPrefix + ` @skip(if: true) { total }`,
+		byPrefix + ` @include(if: false) { total }`,
+		`... @skip(if: true) { ` + byPrefix + ` { total } }`,
+	} {
+		query := `query($v: String!) { ` + leftOut + ` entity(id: "` + droneA + `") { kvRevision } }`
+		got := g.post(t, query, map[string]any{"v": 85})
+		if got.status != http.StatusOK {
+			t.Errorf("%s: %d %s, want an answer", leftOut, got.status, got.raw)
+			continue
+		}
+		requireData(t, got, `{"entity":{"kvRevision":7}}`)
+		if body := <-asked; body != `{"id":"`+droneA+`"}` || len(asked) != 0 {
+			t.Errorf("%s: the graph was asked %s and %d more, want the entity alone", leftOut, body, len(asked))
+		}
+	}
+}
+
 // TestStringArgumentNull: null for an optional argument asks the graph without it. Null for a required one, which passes
 // validation only through a variable with a default value, is HTTP 400 naming it, and nothing is asked.
 func TestStringArgumentNull(t *testing.T) {

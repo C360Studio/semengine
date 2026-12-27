@@ -1268,8 +1268,9 @@ func TestSmoke_BrokerRestartUnderRunningStack(t *testing.T) {
 		t.Fatal("the stack exited across the NATS server restart")
 	}
 	// graph-ingest's readiness record from before the restart must not pass awaitIndexed's
-	// not-degraded read: only a record written after the reconnect counts.
+	// not-degraded read: only a record stored after this read counts.
 	s.statusBefore[readiness.KeyGraphIngest] = o.statusRevision(t, readiness.KeyGraphIngest)
+	s.natsWentDown = true
 
 	// The waits in checkWritesAfterRestart read the ENTITY_STATES revision after the two writes, so
 	// the envelopes the stack wrote before the restart cannot pass them.
@@ -1383,6 +1384,7 @@ func TestSmoke_BrokerOutageUnderRunningStack(t *testing.T) {
 			graph.BucketEntityStates, got, revision)
 	}
 	s.statusBefore[readiness.KeyGraphIngest] = o.statusRevision(t, readiness.KeyGraphIngest)
+	s.natsWentDown = true
 
 	checkWritesAfterRestart(t, o, s, f, before)
 	stopStack(t, s)

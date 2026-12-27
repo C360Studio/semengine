@@ -1,7 +1,9 @@
 package graphgateway
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
@@ -31,18 +33,29 @@ type failer interface {
 func checkProjection(ctx context.Context, tb failer, query, root string, sel selected, reply any) {
 	tb.Helper()
 	resolvers := map[string]resolver{root: func(context.Context, map[string]any) (any, int, error) { return reply, 0, nil }}
-	resp, refused := execute(ctx, resolvers, request{Query: query})
+	resp, refused := execute(ctx, resolvers, request{Query: query}, defaultMaxResponseBytes)
 	if refused || len(resp.Errors) != 0 {
 		tb.Fatalf("query %s: refused=%v errors=%v", query, refused, resp.Errors)
 	}
-	if len(resp.Data) != 1 {
-		tb.Fatalf("query %s: data keys %v, want only %q", query, keysOf(resp.Data), sel.key)
+	data := dataOf(tb, resp)
+	if len(data) != 1 {
+		tb.Fatalf("query %s: data keys %v, want only %q", query, keysOf(data), sel.key)
 	}
-	got, ok := resp.Data[sel.key]
+	got, ok := data[sel.key]
 	if !ok {
-		tb.Fatalf("query %s: data keys %v, want %q", query, keysOf(resp.Data), sel.key)
+		tb.Fatalf("query %s: data keys %v, want %q", query, keysOf(data), sel.key)
 	}
 	checkValue(tb, schema.Query.Fields.ForName(root).Type, sel.below, reply, got, sel.key)
+
+	// The body around this data is the shortest there is, so building it fits a limit of the body's own size and
+	// stops one byte below.
+	size := len(`{"data":`) + len(resp.Data) + len("}\n")
+	if at, _ := execute(ctx, resolvers, request{Query: query}, size); at.tooLarge || !bytes.Equal(at.Data, resp.Data) {
+		tb.Fatalf("query %s: at a limit of its own size, %d: tooLarge=%v data %s, want %s", query, size, at.tooLarge, at.Data, resp.Data)
+	}
+	if below, _ := execute(ctx, resolvers, request{Query: query}, size-1); !below.tooLarge {
+		tb.Fatalf("query %s: a limit of %d did not stop an answer of %d bytes", query, size-1, size)
+	}
 }
 
 func checkValue(tb failer, typ *ast.Type, below []selected, reply, got any, path string) {
@@ -65,8 +78,8 @@ func checkValue(tb failer, typ *ast.Type, below []selected, reply, got any, path
 	}
 	def := schema.Types[typ.NamedType]
 	if def.Kind == ast.Scalar {
-		if !reflect.DeepEqual(reply, got) {
-			tb.Fatalf("%s: answered %#v, reply has %#v", path, got, reply)
+		if want := asDecoded(tb, reply); !reflect.DeepEqual(want, got) {
+			tb.Fatalf("%s: answered %#v, reply has %#v", path, got, want)
 		}
 		return
 	}
@@ -88,6 +101,22 @@ func checkValue(tb failer, typ *ast.Type, below []selected, reply, got any, path
 		}
 		checkValue(tb, def.Fields.ForName(s.field).Type, s.below, obj[s.field], gotObj[s.key], path+"."+s.key)
 	}
+}
+
+// asDecoded is a reply's scalar as a client decodes it, numbers as json.Number.
+func asDecoded(tb failer, v any) any {
+	tb.Helper()
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		tb.Fatalf("reply value %#v does not encode: %v", v, err)
+	}
+	var out any
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	if err := decoder.Decode(&out); err != nil {
+		tb.Fatalf("reply value %s does not decode: %v", encoded, err)
+	}
+	return out
 }
 
 func asList(v any) []any {

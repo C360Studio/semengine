@@ -1,6 +1,7 @@
 package graphgateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,11 +61,23 @@ func run(t *testing.T, r *recorder, query string, vars map[string]any) (response
 
 func runRequest(t *testing.T, r *recorder, req request) (response, bool) {
 	t.Helper()
-	resp, refused := execute(t.Context(), r.resolvers(), req)
+	resp, refused := execute(t.Context(), r.resolvers(), req, defaultMaxResponseBytes)
 	if _, err := json.Marshal(resp); err != nil {
 		t.Fatalf("response does not encode: %v", err)
 	}
 	return resp, refused
+}
+
+// dataOf decodes the answer's data, numbers as json.Number.
+func dataOf(tb failer, resp response) map[string]any {
+	tb.Helper()
+	var data map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(resp.Data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&data); err != nil {
+		tb.Fatalf("data %s does not decode: %v", resp.Data, err)
+	}
+	return data
 }
 
 func errorsText(t *testing.T, resp response) string {
@@ -84,7 +97,7 @@ func assertRefused(t *testing.T, r *recorder, req request, want string) {
 		t.Fatalf("not refused: %+v", resp)
 	}
 	if resp.Data != nil {
-		t.Fatalf("refused request answered data %v", resp.Data)
+		t.Fatalf("refused request answered data %s", resp.Data)
 	}
 	if len(resp.Errors) == 0 {
 		t.Fatal("refused request carries no error")
@@ -160,9 +173,9 @@ func TestOneRootFieldPerRequest(t *testing.T) {
 	t.Run("__typename beside one field", func(t *testing.T) {
 		r := &recorder{replies: map[string]any{"entity": exactEntityReply()}}
 		resp, refused := run(t, r, `{ __typename entity(id: "x") { kvRevision } }`, nil)
-		want := map[string]any{"__typename": "Query", "entity": map[string]any{"kvRevision": uint64(7)}}
-		if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(resp.Data, want) {
-			t.Fatalf("refused=%v data=%v errors=%v, want %v", refused, resp.Data, resp.Errors, want)
+		want := map[string]any{"__typename": "Query", "entity": map[string]any{"kvRevision": json.Number("7")}}
+		if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(dataOf(t, resp), want) {
+			t.Fatalf("refused=%v data=%s errors=%v, want %v", refused, resp.Data, resp.Errors, want)
 		}
 	})
 
@@ -170,9 +183,9 @@ func TestOneRootFieldPerRequest(t *testing.T) {
 		r := &recorder{replies: map[string]any{"entity": exactEntityReply()}}
 		resp, refused := run(t, r, `{ entity(id: "x") { kvRevision } entity(id: "x") { entity { id } } }`, nil)
 		want := map[string]any{"entity": map[string]any{
-			"kvRevision": uint64(7), "entity": map[string]any{"id": "c360.platform.graph.test.entity.a"}}}
-		if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(resp.Data, want) {
-			t.Fatalf("refused=%v data=%v errors=%v, want %v", refused, resp.Data, resp.Errors, want)
+			"kvRevision": json.Number("7"), "entity": map[string]any{"id": "c360.platform.graph.test.entity.a"}}}
+		if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(dataOf(t, resp), want) {
+			t.Fatalf("refused=%v data=%s errors=%v, want %v", refused, resp.Data, resp.Errors, want)
 		}
 		if !reflect.DeepEqual(r.called, []string{"entity"}) {
 			t.Fatalf("resolvers called %v, want entity once", r.called)
@@ -186,8 +199,8 @@ func TestOneRootFieldPerRequest(t *testing.T) {
 func TestTypenameAnswers(t *testing.T) {
 	r := &recorder{replies: map[string]any{"entity": exactEntityReply()}}
 	resp, refused := run(t, r, `{ __typename }`, nil)
-	if refused || !reflect.DeepEqual(resp.Data, map[string]any{"__typename": "Query"}) {
-		t.Fatalf("refused=%v data=%v errors=%v", refused, resp.Data, resp.Errors)
+	if refused || !reflect.DeepEqual(dataOf(t, resp), map[string]any{"__typename": "Query"}) {
+		t.Fatalf("refused=%v data=%s errors=%v", refused, resp.Data, resp.Errors)
 	}
 	if len(r.called) != 0 {
 		t.Fatalf("__typename alone reached resolvers %v", r.called)
@@ -202,8 +215,8 @@ func TestTypenameAnswers(t *testing.T) {
 			"triples":    []any{map[string]any{"__typename": "Triple"}},
 		},
 	}}
-	if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(resp.Data, want) {
-		t.Fatalf("refused=%v data=%v errors=%v, want %v", refused, resp.Data, resp.Errors, want)
+	if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(dataOf(t, resp), want) {
+		t.Fatalf("refused=%v data=%s errors=%v, want %v", refused, resp.Data, resp.Errors, want)
 	}
 }
 
@@ -239,8 +252,8 @@ func TestReplyNotFittingSchemaNamesPath(t *testing.T) {
 			}
 			// The root field is null, with no partial value, and the rest of data stands.
 			want := map[string]any{"__typename": "Query", "entity": nil}
-			if !reflect.DeepEqual(resp.Data, want) {
-				t.Fatalf("data = %v, want %v", resp.Data, want)
+			if !reflect.DeepEqual(dataOf(t, resp), want) {
+				t.Fatalf("data = %s, want %v", resp.Data, want)
 			}
 			// Nothing of the reply is answered, so its damaged count is not either.
 			if resp.Extensions != nil {
@@ -326,7 +339,7 @@ func repeatedFragments(count int) string {
 // named again.
 func TestRepeatedFragmentRead(t *testing.T) {
 	// Read each time it is named, the last field would be gathered 5^7 = 78,125 times.
-	op, vars, refusal := prepare(request{Query: repeatedFragments(7)})
+	op, vars, refusal := prepare(request{Query: repeatedFragments(7)}, defaultMaxResponseBytes)
 	if len(refusal) != 0 {
 		t.Fatalf("refused: %v", refusal)
 	}
@@ -345,9 +358,9 @@ func TestRepeatedFragmentRead(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp, refused := run(t, &recorder{replies: map[string]any{"entity": exactEntityReply()}}, query, nil)
-			want := map[string]any{"entity": map[string]any{"kvRevision": uint64(7)}}
-			if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(resp.Data, want) {
-				t.Fatalf("refused=%v data=%v errors=%v, want %v", refused, resp.Data, resp.Errors, want)
+			want := map[string]any{"entity": map[string]any{"kvRevision": json.Number("7")}}
+			if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(dataOf(t, resp), want) {
+				t.Fatalf("refused=%v data=%s errors=%v, want %v", refused, resp.Data, resp.Errors, want)
 			}
 		})
 	}
@@ -357,8 +370,8 @@ func TestRepeatedFragmentRead(t *testing.T) {
 			`{ entity(id: "x") { a: entity { ...F } b: entity { ...F } } } fragment F on Entity { id }`, nil)
 		id := map[string]any{"id": "c360.platform.graph.test.entity.a"}
 		want := map[string]any{"entity": map[string]any{"a": id, "b": id}}
-		if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(resp.Data, want) {
-			t.Fatalf("refused=%v data=%v errors=%v, want %v", refused, resp.Data, resp.Errors, want)
+		if refused || len(resp.Errors) != 0 || !reflect.DeepEqual(dataOf(t, resp), want) {
+			t.Fatalf("refused=%v data=%s errors=%v, want %v", refused, resp.Data, resp.Errors, want)
 		}
 	})
 }

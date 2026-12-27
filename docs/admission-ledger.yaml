@@ -2017,8 +2017,10 @@
     answered 500); not POST 405; before Start and once Stop begins 503. Lifecycle on component.Lifecycle, requests
     admitted through internal/httpadmission, Stop waiting for every admitted request; mounted at
     /<instance>/graphql by the service manager. Strict configuration: ports (exactly one required graph_queries
-    nats-request output on graph.query.*, graph.query v1), query_timeout_ms (default 60000) and max_request_bytes
-    (default 1048576, a larger request body answered 413); any other key or port refused naming it. An answer whose
+    nats-request output on graph.query.*, graph.query v1), query_timeout_ms (default 60000), max_request_bytes
+    (default 1048576, a larger request body answered 413) and max_response_bytes (default 16777216, counted as the
+    bytes of the HTTP body; a query whose answer or list of errors would be larger answered 400 naming the key, the
+    work stopping at the limit); any other key or port refused naming it. An answer whose
     root fields read a reply with damaged_entities above 0 carries the largest count as the top-level
     extensions.damagedEntities, absent at 0; data still holds exactly the selected fields
   dependencies_and_side_effects: >-
@@ -2032,7 +2034,7 @@
     globalSearch, trajectory (SemTeams answers it from a component of its own, owner question 1) and introspection are
     refused, entity storage_ref, message_type and updated_at and triple context, datatype and expires_at are not in
     the schema, and eleven pin config keys and the graph_index_queries and agentic_queries ports are refused at boot.
-    Answer keys are written in sorted order, not selection order. Not carried: agentic decode and the agentic
+    Answer keys are written in the order of the selection. Not carried: agentic decode and the agentic
     dependency, the gateway parent package, the /mcp stub, the playground, the standalone server, the readiness
     surface, the inference API and embedding classifier, the OpenAPI init registration, the pin's test hooks, the
     other 14 operations and the pin's tests (dropped surface)
@@ -2043,13 +2045,16 @@
     TestPredicatesAcceptOneValue), projection_prop_test.go
     (TestProjectionHoldsExactlySelectedNames, rapid), config_test.go (TestConfigRefusesRemovedKeys,
     TestConfigRefusesExtraPorts, TestConfigTimeoutDefaultAndRange, TestConfigBodyLimitDefaultAndRange,
-    TestCreateGraphGatewayRequiresNATSClient, TestRegisterAddsGraphGateway, TestRefusedOutsideStartStop,
-    TestRequestBodyRefused, TestRequestBodyLimit, TestQueryTokenLimit), lifecycle_test.go
+    TestConfigResponseLimitDefaultAndRange, TestCreateGraphGatewayRequiresNATSClient, TestRegisterAddsGraphGateway,
+    TestRefusedOutsideStartStop, TestRequestBodyRefused, TestRequestBodyLimit, TestQueryTokenLimit),
+    response_limit_test.go (TestResponseLimit, TestErrorListLimit, TestResponseLimitArgumentRefusal,
+    TestResponseLimitLateMisfit, TestResponseLimitStatus, TestResponseLimitStopsWork), lifecycle_test.go
     (TestGraphGatewayLifecycleSuite, TestLifecycleBeforeStart), the integration-tagged gateway_integration_test.go
     (TestGatewayAnswersFourOperations, TestPathsFollowEdgesBack, TestPathReplyBreakingAlignmentRefused,
     TestDirectionIsCaseInsensitive, TestPredicatesRefuseANullItem, TestEntityZeroRevisionRefused,
     TestPrefixReplyValidated, TestClassifiedRefusalCarriesClassAndCode, TestNoResponderNamesSubject, TestDeadlineIs504,
-    TestQueryTimeoutIsRead, TestStopWaitsForInFlightRequest); internal/smoke (TestSmoke_OneConfigAnswers and
+    TestQueryTimeoutIsRead, TestResponseLimitOverDeadline, TestStopWaitsForInFlightRequest); internal/smoke
+    (TestSmoke_OneConfigAnswers and
     TestSmoke_BrokerRestartUnderRunningStack with six components); notes/2.2.md, 2.3.md and 2.5.md of the change
     record seeds and mutation checks
   owner: alpha4-graph-gateway developer

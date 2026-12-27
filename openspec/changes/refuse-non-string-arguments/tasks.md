@@ -22,7 +22,8 @@ One pull request. Premises are at `main` `3b5ec2cc`. No task changes a gate file
 - [x] 1.7 After review round 1: a test that a number used only by a field the query leaves out is not refused, and the
   README says so and says that an error can name the variable. Check: `TestStringArgumentOfSkippedField`, shown able to
   fail in `notes/1.md`.
-- [ ] 1.8 Check: `task verify` passes on a clean tree with 1.7 and `main` at `38766cd3`.
+- [x] 1.8 Check: `task verify` passes on a clean tree with 1.7 and `main` at `38766cd3` (at `5619d7fd`, as its two
+  groups).
 
 ## 2. Review and archive
 

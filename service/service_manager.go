@@ -182,13 +182,6 @@ func (m *Manager) ConfigureFromServices(services types.ServiceConfigs, deps *Dep
 		return fmt.Errorf("validate service-manager config: %w", err)
 	}
 
-	var bootSecurity security.Config
-	if deps != nil {
-		if bootSecurity, err = deps.bootSecurity(); err != nil {
-			return errs.WrapInvalid(err, "Manager", "ConfigureFromServices", "boot configuration check")
-		}
-	}
-
 	names := make([]string, 0, len(resolved))
 	for name := range resolved {
 		names = append(names, name)
@@ -200,6 +193,15 @@ func (m *Manager) ConfigureFromServices(services types.ServiceConfigs, deps *Dep
 	// effects untouched.
 	if err := m.checkConfigurable(names); err != nil {
 		return err
+	}
+
+	// After that check, so that a manager which accepts no configuration says so
+	// whatever BootConfig holds.
+	var bootSecurity security.Config
+	if deps != nil {
+		if bootSecurity, err = deps.bootSecurity(); err != nil {
+			return errs.WrapInvalid(err, "Manager", "ConfigureFromServices", "boot configuration check")
+		}
 	}
 
 	constructed := make([]admittedService, 0, len(names))

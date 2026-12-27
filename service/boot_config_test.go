@@ -202,3 +202,46 @@ func TestComponentManagerRefusesAnInvalidBootConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestConfigureAgainKeepsItsRefusal: a second ConfigureFromServices returns the duplicate error
+// before StartAll and the sealed error after it, also when the caller has since edited BootConfig
+// into one that cannot be copied. The refusal of that copy must not hide that this manager accepts
+// no configuration.
+//
+// spec: service-lifecycle / Every composition has a component manager
+func TestConfigureAgainKeepsItsRefusal(t *testing.T) {
+	deps := testComponentDependencies(t, component.NewRegistry())
+	deps.BootConfig = deps.Manager.GetConfig().Get()
+	manager := configureTLSManager(t, deps, nil, nil)
+	deps.BootConfig.Components = config.ComponentConfigs{"worker": recordingComponent(`{"port":`)}
+
+	var duplicate *DuplicateServiceError
+	require.ErrorAs(t, manager.ConfigureFromServices(onlyComponentManager(), deps), &duplicate)
+	require.Equal(t, componentManagerName, duplicate.Name)
+
+	startTestManager(t, manager)
+	var sealed *CompositionSealedError
+	require.ErrorAs(t, manager.ConfigureFromServices(onlyComponentManager(), deps), &sealed)
+}
+
+// TestConfigureRefusesAnUncopyableBootConfigFirst: on a manager not yet configured, a BootConfig
+// that cannot be copied is refused before any service constructor runs. The stand-in constructor
+// reads no BootConfig, so only ConfigureFromServices can refuse it.
+//
+// spec: service-lifecycle / A boot configuration that is foreign or invalid is refused
+func TestConfigureRefusesAnUncopyableBootConfigFirst(t *testing.T) {
+	constructed := 0
+	registry := NewServiceRegistry()
+	require.NoError(t, registry.Register(componentManagerName, func(json.RawMessage, *Dependencies) (Service, error) {
+		constructed++
+		return newStandInComponentManager(), nil
+	}))
+	deps := testComponentDependencies(t, nil)
+	deps.BootConfig = deps.Manager.GetConfig().Get()
+	deps.BootConfig.Components = config.ComponentConfigs{"worker": recordingComponent(`{"port":`)}
+
+	err := NewServiceManager(registry).ConfigureFromServices(onlyComponentManager(), deps)
+	require.ErrorContains(t, err, "copy deps.BootConfig")
+	require.True(t, errs.IsInvalid(err), "the refusal is not classified invalid: %v", err)
+	require.Zero(t, constructed, "a constructor ran before the refusal")
+}

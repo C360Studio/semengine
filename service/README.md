@@ -173,8 +173,9 @@ whether or not `StartAll` ran.
 ### TLS
 
 With `security.tls.server` enabled in the configuration, the main listener serves every route over TLS only, `/healthz`,
-`/readyz` and `/docs` included, and speaks HTTP/1.1. A plain request gets `400` with the body
-`Client sent an HTTP request to an HTTPS server.` With client certificates (`mtls`) required, every route needs one, and
+`/readyz` and `/docs` included, and speaks HTTP/1.1. A plain HTTP request fails. A `GET`, such as a probe's, gets `400`
+with the body `Client sent an HTTP request to an HTTPS server.`; for some other methods, `DELETE` and `PATCH` among
+them, the connection closes with no response. With client certificates (`mtls`) required, every route needs one, and
 a client without one is refused in the handshake, before any middleware runs. A browser that opens `/docs` must then
 hold one too. There is no exempt route and no setting that keeps this listener plain while the block is enabled.
 

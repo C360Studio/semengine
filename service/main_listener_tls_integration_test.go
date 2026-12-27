@@ -86,13 +86,13 @@ func TestMainListenerStreamsOverTLS(t *testing.T) {
 }
 
 // TestStopAllCutsAStreamItsClientStoppedReading: a client opens the watch stream and reads nothing,
-// so the handler blocks writing to it. A StopAll whose context has ended closes the connection and
-// returns the context's error, and that close ends the blocked write, so the next StopAll returns
-// nil. The write timeout is an hour, so nothing else ends the write. The case without TLS is the
-// behaviour TLS must keep.
+// and the stream's event queue is full. A StopAll whose context has ended returns the context's
+// error, and the next one returns nil with the listener released. The write timeout is an hour, so
+// it cannot be what ends the stream. The case without TLS is the behaviour TLS must keep.
 //
-// The bucket holds 160 values of 256 KiB. The logger's drop Warn says over 100 of them wait for the
-// handler: more than a loopback connection's socket buffers take, so the handler stays blocked.
+// The bucket holds 160 values of 256 KiB. The logger's drop Warn says the queue is full. It comes
+// from the goroutine that fills the queue, so it does not say whether the handler is then blocked in
+// a write or between two writes, where the logger's stop signal also ends it.
 //
 // spec: operator-surface / The main listener applies the server TLS block
 func TestStopAllCutsAStreamItsClientStoppedReading(t *testing.T) {

@@ -1,6 +1,7 @@
 # Proposal: limit-gateway-answer-size
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:aabfed1731e0
 
 Track: `design`: it adds two Requirements to `graph-gateway` and changes five. Closes #1186. Milestone
 `v0.1.0-alpha.24`. No gate file changes. **Breaking.**

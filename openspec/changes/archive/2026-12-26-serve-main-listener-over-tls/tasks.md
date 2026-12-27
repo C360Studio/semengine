@@ -29,8 +29,9 @@ One pull request, #1176. Premises are at base `924bb859`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive serve-main-listener-over-tls` in one documents-only commit, syncing the spec deltas
+- [x] 2.1 Another agent's review approves the head. Check: the record,
+  <https://github.com/C360Studio/semengine/pull/1176#issuecomment-8108617301>, approves `72beb389`.
+- [x] 2.2 Archive: `openspec archive serve-main-listener-over-tls` in one documents-only commit, syncing the spec deltas
   and correcting the Purpose of `security-config`, which names only the metrics server. Check: `task spec:check`.
 
 ## Tests the tasks name

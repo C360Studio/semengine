@@ -57,6 +57,14 @@ A query holds at most 250 tokens: each name, number, string, punctuation mark an
 The limit is fixed. A longer query is refused before it is checked against the schema. `variables` do not count, so pass
 values there.
 
+An answer is at most `max_response_bytes` long, 16 MiB unless you set it, counted as the bytes of the HTTP body. A query
+whose answer would be larger is refused with HTTP 400, and the gateway stops building the answer at the limit. The size
+depends on the names in the query too: an alias is repeated in every item of a list, however long it is. Ask for fewer
+fields, shorter aliases or a smaller page, or raise the key. The lists that the graph sends are limited by the NATS
+server's `max_payload`, so a deployment that raises that may need to raise this key.
+
+Fields in an answer come in the order in which the query asks for them.
+
 ```bash
 curl -s "http://$HOST/graph-gateway/graphql" -H 'Content-Type: application/json' \
   -d '{"query":"query($id: String!) { entity(id: $id) { kvRevision entity { id } } }","variables":{"id":"c360.demo.fleet.ops.drone.001"}}'
@@ -69,6 +77,7 @@ curl -s "http://$HOST/graph-gateway/graphql" -H 'Content-Type: application/json'
 | A method other than POST | 405, `Allow: POST` | `errors` |
 | A body larger than `max_request_bytes`, whatever it holds | 413 | `errors` naming the key and the limit, no `data` |
 | A query of more than 250 tokens | 400 | `errors` naming the limit, no `data` |
+| A query whose answer, or whose list of errors, would be larger than `max_response_bytes` | 400 | one error naming the key and the limit, no `data` and no `extensions` |
 | A body that is not one JSON object; a query that does not parse or does not validate; a mutation or subscription; two root fields; `__schema` or `__type`; a null `predicates` item | 400 | `errors` naming the field or argument, no `data` |
 | A refusal from the verb behind the field, such as an entity that does not exist | 200 | `data.<field>` null; `errors[0].extensions` holds `class` and `code` |
 | A failure the verb behind the field sent with no class or code | 200 | `data.<field>` null; `errors[0].extensions` holds `class` `fatal` and no `code`; the error says the request to the subject failed and leaves out the responder's text, which the gateway logs |
@@ -80,6 +89,10 @@ curl -s "http://$HOST/graph-gateway/graphql" -H 'Content-Type: application/json'
 
 Every root field is nullable, so a refused field answers null and the rest of `data`, such as `__typename`, stands. No
 partial value of a field is returned: a reply that does not fit anywhere inside it nulls the whole field.
+
+The size refusal takes the place of every other answer to a query, a 500 or 504 included, so with a very small limit a
+timeout can answer 400. The 503, 405 and 413 answers, and the 400 for a body that is not one JSON object, are given at
+any limit. When the limit is reached before a value that does not fit the schema, the answer is the size refusal.
 
 When the reply behind an answered root field carries `damaged_entities` above 0 (the graph left that many damaged
 entities, stored values it refuses to read, out of the answer), the answer carries a top-level
@@ -113,7 +126,8 @@ An empty configuration is enough. This is the same configuration written out:
       ]
     },
     "query_timeout_ms": 60000,
-    "max_request_bytes": 1048576
+    "max_request_bytes": 1048576,
+    "max_response_bytes": 16777216
   }
 }
 ```
@@ -123,6 +137,7 @@ An empty configuration is enough. This is the same configuration written out:
 | `ports` | object | the port above | A `ports` block that is present is used as written; one that is absent takes the default |
 | `query_timeout_ms` | int | 60000 | How long one request waits for graph-query's reply, in milliseconds; past it the answer is HTTP 504. `0` means the default. Negative is refused, and so is anything above 9223372036854, which does not fit a Go duration. |
 | `max_request_bytes` | int | 1048576 | The largest request body, in bytes (1 MiB by default); a larger one is answered HTTP 413. `0` means the default, so the limit can be raised but not switched off. Negative is refused. |
+| `max_response_bytes` | int | 16777216 | The largest answer to a query, in bytes (16 MiB by default); a query whose answer would be larger is answered HTTP 400. `0` means the default, so the limit can be changed but not switched off. Negative is refused. |
 
 The configuration is decoded strictly: a key not listed here is refused when the component is created, naming it.
 The route is always `<prefix>/graphql`, and the HTTP server, its address and any middleware are the service manager's.
@@ -142,8 +157,9 @@ than `1s` (the value it takes when none is written), `retries`, a second output,
 `Health` is running or stopped, from `component.Lifecycle`; the gateway keeps no state that could leave it degraded.
 `DataFlow` counts each POST as one input, with the body length the client declared (0 when it declared none).
 `ErrorCount` counts each 500 and 504: a request that got no answer from graph-query, so an outage behind it shows here.
-A refusal the verb sent is an answer and is not counted, and neither is a request refused with 400 or 413. The gateway
-registers no metrics of its own.
+A refusal the verb sent is an answer and is not counted, and neither is a request refused with 400 or 413. One case is
+different: a 500 or 504 that is too large and becomes a 400 is still counted. The gateway registers no metrics of its
+own.
 
 ## Starting and stopping
 

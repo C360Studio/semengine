@@ -161,6 +161,30 @@ func TestConfigBodyLimitDefaultAndRange(t *testing.T) {
 	}
 }
 
+// TestConfigResponseLimitDefaultAndRange: max_response_bytes defaults to 16777216, zero means that default, a
+// value is kept, and a negative one, a fraction or a string is refused naming the key.
+func TestConfigResponseLimitDefaultAndRange(t *testing.T) {
+	for raw, want := range map[string]int{
+		``:                                16777216,
+		`{}`:                              16777216,
+		`{"max_response_bytes":0}`:        16777216,
+		`{"max_response_bytes":1}`:        1,
+		`{"max_response_bytes":33554432}`: 33554432,
+	} {
+		c, err := createFromJSON(t, raw)
+		if err != nil {
+			t.Errorf("CreateGraphGateway(%q): %v", raw, err)
+			continue
+		}
+		if c.config.MaxResponseBytes != want {
+			t.Errorf("CreateGraphGateway(%q) limit = %d, want %d", raw, c.config.MaxResponseBytes, want)
+		}
+	}
+	for _, value := range []string{`-1`, `1.5`, `"16MiB"`} {
+		requireRefusedNaming(t, `{"max_response_bytes":`+value+`}`, "max_response_bytes")
+	}
+}
+
 // TestCreateGraphGatewayRequiresNATSClient: a missing NATS client is a construction error.
 func TestCreateGraphGatewayRequiresNATSClient(t *testing.T) {
 	if built, err := CreateGraphGateway(json.RawMessage(`{}`), component.Dependencies{}); err == nil {
@@ -183,10 +207,10 @@ func TestRegisterAddsGraphGateway(t *testing.T) {
 	if !ok {
 		t.Fatal("Register did not add graph-gateway")
 	}
-	if got := len(registration.Schema.Properties); got != 3 {
-		t.Errorf("schema properties = %v, want ports, query_timeout_ms and max_request_bytes", registration.Schema.Properties)
+	if got := len(registration.Schema.Properties); got != 4 {
+		t.Errorf("schema properties = %v, want ports, query_timeout_ms, max_request_bytes and max_response_bytes", registration.Schema.Properties)
 	}
-	for _, name := range []string{"ports", "query_timeout_ms", "max_request_bytes"} {
+	for _, name := range []string{"ports", "query_timeout_ms", "max_request_bytes", "max_response_bytes"} {
 		if _, ok := registration.Schema.Properties[name]; !ok {
 			t.Errorf("schema has no %q property", name)
 		}

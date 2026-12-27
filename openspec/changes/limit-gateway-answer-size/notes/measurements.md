@@ -75,3 +75,16 @@ The second row counts the length of each message, not the encoded list, so it sh
 boundary.
 
 The time is the library's: it compares each unknown name with the names of the schema.
+
+## On the change itself
+
+The same queries on the finished change, at 16 MiB, each in its own process, once. "Today" is the column above.
+
+| Query | Today | The change |
+| --- | --- | --- |
+| 11 x 10 x 27 aliases, 1,000 triples | 28.8 MB, 0.84 s, 287 MB of memory | stops, 0.38 s, 48 MB |
+| 16 x 16 x 1, an alias of 20,000 characters, 20 triples | 102 MB, 0.09 s, 424 MB | stops, 0.01 s, 52 MB |
+| 11 x 10 x 27, 20 triples, `subject` 256 bytes | 15.7 MB, 0.03 s, 63 MB | the same size, 0.03 s, 40 MB |
+| 11 x 10 x 27, 12,000 triples | not run | stops, 0.14 s, 75 MB |
+| 4 x 4 aliases, 19 fields left out by `@skip`, 7,940 triples | 0.4 MB, 0.25 s, 15 MB | the same size, 0.30 s, no growth |
+| the list of errors | 32.6 MB, 2.4 s, 180 MB | one error, 2.7 s, 32 MB |

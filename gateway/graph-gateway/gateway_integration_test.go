@@ -716,6 +716,21 @@ func TestQueryTimeoutIsRead(t *testing.T) {
 	requireNullField(t, got, http.StatusGatewayTimeout, "entity", "request timeout")
 }
 
+// TestResponseLimitOverDeadline: a request past query_timeout_ms whose answer is larger than max_response_bytes is
+// the size refusal, not HTTP 504, and still counts one error.
+func TestResponseLimitOverDeadline(t *testing.T) {
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{"query_timeout_ms":100,"max_response_bytes":1}`)
+	holdAll(t, client)
+	got := g.post(t, fieldQueries()["entity"], nil)
+	if got.status != http.StatusBadRequest || got.Data != nil || len(got.Errors) != 1 || !strings.Contains(got.Errors[0].Message, "max_response_bytes") {
+		t.Errorf("answer %d %s, want 400 with one error naming max_response_bytes and no data", got.status, got.raw)
+	}
+	if n := g.c.Health().ErrorCount; n != 1 {
+		t.Errorf("ErrorCount = %d, want 1", n)
+	}
+}
+
 // TestStopWaitsForInFlightRequest: Stop called while a request waits on its verb returns only after
 // that request has answered, refusing every request that arrives meanwhile, and a later request gets
 // 503.

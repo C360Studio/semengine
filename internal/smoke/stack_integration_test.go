@@ -450,6 +450,9 @@ type stack struct {
 	// statusBefore is the revision of each GRAPH_STATUS entry the composition writes before this
 	// child started, 0 if absent: an entry above it is one this child wrote.
 	statusBefore map[string]uint64
+	// natsWentDown is set once NATS has gone down under this child: a degraded graph-ingest record
+	// can then be stored after NATS is back (awaitIndexed).
+	natsWentDown bool
 }
 
 // freePort picks a port for the ServiceManager or the metrics server and releases it.
@@ -789,7 +792,7 @@ func (o observer) statusRevision(t *testing.T, key string) uint64 {
 
 // awaitIndexed is the rest of the wait order, after the acknowledgement or a mutation's reply: the
 // ENTITY_STATES revision, read now; graph-ingest's envelope, once this child has written one, not
-// degraded; then, where the websocket output is configured, a client it accepts streamed through
+// degraded (after NATS went down under the child, once it has written one that is not); then, where the websocket output is configured, a client it accepts streamed through
 // that revision (awaitStreamed); then the envelope of each index the composition runs (graph-index,
 // graph-clustering, graph-lexical, graph-index-spatial and graph-index-temporal) at or above that
 // revision. It returns the revision.
@@ -799,6 +802,12 @@ func (o observer) awaitIndexed(t *testing.T, s stack) uint64 {
 	// graph-ingest writes its first record from a goroutine Start launches, then on a period, so
 	// the entry may be absent or, after a restart, the earlier process's: wait for one above the
 	// revision read before this child started.
+	//
+	// Where NATS went down under the child, a backlog read the outage cut off gives a degraded record,
+	// which can be stored after NATS is back and after the test read statusBefore. That record is
+	// right, and the next successful read replaces it, so the wait goes on until a record is not
+	// degraded. graph-ingest writes its records one after another, so that one follows the outage's.
+	// In every other case the first record must not be degraded.
 	ingest := await(t, s, fmt.Sprintf("%s/%s written by this process (revision above %d)",
 		graph.BucketGraphStatus, readiness.KeyGraphIngest, s.statusBefore[readiness.KeyGraphIngest]),
 		func(ctx context.Context) (graph.IndexStatusResponse, error) {
@@ -815,7 +824,9 @@ func (o observer) awaitIndexed(t *testing.T, s stack) uint64 {
 			}
 			var status graph.IndexStatusResponse
 			return status, json.Unmarshal(entry.Value(), &status)
-		}, func(graph.IndexStatusResponse) bool { return true })
+		}, func(status graph.IndexStatusResponse) bool {
+			return !s.natsWentDown || status.State != graph.IndexStateDegraded
+		})
 	if ingest.State == graph.IndexStateDegraded {
 		t.Fatalf("%s/%s reads %+v, want not degraded", graph.BucketGraphStatus, readiness.KeyGraphIngest, ingest)
 	}

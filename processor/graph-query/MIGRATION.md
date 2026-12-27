@@ -209,6 +209,10 @@ without reading the request. `entity`, `batch`, `prefix` and `prefixIDs` accept 
 `graph-query` passes `direction` on to `graph-index`, which now refuses it, so every `relationships` request fails until
 `graph-query` is upgraded too.
 
+The same rule decides the order at any later release. A request with a key its responder does not define is refused; an
+unknown key in a reply is ignored by SemEngine's own callers. So when a release adds a request key, upgrade the process
+that answers first, and when it removes one, upgrade the process that asks first.
+
 | Verb | Change |
 | --- | --- |
 | `entityByAlias` | Request key `alias`, was `aliasOrID`. Reply enveloped, with the entity in `data`. Refusals reach you: `alias_ambiguous`, `index_not_ready`, `internal`, `revision_not_reached`. An unknown alias not shaped like an ID answers `entity_not_found`, not `invalid_request`; this narrows one sentence of ADR-114, which ADR-114 now records |

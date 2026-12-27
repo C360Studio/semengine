@@ -161,7 +161,9 @@ grep -rnE '"subject": *"(\$(KV|O|JS|SYS)\.|graph\.mutation\.)' <rule files>
 A clean search does not prove that the upgrade is safe. It misses any other subject that starts with `$` (such as
 `$custom.x`), subjects with an empty part (`a..b`), JSON laid out another way, stored rules, and every subject a
 template fills or a handler builds. Load your rule files and your stored rules with the new version in a test
-environment, and watch `semengine_rule_action_failures_total{action_type="publish",class="invalid"}` once the rules run.
+environment. Once they run, watch `semengine_rule_action_failures_total{class="invalid"}` by `action_type`: a refused
+`publish` action is counted under `publish`, and a refusal your own handler returns under that handler's action type.
+The error log line `rule action failed` names the subject.
 
 To write a bucket of your own, use `update_kv`; it stores the action's `payload`, without the envelope `publish` adds.
 To change the graph, use the triple actions, or `pkg/projection.MutationClient` in Go.
@@ -206,7 +208,8 @@ on the old key, not on the refused rule.
 `Start` changes no stored rule. The error spells each new key with the pack of the config manager that failed; if another
 pack owns the rule, use that pack's ID.
 
-1. Stop every copy of the old program. One left running can write an old key again, which stops a later start.
+1. Stop every copy of the old program. One left running can write an old key again, which stops a later start. It also
+   goes back to the file's version of each rule, or to no rule, as you delete that rule's old key.
 2. Move each rule with the `nats` command, connected as a user that may read and write the bucket. The bucket is
    `semengine_config_<org>_<stem>`, where `<org>` is the `platform.org` and `<stem>` the `platform.id` your configuration
    file declares, before the engine adds any suffix. List the keys to move:
@@ -233,10 +236,18 @@ pack owns the rule, use that pack's ID.
    perhaps from an earlier run that could not delete `FROM`. Compare the two. To keep the one in `TO`, delete `FROM`; to
    keep the one in `FROM`, delete `TO` and run the move again.
 
+   Check the pack ID in each `TO`. A rule moved to a pack that has no config manager, such as a mistyped `semteam`, is
+   not applied: `Start` passes and nothing is logged. List the pack IDs you moved rules to, and compare them with the
+   `pack_id` values in your configuration:
+
+   ```bash
+   nats kv ls "$BUCKET" | grep -E '^rules\.' | cut -d. -f2 | sort | uniq -c
+   ```
+
    Each run makes its own backup directory: the file `key` names the key that was moved, and `value` holds its value. If
    the run failed at `nats kv get`, `value` is not a backup.
 
-3. Start the new release.
+3. Start the new release. `ListRules` on the pack's config manager then returns each moved rule as it was stored.
 
 **To go back to an earlier release,** stop every copy of the new one. Then move back the current rules of the one pack the
 old program reloads, and leave other packs' keys alone. With `BUCKET` set as above, list that pack's keys, here for pack

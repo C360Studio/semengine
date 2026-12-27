@@ -121,7 +121,10 @@ none; each one is also logged and counted in `query_rows_skipped_total`. A row d
 
 `incoming` reads one entity's rows with `natsclient.Client.KeysByPrefixDirect`, so its time follows the entity's links and
 not the size of the index. An entity with more than 1,024 rows, counting removed ones, is read by a listing, which walks
-the index. A NATS user limited to listed subjects must be allowed to publish to
+the index. The answer is the same and slower. Each such read is counted on
+`semengine_nats_direct_read_fallbacks_total`, but only when your program built its NATS client with
+`natsclient.WithMetrics` ([docs/boot.md](../../docs/boot.md#2-connect-and-wait-for-the-connection)); without it, the one
+sign is a log line at Debug. A NATS user limited to listed subjects must be allowed to publish to
 `$JS.API.DIRECT.GET.KV_INCOMING_INDEX`; without it `incoming` fails after 5 s.
 
 A successful reply is a `graph.QueryResponse`:

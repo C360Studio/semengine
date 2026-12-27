@@ -4,16 +4,44 @@
 
 ### Requirement: An answer has a size limit
 
-The gateway SHALL refuse, with HTTP 400, no `data` and one `errors` entry naming `max_response_bytes` and its value, a
-request whose answer would be larger than `max_response_bytes`. The size is the bytes of the HTTP body, `errors` and
-`extensions` included; the refusal itself is not counted. The gateway SHALL stop building the answer, or the list of
-errors of a refused query, when it reaches the limit. An answer of exactly the limit SHALL be served.
+The gateway SHALL answer the size refusal to a request whose answer would be larger than `max_response_bytes`: HTTP
+400, no `data` or `extensions`, and one `errors` entry naming the key and its value. The size is the bytes of the body
+that would be sent, errors in their final form, or of the error alone when an argument is refused. This covers every
+answer to a body read as one JSON object, and no 503, 405, 413 or 400 for any other body.
 
 #### Scenario: One byte over the limit
 
 - **WHEN** a client asks for an answer one byte larger than `max_response_bytes`
 - **THEN** the answer is HTTP 400 with one `errors` entry naming `max_response_bytes`, and no `data`
 - **AND** the same query is answered when the limit is one byte higher (`TestResponseLimit`)
+
+#### Scenario: A list of errors over the limit
+
+- **WHEN** a query fails validation, and its errors, encoded with their locations, are one byte larger than
+  `max_response_bytes`
+- **THEN** the answer is the size refusal
+- **AND** the whole list is answered when the limit is one byte higher (`TestErrorListLimit`)
+
+#### Scenario: An argument refused beside a long alias
+
+- **WHEN** a query names `__typename` with a long alias before `pathSearch` with a null item in `predicates`, and the
+  limit is above the size of the error alone and below that of the alias
+- **THEN** the answer is HTTP 400 naming `predicates` (`TestResponseLimitArgumentRefusal`)
+
+#### Scenario: A very small limit
+
+- **WHEN** `max_response_bytes` is 1
+- **THEN** a method other than POST answers 405, a body over `max_request_bytes` 413, and a body that is not JSON 400
+  naming the body, as at any limit
+- **AND** a request past `query_timeout_ms` answers the size refusal and counts one error in the component's health
+  (`TestResponseLimitStatus`)
+
+### Requirement: Building an answer stops at the size limit
+
+The gateway SHALL stop building an answer, or the list of errors of a refused query, at the first part that would pass
+`max_response_bytes`, and answer the size refusal. A value that does not fit the schema and comes before that part makes
+its root field `null`, and what was built of the field is not counted. The size refusal SHALL NOT count as an error in
+the component's health; a request that got no answer from the graph SHALL still count once.
 
 #### Scenario: A long alias repeated for every triple
 
@@ -22,10 +50,11 @@ errors of a refused query, when it reaches the limit. An answer of exactly the l
 - **THEN** the answer is HTTP 400, and the memory allocated does not grow with the size the answer would have had
   (`TestResponseLimitStopsWork`)
 
-#### Scenario: A list of errors over the limit
+#### Scenario: A value that does not fit comes late
 
-- **WHEN** a query fails validation with a list of errors larger than `max_response_bytes`
-- **THEN** the answer is HTTP 400 with one `errors` entry naming `max_response_bytes` (`TestErrorListLimit`)
+- **WHEN** the last item of a reply does not fit the schema
+- **THEN** the root field is `null` with an error naming the path when the limit is above what comes before that item
+- **AND** the answer is the size refusal when the limit is below it (`TestResponseLimitLateMisfit`)
 
 ## MODIFIED Requirements
 
@@ -58,3 +87,116 @@ a negative value of any of the three numbers. It SHALL be mounted at `/<instance
 - **THEN** the limit is 16777216 bytes
 - **AND** `-1`, `1.5` and `"16MiB"` fail construction, naming `max_response_bytes`
   (`TestConfigResponseLimitDefaultAndRange`)
+
+### Requirement: Requests are parsed and validated against the schema
+
+The gateway SHALL parse each request and validate it against its schema before any request. It SHALL refuse,
+with HTTP 400 and, within `max_response_bytes`, an error naming the field or argument, a document that does not parse,
+an unknown field or argument, a variable of the wrong type, more than one root field other than `__typename`, and
+`__schema` or `__type`. It SHALL NOT choose an operation by searching the query text. A request body larger than
+`max_request_bytes` SHALL answer HTTP 413.
+
+#### Scenario: A field the schema does not declare
+
+- **WHEN** a client asks `pathSearch(startEntity: "a", direction: "outgoing", maxDepth: 1) { edges { from } }`
+- **THEN** the answer is HTTP 400 naming `edges` (`TestSchemaRefusesUnknownFieldNamingIt`)
+
+#### Scenario: A name inside an argument does not route
+
+- **WHEN** a client asks `entity(id: "x.y.pathsearch.trajectory.a.b") { kvRevision }`
+- **THEN** the request goes to the `entity` verb only (`TestGatewayAnswersFourOperations`)
+
+#### Scenario: A body over the limit
+
+- **WHEN** a client posts a body one byte larger than `max_request_bytes`, with or without a declared length, valid JSON
+  or not
+- **THEN** the answer is HTTP 413 with an `errors` entry naming `max_request_bytes`, no `data`, and no request reaches
+  NATS
+- **AND** a body of exactly `max_request_bytes` is served (`TestRequestBodyLimit`)
+
+#### Scenario: A refusal over the answer limit
+
+- **WHEN** the errors of a refused query are larger than `max_response_bytes`
+- **THEN** the answer is HTTP 400 with the one error that names `max_response_bytes` (`TestErrorListLimit`)
+
+### Requirement: Answers follow the gateway's schema and are checked
+
+Every root field SHALL be nullable. Within `max_response_bytes`, a reply that does not fit leaves its field `null`.
+`entity` SHALL answer `{entity {id triples}, kvRevision}` from a stored value decoded by `graph.UnmarshalEntityState`,
+refusing a missing entity or a zero KV revision (pin ADR-091, §4). `entitiesByPrefix` SHALL answer `{entities, total,
+next_cursor}` after `graph.ValidateDecodedEntityStates`, an empty `prefix` matching every entity. `entitiesByPredicate`
+SHALL answer `{entities}`.
+
+#### Scenario: A reply that does not fit
+
+- **WHEN** a verb's reply lacks a field the schema declares non-null, or the `entity` reply carries `kv_revision` 0
+- **THEN** that root field is `null`, the rest of `data` stands, the error names its path, and no partial value is
+  returned (`TestReplyNotFittingSchemaNamesPath`, `TestEntityZeroRevisionRefused`)
+
+#### Scenario: A prefix page holding an invalid entity
+
+- **WHEN** a `prefix` reply holds an entity that `graph.ValidateDecodedEntityStates` refuses
+- **THEN** `data.entitiesByPrefix` is `null` with an error naming the path, HTTP 200 (`TestPrefixReplyValidated`)
+
+### Requirement: Refusals keep their class and code
+
+A classified refusal SHALL answer HTTP 200 with the root field `null` and `errors[0].extensions` carrying `class` and
+`code` (ADR-060), and none of the responder's text when its code is `internal` or it has class `fatal` and no code. A
+request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request past
+`query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a query of over 250 tokens 400. All but
+the 405 hold within `max_response_bytes`.
+
+#### Scenario: An entity that does not exist
+
+- **WHEN** a client asks `entity` for an ID with no record
+- **THEN** the answer is HTTP 200, `data.entity` is `null`, and the error carries the not-found class and code
+  (`TestClassifiedRefusalCarriesClassAndCode`)
+
+#### Scenario: graph-query is not composed
+
+- **WHEN** nothing serves `graph.query.entity`
+- **THEN** the answer is HTTP 500 naming `graph.query.entity` (`TestNoResponderNamesSubject`)
+
+#### Scenario: A pathSearch refused while the index warms up
+
+- **WHEN** graph-query refuses `pathSearch` with the transient class and the code `index_not_ready`
+- **THEN** the answer is HTTP 200, `data.pathSearch` is `null`, and `errors[0].extensions` is
+  `{class: transient, code: index_not_ready}` (`TestIndexNotReadyRefusalCarriesCode`)
+
+#### Scenario: A failure with no class or code
+
+- **WHEN** graph-query fails `pathSearch` with an error that names no class or code and holds an internal detail
+- **THEN** the answer is HTTP 200, `data.pathSearch` is `null`, `errors[0].extensions` is `{class: fatal}` with no
+  `code`, the message names `graph.query.pathSearch`, and no part of the answer holds the internal detail
+  (`TestUnclassifiedFailureDisclosesNoDetail`)
+
+#### Scenario: graph-query's own failure
+
+- **WHEN** graph-query refuses `pathSearch` with the transient class, the code `internal`, and a message holding an
+  internal detail
+- **THEN** the answer is HTTP 200, `data.pathSearch` is `null`, `errors[0].extensions` is
+  `{class: transient, code: internal}`, the message names `graph.query.pathSearch`, and no part of the answer holds
+  the internal detail (`TestInternalRefusalDisclosesNoDetail`)
+
+#### Scenario: A query over the token limit
+
+- **WHEN** a client posts a query of 251 tokens, comments counted
+- **THEN** the answer is HTTP 400 with an `errors` entry naming 250, no `data`, and no request reaches NATS
+- **AND** a query of exactly 250 tokens is served (`TestQueryTokenLimit`)
+
+#### Scenario: A timeout over the answer limit
+
+- **WHEN** a request passes `query_timeout_ms` and its answer is larger than `max_response_bytes`
+- **THEN** the answer is HTTP 400 naming `max_response_bytes`, not 504 (`TestResponseLimitStatus`)
+
+### Requirement: An answer counts the damaged entities its replies left out
+
+When a root field's reply carries `damaged_entities` above 0, the answer SHALL carry top-level
+`extensions.damagedEntities`, the largest such count among the request's root fields, and SHALL carry no such key
+otherwise. No root field's selected fields change. The size refusal carries no such key.
+
+#### Scenario: One root field over a reply with a count
+
+- **WHEN** a client asks `pathSearch` and graph-query's reply carries `damaged_entities` 1
+- **THEN** the answer carries `extensions.damagedEntities` 1 and `data.pathSearch` holds exactly the selected fields
+  (`TestAnswerCarriesDamagedCount`)

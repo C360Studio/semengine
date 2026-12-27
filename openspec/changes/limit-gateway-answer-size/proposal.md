@@ -2,7 +2,7 @@
 
 Approved-by:
 
-Track: `design`: it adds one Requirement to `graph-gateway` and changes one. Closes #1186. Milestone
+Track: `design`: it adds two Requirements to `graph-gateway` and changes five. Closes #1186. Milestone
 `v0.1.0-alpha.24`. No gate file changes. **Breaking.**
 
 ## Why
@@ -20,15 +20,15 @@ answer would be larger.
 - A new key of graph-gateway, `max_response_bytes`, is the largest answer in bytes, counted as the HTTP body is sent.
   The default is 16777216 (16 MiB). `0` means the default. A negative value is refused when the component is created.
 - A query whose answer would be larger gets HTTP 400 with one `errors` entry that names the key and the limit, and no
-  `data`. The gateway stops when it reaches the limit; it does not build the rest.
+  `data`. The gateway stops when it reaches the limit. This holds too when the answer reports a failure, such as a
+  timeout. A request refused before its query is read, such as one with a body that is too large, is answered as today.
 - The list of errors for a refused query counts too. Above the limit, one error says so instead.
 - Fields in an answer come in the order the query asks for them. Today they are sorted by name.
 
 ## Is 16 MiB enough?
 
-Yes. When no field is repeated, as in every query of a known client, the largest possible answer is 3.8 MB, less than a
-quarter of the limit (`notes/measurements.md`). It is a `pathSearch` at its own limits. Other answers are about as large
-as the reply they come from, which the NATS server limits to 1 MiB unless it is configured otherwise.
+The largest answer measured for the client selections we checked was 3.8 MB (`notes/measurements.md`). A single long
+alias can exceed 16 MiB when repeated across list items, even at the default NATS payload limit.
 
 ## Who breaks
 
@@ -36,8 +36,7 @@ A client whose query gets an answer above 16 MiB gets HTTP 400 where it was answ
 smaller page, or raise `max_response_bytes`. No existing configuration is refused, and nothing fails at boot.
 
 None is known. The clients in semsource, semconnect, semteams, semmachina and bbops never ask for a field twice. A
-deployment that raises the NATS server's `max_payload` to about 16 MiB or more must raise this key too, or a full page
-of entities can be refused.
+deployment that raises the NATS server's `max_payload` may need to raise this key too.
 
 ## Not included
 
@@ -50,7 +49,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **What is counted (D1):** the whole answer as it is sent, names and punctuation included, not the number of fields.
 - **How the work stops (D2):** the answer is written as text while it is read, and writing stops at the limit. Fields
   then come in the order of the query instead of sorted by name.
-- **What the client sees (D3):** the request is refused as a bad request, with no data, instead of an empty field.
+- **What the client sees (D3):** the request is refused as a bad request, with no data. When the graph also failed, the
+  client sees the size refusal, and the component's health still counts the failure.
 - **Configuration (D4):** a deployment can raise or lower the limit but cannot switch it off.
 - **Lists of errors (D5):** a list that is too long is replaced by one error, so the client does not see the others.
 

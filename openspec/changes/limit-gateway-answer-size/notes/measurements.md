@@ -19,8 +19,13 @@ The clients are those listed for #1185, read through GitHub at the head of each 
 None asks for one field under several aliases. semboids has no client. bbops's Go client refuses an answer above 4
 MiB, and semmachina's web client one above 1 MiB, so neither can use a larger one.
 
-No live deployment was measured. The sizes below are upper limits instead: the largest reply that fits the default NATS
-`max_payload` of 1 MiB, with IDs of 256 bytes and predicates of 194 bytes, the longest allowed, for `pathSearch`.
+The largest answer measured for the client selections we checked was 3.8 MB. It is a measurement, not a guarantee. A
+single long alias can exceed 16 MiB when it is repeated across list items, even at the default NATS payload limit:
+20,000 characters on 1,000 triples are 20 MB of names alone (calculated).
+
+No live deployment was measured. The replies are made up instead, close to the most that fits the default NATS
+`max_payload` of 1 MiB, or for `pathSearch` its largest numbers of entities and steps, with IDs of 256 bytes and
+predicates of 194 bytes, the longest allowed. The selections are the clients', with no aliases.
 
 | Query | Reply | Answer |
 | --- | --- | --- |
@@ -34,10 +39,10 @@ No live deployment was measured. The sizes below are upper limits instead: the l
 
 `entitiesByPredicate` was not run: its answer is the list of IDs in its reply, so it is no larger than the reply.
 
-`pathSearch` answers more than its reply because each path repeats the steps before it. The shape run is the largest:
-a chain to depth 10, and every other entity at depth 10. Its limits do not depend on `max_payload`. The other three
-follow `max_payload`: a server set to 16 MiB or more could give a page above the default limit. A code search found no
-setting of `max_payload` in the configuration of these clients. semsource once measured with 32 MiB
+`pathSearch` answers more than its reply because each path repeats the steps before it. The shape run has the longest
+paths: a chain to depth 10, and every other entity at depth 10. Its limits do not depend on `max_payload`. For these
+selections the other three follow `max_payload`, so a server that allows larger replies gives larger answers. A code
+search found no setting of `max_payload` in the configuration of these clients. semsource once measured with 32 MiB
 (`docs/testing/tier-baselines.md`), for a component that does not use this gateway.
 
 ## Queries that ask for too much, at a limit of 16 MiB
@@ -65,5 +70,8 @@ The written answer takes more memory than 16 MiB because its buffer is copied as
 | --- | --- | --- | --- | --- |
 | Today | 3,645 | 32.6 MB | 2.4 s | 180 MB |
 | Errors counted as they are reported, 16 MiB | 1,887, then none | 16.8 MB | 2.3 s | 35 MB |
+
+The second row counts the length of each message, not the encoded list, so it shows the memory saved and not the exact
+boundary.
 
 The time is the library's: it compares each unknown name with the names of the schema.

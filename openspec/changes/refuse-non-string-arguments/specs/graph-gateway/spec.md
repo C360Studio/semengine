@@ -5,10 +5,10 @@
 ### Requirement: Requests are parsed and validated against the schema
 
 The gateway SHALL parse each request and validate it against its schema before any request. It SHALL refuse,
-with HTTP 400 and, within `max_response_bytes`, an error naming the field, argument or variable, a document that does
-not parse, an unknown field or argument, a value of the wrong type for a field the query includes, a second root field
-other than `__typename`, and `__schema` or `__type`. It SHALL NOT choose an operation by searching the query text. A
-request body larger than `max_request_bytes` SHALL answer HTTP 413.
+with HTTP 400 and, within `max_response_bytes`, an error naming the field, argument or variable, an unparsable document,
+an unknown field or argument, a wrong-type value for an included field, a second root field besides `__typename`,
+and `__schema` or `__type`. It SHALL NOT choose an operation by searching the query text. A body larger than
+`max_request_bytes` SHALL answer HTTP 413.
 
 #### Scenario: A field the schema does not declare
 

@@ -209,12 +209,16 @@ func TestResponseLimitStatus(t *testing.T) {
 			{http.MethodPost, strings.Repeat(" ", 51), "max_request_bytes", http.StatusRequestEntityTooLarge},
 			{http.MethodPost, "not json", "request body", http.StatusBadRequest},
 			{http.MethodPost, "{} {}", "request body", http.StatusBadRequest},
+			{http.MethodPost, "null", "request body", http.StatusBadRequest},
+			{http.MethodPost, " \n null ", "request body", http.StatusBadRequest},
 		} {
 			rec := serve(t, c, tc.method, tc.body)
 			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.want) || strings.Contains(rec.Body.String(), "max_response_bytes") {
 				t.Errorf("%s %q: %d %s, want %d naming %s", tc.method, tc.body, rec.Code, rec.Body, tc.status, tc.want)
 			}
 		}
+		// An empty object is a request, one without a query.
+		requireSizeRefusal(t, serve(t, c, http.MethodPost, "{}"), 1)
 		if n := c.Health().ErrorCount; n != 0 {
 			t.Errorf("ErrorCount = %d, want 0", n)
 		}
@@ -296,7 +300,7 @@ func TestResponseLimitStopsWork(t *testing.T) {
 			t.Fatalf("%d errors without a limit and %d with it, want at least %d and 1", all, left, 31*112)
 		}
 		// The list holds the name of each error's field.
-		if size := uint64(31 * 112 * nameSize); whole-stopped < size {
+		if size := uint64(31 * 112 * nameSize); stopped > whole || whole-stopped < size {
 			t.Errorf("allocated %d bytes without a limit and %d with it; want at least the %d of the list saved", whole, stopped, size)
 		}
 	})

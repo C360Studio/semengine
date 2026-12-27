@@ -173,11 +173,16 @@ func (c *Component) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 		writeResponse(w, http.StatusBadRequest, response{Errors: refuse("request body: %v", err)})
 		return
 	}
-	var req request
+	var req *request
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if err := decoder.Decode(&req); err != nil {
 		writeResponse(w, http.StatusBadRequest, response{Errors: refuse("request body: %v", err)})
+		return
+	}
+	// JSON null decodes without an error and leaves no request.
+	if req == nil {
+		writeResponse(w, http.StatusBadRequest, response{Errors: refuse("request body: null is not a request object")})
 		return
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
@@ -186,7 +191,7 @@ func (c *Component) serveGraphQL(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), c.timeout())
 	defer cancel()
-	resp, refused := execute(ctx, c.resolvers, req, c.config.MaxResponseBytes)
+	resp, refused := execute(ctx, c.resolvers, *req, c.config.MaxResponseBytes)
 	status := http.StatusBadRequest
 	if !refused {
 		// Before the size is checked: it completes the errors, and counts a request that got no answer.

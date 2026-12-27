@@ -96,6 +96,8 @@ Each of these fails when the component is created, naming the key. Delete the li
 - **Fields come in the order of the query.** An answer holds its fields in the order in which the query asks for them.
   In SemEngine up to v0.1.0-alpha.23 they were sorted by name. Read fields by name; code that compares the text of an
   answer may need a change.
+- **A body of `null` is named as such.** It answers HTTP 400 as before, but the error now says that the request body is
+  `null`; up to v0.1.0-alpha.23 it said that the document holds 0 operations.
 - **Two forms of query are refused.** A number needs a space or a comma before the next name: write
   `maxDepth: 1, maxNodes: 5`, not `maxDepth: 1maxNodes: 5`. A block string (`"""`) ends at its first three quotes, so a
   fourth is an error.

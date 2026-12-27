@@ -29,10 +29,10 @@ subscription. Remote reads of the graph use these operations (pin ADR-090, decis
 
 ### Requirement: Requests are parsed and validated against the schema
 
-The gateway SHALL parse each request and validate it against its schema before sending any request. It SHALL refuse,
-with HTTP 400 and an error naming the field or argument, a document that does not parse, an unknown field or argument,
-a variable of the wrong type, more than one root field other than `__typename`, and `__schema` or `__type`. It SHALL
-NOT choose an operation by searching the query text. A request body larger than
+The gateway SHALL parse each request and validate it against its schema before any request. It SHALL refuse,
+with HTTP 400 and, within `max_response_bytes`, an error naming the field or argument, a document that does not parse,
+an unknown field or argument, a variable of the wrong type, more than one root field other than `__typename`, and
+`__schema` or `__type`. It SHALL NOT choose an operation by searching the query text. A request body larger than
 `max_request_bytes` SHALL answer HTTP 413.
 
 #### Scenario: A field the schema does not declare
@@ -53,6 +53,11 @@ NOT choose an operation by searching the query text. A request body larger than
   NATS
 - **AND** a body of exactly `max_request_bytes` is served (`TestRequestBodyLimit`)
 
+#### Scenario: A refusal over the answer limit
+
+- **WHEN** the errors of a refused query are larger than `max_response_bytes`
+- **THEN** the answer is HTTP 400 with the one error that names `max_response_bytes` (`TestErrorListLimit`)
+
 ### Requirement: An answer holds exactly the selected fields
 
 The gateway SHALL answer each root field with the fields its selection set names, under their aliases, through
@@ -72,10 +77,11 @@ selection, however often the selection names it.
 
 ### Requirement: Answers follow the gateway's schema and are checked
 
-Every root field SHALL be nullable. `entity` SHALL answer `{entity {id triples}, kvRevision}` from a stored value
-decoded by `graph.UnmarshalEntityState`, refusing a missing entity or a zero KV revision (pin ADR-091, §4).
-`entitiesByPrefix` SHALL answer `{entities, total, next_cursor}` after `graph.ValidateDecodedEntityStates`, an empty
-`prefix` matching every entity. `entitiesByPredicate` SHALL answer `{entities}`.
+Every root field SHALL be nullable. Within `max_response_bytes`, a reply that does not fit leaves its field `null`.
+`entity` SHALL answer `{entity {id triples}, kvRevision}` from a stored value decoded by `graph.UnmarshalEntityState`,
+refusing a missing entity or a zero KV revision (pin ADR-091, §4). `entitiesByPrefix` SHALL answer `{entities, total,
+next_cursor}` after `graph.ValidateDecodedEntityStates`, an empty `prefix` matching every entity. `entitiesByPredicate`
+SHALL answer `{entities}`.
 
 #### Scenario: A reply that does not fit
 
@@ -103,9 +109,10 @@ SHALL be accepted in any letter case. `predicates` SHALL accept `[String]`, refu
 ### Requirement: Refusals keep their class and code
 
 A classified refusal SHALL answer HTTP 200 with the root field `null` and `errors[0].extensions` carrying `class` and
-`code` (ADR-060), and none of the responder's text when its code is `internal` or it has class `fatal` and no code.
-A request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request
-past `query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a query of over 250 tokens 400.
+`code` (ADR-060), and none of the responder's text when its code is `internal` or it has class `fatal` and no code. A
+request with no responder SHALL answer HTTP 500 with a transient error naming the subject. A request past
+`query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a query of over 250 tokens 400. All but
+the 405 hold within `max_response_bytes`.
 
 #### Scenario: An entity that does not exist
 
@@ -145,6 +152,11 @@ past `query_timeout_ms` SHALL answer HTTP 504, a method other than POST 405, a q
 - **THEN** the answer is HTTP 400 with an `errors` entry naming 250, no `data`, and no request reaches NATS
 - **AND** a query of exactly 250 tokens is served (`TestQueryTokenLimit`)
 
+#### Scenario: A timeout over the answer limit
+
+- **WHEN** a request passes `query_timeout_ms` and its answer is larger than `max_response_bytes`
+- **THEN** the answer is HTTP 400 naming `max_response_bytes`, not 504 (`TestResponseLimitStatus`)
+
 ### Requirement: Requests are served only while running
 
 The gateway SHALL answer HTTP 503 to every request before `Start` and once `Stop` begins, admitting requests through
@@ -160,9 +172,9 @@ with that error.
 ### Requirement: Configuration is strict and read
 
 The gateway SHALL accept `ports`, with exactly one required `graph_queries` NATS-request output on `graph.query.*`,
-interface `graph.query v1`, `query_timeout_ms` (default 60000) and `max_request_bytes` (default 1048576). It SHALL
-refuse at construction any other key, naming it, any other port, and a negative value of either number. It SHALL be
-mounted at `/<instance>/graphql` by the service manager.
+interface `graph.query v1`, `query_timeout_ms` (default 60000), `max_request_bytes` (default 1048576) and
+`max_response_bytes` (default 16777216). It SHALL refuse at construction any other key, naming it, any other port, and
+a negative value of any of the three numbers. It SHALL be mounted at `/<instance>/graphql` by the service manager.
 
 #### Scenario: A pin key
 
@@ -180,14 +192,75 @@ mounted at `/<instance>/graphql` by the service manager.
 - **THEN** the limit is 1048576 bytes
 - **AND** `-1`, `1.5` and `"1MiB"` fail construction, naming `max_request_bytes` (`TestConfigBodyLimitDefaultAndRange`)
 
+#### Scenario: The answer limit is read
+
+- **WHEN** `max_response_bytes` is omitted or `0`
+- **THEN** the limit is 16777216 bytes
+- **AND** `-1`, `1.5` and `"16MiB"` fail construction, naming `max_response_bytes`
+  (`TestConfigResponseLimitDefaultAndRange`)
+
 ### Requirement: An answer counts the damaged entities its replies left out
 
 When a root field's reply carries `damaged_entities` above 0, the answer SHALL carry top-level
 `extensions.damagedEntities`, the largest such count among the request's root fields, and SHALL carry no such key
-otherwise. No root field's selected fields change.
+otherwise. No root field's selected fields change. The size refusal carries no such key.
 
 #### Scenario: One root field over a reply with a count
 
 - **WHEN** a client asks `pathSearch` and graph-query's reply carries `damaged_entities` 1
 - **THEN** the answer carries `extensions.damagedEntities` 1 and `data.pathSearch` holds exactly the selected fields
   (`TestAnswerCarriesDamagedCount`)
+
+### Requirement: An answer has a size limit
+
+The gateway SHALL answer the size refusal to a request whose answer would be larger than `max_response_bytes`: HTTP
+400, no `data` or `extensions`, and one `errors` entry naming the key and its value. The size is the bytes of the body
+that would be sent, errors in their final form, or of the error alone when an argument is refused. This covers every
+answer to a body read as one JSON object, and no 503, 405, 413 or 400 for any other body.
+
+#### Scenario: One byte over the limit
+
+- **WHEN** a client asks for an answer one byte larger than `max_response_bytes`
+- **THEN** the answer is HTTP 400 with one `errors` entry naming `max_response_bytes`, and no `data`
+- **AND** the same query is answered when the limit is one byte higher (`TestResponseLimit`)
+
+#### Scenario: A list of errors over the limit
+
+- **WHEN** a query fails validation, and its errors, encoded with their locations, are one byte larger than
+  `max_response_bytes`
+- **THEN** the answer is the size refusal
+- **AND** the whole list is answered when the limit is one byte higher (`TestErrorListLimit`)
+
+#### Scenario: An argument refused beside a long alias
+
+- **WHEN** a query names `__typename` with a long alias before `pathSearch` with a null item in `predicates`, and the
+  limit is above the size of the error alone and below that of the alias
+- **THEN** the answer is HTTP 400 naming `predicates` (`TestResponseLimitArgumentRefusal`)
+
+#### Scenario: A very small limit
+
+- **WHEN** `max_response_bytes` is 1
+- **THEN** a method other than POST answers 405, a body over `max_request_bytes` 413, and a body that is not JSON 400
+  naming the body, as at any limit
+- **AND** a request past `query_timeout_ms` answers the size refusal and counts one error in the component's health
+  (`TestResponseLimitStatus`)
+
+### Requirement: Building an answer stops at the size limit
+
+The gateway SHALL stop building an answer, or the list of errors of a refused query, at the first part that would pass
+`max_response_bytes`, and answer the size refusal. A value that does not fit the schema and comes before that part makes
+its root field `null`, and what was built of the field is not counted. The size refusal SHALL NOT count as an error in
+the component's health; a request that got no answer from the graph SHALL still count once.
+
+#### Scenario: A long alias repeated for every triple
+
+- **WHEN** a query of 250 tokens or fewer names one field with an alias of 20,000 characters, on an entity whose
+  answer would be 100 MB
+- **THEN** the answer is HTTP 400, and the memory allocated does not grow with the size the answer would have had
+  (`TestResponseLimitStopsWork`)
+
+#### Scenario: A value that does not fit comes late
+
+- **WHEN** the last item of a reply does not fit the schema
+- **THEN** the root field is `null` with an error naming the path when the limit is above what comes before that item
+- **AND** the answer is the size refusal when the limit is below it (`TestResponseLimitLateMisfit`)

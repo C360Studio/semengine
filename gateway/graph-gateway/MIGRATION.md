@@ -60,8 +60,8 @@ it. A query that worked because nothing checked it fails now, loudly. The route 
 
 Each of these fails when the component is created, naming the key. Delete the line before the first start.
 
-- **Keys:** `ports`, `query_timeout_ms` (default 60000) and `max_request_bytes` (default 1048576). An empty
-  configuration is enough.
+- **Keys:** `ports`, `query_timeout_ms` (default 60000), `max_request_bytes` (default 1048576) and
+  `max_response_bytes` (default 16777216). An empty configuration is enough.
 - **Refused:** `graphql_path` (the route is always `/<instance>/graphql`), `mcp_path`, `bind_address` and
   `standalone_server` (the service manager's HTTP server serves the route), `enable_playground`,
   `enable_inference_api`, `domain_examples_path`, `enable_embedding_classifier`, `readiness_keys` and
@@ -90,6 +90,14 @@ Each of these fails when the component is created, naming the key. Delete the li
   SemStreams' gateway had none. Send a smaller request, or raise the key.
 - **A query has a limit.** One of more than 250 tokens (names, numbers, strings, punctuation marks and comments) answers
   HTTP 400. Split it, or pass values as `variables`, which do not count. The limit is not a configuration key.
+- **An answer has a limit.** A query whose answer would be larger than `max_response_bytes`, 16 MiB unless you set it,
+  answers HTTP 400 with an error naming the key and no `data`; SemStreams' gateway had none. Ask for fewer fields,
+  shorter aliases or a smaller page, or raise the key. An alias counts in every item of a list.
+- **Fields come in the order of the query.** An answer holds its fields in the order in which the query asks for them.
+  In SemEngine up to v0.1.0-alpha.23 they were sorted by name. Read fields by name; code that compares the text of an
+  answer may need a change.
+- **A body of `null` is named as such.** It answers HTTP 400 as before, but the error now says that the request body is
+  `null`; up to v0.1.0-alpha.23 it said that the document holds 0 operations.
 - **Two forms of query are refused.** A number needs a space or a comma before the next name: write
   `maxDepth: 1, maxNodes: 5`, not `maxDepth: 1maxNodes: 5`. A block string (`"""`) ends at its first three quotes, so a
   fourth is an error.

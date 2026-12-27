@@ -23,7 +23,7 @@ One pull request, #1195. Premises are at `main` `bf603ced`. No task changes a ga
 - [x] 1.5 The queries of `notes/measurements.md` measured again on the change. Check: the table there.
 - [x] 1.6 `README.md`, `MIGRATION.md` and `doc.go` of the package, `docs/repository-map.md`, and the ledger row. Check:
   `task docs:check`.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree (at `f53038f9`; only this file changed after it).
 
 ## 2. Review and archive
 

@@ -47,15 +47,12 @@ jetstream {
 
 `max_pending` is the other server setting SemEngine needs ([why](boot.md#2-connect-and-wait-for-the-connection)).
 
-In a Go program that runs the server inside itself:
+In a Go program that runs the server inside itself, add two fields to the `server.Options` you already pass to
+`server.NewServer`:
 
 ```go
-srv, err := server.NewServer(&server.Options{
-    JetStream:  true,
-    StoreDir:   "/data",
-    SyncAlways: true,
-    MaxPending: 512 << 20,
-})
+opts.SyncAlways = true
+opts.MaxPending = 512 << 20
 ```
 
 The server reads the setting when it starts, so restart it. It can be turned on over an existing store. A configuration
@@ -116,58 +113,127 @@ warning about it, while:
 If the cut comes soon after the very first start, the configuration bucket can be lost too. The deployment then gets a new
 [platform ID](../config/README.md#platform-identity), and inputs that carry the old one are not applied.
 
-So after a power cut, do one of the two resets below. Both delete data. The commands use the
-[`nats` command line tool](https://github.com/nats-io/natscli) and need a running NATS server with SemEngine stopped. If
-your program runs the server inside itself, stop the program and start a standalone `nats-server` of the same version on
-the same store directory for these steps (`nats-server -js -sd /data`), then stop it again.
+So after a power cut, do one of the two resets below: **wipe** if you can send all your data again, **reset from the
+input stream** if you cannot. Both delete data, so make the copy first.
+
+### First: copy the store and start a local server
+
+You need the [`nats` command line tool](https://github.com/nats-io/natscli), `jq` and `bash`.
+
+1. Stop every program that uses SemEngine, then the NATS server. Copy the server's store directory:
+
+   ```bash
+   cp -a /data /data.before-reset
+   ```
+
+2. Start the server again so that only this machine can reach it. Use your own configuration file, so your accounts and
+   passwords still apply; `-a` replaces only the address in it:
+
+   ```bash
+   nats-server -c /etc/nats/nats.conf -a 127.0.0.1
+   ```
+
+   If your program runs the server inside itself and sets up no accounts, use a standalone `nats-server` of the same
+   version: `nats-server -a 127.0.0.1 -js -sd /data`.
+
+3. Check which server and account the `nats` command uses:
+
+   ```bash
+   export NATS_URL=nats://127.0.0.1:4222
+   nats account info
+   nats stream ls --all --names
+   ```
+
+   `Connected URL` must be the address above, and the list must show your input stream, `KV_ENTITY_STATES` and
+   `KV_semengine_config_<org>_<stem>`. If one is missing, delete nothing: you are on the wrong server or account, or the
+   cut took that stream.
+
+Each reset below is a script. Save it to a file and run it with `bash`; do not paste it into a terminal. It stops at the
+first command that fails. If it does not print `done`, do not start your program: stop the server, put the copy back,
+and find out why before you try again. After `done`, stop this server and start your own server and program as usual.
 
 ### Wipe and send again
 
-Use this when you can send all your data again. It leaves nothing of the old state to be wrong.
+This keeps the configuration bucket and **deletes every other stream, bucket and object store in the NATS account,
+including any that are not SemEngine's**.
 
-1. Stop every program that uses SemEngine, and leave the NATS server running.
-2. Delete everything but the configuration bucket. **This deletes every other stream, bucket and object store in the NATS
-   account, including any that are not SemEngine's.**
+```bash
+set -euo pipefail
+streams=$(nats stream ls --all --names)
+grep -q '^KV_semengine_config_' <<<"$streams" || { echo "no configuration bucket: nothing deleted"; exit 1; }
+for stream in $streams; do
+  case $stream in
+    KV_semengine_config_*) ;;
+    *) nats stream rm -f "$stream" ;;
+  esac
+done
+left=$(nats stream ls --all --names)
+if grep -v '^KV_semengine_config_' <<<"$left"; then echo "still there: see above"; exit 1; fi
+echo done
+```
 
-   ```bash
-   for stream in $(nats stream ls --all --names | grep -v '^KV_semengine_config_'); do
-     nats stream rm -f "$stream"
-   done
-   ```
+Then start your program and send the data again. What comes back is what you send, and rules see it as new.
 
-3. Start your program and send the data again.
-
-What comes back is what you send. Rules fire again for it. The configuration bucket holds the platform ID, which is part
-of every entity ID, so keeping it keeps your IDs. If you delete it too, or delete the server's store directory, the next
-start creates a new platform ID and your producers must use that one.
+The configuration bucket holds the platform ID, which is part of every entity ID, so keeping it keeps your IDs. If the
+cut took that bucket, empty the store directory instead: the next start creates a new platform ID, and your producers must
+use that one.
 
 ### Reset from the input stream
 
-Use this when you cannot send the data again but the input stream still holds it. Check the stream's `max_age` and
-`max_bytes`: what they have removed cannot be applied again.
+This applies what the input stream still holds again. It covers one setup only. All of these must be true:
 
-1. Stop every program that uses SemEngine, and leave the NATS server running.
-2. Delete graph-ingest's place in the input stream, and everything SemEngine derived from it. The names here are for the
-   default input, the stream `ENTITY` with the subject `entity.>`; `nats consumer ls <stream>` lists yours.
+- **The stream has `limits` retention**, the default. With `interest` or `workqueue`, this reset can delete the only
+  copy of your inputs. The script checks this.
+- **graph-ingest's consumer is still there and delivers `all`**, the default. With another `deliver_policy` the old
+  inputs are skipped. The script checks this; do not change the setting before the restart.
+- **The platform ID is still the original one.** Compare the `id` in the first answer with the second part of the entity
+  IDs in the second:
 
-   ```bash
-   nats consumer rm -f ENTITY graph-ingest-entity-wildcard
-   for bucket in GRAPH_INGEST_APPLIED_SEQ RULE_STATE GRAPH_INDEX_RECORDS EMBEDDING_INDEX \
-       OUTGOING_INDEX INCOMING_INDEX ALIAS_INDEX PREDICATE_INDEX NAME_INDEX; do
-     nats kv rm -f "$bucket"
-   done
-   ```
+  ```bash
+  nats kv get semengine_config_<org>_<stem> platform_identity --raw
+  nats stream get ENTITY --last-for 'entity.>'
+  ```
 
-   An error for a bucket you do not have, such as `EMBEDDING_INDEX` without graph-embedding, is harmless.
-3. Start your program. It applies every input in the stream again and builds the indexes again.
+**For any other setup this page has no tested reset.** Delete nothing and keep the copy, which holds your inputs.
 
-| | After this reset |
+The names in the script are for the default input, the stream `ENTITY` with the subject `entity.>`. For another one,
+`nats consumer ls <stream>` shows the consumer, whose name starts with `graph-ingest-`.
+
+```bash
+set -euo pipefail
+stream=ENTITY
+consumer=graph-ingest-entity-wildcard
+buckets="GRAPH_INGEST_APPLIED_SEQ RULE_STATE GRAPH_INDEX_RECORDS EMBEDDING_INDEX
+  OUTGOING_INDEX INCOMING_INDEX ALIAS_INDEX PREDICATE_INDEX NAME_INDEX"
+
+retention=$(nats stream info "$stream" --json | jq -r .config.retention)
+deliver=$(nats consumer info "$stream" "$consumer" --json | jq -r .config.deliver_policy)
+if [ "$retention" != limits ] || [ "$deliver" != all ]; then
+  echo "retention $retention, deliver $deliver: not covered, nothing deleted"; exit 1
+fi
+
+streams=$(nats stream ls --all --names)
+nats consumer rm -f "$stream" "$consumer"
+for bucket in $buckets; do
+  if grep -qx "KV_$bucket" <<<"$streams"; then nats kv rm -f "$bucket"; fi
+done
+
+consumers=$(nats consumer ls "$stream" --names)
+streams=$(nats stream ls --all --names)
+if grep -x "$consumer" <<<"$consumers"; then echo "still there: see above"; exit 1; fi
+for bucket in $buckets; do
+  if grep -x "KV_$bucket" <<<"$streams"; then echo "still there: see above"; exit 1; fi
+done
+echo done
+```
+
+| | After this reset and a start |
 | --- | --- |
-| Inputs still in the stream | Applied, and the indexes match the entities |
-| Inputs sent just before the cut | Gone if the stream lost them; send them again |
+| Inputs still in the stream | Applied again, and the indexes match the entities |
+| Inputs the stream lost in the cut, or removed by `max_age` or `max_bytes` | Not applied; send them again if you can |
 | Changes made by request instead of through the stream | Not brought back if they were lost; make them again |
 | Entities deleted by request | Back, if the stream still holds their inputs; delete them again |
-| Rules on entities | Fire again for every match, and their cooldowns and counts start over |
+| Rules on entities | Each match is evaluated again with cooldowns, counts and limits starting over, so an action can run a second time |
 
 Deleting less is not enough. Without the consumer's removal nothing is applied again, and deleting only
 `GRAPH_INDEX_RECORDS` leaves index rows of entities that no longer exist.
@@ -176,8 +242,8 @@ Deleting less is not enough. Without the consumer's removal nothing is applied a
 
 No machine was switched off. The tests recorded which bytes a NATS server had forced to disk, stopped the server and
 SemEngine at once, kept only those bytes, and started both again. With `always` on v2.15.4, six of six such cuts under load
-came back with every acknowledged input applied and an index equal to a fresh build. Both resets were run with the
-commands above on a small store whose entities had been put back to an earlier moment.
+came back with every acknowledged input applied and an index equal to a fresh build. Both scripts were run
+on a small store whose entities had been put back to an earlier moment.
 
 Not tested: a real power cut, a disk that damages data or reports a sync it did not do, more than one replica, a
 compressed or encrypted store, a store of more than a few thousand entities, and rule deadlines, workflow phases and

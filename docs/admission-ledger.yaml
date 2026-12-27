@@ -2051,7 +2051,8 @@
     TestResponseLimitLateMisfit, TestResponseLimitStatus, TestResponseLimitStopsWork), lifecycle_test.go
     (TestGraphGatewayLifecycleSuite, TestLifecycleBeforeStart), the integration-tagged gateway_integration_test.go
     (TestGatewayAnswersFourOperations, TestPathsFollowEdgesBack, TestPathReplyBreakingAlignmentRefused,
-    TestDirectionIsCaseInsensitive, TestPredicatesRefuseANullItem, TestEntityZeroRevisionRefused,
+    TestDirectionIsCaseInsensitive, TestStringArgumentRefusesNumber,
+    TestStringArgumentOfSkippedField, TestStringArgumentNull, TestPredicatesRefuseANullItem, TestEntityZeroRevisionRefused,
     TestPrefixReplyValidated, TestClassifiedRefusalCarriesClassAndCode, TestNoResponderNamesSubject, TestDeadlineIs504,
     TestQueryTimeoutIsRead, TestResponseLimitOverDeadline, TestStopWaitsForInFlightRequest); internal/smoke
     (TestSmoke_OneConfigAnswers and

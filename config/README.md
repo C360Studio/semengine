@@ -316,8 +316,9 @@ seconds of its own. When the rollback succeeds the `Manager` holds nothing. When
 `Stop` before calling `Start`.
 
 A change written to the bucket while the `Manager` runs that does not decode, or a `nats`, `model_registry`,
-`services.<name>` or `components.<name>` value that sets a key loading refuses, is logged as an error and none of it is
-applied.
+`services.<name>` or `components.<name>` value that sets a key loading refuses or makes the configuration not valid, is
+logged as an error and none of it is applied. The process keeps running on its earlier values, but the refused value
+stays in the bucket and stops the next `Start`. Correct it before you restart; the logged error names the key.
 
 ### Next-boot writes
 

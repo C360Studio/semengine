@@ -5,8 +5,9 @@ connects to NATS and starts the services and components. SemEngine gives you the
 order, and some mistakes in that order produce no error. This page lists the order, what each step reads, and what
 happens when you skip it.
 
-The order below is the one the smoke test runs (`internal/smoke/stack_integration_test.go`, the function that builds
-the stack, lines 222-337). That test is the tested reference; if this page and the test disagree, the test is right.
+The order below is the one the smoke test runs (`runStack` in `internal/smoke/stack_integration_test.go`). That test is
+the tested reference for the order; if this page and the test disagree on it, the test is right. One difference is
+meant: the test gives its NATS client no metrics registry, and your program should (step 2).
 
 Terms used here:
 
@@ -44,21 +45,34 @@ services after `Start`, so a step that reads it runs on something the deployment
 file fails at step 3 instead.
 
 Credentials and TLS are not file keys. A file that sets `nats.username`, `password`, `token`, `tls`, `max_reconnects`
-or `reconnect_wait` is refused at load, naming the key (`config/config.go:707-713`). You build those into the NATS
-client in step 2 with `natsclient` options. A credential written inside a server URL is accepted, and step 3 does not
-store it. A bucket written by v0.1.0-alpha.22 or earlier can still hold one:
+or `reconnect_wait` is refused at load, naming the key (`rejectUnappliedNATSKeys` in `config/config.go`). You build
+those into the NATS client in step 2 with `natsclient` options. A credential written inside a server URL is accepted,
+and step 3 does not store it. A bucket written by v0.1.0-alpha.22 or earlier can still hold one:
 [config/README.md](../config/README.md#server-urls-stay-out-of-the-bucket) says how to remove it.
 
 ### 2. Connect, and wait for the connection
 
 Create the client, call `Connect`, then `WaitForConnection`. `Connect` opens the connection and returns its error;
 `WaitForConnection` then checks, under its context, that the client still reports itself connected
-(`natsclient/client.go:379-396`). Every later step uses the connection.
+(`natsclient/client.go`). Every later step uses the connection.
 
-The client's defaults are to reconnect forever, two seconds apart (`natsclient/client.go:311-312`). After a broker
-restart, watches can take a while to resume. How long is up to nats.go and is not promised, so this page states no
-time. A program that would rather exit than wait out a long outage sets `natsclient.WithConnectionLossTimeout` and a
+The client's defaults are to reconnect forever, two seconds apart (`NewClient` in `natsclient/client.go`). After a
+broker restart, watches can take a while to resume. How long is up to nats.go and is not promised, so this page states
+no time. A program that would rather exit than wait out a long outage sets `natsclient.WithConnectionLossTimeout` and a
 callback (`natsclient/options.go:50-62`); the callback only signals, and your `main` decides what to do.
+
+**Create the metrics registry before the client, and give the client the same one step 8 gets:**
+`natsclient.WithMetrics(registry)`. A client built without it works, and logs nothing about the omission, but these are
+missing from `/metrics`:
+
+- every `semengine_jetstream_*` series: stream and consumer state, and failed JetStream operations;
+- `semengine_nats_server_refusals_total`: the publishes and subscriptions the server refused, such as one the NATS user
+  has no permission for;
+- `semengine_nats_direct_read_fallbacks_total`: the reads of an entity's incoming edges that walked the whole index
+  because the server declined the fast read ([graph-index](../processor/graph-index/README.md#query-verbs)). The answer
+  is the same, only slower, so without the counter the one sign is a log line at Debug.
+
+A counter with labels has no series until it first counts something.
 
 **Set `max_pending: 536870912` (512 MiB) in the NATS server's configuration.** nats-server's default is 64 MiB, and a
 warm restart over a stored graph needs more. At boot every graph reader that keeps a copy of a whole bucket (the
@@ -81,9 +95,11 @@ named from the declared `platform.org` and stem, and decides which copy wins:
 
 - First boot: the file is written to the bucket, and the stem gets its suffix.
 - Later boots: a file whose `version` is newer than the bucket's is written. A file with an older version loses and
-  is logged as a warning (`config/manager.go:485-490`). A file with an equal version also loses, logged only at debug
-  level (`config/manager.go:492-496`): if you edit the file and never raise `version`, the edits are ignored without
-  a warning. The full table is in
+  is logged as a warning. A file with an equal version also loses, logged only at debug level: if
+  you edit the file and never raise `version`, the edits are ignored without a warning. That includes a correction a new
+  release asks for in a `components` or `model_registry` entry: correct the file and raise its `version`. Otherwise
+  the stored entry still applies, and a stored value the new release refuses stops the boot; in a disabled component
+  that can be as late as the day you enable it. The full table is in
   [config/README.md](../config/README.md#the-configuration-manager).
 
 A program that stores rules in the configuration bucket and applies them to a running rule processor (see step 9)
@@ -113,7 +129,7 @@ program that adds components while it boots adds them before step 4.
 `effective := mgr.GetConfig().Get()`. This is the copy to pass on, and you take it once: the configuration manager keeps
 applying stored changes, so a second call can return something else. Step 3 replaced the platform ID in a copy inside the
 manager, so your `cfg.Platform.ID` still holds the stem while `effective.Platform.ID` holds the minted ID
-(`config/config.go:123-133`).
+(`applyEffectivePlatformID` in `config/manager.go`).
 
 A program that changes settings for this run only, such as a port given on its command line, changes them in
 `effective`, before step 5. Nothing writes them to the bucket.
@@ -125,10 +141,11 @@ A program that does not run `config.Manager`, such as a separate producer of ent
 ### 5. Create the streams
 
 `EnsureStreams(ctx, effective)` creates the JetStream streams the configuration declares. If you skip it, a component
-that consumes a stream waits for the stream and then fails its start: graph-ingest polls 30 times, with growing
-pauses, and returns `stream ... not available after N retries` (`processor/graph-ingest/consume.go:218`). By the
-constants that adds up to about 49 seconds. A composition with no consuming component
-boots, and its health publishes to the missing stream fail quietly (a debug log line and a counter).
+that consumes a stream waits for the stream and then fails its start: graph-ingest polls 30 times, with growing pauses,
+and returns `stream ... not available: retry failed after 30 attempts` (`waitForStream` in
+`processor/graph-ingest/consume.go`). By the constants that adds up to about 47 seconds. A composition with no
+consuming component boots, and its health publishes to the missing stream fail quietly (a debug log line and a
+counter).
 
 ### 6. Register components, vocabulary and payload types
 
@@ -160,16 +177,18 @@ composition whose component-manager has none is refused.
 ### 8. Compose, with the effective copies
 
 ```go
-err := manager.ConfigureFromServices(effective.Services, &service.Dependencies{
+if err := manager.ConfigureFromServices(effective.Services, &service.Dependencies{
     NATSClient:        client,
-    MetricsRegistry:   metric.NewMetricsRegistry(),
+    MetricsRegistry:   registry, // the one the NATS client got in step 2
     Logger:            logger,
     Platform:          types.PlatformMeta{Org: effective.Platform.Org, Platform: effective.Platform.ID},
     Manager:           mgr,
     BootConfig:        effective,
     ComponentRegistry: components,
     PayloadRegistry:   payloads,
-})
+}); err != nil {
+    return err
+}
 ```
 
 Three values here are easy to take from the wrong copy:
@@ -242,9 +261,9 @@ Between step 8 and step 10:
 
 ### 10. Start
 
-`manager.StartAll(ctx)` starts the services in registration order, and the component manager starts the components.
-A failed `StartAll` rolls back what it started. Call `StopAll` after a failure anyway: if the rollback itself
-failed, `StopAll` runs it again (`service/service_manager.go:341-351`). A second `StartAll` on the same manager returns
+`manager.StartAll(ctx)` starts the services in registration order, and the component manager starts the components. A
+failed `StartAll` rolls back what it started. Call `StopAll` after a failure anyway: if the rollback itself failed,
+`StopAll` runs it again (`StartAll` in `service/service_manager.go`). A second `StartAll` on the same manager returns
 `errs.ErrAlreadyStarted`.
 
 ### 11. Tear down in reverse
@@ -269,7 +288,9 @@ if err := cfg.Validate(); err != nil { // 1, optional
     return err
 }
 
-client, err := natsclient.NewClient(strings.Join(cfg.NATS.URLs, ","), natsclient.WithLogger(logger)) // 2
+registry := metric.NewMetricsRegistry() // 2; step 8 passes the same one as MetricsRegistry
+client, err := natsclient.NewClient(strings.Join(cfg.NATS.URLs, ","),
+    natsclient.WithLogger(logger), natsclient.WithMetrics(registry))
 if err != nil {
     return err
 }
@@ -296,14 +317,29 @@ if err := config.NewStreamsManager(client, logger).EnsureStreams(ctx, effective)
 }
 
 components := component.NewRegistry() // 6: components, vocabulary, payloads
-// ... register each component package, vocabulary.Register(...), payload registrations ...
+payloads := payloadregistry.New()
+if err := message.RegisterPayloads(payloads); err != nil {
+    return err
+}
+// ... register each component package, vocabulary.Register(...), your own payload types ...
 
 services := service.NewServiceRegistry() // 7
 if err := service.RegisterAll(services); err != nil {
     return err
 }
 manager := service.NewServiceManager(services)
-// 8: ConfigureFromServices(effective.Services, deps) as shown above
+if err := manager.ConfigureFromServices(effective.Services, &service.Dependencies{ // 8
+    NATSClient:        client,
+    MetricsRegistry:   registry,
+    Logger:            logger,
+    Platform:          types.PlatformMeta{Org: effective.Platform.Org, Platform: effective.Platform.ID},
+    Manager:           mgr,
+    BootConfig:        effective,
+    ComponentRegistry: components,
+    PayloadRegistry:   payloads,
+}); err != nil {
+    return err
+}
 // 9: optional calls
 if err := manager.StartAll(ctx); err != nil { // 10
     stopServices(manager)
@@ -343,7 +379,8 @@ calls them `stop`.
 
 | Skipped or wrong | What you see | Found out |
 | --- | --- | --- |
-| Step 5, streams | graph-ingest's start fails after about 49 s | boot error |
+| Step 2, `natsclient.WithMetrics` | the client's metrics are missing from `/metrics` | nowhere |
+| Step 5, streams | graph-ingest's start fails after about 47 s | boot error |
 | Step 6, component not registered | the boot fails, naming every such component | boot error |
 | Step 6, no payload registry | graph-ingest or the object store refuses to build | boot error |
 | Step 6, product payload type missing | each message is counted and logged as refused | run time, per message |

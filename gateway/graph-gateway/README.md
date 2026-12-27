@@ -53,6 +53,9 @@ A request body is `{"query": "...", "variables": {...}, "operationName": "..."}`
 document holds more than one operation. In the example, `$HOST` is the address and port of the service
 manager's HTTP server.
 
+Send every `String` argument as a JSON string, a number included: `"value": "85"` finds a stored 85, and `"value": 85`
+is refused. `null` for an optional argument means that it is not given.
+
 A query holds at most 250 tokens: each name, number, string, punctuation mark and comment is one, and commas are none.
 The limit is fixed. A longer query is refused before it is checked against the schema. `variables` do not count, so pass
 values there.
@@ -78,7 +81,7 @@ curl -s "http://$HOST/graph-gateway/graphql" -H 'Content-Type: application/json'
 | A body larger than `max_request_bytes`, whatever it holds | 413 | `errors` naming the key and the limit, no `data` |
 | A query of more than 250 tokens | 400 | `errors` naming the limit, no `data` |
 | A query whose answer, or whose list of errors, would be larger than `max_response_bytes` | 400 | one error naming the key and the limit, no `data` and no `extensions` |
-| A body that is not one JSON object; a query that does not parse or does not validate; a mutation or subscription; two root fields; `__schema` or `__type`; a null `predicates` item | 400 | `errors` naming the field or argument, no `data` |
+| A body that is not one JSON object; a query that does not parse or does not validate; a mutation or subscription; two root fields; `__schema` or `__type`; a number or `null` where a `String` is required; a null `predicates` item | 400 | `errors` naming the field or argument, no `data` |
 | A refusal from the verb behind the field, such as an entity that does not exist | 200 | `data.<field>` null; `errors[0].extensions` holds `class` and `code` |
 | A failure the verb behind the field sent with no class or code | 200 | `data.<field>` null; `errors[0].extensions` holds `class` `fatal` and no `code`; the error says the request to the subject failed and leaves out the responder's text, which the gateway logs |
 | A refusal the verb behind the field sent with code `internal`, its own failure | 200 | `data.<field>` null; `errors[0].extensions` keeps its `class` and `code`; the error says the request to the subject failed and leaves out the responder's text, which the gateway logs |

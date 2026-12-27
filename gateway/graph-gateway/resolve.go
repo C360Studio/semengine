@@ -106,7 +106,10 @@ func unfit(verb graph.QueryVerb, err error) error {
 // (graph/exact_entity.go, SemStreams ADR-091 § 4).
 func (c *Component) entity(verb graph.QueryVerb) resolver {
 	return func(ctx context.Context, args map[string]any) (any, int, error) {
-		id, _ := args["id"].(string)
+		id, err := stringArg(args, "id")
+		if err != nil {
+			return nil, 0, err
+		}
 		reply, damaged, err := c.ask(ctx, verb, graph.EntityRequest{ID: id})
 		if err != nil {
 			return nil, 0, err
@@ -137,9 +140,15 @@ func (c *Component) entity(verb graph.QueryVerb) resolver {
 func (c *Component) entitiesByPrefix(verb graph.QueryVerb) resolver {
 	return func(ctx context.Context, args map[string]any) (any, int, error) {
 		request := graph.PrefixQueryRequest{}
-		request.Prefix, _ = args["prefix"].(string)
-		request.Cursor, _ = args["cursor"].(string)
 		var err error
+		if request.Prefix, err = stringArg(args, "prefix"); err != nil {
+			return nil, 0, err
+		}
+		if args["cursor"] != nil {
+			if request.Cursor, err = stringArg(args, "cursor"); err != nil {
+				return nil, 0, err
+			}
+		}
 		if request.Limit, err = intArg(args, "limit"); err != nil {
 			return nil, 0, err
 		}
@@ -171,11 +180,17 @@ func (c *Component) entitiesByPrefix(verb graph.QueryVerb) resolver {
 func (c *Component) entitiesByPredicate(verb graph.QueryVerb) resolver {
 	return func(ctx context.Context, args map[string]any) (any, int, error) {
 		request := graph.PredicateRequest{}
-		request.Predicate, _ = args["predicate"].(string)
-		if value, ok := args["value"].(string); ok {
+		var err error
+		if request.Predicate, err = stringArg(args, "predicate"); err != nil {
+			return nil, 0, err
+		}
+		if args["value"] != nil {
+			value, err := stringArg(args, "value")
+			if err != nil {
+				return nil, 0, err
+			}
 			request.Value = &value
 		}
-		var err error
 		if request.Limit, err = intArg(args, "limit"); err != nil {
 			return nil, 0, err
 		}
@@ -196,14 +211,19 @@ func (c *Component) entitiesByPredicate(verb graph.QueryVerb) resolver {
 }
 
 // pathSearch answers {entities {id depth}, paths, truncated}. direction is sent lower-cased, and a
-// null item in predicates is refused before anything is sent.
+// null or a number in predicates is refused before anything is sent.
 func (c *Component) pathSearch(verb graph.QueryVerb) resolver {
 	return func(ctx context.Context, args map[string]any) (any, int, error) {
 		request := graph.PathSearchRequest{}
-		request.StartEntity, _ = args["startEntity"].(string)
-		direction, _ := args["direction"].(string)
-		request.Direction = strings.ToLower(direction)
 		var err error
+		if request.StartEntity, err = stringArg(args, "startEntity"); err != nil {
+			return nil, 0, err
+		}
+		direction, err := stringArg(args, "direction")
+		if err != nil {
+			return nil, 0, err
+		}
+		request.Direction = strings.ToLower(direction)
 		if request.MaxDepth, err = intArg(args, "maxDepth"); err != nil {
 			return nil, 0, err
 		}
@@ -285,6 +305,17 @@ func entityValue(state graph.EntityState) map[string]any {
 	return map[string]any{"id": state.ID, "triples": triples}
 }
 
+// stringArg reads a String argument, refusing a value the validator lets through that is not one: a number from a
+// variable (a json.Number, whose kind is string), and null for a required argument from a variable with a default. An
+// empty string in its place would widen the answer. A caller reads an optional argument only when it is not null.
+func stringArg(args map[string]any, name string) (string, error) {
+	text, ok := args[name].(string)
+	if !ok {
+		return "", &argumentError{fmt.Sprintf("argument %s: the value is not a String", name)}
+	}
+	return text, nil
+}
+
 // intArg reads an optional Int argument as coerced by the validator: an int64 from a literal, a
 // json.Number from a variable. Absent or null is 0, which every verb reads as its default.
 func intArg(args map[string]any, name string) (int, error) {
@@ -309,8 +340,8 @@ func intArg(args map[string]any, name string) (int, error) {
 	return int(n), nil
 }
 
-// predicatesArg reads pathSearch's predicates, a [String], refusing a null item: it
-// would name no predicate, and dropping it would widen the answer.
+// predicatesArg reads pathSearch's predicates, a [String], refusing an item that is null
+// or a number: it would name no predicate, and dropping it would widen the answer.
 func predicatesArg(args map[string]any) ([]string, error) {
 	var items []any
 	switch v := args["predicates"].(type) {
@@ -325,9 +356,12 @@ func predicatesArg(args map[string]any) ([]string, error) {
 	}
 	var predicates []string
 	for i, item := range items {
+		if item == nil {
+			return nil, &argumentError{fmt.Sprintf("argument predicates: item %d is null", i)}
+		}
 		predicate, ok := item.(string)
 		if !ok {
-			return nil, &argumentError{fmt.Sprintf("argument predicates: item %d is null", i)}
+			return nil, &argumentError{fmt.Sprintf("argument predicates: item %d is not a String", i)}
 		}
 		predicates = append(predicates, predicate)
 	}

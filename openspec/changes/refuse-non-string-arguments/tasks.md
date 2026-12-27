@@ -4,20 +4,20 @@ One pull request. Premises are at `main` `3b5ec2cc`. No task changes a gate file
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
+- [x] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
 
 ## 1. The change
 
-- [ ] 1.1 The four resolvers (`gateway/graph-gateway/resolve.go:109`, `:140`, `:141`, `:174`, `:175`, `:203`, `:204`)
+- [x] 1.1 The four resolvers (`gateway/graph-gateway/resolve.go:109`, `:140`, `:141`, `:174`, `:175`, `:203`, `:204`)
   read each `String` argument through one helper that refuses a value that is not a string, as `intArg` does for an
   Int. Check, seen to fail first, through the mounted route: a number for each of the seven arguments answers 400
   naming it, with no `data` and no request to the graph; the same query with a string is answered.
-- [ ] 1.2 `null`: an optional argument stays "not given", and a required one is refused. Check: `cursor` and `value` sent
+- [x] 1.2 `null`: an optional argument stays "not given", and a required one is refused. Check: `cursor` and `value` sent
   as `null` are answered and reach the graph left out; `null` through a variable with a default is 400 for `prefix`.
-- [ ] 1.3 `predicatesArg` (`gateway/graph-gateway/resolve.go:314`) says that a number is not a String. Check, seen to
+- [x] 1.3 `predicatesArg` (`gateway/graph-gateway/resolve.go:314`) says that a number is not a String. Check, seen to
   fail first: the error for a number, alone and in a list, names `predicates` and does not say null.
-- [ ] 1.4 The new conditions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
-- [ ] 1.5 `README.md` and `MIGRATION.md` of the package. Check: `task docs:check`.
+- [x] 1.4 The new conditions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
+- [x] 1.5 `README.md` and `MIGRATION.md` of the package. Check: `task docs:check`.
 - [ ] 1.6 Check: `task verify` passes on a clean tree.
 
 ## 2. Review and archive

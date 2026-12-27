@@ -93,6 +93,11 @@ Each of these fails when the component is created, naming the key. Delete the li
 - **An answer has a limit.** A query whose answer would be larger than `max_response_bytes`, 16 MiB unless you set it,
   answers HTTP 400 with an error naming the key and no `data`; SemStreams' gateway had none. Ask for fewer fields,
   shorter aliases or a smaller page, or raise the key. An alias counts in every item of a list.
+- **A number for a `String` argument is refused.** One sent in `variables` for `id`, `prefix`, `cursor`, `predicate`,
+  `value`, `startEntity` or `direction` answers HTTP 400 naming the argument. Up to v0.1.0-alpha.24 it was dropped, so a
+  `value` of `85` answered every entity that has the predicate. Send it as a string, `"85"`: the filter still finds
+  stored numbers. `null` for a required argument, sent through a variable with a default value, is refused too; `null`
+  for an optional one still means that it is not given.
 - **Fields come in the order of the query.** An answer holds its fields in the order in which the query asks for them.
   In SemEngine up to v0.1.0-alpha.23 they were sorted by name. Read fields by name; code that compares the text of an
   answer may need a change.

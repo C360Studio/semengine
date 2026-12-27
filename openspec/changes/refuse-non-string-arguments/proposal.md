@@ -1,7 +1,6 @@
 # Proposal: refuse-non-string-arguments
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:cb5627184a16
 
 Track: `quick`: one Requirement of `graph-gateway` changes, none is added. Closes #1196. Milestone `v0.1.0-beta.1`. No
 gate file changes. **Breaking.** Merges before #1190 (Go 1.27) and does not depend on `encoding/json` error texts.
@@ -21,8 +20,9 @@ The owner decided on #1196 on 2026-12-27: refuse it with HTTP 400, naming the ar
 
 ## What changes
 
-- A number sent for any `String` argument answers HTTP 400 with one error that names the argument, no `data`, and no
-  request to the graph. The arguments are `id`, `prefix`, `cursor`, `predicate`, `value`, `startEntity` and `direction`.
+- A number sent for any `String` argument of a field the query includes answers HTTP 400 with one error that names the
+  argument, no `data`, and no request to the graph. The arguments are `id`, `prefix`, `cursor`, `predicate`, `value`,
+  `startEntity` and `direction`.
 - A number in `predicates` is refused today, but the error says the item is null. It now says the item is not a String.
 
 `null` for an optional argument (`cursor`, `value`, `predicates`) means "not given", as today. semmachina sends
@@ -46,6 +46,10 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **`null` for a required argument is refused too (recommended).** The schema declares `prefix: String!`, and `null` is
   already refused there, except in one form: a variable with a default value, `query($p: String = "a")`, sent as `null`.
   Today that form answers every entity, the same fault as a number. The other option is to keep that answer.
+
+- **Two limits are written down, not changed (recommended).** A field that `@skip` or `@include` leaves out is not asked
+  of the graph, so a number for its argument is not refused, and the rest of the answer is right. A boolean, or `null`
+  for a `String!` variable, is refused with HTTP 400 as today, by an error that names the variable, not the argument.
 
 ## Impact
 

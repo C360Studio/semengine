@@ -131,3 +131,28 @@ func TestServerRefusesACMEMode(t *testing.T) {
 	require.Nil(t, server.listener)
 	require.Nil(t, server.serveDone)
 }
+
+// TestServerRefusesMTLSWithoutClientCA: a Server that requires client certificates and is given no CA
+// to check them refuses to start, naming the key, rather than run and refuse every client.
+//
+// spec: security-config / Client certificates need a CA to check them
+func TestServerRefusesMTLSWithoutClientCA(t *testing.T) {
+	id := newTestIdentity(t)
+	securityCfg := security.Config{TLS: security.TLSConfig{Server: security.ServerTLSConfig{
+		Enabled: true, CertFile: id.certFile, KeyFile: id.keyFile,
+		MTLS: security.ServerMTLSConfig{Enabled: true},
+	}}}
+	server := NewServer(9090, "/metrics", NewMetricsRegistry(), securityCfg)
+	listener := boundServerListener(t)
+	err := server.StartWithListener(t.Context(), listener)
+	if err == nil {
+		registerServerCleanup(t, server)
+	}
+	require.ErrorContains(t, err, "client_ca_files")
+	require.False(t, listener.closed.Load(), "a refused StartWithListener leaves the listener with the caller")
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	require.Nil(t, server.server)
+	require.Nil(t, server.listener)
+	require.Nil(t, server.serveDone)
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/payloadregistry"
+	"github.com/c360studio/semengine/pkg/security"
 	"github.com/c360studio/semengine/types"
 )
 
@@ -49,6 +50,24 @@ func (d *Dependencies) copyBootConfig() (*config.Config, error) {
 		return nil, fmt.Errorf("copy deps.BootConfig: %w", err)
 	}
 	return &copied, nil
+}
+
+// bootSecurity returns the security block this boot runs: BootConfig's when it is
+// set, else the configuration manager's current one, else the zero value.
+func (d *Dependencies) bootSecurity() (security.Config, error) {
+	if d.BootConfig != nil {
+		bootConfig, err := d.copyBootConfig()
+		if err != nil {
+			return security.Config{}, err
+		}
+		return bootConfig.Security, nil
+	}
+	if d.Manager != nil {
+		if current := d.Manager.GetConfig(); current != nil {
+			return current.Get().Security, nil
+		}
+	}
+	return security.Config{}, nil
 }
 
 // Constructor defines the standard constructor signature for all services.

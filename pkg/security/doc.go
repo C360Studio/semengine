@@ -8,8 +8,8 @@
 //
 // The contract is the security-config spec (openspec/specs/security-config/spec.md).
 // A product's component factory receives a Config as component.Dependencies.Security.
-// No SemEngine code fills that field yet, so it holds what the code building the
-// Dependencies put there, and the zero value otherwise.
+// The component manager (package service) fills it from the security block of the
+// boot configuration; code that builds a Dependencies itself sets the field itself.
 //
 // Key features:
 //   - Server TLS configuration from certificate and key files
@@ -81,7 +81,9 @@
 //   - MinVersion: "1.2" or "1.3"
 //
 // ServerMTLSConfig - Server mTLS (validate client certs):
-//   - ClientCAFiles: CAs to trust for client certs
+//   - ClientCAFiles: CAs to trust for client certs. Empty is refused unless
+//     ClientCertOptional is set and AllowedClientCNs is empty: no client could
+//     be verified, so every one would be refused.
 //   - ClientCertOptional: Admit clients without a certificate (default: required)
 //   - AllowedClientCNs: Optional list of allowed client certificate Common Names.
 //     When it is set, a client presenting no certificate is refused even with
@@ -121,6 +123,9 @@
 // Related:
 //   - [github.com/c360studio/semengine/component.Dependencies]: Security is how a
 //     component factory receives this configuration
+//   - [github.com/c360studio/semengine/service.Manager]: applies TLS.Server to the
+//     main HTTP listener; its health listener stays plain HTTP
 //   - [github.com/c360studio/semengine/metric.NewServer]: applies TLS.Server to the
-//     metrics server. No exported SemEngine call applies TLS.Client yet.
+//     metrics server
+//   - The websocket output (output/websocket) applies TLS.Server too. No exported SemEngine call applies TLS.Client yet.
 package security

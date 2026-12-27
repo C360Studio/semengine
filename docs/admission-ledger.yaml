@@ -423,8 +423,9 @@
     the pin's 8h; the json tags are unchanged
   proving_tests: >-
     pkg/security/config_test.go (TestConfigDecodesEveryKey, TestConfigDocumentCoversEveryField),
-    pkg/security/product_test.go (TestProductServesTLSFromDependenciesSecurity), and
-    internal/tlsutil's and metric's TLS tests
+    pkg/security/product_test.go (TestProductServesTLSFromDependenciesSecurity),
+    service/main_listener_tls_test.go (TestComponentFactoryReceivesBootSecurity: the component manager fills
+    component.Dependencies.Security), and internal/tlsutil's, metric's and service's TLS tests
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -727,7 +728,8 @@
   source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
   consumer_purpose: >-
     builds tls.Config for servers and clients, with mTLS, from pkg/security types; imported by metric
-    (handler.go) and output/websocket (websocket.go, server TLS at Start); no consumer imports it and no public
+    (handler.go), output/websocket (websocket.go, server TLS at Start) and service (service_manager_http.go, the main
+    listener at StartAll); no consumer imports it and no public
     signature names its types (design D5, P21, P22)
   destination: internal/tlsutil
   contract: >-
@@ -738,7 +740,8 @@
     "1.2", "1.3", or empty are refused with an invalid error; (4) ACME loaders are not ported here
     (deferred until a consumer needs ACME, #9 comment 6797029453); until then both loaders refuse a mode other than empty or "manual" and
     acme.enabled true with an invalid error naming the key, LoadServerTLSConfig only when server TLS
-    is enabled (owner question 1, #274)
+    is enabled (owner question 1, #274); (5) LoadServerTLSConfig refuses, with an invalid error naming client_ca_files,
+    mTLS with no client CA unless client certificates are optional and no AllowedClientCNs is set
   dependencies_and_side_effects: >-
     pkg/errs, pkg/security (in-set); stdlib; reads certificate and key files; no goroutine
   known_risks: >-
@@ -751,7 +754,7 @@
   proving_tests: >-
     internal/tlsutil/tlsutil_test.go, internal/tlsutil/minversion_test.go,
     internal/tlsutil/mtls_default_test.go, internal/tlsutil/mtls_integration_test.go,
-    internal/tlsutil/notapplied_test.go
+    internal/tlsutil/notapplied_test.go, internal/tlsutil/mtls_no_ca_test.go
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -3340,12 +3343,15 @@
     RegisterAll, with no OpenAPI spec because it serves no route), LogForwarderConfig and LogForwarder
   dependencies_and_side_effects: >-
     component, config, graph, graph/kvcatalog, health, internal/httpadmission, internal/keycase,
-    internal/lifecycleguard, internal/kvwatch (in-set; no exported signature names it), message, metric, natsclient,
+    internal/lifecycleguard, internal/kvwatch and internal/tlsutil (in-set; no exported signature names them), message, metric, natsclient,
     payloadregistry, pkg/errs, pkg/lifecyclecleanup,
     pkg/projection, pkg/rulepack, pkg/security, pkg/types, storage/storeregistry, types, vocabulary, composition,
     model (all in tree); BaseService runs one health goroutine, joined in Stop; MaybeStartPProf binds :port on every interface and serves http.DefaultServeMux on a goroutine
     joined in Shutdown; the Manager binds http_port (default 8080) on the IP address in http_host, or on every
-    interface when http_host is empty, and an optional health port on every interface,
+    interface when http_host is empty, over TLS only when security.tls.server is enabled (loaded through
+    internal/tlsutil before the bind; one that cannot be applied fails StartAll), and an optional health port on every
+    interface, always plain HTTP, which also answers /readyz (the pin's main listener was always plain and its health
+    port had no /readyz),
     serves until StopAll, publishes each service's health on health.service.<name> every 5 s, and starts the metrics
     server it claims (default :9090); WireGraphRuntime may rewrite the retention of inactive catalog buckets; the
     OpenAPI registry is process-global; the component manager builds, starts and stops every enabled component

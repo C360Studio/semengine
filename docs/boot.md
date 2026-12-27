@@ -185,7 +185,8 @@ Three values here are easy to take from the wrong copy:
   `config.Manager.Start`, and no component is built.
 - `effective.Services`, not `cfg.Services`. The component manager reads the effective components, so passing the
   file's services runs the file's services next to the effective components. Nothing checks this for you.
-- `deps.BootConfig` is `effective`, the same copy. The components and the metrics server's TLS settings come from it. If
+- `deps.BootConfig` is `effective`, the same copy. The components and the server TLS settings, which
+  the main listener, the metrics server and the websocket output apply, come from it. If
   you leave it out, they come from the configuration manager as it is when step 8 runs, so an edit stored since step 4
   starts components that do not match the streams and services. A `BootConfig` with a platform other than the
   configuration manager's, or one that `config.Config.Validate` refuses, makes `ConfigureFromServices` fail before any
@@ -200,7 +201,7 @@ therefore shows under `pending_service_changes`, with `restart_required` true, f
 Nothing is composed unless every constructor succeeds.
 
 The default ports are fixed, and by default they bind every network interface: the main listener is `http_port`,
-default 8080 (`service/service_manager.go:165-166`), and metrics is on at 9090 unless the `metrics` service config sets
+default 8080 (`service/service_manager.go:169-170`), and metrics is on at 9090 unless the `metrics` service config sets
 `"enabled": false` (`service/service_configs.go:90`). A second process on one host fails to bind. The service
 manager has no way to ask for a free port, so set the ports in the configuration.
 
@@ -208,13 +209,19 @@ To bind the main listener to one address, set `http_host` in the `service-manage
 `127.0.0.1`. The metrics listener and the health listener (step 9) have no such setting and always bind every
 interface.
 
+With `security.tls.server` enabled, the main listener answers over `https` only, and only clients with a certificate
+where the block requires one. `StartAll` (step 10) loads the block and fails when it cannot be applied. The health
+listener stays plain, so a probe without a certificate can read `/healthz` and `/readyz` there. With required client
+certificates and no health listener, use a command probe against the main HTTPS port:
+[service/README.md](../service/README.md#tls) has the table of probes by deployment.
+
 ### 9. Optional and conditional calls
 
 Between step 8 and step 10:
 
-- `manager.StartHealthListener(ctx, port)`: probes answer while a slow start runs, such as step 5's wait. A second call
-  is refused (`service/service_manager_http.go:128`).
-- `manager.UseHTTPMiddleware(...)`: before `StartAll` (`service/service_manager_http.go:44`).
+- `manager.StartHealthListener(ctx, port)`: `/health`, `/healthz` and `/readyz` answer over plain HTTP while a slow
+  start runs, such as step 5's wait. A second call is refused (`service/service_manager_http.go:145`).
+- `manager.UseHTTPMiddleware(...)`: before `StartAll` (`service/service_manager_http.go:46`).
 - `service.ConfigureRulePackMutations(manager)`: after `ConfigureFromServices` and before `StartAll`; without it, no
   rule-pack component receives its mutation client (`service/rule_pack_bind.go:76-79`).
 - `rules.Start(ctx, processors)`, only for a program that registered the rule config manager's key family at step 3:
@@ -237,7 +244,7 @@ Between step 8 and step 10:
 
 `manager.StartAll(ctx)` starts the services in registration order, and the component manager starts the components.
 A failed `StartAll` rolls back what it started. Call `StopAll` after a failure anyway: if the rollback itself
-failed, `StopAll` runs it again (`service/service_manager.go:330-338`). A second `StartAll` on the same manager returns
+failed, `StopAll` runs it again (`service/service_manager.go:341-351`). A second `StartAll` on the same manager returns
 `errs.ErrAlreadyStarted`.
 
 ### 11. Tear down in reverse

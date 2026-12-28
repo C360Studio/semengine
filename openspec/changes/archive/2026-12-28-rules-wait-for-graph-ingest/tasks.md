@@ -15,7 +15,9 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
   `TestSmoke_RuleWritesForInputsWaitingAtStart` and `TestSmoke_NewRuleWritesForStoredEntities` in `internal/smoke`.
   Check: `notes/evidence.md`, "The two cases".
 - [x] 1.2 `processor/rule`: `Start` waits for graph-ingest before any input opens (D1 to D6). Check: the tests of
-  1.1 pass, and the tests of the table below, each seen to fail first.
+  1.1 and of the table below pass. All were seen to fail first but two, which `notes/1.md` names: the control
+  `TestStartWithoutGraphWritesAsksNothing`, and `TestStoredGraphWriterMakesStartWait`, added when the wait existed.
+  Mutants show that both can fail.
 - [x] 1.3 The new assertions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [x] 1.4 Documents, only what is then false or missing: `processor/rule/docs/operations.md` (the steps of a start, and
   the troubleshooting row), `entity-watching.md` ("Starting and stopping", the two `startup_*` rows),
@@ -30,8 +32,9 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record on the pull request.
-- [ ] 2.2 Archive in one documents-only commit, syncing the spec deltas. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head. Check: the record on the pull request:
+  <https://github.com/C360Studio/semengine/pull/1209#issuecomment-8159916348>
+- [x] 2.2 Archive in one documents-only commit, syncing the spec deltas. Check: `task spec:check`.
 
 ## Tests the tasks name
 

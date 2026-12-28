@@ -20,6 +20,7 @@ not a task tracker and not a description of the tree.
 | --- | --- |
 | `docs/setup-plan.md` | The approved plan, amended in place for the tier model |
 | `docs/contract.md` | What SemEngine guarantees: the contract slice 04A implements, written for a new developer |
+| `docs/power-loss.md` | What survives a power cut on the NATS host, the server setting that decides it, its cost, and the recovery steps |
 | `docs/testing.md` | How to write and review a test here: what it must tell apart, which level to run it at, how to show it can fail |
 | `docs/test-infrastructure.md` | How the Docker-backed test runner and `natsfixture` work: `task test:integration`, Ryuk disabled and the 30-minute container sweep, one shared server per package (`Shared` and `Reset`), when a test starts its own server (`New` with `// Own server:`), `Open(t, url, openFn)`, and the Docker Desktop on macOS host-port workaround |
 | `docs/repository-map.md` | This file |

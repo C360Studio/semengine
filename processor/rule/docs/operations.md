@@ -26,17 +26,45 @@ port the processor cannot read stops the boot there. See "What stops the boot" i
 4. With an entity input, opens the follower of `ENTITY_STATES`, waiting for the bucket up to `startup_attempts` ×
    `startup_interval_ms` (30 × 500 ms by default). A bucket that never appears fails `Start`, classified transient,
    and the processor holds nothing.
-5. Binds every message input: a core NATS subscription for each `nats` input, and for each `jetstream` input the
+5. When an enabled rule can write the graph, waits until graph-ingest answers a request, for up to
+   `startup_attempts` × `startup_interval_ms` again (15 s by default, and always 15 s without an entity input). An
+   action whose write fails is not run again, so a rule that fired earlier would lose its write. When the time is over,
+   `Start` logs a warning and goes on, and graph writes fail until graph-ingest answers. If the context given to
+   `Start` ends first, `Start` fails, classified transient, and the processor holds nothing. See
+   [Which packs wait for graph-ingest](#which-packs-wait-for-graph-ingest).
+6. Binds every message input: a core NATS subscription for each `nats` input, and for each `jetstream` input the
    pack's durable consumer, once its stream exists. With an entity input, it then binds the deadline input: it
    ensures the `RULE_DEADLINES` stream, checks a stream that already exists, and starts the pack's durable consumer
    `rule-<pack ID>-deadline` (see [deadlines.md](deadlines.md)). A failure here fails `Start`, and what was already
    bound is stopped.
-6. With an entity input, starts the watch, which replays every stored entity and then follows new writes, and, with
+7. With an entity input, starts the watch, which replays every stored entity and then follows new writes, and, with
    `debounce_delay_ms` above 0, the folding of quick writes. Nothing is evaluated for an entity before this step.
-7. With enabled cron rules, reads each one's record and reports the ticks it missed while the processor was not
+8. With enabled cron rules, reads each one's record and reports the ticks it missed while the processor was not
    running (see [Cron rules](#cron-rules)). A record that cannot be read or decoded fails `Start`, naming the rule.
-8. Starts the cron timer, last, so no tick can arrive before the inputs and the executor exist.
-9. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules, cron rules included.
+9. Starts the cron timer, last, so no tick can arrive before the inputs and the executor exist.
+10. Sets the pack's `semengine_rule_active_rules` series to the number of enabled rules, cron rules included.
+
+### Which packs wait for graph-ingest
+
+A pack waits when one of its enabled rules holds, in any action list:
+
+- an `add_triple`, `remove_triple`, `update_triple`, `reconcile_predicates` or `lifecycle_*` action;
+- with `enable_graph_integration` on, an action type the product registered;
+- with `enable_graph_integration` on, in a rule other than a cron rule, any action with a firing cap, `publish` and
+  `update_kv` included, because the first skip at the cap writes the `rule.action.capped` statement. An action that
+  leaves `max_iterations` out has a cap of 3.
+
+So a pack that only publishes, in a program without graph-ingest, can start 15 s late. To avoid that, turn
+`enable_graph_integration` off, or set `max_iterations: 0` on each action.
+
+While `Start` waits, the pack takes no input. It does not receive core NATS messages sent then, nor, before the pack's
+durable consumer first exists, `jetstream` messages sent then under `deliver_policy: new`, the default. A cron tick
+due then is reported as missed.
+
+The wait covers a start only. When graph-ingest runs as a program of its own and only that program restarts, a rule
+that fires meanwhile still loses its graph write.
+
+### After the start
 
 The inputs' work runs under a context of the processor's own, which only `Stop` ends, so ending the context passed to
 `Start` stops nothing. The processor starts once: a second `Start` is refused.
@@ -240,6 +268,7 @@ The processor logs through `slog`, on the default logger:
 | `rule action failed` | Error | An action returned an error; the list went on |
 | `rule action skipped at its firing cap` | Warn | An action's count reached its cap |
 | `rule could not write that an action is capped` | Error | The `rule.action.capped` statement could not be written |
+| `rule processor: graph-ingest does not answer; the rules start without it ...` | Warn | `Start` waited for graph-ingest in vain; the line gives `pack_id`, how long it `waited` and the last `error`. Graph writes fail, and are not run again, until graph-ingest answers |
 | `rule processor: message terminated (<reason>) ...` | Error | A `jetstream` message was terminated, by a reason in "Settling a message" |
 | `rule processor: message failed transiently before any action ...` | Error | A `jetstream` message will be delivered again after the retry delay |
 | `rule processor: core NATS message not fully handled ...` | Error | A core NATS message's rules failed; it is not delivered again |
@@ -269,6 +298,7 @@ where there is one, and the reason.
 | The boot stops with `no input feeds it` | An enabled entity rule has no entity input, or an enabled message rule has no message input. Add a `kv-watch` input of `ENTITY_STATES` or a `nats` or `jetstream` input, or disable the rule |
 | The boot stops naming `entity_watch_buckets` | The key is gone: the rules' patterns decide what the entity input watches. Delete it |
 | `Start` fails waiting for `ENTITY_STATES` | graph-ingest has not created the bucket. Start graph-ingest first, or raise `startup_attempts` |
+| `Start` takes 15 s and logs `graph-ingest does not answer` | The pack can write the graph and nothing answered as graph-ingest. Start graph-ingest, or raise `startup_attempts` when it needs longer. A pack that only publishes can turn `enable_graph_integration` off |
 | Health names a damaged entity | Its stored value does not decode, so its rules are skipped. Write a valid value or delete the entity |
 | The `rule.<pack_id>` envelope never reports `bootstrap_complete` | An entity update still holds its turn (an action that does not return), or the processor stopped taking input. Check Health and the Error lines |
 | Health names `unresolved failures: exhausted` | Entity updates wait after a transient failure (a NATS outage, the lifecycle store, the deadline stream) ran out of attempts; they are tried every five seconds. Read the Error lines for the failure and repair it, or restart the pack |

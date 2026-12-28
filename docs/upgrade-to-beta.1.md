@@ -35,6 +35,7 @@ Your program builds and starts, and does something else than before. Check each 
 | alpha.23 | An `archival_streams` entry for `MAX_DELIVERY_EVENTS` | The configuration is refused. Once you remove the entry, the next start deletes notices beyond 7 days or 64 MiB | Copy out the notices you need first |
 | alpha.24 | A `streams` entry without `subjects`, for a new stream of your own | The stream stores only its own name, and an input port on it receives nothing | List the subjects |
 | alpha.24 | A stream whose `duplicates` was misspelled or `0s` | An earlier start may have cut the stream's window to 2 minutes, and it stays cut | Write the window you want |
+| beta.1 | A rule pack that can write the graph, in a program or a test without graph-ingest. With `enable_graph_integration` on, most packs that only publish count too | The rule processor's `Start` waits up to 15 s for graph-ingest, then warns and goes on. A caller that allows it less time gets an error | Start graph-ingest too, allow the time, or see [which packs wait](../processor/rule/docs/operations.md#which-packs-wait-for-graph-ingest) |
 
 ## Order of the rollout
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/c360studio/semengine/internal/graphmutation"
 	"github.com/c360studio/semengine/internal/harness/natsfixture"
 	"github.com/c360studio/semengine/internal/harness/payloadfixture"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/internal/harness/semantictest"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
@@ -42,6 +44,9 @@ type graphStack struct {
 	writer    *tripleWriter
 	mutations *graphmutation.Client
 	reader    *graph.ExactEntityReader
+	// stopIngest stops the graph-ingest the stack started; startGraphIngest
+	// starts another over what it stored.
+	stopIngest func()
 }
 
 // startGraphStack starts the stack; graph-ingest's payload registry holds the
@@ -56,7 +61,22 @@ func startGraphStack(t *testing.T, registrations ...func(*payloadregistry.Regist
 	// ENTITY_STATES itself.
 	_, err = natsfixture.CreateStream(t.Context(), js, jetstream.FileStorage, "ENTITY", "entity.>")
 	require.NoError(t, err)
+	stopIngest := startGraphIngest(t, client, registrations...)
 
+	writer, err := newTripleWriter(client)
+	require.NoError(t, err)
+	mutations, err := graphmutation.NewClient(client, time.Hour)
+	require.NoError(t, err)
+	reader, err := graph.NewExactEntityReader(client, 0)
+	require.NoError(t, err)
+	return graphStack{client: client, writer: writer, mutations: mutations, reader: reader, stopIngest: stopIngest}
+}
+
+// startGraphIngest starts a graph-ingest on client, over what an earlier one
+// stored, with startGraphStack's payload registry, and returns its stop, which
+// the test's end calls if the test has not.
+func startGraphIngest(t *testing.T, client *natsclient.Client, registrations ...func(*payloadregistry.Registry) error) (stop func()) {
+	t.Helper()
 	registry := payloadfixture.NewWithSubset(t, append([]func(*payloadregistry.Registry) error{
 		message.RegisterPayloads,
 	}, registrations...)...)
@@ -66,29 +86,32 @@ func startGraphStack(t *testing.T, registrations ...func(*payloadregistry.Regist
 	created, err := graphingest.CreateGraphIngest(configJSON, component.Dependencies{
 		NATSClient: client, PayloadRegistry: registry, MetricsRegistry: metric.NewMetricsRegistry(),
 		// graph-ingest refuses any subject outside its deployment authority,
-		// which must match the entity IDs below.
+		// which must match the tests' entity IDs.
 		Platform: types.PlatformMeta{Org: "c360", Platform: "platform1"},
 	})
 	require.NoError(t, err)
 	ingest := created.(component.LifecycleComponent)
 	require.NoError(t, ingest.Initialize())
 	require.NoError(t, ingest.Start(t.Context()))
+	var once sync.Once
+	stopOnce := func(ctx context.Context) {
+		once.Do(func() {
+			if err := ingest.Stop(ctx); err != nil {
+				t.Errorf("stop graph-ingest: %v", err)
+			}
+		})
+	}
 	// Registered after natsfixture.Open's close, so it runs before it.
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if err := ingest.Stop(ctx); err != nil {
-			t.Errorf("stop graph-ingest: %v", err)
-		}
+		stopOnce(ctx)
 	})
-
-	writer, err := newTripleWriter(client)
-	require.NoError(t, err)
-	mutations, err := graphmutation.NewClient(client, time.Hour)
-	require.NoError(t, err)
-	reader, err := graph.NewExactEntityReader(client, 0)
-	require.NoError(t, err)
-	return graphStack{client: client, writer: writer, mutations: mutations, reader: reader}
+	return func() {
+		ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+		defer cancel()
+		stopOnce(ctx)
+	}
 }
 
 // create births id holding the given statements, each under otherSource, and

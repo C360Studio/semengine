@@ -177,10 +177,20 @@ func TestEntityMatchHistorySurvivesRestart(t *testing.T) {
 	assert.Equal(t, []actionRun{{"enter", id}, {"exit", id}}, rig.script.recorded())
 }
 
-// startEntityProcessor builds and starts a rule processor of pack testPackID on client with the
+// startEntityProcessor builds and starts buildEntityProcessor's processor.
+func startEntityProcessor(t *testing.T, client *natsclient.Client, ext Extensions, extra map[string]any,
+	rules ...string,
+) *Processor {
+	t.Helper()
+	p := buildEntityProcessor(t, client, ext, extra, rules...)
+	require.NoError(t, p.Start(t.Context()))
+	return p
+}
+
+// buildEntityProcessor builds, unstarted, a rule processor of pack testPackID on client with the
 // entity input, each key of extra, the given extensions and the inline rules. RULE_STATE is
 // created first, as its owner would.
-func startEntityProcessor(t *testing.T, client *natsclient.Client, ext Extensions, extra map[string]any,
+func buildEntityProcessor(t *testing.T, client *natsclient.Client, ext Extensions, extra map[string]any,
 	rules ...string,
 ) *Processor {
 	t.Helper()
@@ -196,10 +206,8 @@ func startEntityProcessor(t *testing.T, client *natsclient.Client, ext Extension
 	}
 	raw, err := json.Marshal(cfg)
 	require.NoError(t, err)
-	p := onServerWithMetrics(t, client, metric.NewMetricsRegistry(),
+	return onServerWithMetrics(t, client, metric.NewMetricsRegistry(),
 		func(registry *component.Registry) error { return RegisterWith(registry, ext) }, string(raw))
-	require.NoError(t, p.Start(t.Context()))
-	return p
 }
 
 // awaitStatements waits until id's statements of predicate, as graph-ingest stored them, hold

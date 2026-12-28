@@ -41,7 +41,8 @@ type Processor struct {
 	outputs []component.Port
 	// entityPort names the entity input, empty when the processor has none.
 	// startupAttempts and startupInterval bound Start's wait for
-	// ENTITY_STATES when it has one, zero taking the follower's default;
+	// ENTITY_STATES when it has one, zero taking the follower's default, and
+	// then its wait for graph-ingest (graphIngestWait);
 	// debounceDelay, above 0, is the window
 	// an entity's live writes are folded in.
 	entityPort      string
@@ -329,7 +330,12 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // which then holds nothing. With an entity input it then opens the
 // ENTITY_STATES follower, waiting startup_attempts times startup_interval_ms
 // for the bucket; a bucket still absent fails Start, classified transient,
-// holding nothing. It then creates the run context, the keyed pool on it,
+// holding nothing. When an enabled rule can write the graph (canWriteGraph)
+// it then waits, as long again at most, until graph-ingest answers requests
+// (awaitGraphIngest), so that no rule fires while its write would be refused;
+// once that time is over it logs a Warn and goes on. ctx ending during the
+// wait fails Start, classified transient, holding nothing. It then creates the
+// run context, the keyed pool on it,
 // and binds every message input: a core subscription for each nats input,
 // the pack's durable consumer for each jetstream input, whose stream must
 // exist. A failure there fails Start, and the cleanup stops and joins what
@@ -406,6 +412,9 @@ func (p *Processor) start(ctx context.Context) error {
 		if entity, err = p.openEntityInput(ctx); err != nil {
 			return err
 		}
+	}
+	if err := p.awaitGraphIngest(ctx); err != nil {
+		return err
 	}
 	// The run context: Start's values without its cancellation, ended only
 	// by the cleanup, once everything running under it has been joined.

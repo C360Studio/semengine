@@ -121,6 +121,11 @@ applies it; sequence numbers the old stream already used do not cause it to be s
 the [`graph-ingest-recovery` spec](../openspec/specs/graph-ingest-recovery/spec.md) lists them under "Replay
 protection uses the generation read before the bind".
 
+All of this is about a program that stops, not a machine that does. After a power cut on the NATS host, the engine
+promises that acknowledged work survives only when the NATS server is v2.15.4 or later and runs with
+`sync_interval: always`, which is not its default. [When the NATS host loses power](power-loss.md) says who should turn
+it on, what it costs, and what to do after a cut without it.
+
 ### Delivery and parked input
 
 - The ingest component acknowledges a message only after its effect is stored and its duplicate-detection mark is

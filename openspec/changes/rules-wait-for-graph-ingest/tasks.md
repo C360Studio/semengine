@@ -23,8 +23,9 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
   graph-ingest answers after the limit or restarts alone), the doc comment of `Processor.Start`, and the ledger row of
   `processor/rule`. `docs/power-loss.md` needs no change: its row on rules after a reset is true once a start loses no
   write. Check: `task docs:check`, `task ledger:diff`.
-- [ ] 1.5 The pull request body carries the release note. Check: the body.
-- [ ] 1.6 Check: `task verify` passes on a clean tree.
+- [x] 1.5 The pull request body carries the release note. Check: the body.
+- [x] 1.6 Check: `task verify` passes on a clean tree. Passed at `3bb4ff0f`, as its two groups `checks` and
+  `integration` side by side.
 
 ## 2. Review and archive
 

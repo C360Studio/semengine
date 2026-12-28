@@ -166,6 +166,12 @@ it on, what it costs, and what to do after a cut without it.
 - **A failed action is not retried.** It is logged at Error and counted in `semengine_rule_action_failures_total`, the
   rule's next action runs, and the rule's record is saved, so that action does not run again for the same change.
   Nothing retries it. If an action must happen, your program has to watch that counter or the Error log.
+  - At a start, a pack that can write the graph waits until graph-ingest answers before any rule runs, so that no graph
+    write is lost to the start order. It stops asking after 15 s by default, logs a warning, counts the start in
+    `semengine_rule_starts_without_graph_ingest_total` and goes on. A graph write is lost when graph-ingest answers later.
+  - A graph write is also lost in two other cases. One is graph-ingest running as a program of its own and restarting while
+    the rules keep running. The other is a running pack that could not write the graph getting its first rule that can,
+    before graph-ingest answers. Rules already stored when the program starts are waited for.
 - **Changing rules while running:** `Processor.ApplyRules` replaces the live rules, and a `rule.ConfigManager` applies
   one pack's rules, stored in the configuration bucket under `rules.<pack_id>.<id>`, as they change. Work already
   accepted finishes under the rules it started with.

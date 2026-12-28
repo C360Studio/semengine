@@ -41,7 +41,8 @@ type Processor struct {
 	outputs []component.Port
 	// entityPort names the entity input, empty when the processor has none.
 	// startupAttempts and startupInterval bound Start's wait for
-	// ENTITY_STATES when it has one, zero taking the follower's default;
+	// ENTITY_STATES when it has one, zero taking the follower's default, and
+	// then how long it asks graph-ingest for an answer (graphIngestWait);
 	// debounceDelay, above 0, is the window
 	// an entity's live writes are folded in.
 	entityPort      string
@@ -329,7 +330,15 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // which then holds nothing. With an entity input it then opens the
 // ENTITY_STATES follower, waiting startup_attempts times startup_interval_ms
 // for the bucket; a bucket still absent fails Start, classified transient,
-// holding nothing. It then creates the run context, the keyed pool on it,
+// holding nothing. When an enabled rule can write the graph (canWriteGraph)
+// it then waits until graph-ingest answers requests (awaitGraphIngest), so that
+// no rule fires while its write would be refused. After as long again without
+// an answer it stops asking, counts the start, logs a Warn and goes on. ctx
+// ending during the wait fails Start, classified transient, holding nothing.
+// Neither ends a request held by a write the server is not reading, which can
+// make the wait longer (ADR-112). The live set is read once for this: a first
+// graph-writing rule applied later, before graph-ingest answers, can lose its
+// write. It then creates the run context, the keyed pool on it,
 // and binds every message input: a core subscription for each nats input,
 // the pack's durable consumer for each jetstream input, whose stream must
 // exist. A failure there fails Start, and the cleanup stops and joins what
@@ -406,6 +415,9 @@ func (p *Processor) start(ctx context.Context) error {
 		if entity, err = p.openEntityInput(ctx); err != nil {
 			return err
 		}
+	}
+	if err := p.awaitGraphIngest(ctx); err != nil {
+		return err
 	}
 	// The run context: Start's values without its cancellation, ended only
 	// by the cleanup, once everything running under it has been joined.

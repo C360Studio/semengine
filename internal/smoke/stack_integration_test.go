@@ -45,6 +45,7 @@ import (
 	graphingest "github.com/c360studio/semengine/processor/graph-ingest"
 	graphlexical "github.com/c360studio/semengine/processor/graph-lexical"
 	graphquery "github.com/c360studio/semengine/processor/graph-query"
+	"github.com/c360studio/semengine/processor/rule"
 	"github.com/c360studio/semengine/service"
 	"github.com/c360studio/semengine/types"
 	"github.com/c360studio/semengine/vocabulary"
@@ -162,6 +163,9 @@ const (
 	// envHold names, by its last two ID positions, the one entity whose application the child
 	// holds for good (the "Kill mid-ingest" test); unset holds nothing.
 	envHold = "SMOKE_HOLD"
+	// envRules is the inline rules, JSON, of a rule pack rulePack the child runs beside its
+	// composition; unset runs no rule processor.
+	envRules = "SMOKE_RULES"
 	// envConfigVersion is the configuration's version, in place of stackConfig's.
 	envConfigVersion = "SMOKE_CONFIG_VERSION"
 )
@@ -294,6 +298,16 @@ func runStack(ctx context.Context) (result error) {
 		"{{ingest_config}}", ingestConfig,
 		`"version": "1.0.0"`, `"version": "`+os.Getenv(envConfigVersion)+`"`,
 	).Replace(stackComposition.config)
+	rules := os.Getenv(envRules)
+	if rules != "" {
+		raw = strings.Replace(raw, `"components": {`, `"components": {
+    "rule": {"type": "processor", "name": "rule-processor", "enabled": true, "config": {
+      "pack_id": "`+rulePack+`", "enable_graph_integration": true,
+      "ports": {"inputs": [{"name": "entities", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}]},
+      "inline_rules": `+rules+`}},`, 1)
+		vocabulary.Register(modePredicate)
+		vocabulary.Register(flagPredicate)
+	}
 	cfg, err := config.NewLoader().LoadFromBytes([]byte(raw))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
@@ -332,6 +346,11 @@ func runStack(ctx context.Context) (result error) {
 	for _, name := range stackComposition.components {
 		if err := componentFactories[name](components); err != nil {
 			return fmt.Errorf("register %s: %w", name, err)
+		}
+	}
+	if rules != "" {
+		if err := rule.Register(components); err != nil {
+			return fmt.Errorf("register the rule processor: %w", err)
 		}
 	}
 	for _, predicate := range stackComposition.labels {

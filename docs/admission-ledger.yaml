@@ -5631,7 +5631,7 @@
     RULE_STATE, with the cron sections of docs/configuration.md and docs/operations.md; apply.go, config_manager.go
     and docs/examples.md from PR 12, rewritten from kv_config_integration.go, runtime_config.go, config_validation.go
     and processor.go's LoadedRuleDefinitions, with the hot-reload sections of docs/configuration.md and
-    docs/operations.md). PRs 5-12 add state and lifecycle
+    docs/operations.md; graph_wait.go from change rules-wait-for-graph-ingest, new). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -5801,7 +5801,11 @@
     no history; the enabled rules' entity patterns are the one list of what it reacts to; entity_watch_buckets is
     refused, and debounce_delay_ms, startup_attempts and startup_interval_ms are refused without an entity input. Start
     opens one keys-only graph/follower on the component's connection after a startup wait (30 x 500 ms by default) and
-    fails classified transient when ENTITY_STATES never appears. Each write a matching rule watches is evaluated on its
+    fails classified transient when ENTITY_STATES never appears. Added by rules-wait-for-graph-ingest: when an enabled
+    rule can write the graph (a triple, reconcile or workflow action; with graph integration on also a product's action
+    type, or any action with a firing cap outside a cron rule), Start then takes no input and starts no cron rule until
+    graph-ingest answers an exact read; after the same product again (15 s with no entity input) it stops asking, logs
+    one Warn, adds one to semengine_rule_starts_without_graph_ingest_total{pack_id} and goes on. Each write a matching rule watches is evaluated on its
     entity's lane, shared with messages keyed by that entity, over the entity read when the job runs, and only when the
     read is at the delivered revision; the first replay entry of a key is its one bootstrap admission, and a recovery
     owed follows the key to its first evaluable value or its delete; a transient read, and a rule that failed
@@ -5876,7 +5880,10 @@
     reads and writes one RULE_STATE record, the write under context.WithoutCancel bounded to 3 s, and the startup
     report reads one record per enabled cron rule; four more collectors on the component's registry. From PR 12:
     config (KeyFamily, WaitInitial) and internal/lifecycleguard for the ConfigManager, whose one worker goroutine is
-    joined by Stop; ApplyRules does no I/O; one more collector on the component's registry
+    joined by Stop; ApplyRules does no I/O; one more collector on the component's registry. From change
+    rules-wait-for-graph-ingest: internal/resource for the wait; Start sends graph-ingest one exact read, repeated every
+    100 ms until it is answered or the wait ends, when an enabled rule can write the graph; one more collector on the
+    component's registry
   known_risks: >-
     not carried, by ruling: Factory, Dependencies, Schema and the registry functions, interfaces.go,
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
@@ -6031,7 +6038,11 @@
     meets a changed handler set fails the next boot; a write to the pack's rules during their first read fails the boot and a
     restart takes a fresh snapshot; removing messages from the configuration stream outside the key-value API is not
     detected. Rules stored for a pack with no manager stay in the bucket, unused and unlogged. The probe of the boot check (P13-P17) measured
-    nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged
+    nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged.
+    Declared, not prevented, by rules-wait-for-graph-ingest: a rule's graph write is lost when graph-ingest answers
+    after the wait has ended, or restarts while the rules run, or when a running pack gets its first graph-writing rule
+    before graph-ingest answers; a request held by a write the server is not reading outlasts the limit; a pack that only publishes, with graph integration on
+    and capped actions, starts up to 15 s later in a program with no graph-ingest
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
     (TestNewHandlers, TestActionBody, TestBodyKeepsBytes), action_id_test.go (TestCapKey), builtin_test.go
@@ -6127,7 +6138,12 @@
     TestConfigManagerRefusesAmbiguousSelection, TestConfigManagerLiveChange, TestConfigManagerInvalidMemberRetried,
     TestSaveRuleChecksTheDefinition, TestConfigManagerLifecycleSuite, TestNewConfigManagerTakesEveryPackID,
     TestConfigManagersKeepPacksApart, TestConfigManagerRefusesRulesWithoutAPack); notes/2.1.md and 3.1.md of change
-    rule-core-12-hot-reload record failing-first output, and probe-boot-cut.md the boot check's measurements
+    rule-core-12-hot-reload record failing-first output, and probe-boot-cut.md the boot check's measurements;
+    rules-wait-for-graph-ingest: graph_wait_test.go (TestGraphIngestAnswered, TestGraphIngestWait,
+    TestCanWriteGraph), graph_wait_integration_test.go (TestStartWaitsForGraphIngest,
+    TestStartWithoutGraphWritesAsksNothing, TestCapReachedBeforeRestartIsWritten, TestStartGoesOnWithoutGraphIngest,
+    TestStartGivenUpWaitingForGraphIngest, TestStoredGraphWriterMakesStartWait) and internal/smoke's TestSmoke_RuleWritesForInputsWaitingAtStart and
+    TestSmoke_NewRuleWritesForStoredEntities; its notes/1.md records failing-first output and mutation checks
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;
@@ -6208,7 +6224,8 @@
     promised about settlement, the interrupted delivery that stops the processor's input with Health degraded,
     the eight metrics, data flow and health, the message-path log lines and their symptoms. Changed by
     rule-core-11-cron: the cron section (the startup missed-tick estimate and its limits, the boot-error policy, the
-    one-copy limit), Start's and Stop's cron steps, the four cron metrics, the cron log lines and symptoms
+    one-copy limit), Start's and Stop's cron steps, the four cron metrics, the cron log lines and symptoms. Changed by
+    rules-wait-for-graph-ingest: Start's wait for graph-ingest, which packs wait, the warning and its symptom
   dependencies_and_side_effects: none; a document
   known_risks: >-
     rewritten where the pin's text and code disagreed: no evaluation, trigger, buffer or latency metrics, no runtime

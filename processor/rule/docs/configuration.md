@@ -58,7 +58,7 @@ The `config` object holds the keys below. `name` is the name the processor is re
 | `projection_contracts` | array | derived from the rules | The pack's projection contracts |
 | `max_live_deliveries` | whole number | twice the input's `max_ack_pending` | Most messages each `jetstream` input holds at once |
 | `debounce_delay_ms` | whole number | 0 | Entity input only: folds an entity's live writes within this many milliseconds into one evaluation |
-| `startup_attempts` | whole number | 30 | Entity input only: how many times `Start` looks for `ENTITY_STATES` |
+| `startup_attempts` | whole number | 30 | Entity input only: how many times `Start` looks for `ENTITY_STATES`; with the interval, also how long it then asks graph-ingest for an answer |
 | `startup_interval_ms` | whole number | 500 | Entity input only: milliseconds between those looks |
 
 Any other key is refused, naming the key; `entity_watch_buckets`, which older configurations carried, is one of them.
@@ -185,6 +185,10 @@ a refusal names the element at fault. The rule syntax is in [syntax.md](syntax.m
 When true, the pack's `add_triple`, `remove_triple` and `update_triple` actions write to the graph through
 graph-ingest, and a firing cap writes its `rule.action.capped` statement. When false, a rule holding a triple action
 is refused when the processor is built, naming the rule and the action.
+
+When true, `Start` waits for graph-ingest to answer, asking for 15 s by default, even for a pack that only publishes, unless
+each of its actions sets `max_iterations: 0` or belongs to a cron rule: see
+[Which packs wait for graph-ingest](operations.md#which-packs-wait-for-graph-ingest).
 
 ### max_live_deliveries
 

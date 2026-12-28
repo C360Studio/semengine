@@ -63,6 +63,9 @@ type processorMetrics struct {
 	// deadlines counts deadline timers by what became of them, by pack and
 	// status: armed, fired, stale or waiting.
 	deadlines *prometheus.CounterVec
+	// unansweredStarts counts the starts that went on although graph-ingest
+	// had not answered (awaitGraphIngest), by pack.
+	unansweredStarts *prometheus.CounterVec
 }
 
 // newProcessorMetrics builds the collectors for the pack packID and, given a registry, registers
@@ -163,6 +166,13 @@ func newProcessorMetrics(registry *metric.MetricsRegistry, packID string) (proce
 			"fired (on_deadline ran), stale (the firing was for no pending deadline, as after an exit) or " +
 			"waiting (a delivery found the entity ahead of the rule's record and is delivered again)",
 	}, []string{"pack_id", "status"})
+	unansweredStarts := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "semengine",
+		Subsystem: "rule",
+		Name:      "starts_without_graph_ingest_total",
+		Help: "Starts of a pack that can write the graph that went on without graph-ingest, which did not answer in " +
+			"time, by pack; until it answers, graph writes of the pack's rules fail and are not run again",
+	}, []string{"pack_id"})
 	if registry != nil {
 		var err error
 		if activeRules, err = metric.RegisterOrGet(registry, metricService, "active_rules", activeRules); err != nil {
@@ -207,6 +217,9 @@ func newProcessorMetrics(registry *metric.MetricsRegistry, packID string) (proce
 		if deadlines, err = metric.RegisterOrGet(registry, metricService, "deadlines_total", deadlines); err != nil {
 			return processorMetrics{}, err
 		}
+		if unansweredStarts, err = metric.RegisterOrGet(registry, metricService, "starts_without_graph_ingest_total", unansweredStarts); err != nil {
+			return processorMetrics{}, err
+		}
 	}
 	// The pack's published series exist from construction, so a scrape reads
 	// 0 messages rather than no answer.
@@ -214,5 +227,5 @@ func newProcessorMetrics(registry *metric.MetricsRegistry, packID string) (proce
 		ruleEvents: published.WithLabelValues(packID, eventTypeRuleEvent), messages: messages, firings: firings,
 		failures: failures, unreadable: unreadable, entityUpdates: entityUpdates, entityFailures: entityFailures,
 		cronTicks: cronTicks, cronFailures: cronFailures, cronMissed: cronMissed, cronNextTick: cronNextTick,
-		reloads: reloads, deadlines: deadlines}, nil
+		reloads: reloads, deadlines: deadlines, unansweredStarts: unansweredStarts}, nil
 }

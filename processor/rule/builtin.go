@@ -168,7 +168,7 @@ func checkBodyKeys(actionType string, body json.RawMessage, typeKeys []string) e
 // subject that
 //
 //   - is empty, which names nowhere to send;
-//   - has an empty part: nats-server 2.15.3 takes a core message on such a
+//   - has an empty part: nats-server 2.15.4 takes a core message on such a
 //     subject and delivers it to nobody, with no error;
 //   - starts with "$": NATS reserves these by convention, and stores a message
 //     sent to `$KV.<bucket>.`, `$O.<bucket>.` or, with a JetStream domain,
@@ -179,7 +179,7 @@ func checkBodyKeys(actionType string, body json.RawMessage, typeKeys []string) e
 //     the message would replace a pending timer and that deadline never fire;
 //   - is in the family reserved for typed user replies.
 //
-// What the server does with these subjects is what 2.15.3 was seen to do, not
+// What the server does with these subjects is what 2.15.4 was seen to do, not
 // a promise about other versions.
 func checkPublishSubject(subject string) error {
 	if subject == "" {

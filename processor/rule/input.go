@@ -19,7 +19,7 @@ import (
 // defaultAckWait is the acknowledgement wait of a jetstream input whose port
 // declares none, and defaultMaxAckPending the server's own limit on a
 // consumer's unacknowledged messages when the port declares none
-// (JsDefaultMaxAckPending, nats-server v2.15.3 server/consumer.go:609; read,
+// (JsDefaultMaxAckPending, nats-server v2.15.4 server/consumer.go:610; read,
 // not probed).
 const (
 	defaultAckWait       = 30 * time.Second

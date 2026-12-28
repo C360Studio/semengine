@@ -41,6 +41,12 @@ client reads "reconnecting" as the server's `Shutdown` returns, not 10 ms later,
 client connections first (`server/server.go:2637`, read). And a `Publish` held behind the stalled write returned nil
 after `Close` in 3 of 6 runs, at both versions, against §1's "every held call returns an error" (#970).
 
+**Re-run at nats-server v2.15.4, 2026-12-26** (PR #1190 comment 8109831999, with a v2.15.3 control). P7 to P16 and p15b
+were re-run from their sources, and P24r and the R952 reconstructions as at v2.15.3, all built with go1.27.5, which
+v2.15.4 needs. Every result is the same at both versions. A `Publish` held behind the stalled write still can return
+nil after `Close` (1 of 3 runs; #970). R952 dials with the real dialer, so it also shows that Go 1.27.5 honours
+`net.Dialer.Cancel`. What other files say about the server was tried in comment 8109832290.
+
 **Amendment, 2026-10-31 (nats.go v1.55.0).** The owner accepted v1.55.0's write-timeout behaviour: "Accept it and
 update the docs to match" (PR #492 comment 6545866336). Amended in place, each citing the re-run (PR #492 comment
 6545759092): §1's held-call bullet, its write-timeout bullets and its "not promised" recovery bullet; §2's `Publish`
@@ -100,7 +106,8 @@ case ran the removed `Request`, which made the same nats.go call (`conn.RequestM
   - the re-run at nats-server v2.15.0: 6111119623;
   - the re-run at nats.go v1.56.0: PR #761 comment 7457875379;
   - the re-run at nats-server v2.15.3: PR #952 comments 7621043090, 7621057351 (P24r) and 7627903646 (the R952
-    reconstructions).
+    reconstructions);
+  - the re-run at nats-server v2.15.4: PR #1190 comment 8109831999.
 
   P7 and P8, cited in section 2, are PR #156's (comment 6098410018). The experiment that archives this change's
   `transport-client` delta and #93's in both orders is PR #177 comment 6109434169.
@@ -318,6 +325,7 @@ Each alternative that needed a timeout was measured with a short one, so no prob
   at 14:37Z, while this record was in review, and the re-run after it found no change (comment 6111119623). The test
   image moved to v2.15.3 on 2026-12-11; the re-run and reconstructions there found no change from v2.15.0 (PR #952
   comments 7621043090, 7621057351 and 7627903646).
+  Both moved to v2.15.4 on 2026-12-26, and the re-run found no change from v2.15.3 (PR #1190 comment 8109831999).
   After a Go toolchain upgrade, P23 is re-run (the dialer's `Cancel`).
 - **Covered elsewhere:**
   - ADR-110:192 (a watcher sees every revision) is for #103, by ADR-109's ruling (#9 comment 6111608867); it was for

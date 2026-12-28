@@ -114,6 +114,6 @@ func TestRapidPropertySeedMisses(t *testing.T) {
 		t.Fatalf("got exit %d, last line %q; want a non-zero exit and a survivor that holds for seed 3\n%s", got.code, last, got)
 	}
 	requireLines(t, "reach run", section(got.stdout, "run reach 1:"), "-coverpkg=./prop", "reach: reached",
-		"an insertion after target line 4: reached", "blocks 4.21,5.11")
+		"an insertion after target line 4: reached", "blocks 5.2,5.11")
 	requireNoFailureFiles(t, root)
 }

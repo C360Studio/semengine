@@ -13,6 +13,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -465,6 +466,143 @@ func TestDirectionIsCaseInsensitive(t *testing.T) {
 	// An outgoing walk from A finds nothing: the case changes the word, not the direction.
 	requireData(t, s.post(t, `{ pathSearch(startEntity: "`+droneA+`", direction: "OUTGOING", maxDepth: 1) { entities { id } } }`, nil),
 		fmt.Sprintf(`{"pathSearch":{"entities":[{"id":%q}]}}`, droneA))
+}
+
+// askedBy serves every graph-query verb the gateway asks with a reply that decodes, and returns a channel holding each
+// request body sent.
+func askedBy(t *testing.T, client *natsclient.Client) <-chan string {
+	t.Helper()
+	asked := make(chan string, 64)
+	envelope := func(data string) string {
+		return `{"data":` + data + `,"indexed_revision":1,"producer":"graph-query","timestamp":"2026-11-10T00:00:00Z"}`
+	}
+	for name, reply := range map[string]string{
+		"entity":     `{"entity":{"id":"` + droneA + `","triples":[]},"kv_revision":7}`,
+		"prefix":     `{"entities":[],"total":0}`,
+		"predicate":  envelope(`{"entities":[]}`),
+		"pathSearch": envelope(`{"entities":[{"entity_id":"` + droneA + `","depth":0}],"edges":[],"truncated":false}`),
+	} {
+		stub(t, client, verb(t, graph.ResponderGraphQuery, name).Subject, func(_ context.Context, body []byte) ([]byte, error) {
+			asked <- string(body)
+			return []byte(reply), nil
+		})
+	}
+	return asked
+}
+
+// TestStringArgumentRefusesNumber: a number for a String argument, or for an item of predicates, is HTTP 400 with one
+// error naming the argument, and nothing is asked of the graph. The same query with a string is answered.
+func TestStringArgumentRefusesNumber(t *testing.T) {
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{}`)
+	asked := askedBy(t, client)
+	const path = `pathSearch(startEntity: "a", direction: "both", maxDepth: 1, predicates: $v) { truncated } }`
+	for _, tc := range []struct {
+		name, argument, query, text string
+		list                        bool
+	}{
+		{name: "id", argument: "id", text: droneA, query: `query($v: String!) { entity(id: $v) { kvRevision } }`},
+		{name: "prefix", argument: "prefix", text: "360", query: `query($v: String!) { entitiesByPrefix(prefix: $v) { total } }`},
+		{name: "cursor", argument: "cursor", text: "360", query: `query($v: String) { entitiesByPrefix(prefix: "", cursor: $v) { total } }`},
+		{name: "predicate", argument: "predicate", text: linkTo, query: `query($v: String!) { entitiesByPredicate(predicate: $v) { entities } }`},
+		{name: "value", argument: "value", text: "85", query: `query($v: String) { entitiesByPredicate(predicate: "` + linkTo + `", value: $v) { entities } }`},
+		{name: "startEntity", argument: "startEntity", text: droneA,
+			query: `query($v: String!) { pathSearch(startEntity: $v, direction: "both", maxDepth: 1) { truncated } }`},
+		{name: "direction", argument: "direction", text: "both",
+			query: `query($v: String!) { pathSearch(startEntity: "a", direction: $v, maxDepth: 1) { truncated } }`},
+		{name: "predicates, one value", argument: "predicates", text: linkTo, query: `query($v: [String]) { ` + path},
+		{name: "predicates, an item", argument: "predicates", text: linkTo, query: `query($v: [String]) { ` + path, list: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			variable := func(v any) map[string]any {
+				if tc.list {
+					v = []any{v}
+				}
+				return map[string]any{"v": v}
+			}
+			for _, number := range []any{85, 85.5, 0} {
+				got := g.post(t, tc.query, variable(number))
+				if got.status != http.StatusBadRequest || got.Data != nil || len(got.Errors) != 1 ||
+					!strings.HasPrefix(got.Errors[0].Message, "argument "+tc.argument+":") ||
+					!strings.Contains(got.Errors[0].Message, "not a String") {
+					t.Errorf("%v: %d %s, want 400 saying that %s is not a String, no data", number, got.status, got.raw, tc.argument)
+				}
+			}
+			if got := g.post(t, tc.query, variable(tc.text)); got.status != http.StatusOK || len(got.Errors) != 0 {
+				t.Errorf("%q: %d %s, want an answer", tc.text, got.status, got.raw)
+			}
+			// The answered request was asked before it returned, so a refused one that was asked is counted too.
+			if n := len(asked); n != 1 {
+				t.Errorf("the graph was asked %d times, want once", n)
+			}
+			for len(asked) > 0 {
+				if body := <-asked; !strings.Contains(body, strconv.Quote(tc.text)) {
+					t.Errorf("the graph was asked %s, want %q in it", body, tc.text)
+				}
+			}
+		})
+	}
+}
+
+// TestStringArgumentOfSkippedField: a number used only by a field the query leaves out, by a directive on the field or on
+// a fragment holding it, is not refused: that field is not asked of the graph, and the rest is answered.
+func TestStringArgumentOfSkippedField(t *testing.T) {
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{}`)
+	asked := askedBy(t, client)
+	const byPrefix = `entitiesByPrefix(prefix: $v)`
+	for _, leftOut := range []string{
+		byPrefix + ` @skip(if: true) { total }`,
+		byPrefix + ` @include(if: false) { total }`,
+		`... @skip(if: true) { ` + byPrefix + ` { total } }`,
+	} {
+		query := `query($v: String!) { ` + leftOut + ` entity(id: "` + droneA + `") { kvRevision } }`
+		got := g.post(t, query, map[string]any{"v": 85})
+		if got.status != http.StatusOK {
+			t.Errorf("%s: %d %s, want an answer", leftOut, got.status, got.raw)
+			continue
+		}
+		requireData(t, got, `{"entity":{"kvRevision":7}}`)
+		if body := <-asked; body != `{"id":"`+droneA+`"}` || len(asked) != 0 {
+			t.Errorf("%s: the graph was asked %s and %d more, want the entity alone", leftOut, body, len(asked))
+		}
+	}
+}
+
+// TestStringArgumentNull: null for an optional argument asks the graph without it. Null for a required one, which passes
+// validation only through a variable with a default value, is HTTP 400 naming it, and nothing is asked.
+func TestStringArgumentNull(t *testing.T) {
+	client := fixtureClient(t)
+	g := startGateway(t, client, `{}`)
+	asked := askedBy(t, client)
+	null := map[string]any{"v": nil}
+	for query, want := range map[string]string{
+		`query($v: String) { entitiesByPrefix(prefix: "c360", cursor: $v) { total } }`:                   `{"prefix":"c360"}`,
+		`query($v: String) { entitiesByPredicate(predicate: "` + linkTo + `", value: $v) { entities } }`: `{"predicate":"` + linkTo + `"}`,
+	} {
+		if got := g.post(t, query, null); got.status != http.StatusOK || len(got.Errors) != 0 {
+			t.Fatalf("%s: %d %s, want an answer", query, got.status, got.raw)
+		}
+		if body := <-asked; body != want {
+			t.Errorf("%s asked the graph %s, want %s", query, body, want)
+		}
+	}
+	for argument, query := range map[string]string{
+		"id":          `query($v: String = "a") { entity(id: $v) { kvRevision } }`,
+		"prefix":      `query($v: String = "a") { entitiesByPrefix(prefix: $v) { total } }`,
+		"predicate":   `query($v: String = "a") { entitiesByPredicate(predicate: $v) { entities } }`,
+		"startEntity": `query($v: String = "a") { pathSearch(startEntity: $v, direction: "both", maxDepth: 1) { truncated } }`,
+		"direction":   `query($v: String = "both") { pathSearch(startEntity: "a", direction: $v, maxDepth: 1) { truncated } }`,
+	} {
+		got := g.post(t, query, null)
+		if got.status != http.StatusBadRequest || got.Data != nil || len(got.Errors) != 1 ||
+			!strings.HasPrefix(got.Errors[0].Message, "argument "+argument+":") {
+			t.Errorf("%s: %d %s, want 400 naming %s, no data", query, got.status, got.raw, argument)
+		}
+	}
+	if n := len(asked); n != 0 {
+		t.Errorf("the graph was asked %d times for refused requests", n)
+	}
 }
 
 // TestPredicatesRefuseANullItem: a null item in predicates is HTTP 400 naming the argument, and no

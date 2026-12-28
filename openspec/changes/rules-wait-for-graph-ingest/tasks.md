@@ -17,10 +17,11 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
 - [ ] 1.3 The new assertions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
 - [ ] 1.4 Documents, only what is then false or missing: `processor/rule/docs/operations.md` (the steps of a start, and
   the troubleshooting row), `entity-watching.md` ("Starting and stopping", the two `startup_*` rows),
-  `configuration.md` (the same rows), `docs/contract.md` ("A failed action is not retried": what the start now
-  prevents, and that a graph-ingest restarted alone still loses writes), the doc comment of `Processor.Start`, and the
-  ledger row of `processor/rule`. `docs/power-loss.md` needs no change: its row on rules after a reset is true once a
-  start loses no write. Check: `task docs:check`, `task ledger:diff`.
+  `configuration.md` (the same rows, and `enable_graph_integration`: a pack that only publishes can wait),
+  `docs/contract.md` ("A failed action is not retried": what the start now prevents, and that writes are still lost when
+  graph-ingest answers after the limit or restarts alone), the doc comment of `Processor.Start`, and the ledger row of
+  `processor/rule`. `docs/power-loss.md` needs no change: its row on rules after a reset is true once a start loses no
+  write. Check: `task docs:check`, `task ledger:diff`.
 - [ ] 1.5 The pull request body carries the release note. Check: the body.
 - [ ] 1.6 Check: `task verify` passes on a clean tree.
 
@@ -34,8 +35,10 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
 | Behaviour | Test drives |
 | --- | --- |
 | both cases | the two tests of 1.1 |
+| D2 | table of errors: no responders, not connected, a timeout and a transient refusal are no answer; a success and `entity_not_found` are; the probe's ID is a valid entity ID |
 | D1, D2 | a processor started over a stored matching entity while the entity verb has no responder, then refuses as not started: no rule fires and `Start` has not returned; once graph-ingest answers, the rule fires once |
 | D1, other inputs | the same with a message waiting on a stream: it is not taken before the answer |
-| D3 | table: each action type, a product type with graph integration on and off, a disabled rule |
+| D3 | table. Waits: each writing action type in each list; with graph integration on, a product type, and `publish` and `update_kv` with `max_iterations` omitted and 1. Does not wait: a disabled rule; `publish` and `update_kv` with integration off, with `max_iterations: 0`, and in a cron rule |
+| D3, a cap reached before a restart | a rule with `rerun_on_recovery` and one `on_enter` publish, `max_iterations: 1`: it publishes once and its record is saved; the processor restarts over the unchanged entity with graph-ingest held back. `Start` waits; once graph-ingest answers, the entity holds `rule.action.capped` once and nothing is published again |
 | D4, D5 | no responder and a short limit: `Start` succeeds, one Warn names the pack, and a publish rule fires |
 | ended context | the start's context ends during the wait: `Start` fails as transient and holds nothing |

@@ -2,12 +2,11 @@
 
 ## ADDED Requirements
 
-### Requirement: A pack that writes the graph waits for graph-ingest at Start
+### Requirement: A pack that can write the graph waits for graph-ingest at Start
 
-When an enabled rule of the pack holds an action that can write the graph, `Start` SHALL open no input and start no
-cron rule before graph-ingest has answered a request. Such an action is a triple, reconcile or workflow action, or a
-product's action type when `enable_graph_integration` is on. A request that finds no responder, times out or is refused
-as transient SHALL NOT count as an answer.
+When an enabled rule of the pack can write the graph, `Start` SHALL take no input and start no cron rule before
+graph-ingest has answered a request. Only a reply from graph-ingest SHALL count as an answer, and not one that refuses
+the request as transient. A request that gets no reply SHALL NOT count, whatever the class of its error.
 
 #### Scenario: graph-ingest answers later than the rule processor starts
 
@@ -15,9 +14,29 @@ as transient SHALL NOT count as an answer.
   responder and then refuses requests as not started
 - **THEN** no rule fires until graph-ingest answers, and the rule then fires once for the entity
 
-#### Scenario: A pack that only publishes
+#### Scenario: A firing cap reached before a restart
 
-- **WHEN** every enabled rule of the pack holds only `publish` and `update_kv` actions
+- **WHEN** graph integration is on, a rule with `rerun_on_recovery` whose only action is a `publish` with
+  `max_iterations` 1 has published for an entity, and the processor restarts before graph-ingest answers
+- **THEN** once graph-ingest answers, the entity holds the `rule.action.capped` statement once, and nothing is published
+  again
+
+### Requirement: Which rules can write the graph
+
+For the wait at `Start`, a rule SHALL count as able to write the graph when any of its action lists holds a triple,
+reconcile or workflow action. With `enable_graph_integration` on it SHALL also count when a list holds a product's
+action type or, for a rule other than a cron rule, any action whose `max_iterations` is omitted or above 0. A pack with
+no such enabled rule SHALL NOT wait.
+
+#### Scenario: A pack that only publishes, with graph integration on
+
+- **WHEN** graph integration is on and an enabled entity rule holds one `publish` that omits `max_iterations`
+- **THEN** `Start` waits for graph-ingest
+
+#### Scenario: A pack that cannot write the graph
+
+- **WHEN** every action of the enabled rules is a `publish` or an `update_kv`, and graph integration is off, or each has
+  `max_iterations` 0, or each rule is a cron rule
 - **THEN** `Start` sends graph-ingest no request and does not wait
 
 ### Requirement: The wait for graph-ingest is limited

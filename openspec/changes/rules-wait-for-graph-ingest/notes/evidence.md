@@ -32,8 +32,24 @@ rule. Each line was the same in two runs.
 - The wait in the smoke stack, all components in one process: 169 ms and 103 ms (two starts).
 - graph-ingest's own `Start` over stored entities of five statements each: 137 ms for 20,000, 622 ms for 100,000,
   1.928 s for 300,000 (one run).
-- The integration tests of `processor/rule`: 223 s unchanged. 433 s when every pack with graph writes switched on
-  waits, because 14 tests and subtests start one without graph-ingest. 220 s with D3's condition. All pass in each.
+- The integration tests of `processor/rule`: 223 s unchanged. 433 s when every pack with graph integration, a lifecycle
+  manager or a projection contract waits, because 14 tests and subtests start one without graph-ingest. 220 s when only
+  packs with an action that writes the graph wait. With D3's condition, firing caps included, the times of the tests add
+  up to 217 s: two tests reach the wait, both with graph-ingest running, 1 ms each. All pass in each.
+
+## A firing cap reached before a restart
+
+One entity rule with `rerun_on_recovery` and one `on_enter` publish; the pack runs until the action has reached its cap,
+then restarts over the unchanged entity, with graph-ingest starting 2 s after it. One run each.
+
+| Pack | Unchanged code, and a wait for writing actions only | Prototype with D3's condition |
+| --- | --- | --- |
+| integration on, `max_iterations: 1` | no `rule.action.capped` statement, one failed write | one statement, no failed write, `Start` 2.06 s |
+| integration on, `max_iterations` omitted (cap 3) | the same | the same, 2.07 s |
+| integration on, `max_iterations: 0` | no cap: published again | the same, and `Start` does not wait |
+| integration off, `max_iterations: 1` | no statement, no failed write | the same, and `Start` does not wait |
+
+At the cap nothing was published again in any run.
 
 ## Consumers
 
@@ -43,8 +59,16 @@ Read on GitHub on 2026-12-28, default branches; none was run.
   `enable_graph_integration` on, entity input), one component manager. Its rule files hold lists that mix graph writes
   with its own action type `publish_agent`, in both orders, for example
   `configs/rules/create-change/01-coordinator-create-change-spawn.json`: `publish_agent`, then `add_triple`.
-- semmachina, `internal/boot/components.go`: the rule processor starts behind a separate step ("StepGraph, StepWorld,
-  and StepRules"), after graph-ingest's.
+- semmachina (`4812ac1d`), `internal/boot/components.go`: the rule processor starts behind a separate step ("StepGraph,
+  StepWorld, and StepRules"), after graph-ingest's. Its pack holds `lifecycle_transition` actions. Its tests that start
+  the pack run graph-ingest first (`internal/testinfra/harness.go`).
+- semteams (`6d329c7f`): `TestScheduledCronInflightAndCooldownContainment` runs a cron rule without graph-ingest, with
+  `enable_graph_integration` off, so it does not wait.
+- semboids (`b152b66d`), `configs/flock.json`: `graph-ingest` and `rule-processor` in one program, graph integration
+  off. The pack waits for the `lifecycle_transition` of its rule `predator-cull`; every `publish` has
+  `max_iterations: 0`. `startZoneRig` in `componentregistry/zonerules_integration_test.go` starts that pack without
+  graph-ingest for two tests, each under a context of 90 s, so each starts 15 s later.
+- semsource (`a8c7b84d`), semconnect (`d0d06e00`), bbops (`fab3b49f`): no code or configuration starts a rule processor.
 
 ## Found beside it
 

@@ -1,0 +1,41 @@
+# Tasks: rules-wait-for-graph-ingest
+
+One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate file.
+
+## 0. Approval
+
+- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`).
+  Hold: OPEN-Q proposal awaits owner approval
+
+## 1. The change
+
+- [x] 1.1 Both cases of the issue as tests that boot the stack in a child process, seen to fail on the unchanged code:
+  `TestSmoke_RuleWritesForInputsWaitingAtStart` and `TestSmoke_NewRuleWritesForStoredEntities` in `internal/smoke`.
+  Check: `notes/evidence.md`, "The two cases".
+- [ ] 1.2 `processor/rule`: `Start` waits for graph-ingest before any input opens (D1 to D5). Check: the tests of 1.1
+  pass, and the tests of the table below, each seen to fail first.
+- [ ] 1.3 The new assertions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
+- [ ] 1.4 Documents, only what is then false or missing: `processor/rule/docs/operations.md` (the steps of a start, and
+  the troubleshooting row), `entity-watching.md` ("Starting and stopping", the two `startup_*` rows),
+  `configuration.md` (the same rows), `docs/contract.md` ("A failed action is not retried": what the start now
+  prevents, and that a graph-ingest restarted alone still loses writes), the doc comment of `Processor.Start`, and the
+  ledger row of `processor/rule`. `docs/power-loss.md` needs no change: its row on rules after a reset is true once a
+  start loses no write. Check: `task docs:check`, `task ledger:diff`.
+- [ ] 1.5 The pull request body carries the release note. Check: the body.
+- [ ] 1.6 Check: `task verify` passes on a clean tree.
+
+## 2. Review and archive
+
+- [ ] 2.1 Another agent's review approves the head. Check: the record on the pull request.
+- [ ] 2.2 Archive in one documents-only commit, syncing the spec deltas. Check: `task spec:check`.
+
+## Tests the tasks name
+
+| Behaviour | Test drives |
+| --- | --- |
+| both cases | the two tests of 1.1 |
+| D1, D2 | a processor started over a stored matching entity while the entity verb has no responder, then refuses as not started: no rule fires and `Start` has not returned; once graph-ingest answers, the rule fires once |
+| D1, other inputs | the same with a message waiting on a stream: it is not taken before the answer |
+| D3 | table: each action type, a product type with graph integration on and off, a disabled rule |
+| D4, D5 | no responder and a short limit: `Start` succeeds, one Warn names the pack, and a publish rule fires |
+| ended context | the start's context ends during the wait: `Start` fails as transient and holds nothing |

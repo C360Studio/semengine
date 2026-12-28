@@ -209,7 +209,7 @@ on the old key, not on the refused rule.
 pack owns the rule, use that pack's ID.
 
 1. Stop every copy of the old program. One left running can write an old key again, which stops a later start. It also
-   goes back to the file's version of each rule, or to no rule, as you delete that rule's old key.
+   goes back to the file or inline rule, or to no rule, as you delete that rule's old key.
 2. Move each rule with the `nats` command, connected as a user that may read and write the bucket. The bucket is
    `semengine_config_<org>_<stem>`, where `<org>` is the `platform.org` and `<stem>` the `platform.id` your configuration
    file declares, before the engine adds any suffix. List the keys to move:
@@ -237,7 +237,7 @@ pack owns the rule, use that pack's ID.
    keep the one in `FROM`, delete `TO` and run the move again.
 
    Check the pack ID in each `TO`. A rule moved to a pack that has no config manager, such as a mistyped `semteam`, is
-   not applied: `Start` passes and nothing is logged. List the pack IDs you moved rules to, and compare them with the
+   not applied: `Start` succeeds without a warning. List the pack IDs you moved rules to, and compare them with the
    `pack_id` values in your configuration:
 
    ```bash

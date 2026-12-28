@@ -434,9 +434,9 @@ a constant equal to the pack's `pack_id`: it is needed before the configuration 
 runs. `Start(ctx, processors)` takes all of the program's rule processors and binds the one that runs its pack. It
 fails, naming the packs, when none or several do.
 
-A config manager never sees another pack's rules. Rules stored for a pack that has no config manager stay in the bucket,
-unused, and nothing logs them. So if you rename a pack, its stored rules stop applying until you copy them to the new
-name's keys.
+A config manager never sees another pack's rules. Rules stored for a pack that has no config manager stay in the
+bucket, unused, and `Start` succeeds without a warning. So if you rename a pack, its stored rules stop applying until
+you copy them to the new name's keys.
 
 `Start` waits for the stored rules to be read completely, builds the starting set and applies it before the processor
 starts. It fails if the bucket holds a key `rules.<id>`, with no pack ID, and lists each such key with the key it would

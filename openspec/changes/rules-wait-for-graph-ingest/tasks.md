@@ -4,19 +4,20 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. An earlier version was judged at `sha256:8bfed8fd58c9`; the first code review changed it.
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. An earlier version was judged at `sha256:8bfed8fd58c9`; the first code review changed it. Judged by codex
+  (gpt-6.3-astra, high) at `sha256:8fca8ccebcf0`:
+  <https://github.com/C360Studio/semengine/pull/1209#issuecomment-8158871322>
 
 ## 1. The change
 
 - [x] 1.1 Both cases of the issue as tests that boot the stack in a child process, seen to fail on the unchanged code:
   `TestSmoke_RuleWritesForInputsWaitingAtStart` and `TestSmoke_NewRuleWritesForStoredEntities` in `internal/smoke`.
   Check: `notes/evidence.md`, "The two cases".
-- [ ] 1.2 `processor/rule`: `Start` waits for graph-ingest before any input opens (D1 to D6). Open: the counter and the
-  measured time of D5, and the doc comments of D4 and D6. Check: the tests of 1.1
-  pass, and the tests of the table below, each seen to fail first.
-- [ ] 1.3 The new assertions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
-- [ ] 1.4 Documents, only what is then false or missing: `processor/rule/docs/operations.md` (the steps of a start, and
+- [x] 1.2 `processor/rule`: `Start` waits for graph-ingest before any input opens (D1 to D6). Check: the tests of
+  1.1 pass, and the tests of the table below, each seen to fail first.
+- [x] 1.3 The new assertions shown able to fail with `task mutate:check`. Check: the verdicts in `notes/1.md`.
+- [x] 1.4 Documents, only what is then false or missing: `processor/rule/docs/operations.md` (the steps of a start, and
   the troubleshooting row), `entity-watching.md` ("Starting and stopping", the two `startup_*` rows),
   `configuration.md` (the same rows, and `enable_graph_integration`: a pack that only publishes can wait),
   `docs/contract.md` ("A failed action is not retried": what the start now prevents, and that writes are still lost when

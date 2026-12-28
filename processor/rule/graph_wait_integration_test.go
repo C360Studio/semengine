@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -145,6 +146,7 @@ func TestStartWaitsForGraphIngest(t *testing.T) {
 	// Stop finishes what was accepted, so a second firing would be recorded by now.
 	require.NoError(t, p.Stop(t.Context()))
 	assert.ElementsMatch(t, []actionRun{{"entity", entity}, {"message", keyed}}, rig.script.recorded())
+	assert.Zero(t, testutil.ToFloat64(p.metrics.unansweredStarts.WithLabelValues(testPackID)))
 }
 
 // Requirement: rule-processor/"Which rules can write the graph", scenario "A
@@ -346,7 +348,12 @@ func TestStartGoesOnWithoutGraphIngest(t *testing.T) {
 	require.Len(t, warned, 1, "log: %v", lines)
 	assert.Equal(t, "WARN", warned[0]["level"])
 	assert.Equal(t, testPackID, warned[0]["pack_id"])
-	assert.InDelta(t, float64(300*time.Millisecond), warned[0]["waited"], 0)
+	assert.InDelta(t, float64(300*time.Millisecond), warned[0]["limit"], 0)
+	assert.Greater(t, warned[0]["waited"], warned[0]["limit"], "the measured time, which the limit is always below")
+	assert.InDelta(t, 1, testutil.ToFloat64(p.metrics.unansweredStarts.WithLabelValues(testPackID)), 0)
+	exported, err := testutil.GatherAndCount(rig.metrics.PrometheusRegistry(), "semengine_rule_starts_without_graph_ingest_total")
+	require.NoError(t, err)
+	assert.Equal(t, 1, exported, "the count is on the component's registry")
 	assert.Contains(t, warned[0]["error"], "no responders", "the last failure")
 }
 
@@ -366,6 +373,7 @@ func TestStartGivenUpWaitingForGraphIngest(t *testing.T) {
 	assert.True(t, errs.IsTransient(start.err), "not classified transient: %v", start.err)
 	require.ErrorIs(t, start.err, context.Canceled)
 	assert.Contains(t, start.err.Error(), "graph-ingest")
+	assert.Zero(t, testutil.ToFloat64(p.metrics.unansweredStarts.WithLabelValues(testPackID)))
 	assert.Empty(t, held(p))
 	assert.Empty(t, rig.script.recorded())
 	assert.Zero(t, streamInfo(t, rig.client, entityStatesStream).State.Consumers)

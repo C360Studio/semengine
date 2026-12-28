@@ -5804,8 +5804,8 @@
     fails classified transient when ENTITY_STATES never appears. Added by rules-wait-for-graph-ingest: when an enabled
     rule can write the graph (a triple, reconcile or workflow action; with graph integration on also a product's action
     type, or any action with a firing cap outside a cron rule), Start then takes no input and starts no cron rule until
-    graph-ingest answers an exact read, for at most the same product again (15 s with no entity input), after which it
-    logs one Warn and goes on. Each write a matching rule watches is evaluated on its
+    graph-ingest answers an exact read; after the same product again (15 s with no entity input) it stops asking, logs
+    one Warn, adds one to semengine_rule_starts_without_graph_ingest_total{pack_id} and goes on. Each write a matching rule watches is evaluated on its
     entity's lane, shared with messages keyed by that entity, over the entity read when the job runs, and only when the
     read is at the delivered revision; the first replay entry of a key is its one bootstrap admission, and a recovery
     owed follows the key to its first evaluable value or its delete; a transient read, and a rule that failed
@@ -5882,7 +5882,8 @@
     config (KeyFamily, WaitInitial) and internal/lifecycleguard for the ConfigManager, whose one worker goroutine is
     joined by Stop; ApplyRules does no I/O; one more collector on the component's registry. From change
     rules-wait-for-graph-ingest: internal/resource for the wait; Start sends graph-ingest one exact read, repeated every
-    100 ms until it is answered or the wait ends, when an enabled rule can write the graph
+    100 ms until it is answered or the wait ends, when an enabled rule can write the graph; one more collector on the
+    component's registry
   known_risks: >-
     not carried, by ruling: Factory, Dependencies, Schema and the registry functions, interfaces.go,
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
@@ -6039,7 +6040,8 @@
     detected. Rules stored for a pack with no manager stay in the bucket, unused and unlogged. The probe of the boot check (P13-P17) measured
     nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged.
     Declared, not prevented, by rules-wait-for-graph-ingest: a rule's graph write is lost when graph-ingest answers
-    after the wait has ended, or restarts while the rules run; a pack that only publishes, with graph integration on
+    after the wait has ended, or restarts while the rules run, or when a running pack gets its first graph-writing rule
+    before graph-ingest answers; a request held by a write the server is not reading outlasts the limit; a pack that only publishes, with graph integration on
     and capped actions, starts up to 15 s later in a program with no graph-ingest
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go
@@ -6140,7 +6142,7 @@
     rules-wait-for-graph-ingest: graph_wait_test.go (TestGraphIngestAnswered, TestGraphIngestWait,
     TestCanWriteGraph), graph_wait_integration_test.go (TestStartWaitsForGraphIngest,
     TestStartWithoutGraphWritesAsksNothing, TestCapReachedBeforeRestartIsWritten, TestStartGoesOnWithoutGraphIngest,
-    TestStartGivenUpWaitingForGraphIngest) and internal/smoke's TestSmoke_RuleWritesForInputsWaitingAtStart and
+    TestStartGivenUpWaitingForGraphIngest, TestStoredGraphWriterMakesStartWait) and internal/smoke's TestSmoke_RuleWritesForInputsWaitingAtStart and
     TestSmoke_NewRuleWritesForStoredEntities; its notes/1.md records failing-first output and mutation checks
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;

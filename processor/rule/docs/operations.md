@@ -26,12 +26,12 @@ port the processor cannot read stops the boot there. See "What stops the boot" i
 4. With an entity input, opens the follower of `ENTITY_STATES`, waiting for the bucket up to `startup_attempts` ×
    `startup_interval_ms` (30 × 500 ms by default). A bucket that never appears fails `Start`, classified transient,
    and the processor holds nothing.
-5. When an enabled rule can write the graph, waits until graph-ingest answers a request, for up to
-   `startup_attempts` × `startup_interval_ms` again (15 s by default, and always 15 s without an entity input). An
-   action whose write fails is not run again, so a rule that fired earlier would lose its write. When the time is over,
-   `Start` logs a warning and goes on, and graph writes fail until graph-ingest answers. If the context given to
-   `Start` ends first, `Start` fails, classified transient, and the processor holds nothing. See
-   [Which packs wait for graph-ingest](#which-packs-wait-for-graph-ingest).
+5. When an enabled rule can write the graph, waits until graph-ingest answers a request. An action whose write fails is
+   not run again, so a rule that fired earlier would lose its write. After `startup_attempts` × `startup_interval_ms`
+   more (15 s by default, and always 15 s without an entity input), `Start` stops asking, logs a warning, counts the
+   start in `semengine_rule_starts_without_graph_ingest_total` and goes on, and graph writes fail until graph-ingest
+   answers. If the context given to `Start` ends first, `Start` fails, classified transient, and the processor holds
+   nothing. See [Which packs wait for graph-ingest](#which-packs-wait-for-graph-ingest).
 6. Binds every message input: a core NATS subscription for each `nats` input, and for each `jetstream` input the
    pack's durable consumer, once its stream exists. With an entity input, it then binds the deadline input: it
    ensures the `RULE_DEADLINES` stream, checks a stream that already exists, and starts the pack's durable consumer
@@ -59,10 +59,23 @@ So a pack that only publishes, in a program without graph-ingest, can start 15 s
 
 While `Start` waits, the pack takes no input. It does not receive core NATS messages sent then, nor, before the pack's
 durable consumer first exists, `jetstream` messages sent then under `deliver_policy: new`, the default. A cron tick
-due then is reported as missed.
+due then does not run; `Start` reports it as missed when the rule has a saved check time, which a new rule has not
+(see [Cron rules](#cron-rules)).
 
-The wait covers a start only. When graph-ingest runs as a program of its own and only that program restarts, a rule
-that fires meanwhile still loses its graph write.
+The time is a limit on asking. When the NATS server stops reading the program's connection, a request already on its way
+can hold `Start` longer, until the NATS client's write timeout ends it (one minute by default).
+
+### When a graph write is still lost
+
+`semengine_rule_action_failures_total` and an Error line report each one. Nothing runs it again.
+
+- graph-ingest answers only after `Start` has stopped asking.
+- graph-ingest runs as a program of its own and restarts while the rules keep running: a rule that fires meanwhile loses
+  its write.
+- A pack that had no rule that can write the graph when it started gets its first one while it runs (`ApplyRules`, or a
+  stored rule) before graph-ingest answers. `Start` looks at the rules once and does not wait for one added later.
+  Rules already stored when the program starts are not affected: they are applied before `Start` looks. Make such a
+  change only once graph-ingest has started.
 
 ### After the start
 
@@ -146,6 +159,7 @@ global registry. With no registry it registers nothing, and the collectors still
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
 | `semengine_rule_active_rules` | gauge | `pack_id` | Enabled rules of a running pack; set by `Start`, changed by each accepted rule change, removed by `Stop` |
+| `semengine_rule_starts_without_graph_ingest_total` | counter | `pack_id` | Starts of a pack that can write the graph that went on although graph-ingest had not answered; see [Which packs wait for graph-ingest](#which-packs-wait-for-graph-ingest) |
 | `semengine_rule_reloads_total` | counter | `pack_id`, `outcome` | Attempted activations of a rule set, `outcome` `applied` or `refused`; see [Changing rules while the processor runs](#changing-rules-while-the-processor-runs) |
 | `semengine_rule_messages_total` | counter | `pack_id`, `port`, `keyed` | Messages read and decoded, by input port and whether an `entity_id` or `RuleEntityID()` keyed them |
 | `semengine_rule_firings_total` | counter | `pack_id`, `rule_id` | Rule evaluations that attempted an action, one that then panicked included |
@@ -268,7 +282,7 @@ The processor logs through `slog`, on the default logger:
 | `rule action failed` | Error | An action returned an error; the list went on |
 | `rule action skipped at its firing cap` | Warn | An action's count reached its cap |
 | `rule could not write that an action is capped` | Error | The `rule.action.capped` statement could not be written |
-| `rule processor: graph-ingest does not answer; the rules start without it ...` | Warn | `Start` waited for graph-ingest in vain; the line gives `pack_id`, how long it `waited` and the last `error`. Graph writes fail, and are not run again, until graph-ingest answers |
+| `rule processor: graph-ingest does not answer; the rules start without it ...` | Warn | `Start` waited for graph-ingest in vain; the line gives `pack_id`, how long it `waited`, the `limit` and the last `error`. Graph writes fail, and are not run again, until graph-ingest answers |
 | `rule processor: message terminated (<reason>) ...` | Error | A `jetstream` message was terminated, by a reason in "Settling a message" |
 | `rule processor: message failed transiently before any action ...` | Error | A `jetstream` message will be delivered again after the retry delay |
 | `rule processor: core NATS message not fully handled ...` | Error | A core NATS message's rules failed; it is not delivered again |
@@ -340,6 +354,8 @@ the full rules of a change. What to know when running it:
   keeps its place; one whose schedule changed gets a new next tick. A tick that finds the rule's previous tick still
   queued or running is skipped and counted `inflight_skipped`, across an edit or a removal and re-add too.
 - Once `Stop` has begun, a new rule set is refused.
+- A pack's first rule that can write the graph, added before graph-ingest answers, can lose its write: see
+  [When a graph write is still lost](#when-a-graph-write-is-still-lost).
 
 **Telling whether a change took effect.** `semengine_rule_reloads_total{pack_id,outcome}` goes up by one for each
 attempt: every `ApplyRules` call, and every set the `ConfigManager` builds, including one refused before the processor

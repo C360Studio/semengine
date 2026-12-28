@@ -58,7 +58,7 @@ Three keys apply to the entity input only, and are refused without one:
 | `startup_attempts` | 30 | How many times `Start` looks for `ENTITY_STATES` before it fails |
 | `startup_interval_ms` | 500 | Milliseconds between those looks |
 
-The two `startup_*` keys multiplied are also the longest `Start` then waits for graph-ingest to answer.
+The two `startup_*` keys multiplied are also how long `Start` then asks graph-ingest for an answer.
 
 `entity_watch_buckets`, a list of patterns older configurations carried, is refused, naming the key: delete it. The
 boot also stops for an enabled entity rule with no entity input, an entity input when no rule has a pattern, a
@@ -72,8 +72,8 @@ If the bucket has not appeared, `Start` fails with a transient error and holds n
 once, so a second `Start` on the same processor is refused even after a failed one: once graph-ingest is up, build a
 new processor from the same configuration, or restart the process.
 
-A pack that can write the graph then waits, for up to the same time again, until graph-ingest answers requests, and
-only then starts the watch. When the time is over it logs a warning and starts anyway
+A pack that can write the graph then waits until graph-ingest answers requests, and only then starts the watch. After
+the same time again it stops asking, logs a warning and starts anyway
 ([operations.md](operations.md#which-packs-wait-for-graph-ingest)).
 
 `Stop` first stops the watch, so nothing new arrives, then lets every entity update already accepted finish its rules,

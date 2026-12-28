@@ -32,9 +32,15 @@ const (
 // action whose write fails counts as done and is not run again, so a rule that
 // fired before graph-ingest answers would lose its write.
 //
-// After graphIngestWait without an answer it logs one Warn and returns nil:
-// a program without graph-ingest still starts. A ctx that ends first is
-// returned, classified transient.
+// It stops asking after graphIngestWait without an answer, and then counts the
+// start (processorMetrics.unansweredStarts), logs one Warn and returns nil: a
+// program without graph-ingest still starts. A ctx that ends first is returned,
+// classified transient. Neither ends a request that waits behind a write the
+// server is not reading, so the wait can last longer (ADR-112).
+//
+// The live set is read once, here: a rule that first makes the pack write the
+// graph, applied after this while graph-ingest does not answer, is not waited
+// for, and its write can be lost.
 func (p *Processor) awaitGraphIngest(ctx context.Context) error {
 	if !p.set.Load().canWriteGraph(p.handlers.tripleWrites) {
 		return nil
@@ -44,6 +50,7 @@ func (p *Processor) awaitGraphIngest(ctx context.Context) error {
 		return errs.Wrap(err, processorName, "Start", "graph-ingest reader")
 	}
 	limit := graphIngestWait(p.startupAttempts, p.startupInterval)
+	began := time.Now()
 	waitCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	// The limit ends the wait, not a number of attempts: a request that gets
@@ -61,15 +68,17 @@ func (p *Processor) awaitGraphIngest(ctx context.Context) error {
 	case ctx.Err() != nil:
 		return errs.WrapTransient(err, processorName, "Start", "wait for graph-ingest to answer")
 	}
+	p.metrics.unansweredStarts.WithLabelValues(p.packID).Inc()
 	slog.Default().WarnContext(ctx, "rule processor: graph-ingest does not answer; the rules start without it, and "+
 		"until it answers each graph write of a rule fails and is not run again",
 		slog.String("pack_id", p.packID),
-		slog.Duration("waited", limit),
+		slog.Duration("waited", time.Since(began)),
+		slog.Duration("limit", limit),
 		slog.String("error", err.Error()))
 	return nil
 }
 
-// graphIngestWait is how long Start waits for graph-ingest: attempts times
+// graphIngestWait is how long Start goes on asking graph-ingest: attempts times
 // interval, each taking its default when 0, and never more than a Duration
 // holds.
 func graphIngestWait(attempts int, interval time.Duration) time.Duration {

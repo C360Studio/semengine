@@ -59,9 +59,11 @@ Do steps 1 to 4 before you stop anything.
    `relationships` request fails until graph-query follows. With `security.tls.server` set, switch the health probes and
    the API clients to `https` in the same rollout.
 
-To go back, stop every copy again. Stored rules have to be
-[moved back](../processor/rule/MIGRATION.md#v010-alpha21-stored-rules-are-keyed-by-pack), or the old release runs only
-the rules in your files, without a message.
+To go back, stop every copy again. What you do with stored rules depends on the release you go back to:
+
+- **alpha.21 or later:** leave them as they are. These releases use the same keys and refuse to start with an old one.
+- **alpha.20 or earlier:** [move back](../processor/rule/MIGRATION.md#v010-alpha21-stored-rules-are-keyed-by-pack) the
+  rules of the one pack that the old program reloads. Otherwise it runs only the file or inline rules, without a message.
 
 ## By tag
 
@@ -83,7 +85,7 @@ be news about an old problem.
 
 | Who | What to change | Otherwise |
 | --- | --- | --- |
-| Go code with a `service.Dependencies` literal without field names | Name the fields | It does not compile |
+| Go code with a struct literal without field names of `service.Dependencies` or `service.ManagerConfig`; from alpha.21 also `config.Config`, from alpha.24 graph-gateway's `Config` | Name the fields: each has a new one | It does not compile |
 | Anyone who ran an earlier version with a credential in a NATS URL | Treat stored logs as containing it | Earlier versions logged the URL as written |
 
 ### v0.1.0-alpha.18
@@ -125,7 +127,7 @@ component that answers is not in the configuration. Ignore it when that componen
 | A stream or port with `retention: work_queue`, or another unknown `retention` or `storage` | Write `workqueue`. In `streams` an unknown value silently became `limits` or `file`: look at the live stream, and write the value it has. For a port, raise `version` | The configuration is refused. A value that differs from the live stream is refused at the start |
 | Go code that passes `work_queue` in `natsclient.StreamAutoCreateConfig` | Write `workqueue` | Setup returns an error |
 | A program that builds a `rule.ConfigManager` | Pass the pack ID: `rule.NewConfigManager("<pack_id>", logger)`. Then [move the stored rules](../processor/rule/MIGRATION.md#v010-alpha21-stored-rules-are-keyed-by-pack) from `rules.<id>` to `rules.<pack_id>.<id>` | It does not compile; then the start fails and lists the old keys |
-| Callers of `component.SafeUnmarshal` or `component.Validatable` | Call `component.DecodeConfig`, set your defaults, then call your own `Validate` | It does not compile |
+| Callers of `component.SafeUnmarshal` or `component.Validatable` | Call `component.DecodeConfig`, set your defaults, then call your own `Validate`. Code that decodes outside the component registry calls `component.ValidateFactoryConfig` first and returns its error; `SafeUnmarshal` made that check itself | It does not compile. Without `ValidateFactoryConfig` it compiles, and unsafe input, such as a null byte in a string, is accepted |
 | Callers of `natsclient.WaitForBucket` | Pass a timeout above zero, and long enough: it is now the time the wait may take, not a number of lookups | Zero or less is refused; a slow start can time out sooner |
 | Callers of `natsclient.ValidateHeartbeatDeliveryPolicy` | Use `AckPolicy` `explicit` or leave it empty, and replace a durable consumer created with another value, as for alpha.18 | It returns an error. Code that settles with `SettleDelivery` or `SettleDeliveryWithRetry` is not checked and has to refuse `all` and `none` itself |
 
@@ -147,7 +149,7 @@ Labels, types and meanings are the same. No release has both names.
 
 | Who | What to change | Otherwise |
 | --- | --- | --- |
-| A JetStream port that sets `retention`, `storage`, `replicas`, `retention_days` or `max_size_gb` for a stream that a `streams` entry or SemEngine declares | Remove the field from the port to keep what runs today; it was ignored. Or write the same value in the `streams` entry ([Streams](../config/README.md#streams)). If you change the port, raise `version` | The configuration is refused, also when the entry leaves the field out |
+| A JetStream port that sets `retention`, `storage`, `replicas`, `retention_days` or `max_size_gb` to another value than the stream's declaration (its `streams` entry, or SemEngine's own), or where the declaration leaves it out | Remove the field from the port to keep what runs today; it was ignored. Or write the same value in the `streams` entry ([Streams](../config/README.md#streams)). If you change the port, raise `version` | The configuration is refused |
 | A stream with a `max_age` that is not a duration, or above `106751d` | Correct it | The configuration is refused. The error no longer matches `config.ErrStreamBoundsUndeclared` |
 | A stored `services.<name>` with a key in another letter case, such as `Enabled` | Write the key as the error shows it | The start fails |
 
@@ -157,7 +159,7 @@ Labels, types and meanings are the same. No release has both names.
 | --- | --- | --- |
 | A rule that publishes to a subject that starts with `$`, is in `graph.mutation.>`, or has an empty part | Use `update_kv` for your own bucket and the triple actions for the graph ([details](../processor/rule/MIGRATION.md#v010-alpha23-a-rule-may-not-publish-into-a-storage-bucket)) | The rule does not load, and a stored one stops the start |
 | A component with an output port on a subject that starts with `$` | Write your bucket through the key-value client and declare a `kv-write` port; change the graph with `pkg/projection.MutationClient`. Raise `version` | The configuration is refused |
-| A JetStream port with a subject its stream does not list | Correct the port, or the stream's `subjects`. If the port's subject is wider than a listed one, replace that one. If you change the port, raise `version` | The configuration is refused |
+| A JetStream output port that can publish a subject its stream does not store, or an input port with a subject that matches nothing the stream stores | Correct the port, and raise `version`. An input port may be wider than its stream. Widen the stream's `subjects` only if it should store more messages ([Streams](../config/README.md#streams)) | The configuration is refused |
 | An `archival_streams` entry for `MAX_DELIVERY_EVENTS` | Remove it, after you copied out what you need | The configuration is refused |
 | A stream with a negative `replicas`, or `duplicates` that is not a duration | Remove the value to keep what the stream has | The configuration is refused |
 | Clients of the message logger's key-value routes | Read the configuration from the file, or from the bucket itself | The configuration bucket answers HTTP 403 |
@@ -172,11 +174,11 @@ purge the key. Earlier versions always stored them, so it does not mean that you
 | A configuration with `security.tls.server` enabled, also when only for metrics or the websocket output | Give every client of the main HTTP port `https://`, the CA, and a client certificate where you require one. Check that the certificate covers the host names they use | The API no longer answers `http`: a `GET` gets HTTP 400 |
 | The same, with health probes on the main port | Change the scheme to HTTPS, or probe the health listener, in the same rollout ([probes by deployment](../service/README.md#tls)) | The liveness probe fails, and Kubernetes restarts a healthy process again and again |
 | The same, with files that cannot be applied, such as a key of another certificate | Correct them; until now only metrics and the websocket output read them | The start fails |
-| Clients of graph-gateway | Keep a request body within 1 MiB, a query within 250 tokens and an answer within 16 MiB. `max_request_bytes` and `max_response_bytes` change the first and the last ([details](../gateway/graph-gateway/MIGRATION.md#answers-that-change-without-an-error)) | HTTP 413 for the body, HTTP 400 for the others |
+| Clients of graph-gateway | Keep a request body within 1 MiB, a query within 250 tokens and an answer within 16 MiB. `max_request_bytes` and `max_response_bytes` change the first and the last; if you set one, raise the file's `version` ([details](../gateway/graph-gateway/MIGRATION.md#answers-that-change-without-an-error)) | HTTP 413 for the body, HTTP 400 for the others |
 | Clients that compare the text of a graph-gateway answer | Read fields by name; they now come in the order of the query | The comparison fails |
 | A product that commits the generated component schemas | Generate them again: graph-gateway has the two new keys above | A test that compares them fails |
 | A rule that publishes to `rule-deadline.>` | Use a subject of your own ([details](../processor/rule/MIGRATION.md#v010-alpha24-a-rule-may-not-publish-on-a-deadlines-subject)) | The rule does not load, and a stored one stops the start |
-| Streams with malformed, repeated or overlapping subjects, within one stream or between two, SemEngine's own included | List each subject once, and only the wider of two that overlap | The configuration is refused |
+| Streams with malformed, repeated or overlapping subjects, within one stream or between two, SemEngine's own included | List each subject once. When one covers another, keep only the wider one; when neither does, such as `work.*.x` and `work.a.*`, see [Streams](../config/README.md#streams) | The configuration is refused |
 | A `streams` entry without `subjects` that relied on resetting an existing stream to its own name | Write `"subjects": ["<name>"]` | The stream keeps the subjects it has |
 
 ### v0.1.0-beta.1
@@ -184,7 +186,7 @@ purge the key. Earlier versions always stored them, so it does not mean that you
 | Who | What to change | Otherwise |
 | --- | --- | --- |
 | Every program that imports SemEngine | Go 1.27.5 or newer in `go.mod`, CI and build images | The build fails, or `go` downloads the newer toolchain where that is allowed |
-| Clients of graph-gateway that send a number for a `String` argument | Send a string: `"85"`, not `85` ([details](../gateway/graph-gateway/MIGRATION.md#answers-that-change-without-an-error)) | HTTP 400. Until now a `value` of `85` was dropped and the answer listed every entity with the predicate |
+| Clients of graph-gateway that send a number for a `String` argument, or `null` for a required one | Send a string: `"85"`, not `85`. Do not send `null` for a required one, also when its variable has a default: leave the variable out ([details](../gateway/graph-gateway/MIGRATION.md#answers-that-change-without-an-error)) | HTTP 400. Until now a `value` of `85` was dropped and the answer listed every entity with the predicate |
 | Code and tests that match the text of a JSON error | Match on something else; Go 1.27 words them differently | The match fails |
 
 **When you upgrade the NATS server to v2.15.4,** whichever SemEngine version you run: a user who may subscribe to `x.*`

@@ -42,8 +42,8 @@ client connections first (`server/server.go:2637`, read). And a `Publish` held b
 after `Close` in 3 of 6 runs, at both versions, against §1's "every held call returns an error" (#970).
 
 **Re-run at nats-server v2.15.4, 2026-12-26** (PR #1190 comment 8109831999, with a v2.15.3 control). P7 to P16 and p15b
-were re-run from their sources, and P24r and the R952 reconstructions as at v2.15.3, all built with go1.27.5, which
-v2.15.4 needs. Every result is the same at both versions. A `Publish` held behind the stalled write still can return
+were re-run from their sources, and P24r and the R952 reconstructions as at v2.15.3, all built with go1.27.5.
+Every result is the same at both versions. A `Publish` held behind the stalled write still can return
 nil after `Close` (1 of 3 runs; #970). R952 dials with the real dialer, so it also shows that Go 1.27.5 honours
 `net.Dialer.Cancel`. What other files say about the server was tried in comment 8109832290.
 

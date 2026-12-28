@@ -14,6 +14,8 @@ It is pre-release: tags are `v0.1.0-alpha.<N>`, and there is no stable API yet.
 - [Booting SemEngine from your own main](docs/boot.md): the order of startup and what each skipped step looks like.
 - [When the NATS host loses power](docs/power-loss.md): the server setting that decides what survives, its cost, and how
   to recover.
+- [Upgrading to v0.1.0-beta.1](docs/upgrade-to-beta.1.md): what a product on `v0.1.0-alpha.16` or later changes, and in
+  what order.
 - [Repository map](docs/repository-map.md): what each package is and what is not present yet.
 - Each component package has its own `README.md`: start with
   [graph-ingest](processor/graph-ingest/README.md), [graph-query](processor/graph-query/README.md) and the

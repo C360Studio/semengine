@@ -313,6 +313,8 @@ func main() {
 
 ## Where to look
 
+- What a product on `v0.1.0-alpha.16` or later changes to move to beta.1:
+  [Upgrading to v0.1.0-beta.1](upgrade-to-beta.1.md).
 - The full contract, with each promise's test and the reasoning behind it: the
   [design record for this contract](../openspec/changes/archive/2026-10-01-setup-03b-contract-boundary/design.md).
 - Which SemStreams package is copied, adapted or left out, and why: the

@@ -430,7 +430,7 @@ Some lists pass this check and can still fail at boot, because the answer depend
 - A subject that moves from one existing stream to another can still belong to the old one when the new one is updated.
 
 A `*` or `>` inside a longer part, such as `a*`, passes `Validate` and `EnsureStreams` in an entry, because the server
-reads it as plain text, not as a wildcard (read and tried at nats-server v2.15.3; later versions are not promised). The
+reads it as plain text, not as a wildcard (read and tried at nats-server v2.15.4; later versions are not promised). The
 offline check and the component manager at boot are stricter: they refuse it as `malformed_subject`, in an entry as on a
 port. Only a program that provisions streams without the component manager can use such a subject.
 
@@ -521,7 +521,7 @@ says why and what to use instead.
 When a refused stream already exists, look at it first (`nats stream info <STREAM>`). To keep it as it is, write the
 value it has. A different value is refused at boot, as the next paragraph says. `nats stream edit` can change `limits` to
 `interest` or back, and `interest` starts deleting acknowledged messages. The server refuses a change of storage, or to
-or from `workqueue` (read at nats-server v2.15.3; later versions are not promised), so that means draining the stream and
+or from `workqueue` (read at nats-server v2.15.4; later versions are not promised), so that means draining the stream and
 creating it again, which deletes the messages still in it.
 
 `EnsureStreams` also refuses to create a stream whose name belongs to a NATS key-value bucket or object store

@@ -104,7 +104,7 @@ func TestGenericJSONRefusesValuesThatAreNotJSONShaped(t *testing.T) {
 		"typed slice":         {[]string{"ok"}, "[]string"},
 		"bytes":               {[]byte("ok"), "[]uint8"},
 		"array":               {[1]any{"ok"}, "[1]interface {}"},
-		"raw JSON":            {json.RawMessage(`"ok"`), "json.RawMessage"},
+		"raw JSON":            {json.RawMessage(`"ok"`), "jsontext.Value"}, // json.RawMessage is an alias of it
 		"pointer to map":      {&map[string]any{}, "*map[string]interface {}"},
 		"complex":             {complex(1, 2), "complex128"},
 		"func":                {func() {}, "func()"},

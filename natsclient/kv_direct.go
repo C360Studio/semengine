@@ -40,7 +40,7 @@ func (d *directReadDeclined) Error() string { return "direct read declined: " + 
 // The caller's context and the store's default timeout bound the wait for the complete set of keys,
 // in either read. A listing then stops its watcher, as every key listing here does, and neither
 // bounds that (TestKVStoreFilteredStopIsSynchronous): the call returned its keys 5 s late for a user
-// who may not delete consumers, measured at nats-server v2.15.3 and nats.go v1.56.0. A reply that is
+// who may not delete consumers, measured at nats-server v2.15.4 and nats.go v1.56.0. A reply that is
 // cut short is an error and never a partial list. A user who may not publish to
 // $JS.API.DIRECT.GET.KV_<bucket> gets no reply at all, so the call fails when that time is up.
 func (m *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) ([]string, error) {

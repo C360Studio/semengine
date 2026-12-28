@@ -1,6 +1,6 @@
 # The one spelling of the NATS image for SemEngine integration tests (owner ruling Q6, 2026-09-30;
-# harness-boundaries spec, "One image pin"). Tag: nats:2.15.3-alpine (NATS_SERVER=2.15.3). The
+# harness-boundaries spec, "One image pin"). Tag: nats:2.15.4-alpine (NATS_SERVER=2.15.4). The
 # digest is the multi-arch index, so the pull is content-addressed and a re-pointed tag cannot
 # change what runs. natsfixture embeds this file and refuses a line without a digest; doctor.sh
 # reads it. To run another image, edit the line below in a branch.
-nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523

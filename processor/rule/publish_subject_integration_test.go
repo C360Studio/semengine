@@ -38,7 +38,7 @@ func TestPublishNeverWritesABucket(t *testing.T) {
 	})))
 	// The action ran, and its publish was sent or refused, before the message
 	// was acknowledged. The write below then goes out behind it, on the same
-	// connection to the same bucket. In this setup, with nats-server 2.15.3 and
+	// connection to the same bucket. In this setup, with nats-server 2.15.4 and
 	// the refusal taken out, the read after it finds the rule's message; that
 	// is an observation about this fixture, not an ordering NATS promises.
 	rig.awaitAcked(t, "in", seq)
@@ -75,7 +75,7 @@ func TestPublishNeverReplacesADeadline(t *testing.T) {
 
 	// The write is complete once the action ran, and its publish was sent or
 	// refused. The message below then goes out behind it, on the same
-	// connection to the same stream. In this setup, with nats-server 2.15.3 and
+	// connection to the same stream. In this setup, with nats-server 2.15.4 and
 	// the refusal taken out, the read after it finds the rule's message; that
 	// is an observation about this fixture, not an ordering NATS promises.
 	rig.awaitIndexed(t, rig.put(t, "c360.platform1.robotics.mav2.drone.d9", arm))

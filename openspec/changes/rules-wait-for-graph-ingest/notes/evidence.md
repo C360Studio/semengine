@@ -70,6 +70,15 @@ Read on GitHub on 2026-12-28, default branches; none was run.
   graph-ingest for two tests, each under a context of 90 s, so each starts 15 s later.
 - semsource (`a8c7b84d`), semconnect (`d0d06e00`), bbops (`fab3b49f`): no code or configuration starts a rule processor.
 
+Rules changed at a start, read at the same commits:
+
+- semteams applies stored rules before it starts the components (`cmd/semteams/main.go`). Its agents can save a rule at
+  any time (`internal/agentic/tools/executors/rules.go`), on a pack that always waits.
+- semboids switches rules by `ApplyRules` from an HTTP request (`internal/api/service.go`), on a pack that waits for the
+  `lifecycle_transition` of `predator-cull`, enabled in its rule file. semmachina changes no rule while it runs.
+- `TestStoredGraphWriterMakesStartWait`: a stored rule that writes the graph, over a file rule that only publishes,
+  makes `Start` wait, and so does a second one saved during the wait; both statements are stored (3 of 3 runs, `-race`).
+
 ## Found beside it
 
 The stop order (#1210): a pack named `alerts` lost 808 to 861 of 3,000 writes at a stop under load in five runs, with

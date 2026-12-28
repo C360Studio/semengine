@@ -4,9 +4,9 @@
 
 ### Requirement: A pack that can write the graph waits for graph-ingest at Start
 
-When an enabled rule of the pack can write the graph, `Start` SHALL take no input and start no cron rule before
-graph-ingest has answered a request. Only a reply from graph-ingest SHALL count as an answer, and not one that refuses
-the request as transient. A request that gets no reply SHALL NOT count, whatever the class of its error.
+When an enabled rule of the live set `Start` finds can write the graph, `Start` SHALL take no input and start no cron
+rule before graph-ingest has answered a request. Only a reply from graph-ingest SHALL count as an answer, and not one
+that refuses the request as transient. A request that gets no reply SHALL NOT count, whatever the class of its error.
 
 #### Scenario: graph-ingest answers later than the rule processor starts
 
@@ -20,6 +20,18 @@ the request as transient. A request that gets no reply SHALL NOT count, whatever
   `max_iterations` 1 has published for an entity, and the processor restarts before graph-ingest answers
 - **THEN** once graph-ingest answers, the entity holds the `rule.action.capped` statement once, and nothing is published
   again
+
+#### Scenario: A stored rule writes the graph
+
+- **WHEN** the pack's file rules cannot write the graph, a rule stored for it can, and the config manager and then the
+  processor start before graph-ingest answers
+- **THEN** no rule fires until graph-ingest answers, and the stored rule's statement is then written
+
+#### Scenario: A first graph-writing rule applied live
+
+- **WHEN** no enabled rule could write the graph as `Start` began, and one that can is applied before graph-ingest
+  answers
+- **THEN** it is not waited for, and a graph write it makes before the answer can be lost
 
 ### Requirement: Which rules can write the graph
 
@@ -41,14 +53,17 @@ no such enabled rule SHALL NOT wait.
 
 ### Requirement: The wait for graph-ingest is limited
 
-The wait SHALL end after `startup_attempts` × `startup_interval_ms`, or after 15 s for a pack with no entity input.
-`Start` SHALL then log one Warn naming the pack and go on. A `Start` whose context ends during the wait SHALL fail,
-classified transient, and hold nothing.
+`Start` SHALL stop asking after `startup_attempts` × `startup_interval_ms`, or 15 s for a pack with no entity input. It
+SHALL then log one Warn with the pack and the measured time, add one to
+`semengine_rule_starts_without_graph_ingest_total{pack_id}` and go on. A `Start` whose context ends during the wait
+SHALL fail, classified transient, and hold nothing. Neither ends a request held by a write the server is not reading
+(ADR-112).
 
 #### Scenario: graph-ingest never answers
 
 - **WHEN** the processor starts with a graph-writing rule and nothing answers within the limit
-- **THEN** `Start` succeeds after the limit with one Warn naming the pack, and the pack's rules are evaluated
+- **THEN** `Start` succeeds after the limit with one Warn naming the pack and one count, and the pack's rules are
+  evaluated
 
 #### Scenario: The start is given up during the wait
 

@@ -66,9 +66,22 @@ Direction 2 is the only one that covers both cases for every rule list, and it i
   write; it costs one request where graph-ingest runs.
 - **D4. The limit.** `startup_attempts` × `startup_interval_ms`, 30 × 500 ms when they are 0 or the pack has no entity
   input. A look every 100 ms, so a start in one program ends at most about that long after graph-ingest answers. The
-  wait begins after the bucket was found, so a first start can wait for both. The caller's own deadline still binds.
-- **D5. After the limit** one Warn names the pack, how long it waited and the last failure, and says that graph writes
-  fail and are not run again until graph-ingest answers. Then the start goes on.
+  wait begins after the bucket was found, so a first start can wait for both. It is a deadline for asking, as is the
+  caller's own: a request held behind a write the NATS server does not read ends only with that write, after nats.go's
+  write timeout, one minute by default (ADR-112 §1; the reviewer measured 552 ms for a 50 ms limit under a 550 ms write
+  timeout).
+- **D5. After the limit** one Warn names the pack, the limit, the measured time and the last failure, and says that
+  graph writes fail and are not run again until graph-ingest answers. `semengine_rule_starts_without_graph_ingest_total`
+  counts the start, by `pack_id`. Then the start goes on.
+- **D6. Which rule set decides.** The live set, read once as the wait begins. `ConfigManager.Start` applies every stored
+  rule before the processor starts (`docs/boot.md`, step 9), so stored rules are in it, and a set applied during a wait
+  is held by that wait. A set applied later is not waited for. When it is the first that can write the graph and
+  graph-ingest does not answer yet, its write can be lost. That needs a live change to a pack that could not write the
+  graph before, within the time graph-ingest takes to answer: 0.10 and 0.17 s measured in one program, longer when it
+  starts later. No known consumer reaches it: the file rules of semteams, semmachina and semboids each hold a
+  graph-writing action, so their packs always wait, and none changes rules as a step of its boot. Holding a new set back
+  would need a task that outlives `Start`, a second set waiting beside the live one, and a rule for what `Rules` and the
+  reload counter say meanwhile. A retry of refused writes (#1211) would cover this case too.
 
 ### What could go wrong
 

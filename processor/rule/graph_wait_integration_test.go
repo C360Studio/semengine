@@ -51,6 +51,15 @@ func (s *pendingStart) returned() bool {
 	}
 }
 
+// requireWaiting fails the test with what when Start has returned. It reads
+// err only then: done closes after err is written.
+func (s *pendingStart) requireWaiting(t *testing.T, what string) {
+	t.Helper()
+	if s.returned() {
+		t.Fatalf("%s: %v", what, s.err)
+	}
+}
+
 // awaitUnanswered waits until s is in its wait for graph-ingest and client,
 // which nothing else sends on meanwhile, has sent two more messages: a wait
 // sends one request at a time, so the first of them ended unanswered. A Start
@@ -67,7 +76,7 @@ func (s *pendingStart) awaitUnanswered(t *testing.T, client *natsclient.Client) 
 	_, err = probe.Await(t.Context(), func(context.Context) (uint64, error) { return sent(), nil },
 		func(now uint64) bool { return now >= from+2 || s.returned() })
 	require.NoError(t, err)
-	require.False(t, s.returned(), "Start returned with graph-ingest unanswered: %v", s.err)
+	s.requireWaiting(t, "Start returned with graph-ingest unanswered")
 }
 
 // standInIngest answers graph-ingest's entity reads: with the refusal of one
@@ -123,7 +132,7 @@ func TestStartWaitsForGraphIngest(t *testing.T) {
 	_, err = probe.Await(t.Context(), func(context.Context) (int32, error) { return ingest.requests.Load(), nil },
 		func(n int32) bool { return n >= 2 || start.returned() })
 	require.NoError(t, err)
-	require.False(t, start.returned(), "Start took the refusal of a graph-ingest that has not started for an answer: %v", start.err)
+	start.requireWaiting(t, "Start took the refusal of a graph-ingest that has not started for an answer")
 	requireIdle("not started")
 
 	ingest.answering.Store(true)
@@ -246,6 +255,53 @@ func TestCapReachedBeforeRestartIsWritten(t *testing.T) {
 			assert.Equal(t, 1, runs(), "the capped action ran again")
 		})
 	}
+}
+
+// Requirement: rule-processor/"A pack that can write the graph waits for
+// graph-ingest at Start", scenario "A stored rule writes the graph". The pack's
+// file rule only publishes; the rule stored for it by an earlier run writes the
+// graph. The config manager applies it before the processor starts, so Start
+// waits. A second graph-writing rule saved during the wait is held by it too.
+func TestStoredGraphWriterMakesStartWait(t *testing.T) {
+	declareTestPredicates()
+	s := startGraphStack(t)
+	id := drone("001")
+	s.create(t, id)
+	s.stopIngest()
+	seeded := func(rule, action string) string {
+		return fmt.Sprintf(`{"id": %q, "type": "expression", "entity": {"pattern": %q},
+		  "conditions": [{"field": %q, "operator": "eq", "value": "seeded"}], "on_enter": [%s]}`,
+			rule, testEntityPattern, conditionPredicate, action)
+	}
+	writes := func(object string) string {
+		return fmt.Sprintf(`{"type": "add_triple", "predicate": %q, "object": %q}`, declaredPredicate, object)
+	}
+	storeRules(t, s.client, map[string]string{"flag": seeded("flag", writes("stored"))})
+	p := buildEntityProcessor(t, s.client, Extensions{}, graphWrites,
+		seeded("flag", `{"type": "publish", "subject": "rule.out.flag", "max_iterations": 0}`))
+	m := startRuleConfig(t, s.client, p)
+
+	start := startAsync(t.Context(), p)
+	start.awaitUnanswered(t, s.client)
+	require.NoError(t, m.SaveRule(t.Context(), "late", decodeTestRule(t, seeded("late", writes("late")))))
+	_, err := probe.Await(t.Context(), func(context.Context) (int, error) { return len(p.Rules()), nil },
+		func(n int) bool { return n == 2 })
+	require.NoError(t, err, "the saved rule never went live")
+	start.requireWaiting(t, "Start returned with graph-ingest unanswered")
+
+	startGraphIngest(t, s.client)
+	<-start.done
+	require.NoError(t, start.err)
+	_, err = probe.Await(t.Context(), func(context.Context) (int, error) {
+		return len(s.statementsOf(t, id, declaredPredicate)), nil
+	}, func(n int) bool { return n >= 2 })
+	require.NoError(t, err)
+	require.NoError(t, p.Stop(t.Context()))
+	var objects []any
+	for _, statement := range s.statementsOf(t, id, declaredPredicate) {
+		objects = append(objects, statement.Object)
+	}
+	assert.ElementsMatch(t, []any{"stored", "late"}, objects)
 }
 
 // Requirement: rule-processor/"The wait for graph-ingest is limited", scenario

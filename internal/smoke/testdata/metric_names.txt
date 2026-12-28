@@ -161,6 +161,7 @@ semengine_rule_firings_total counter pack_id,rule_id
 semengine_rule_message_failures_total counter pack_id,reason
 semengine_rule_messages_total counter keyed,pack_id,port
 semengine_rule_reloads_total counter outcome,pack_id
+semengine_rule_starts_without_graph_ingest_total counter pack_id
 semengine_rule_unreadable_payloads_total counter pack_id,payload_type,rule_id
 semengine_service_status gauge service
 semengine_startup_units gauge owner,stage

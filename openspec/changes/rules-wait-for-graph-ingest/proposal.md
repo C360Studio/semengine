@@ -1,6 +1,7 @@
 # Proposal: rules-wait-for-graph-ingest
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:8fca8ccebcf0
 
 Track: `design`: three Requirements are added to `rule-processor` and one to `composed-stack`, none is changed. It
 changes what happens at boot. Closes #1207. No gate file changes.

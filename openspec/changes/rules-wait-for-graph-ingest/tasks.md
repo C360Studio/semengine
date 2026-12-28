@@ -6,7 +6,6 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
 
 - [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. An earlier version was judged at `sha256:8bfed8fd58c9`; the first code review changed it.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

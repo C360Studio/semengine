@@ -5,7 +5,6 @@ One pull request, #1209. Premises are at base `8c6ce22f`. No task changes a gate
 ## 0. Approval
 
 - [ ] 0.1 The owner approves the proposal and design (`Approved-by:`).
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

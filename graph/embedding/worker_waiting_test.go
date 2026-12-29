@@ -341,10 +341,22 @@ func TestReplacedRecordIsTriedOnce(t *testing.T) {
 }
 
 // readFaultKV is a watchKV whose next Get of waitingID, once fault is set, runs fault and returns
-// its error.
+// its error, and whose next Update of it, once beforeUpdate is set, runs that first.
 type readFaultKV struct {
 	*watchKV
-	fault atomic.Pointer[func() error]
+	fault        atomic.Pointer[func() error]
+	beforeUpdate atomic.Pointer[func() error]
+}
+
+func (k *readFaultKV) Update(ctx context.Context, key string, value []byte, revision uint64) (uint64, error) {
+	if key == waitingID {
+		if before := k.beforeUpdate.Swap(nil); before != nil {
+			if err := (*before)(); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return k.watchKV.Update(ctx, key, value, revision)
 }
 
 func (k *readFaultKV) Get(ctx context.Context, key string) (jetstream.KeyValueEntry, error) {
@@ -432,5 +444,84 @@ func TestWaitingRecordReadFails(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// TestFailedReadLeavesReplacementToItsTurn: the failure of a waiting record's read is never
+// written over a record that replaced it, whatever the replacement's source revision, also when
+// the replacement arrives between the read and the write of the failure's own compare-and-set.
+// The replacement is still pending when its turn comes, and the one outcome is its own.
+func TestFailedReadLeavesReplacementToItsTurn(t *testing.T) {
+	type turn struct {
+		text   string
+		status Status
+		source uint64
+	}
+	for _, r := range []struct {
+		name    string
+		rewrite func(ctx context.Context, s *Storage) error
+		want    turn
+	}{
+		{"at a lower source revision", func(ctx context.Context, s *Storage) error {
+			return pendingText(ctx, s, waitingID, "", "replacement", 4)
+		}, turn{"replacement", StatusPending, 4}},
+		{"removed and written again at the same source revision", func(ctx context.Context, s *Storage) error {
+			if err := s.DeleteEmbedding(ctx, waitingID); err != nil {
+				return err
+			}
+			return pendingText(ctx, s, waitingID, "", "first", 5)
+		}, turn{"first", StatusPending, 5}},
+	} {
+		for _, onRetry := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, on a retry of the write %v", r.name, onRetry), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					kv := &readFaultKV{watchKV: newWatchKV()}
+					s := newTestStorage(t, kv, newMemKV())
+					var turns []turn // written by the one lane, read after Run has returned
+					embedder := &stubEmbedder{model: "m", dimensions: 3, generate: func(texts []string) ([][]float32, error) {
+						rec, err := s.GetEmbedding(t.Context(), waitingID)
+						if err != nil || rec == nil {
+							return nil, fmt.Errorf("record at its turn = %+v, %w", rec, err)
+						}
+						turns = append(turns, turn{texts[0], rec.Status, rec.SourceRevision})
+						return [][]float32{{1, 2, 3}}, nil
+					}}
+					log := &terminalLog{}
+					generated := make(chan struct{})
+					w := NewWorker(s, embedder, discardLogger()).WithWorkers(1).
+						WithOnTerminal(func(ctx context.Context, id string, rev uint64, outcome TerminalOutcome, reason string) {
+							log.callback(ctx, id, rev, outcome, reason)
+							if outcome == OutcomeGenerated {
+								close(generated)
+							}
+						})
+					if err := pendingText(t.Context(), s, waitingID, "", "first", 5); err != nil {
+						t.Fatal(err)
+					}
+					broken := errors.New("transport failure")
+					rewrite := func() error { return r.rewrite(t.Context(), s) }
+					fault := func() error { return errors.Join(broken, rewrite()) }
+					if onRetry {
+						fault = func() error { return broken }
+						kv.beforeUpdate.Store(&rewrite)
+					}
+					kv.fault.Store(&fault)
+					stop := runWorker(t, w)
+					<-generated // blocks, so the write's retry wait passes on the bubble's clock
+					synctest.Wait()
+					stopWorker(t, stop)
+
+					if kv.fault.Load() != nil || kv.beforeUpdate.Load() != nil {
+						t.Fatal("the Worker did not reach the fault")
+					}
+					if !slices.Equal(turns, []turn{r.want}) {
+						t.Errorf("turns = %+v; want one, %+v", turns, r.want)
+					}
+					if got, want := log.all(), []terminalEvent{{waitingID, r.want.source, OutcomeGenerated, ""}}; !slices.Equal(got, want) {
+						t.Errorf("terminal callbacks = %v; want %v", got, want)
+					}
+				})
+			})
+		}
 	}
 }

@@ -1200,7 +1200,8 @@
     and matches context.DeadlineExceeded or the caller's context error, and the last lookup's own error.
     Changed behavior, embedding-worker-keeps-reading (#1098): the slow-consumer log line of a JetStream subscription
     adds stream and consumer, asked of the server in one request, or consumer_available=false
-    (TestIntegration_SlowConsumerLineNamesStreamAndConsumer, TestIntegration_SlowConsumerLineWithoutConsumer).
+    (TestIntegration_SlowConsumerLineNamesStreamAndConsumer, TestIntegration_SlowConsumerLineWithoutConsumer,
+    TestIntegration_SlowConsumerLineDuringOrderedReset).
     Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
     StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
     (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so
@@ -4230,7 +4231,7 @@
     worker_resilience_test.go (TestPanickingEntryStaysPending); worker_waiting_test.go
     (TestWorkerReadsWatchWhileEmbedderIsHeld, TestRecordWrittenAgainWhileWaitingEmbedsOnce,
     TestStopLeavesWaitingRecordsPending, TestRecordChangedWhileWaiting, TestReplacedRecordIsTriedOnce,
-    TestWaitingRecordReadFails); worker_history_test.go (TestWaitingRecordsHistoryMatchesModel);
+    TestWaitingRecordReadFails, TestFailedReadLeavesReplacementToItsTurn); worker_history_test.go (TestWaitingRecordsHistoryMatchesModel);
     worker_integration_test.go (TestWorkerRunLeavesNoWatchDelivery, TestWorkerRunReportsLostWatch,
     TestNoTextDeleteKeepsNewerPending, TestNoTextDeleteKeepsNewerGenerated); vector_cache_test.go
     (TestVectorCacheSecondRunRefused, TestVectorCacheNotAuthoritative, TestVectorCachePoisonCountedAndHeals,

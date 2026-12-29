@@ -25,15 +25,16 @@ Measured with 20,000 entities, an embedder that takes 50 ms for each text, and #
 ## What changes
 
 - **The Worker keeps reading.** It takes every record from its watch at once and remembers only which entities wait.
-  When the embedder has room, it reads that entity's record again and embeds what it finds.
-- **The log line names the stream and the consumer.** For example `stream=KV_EMBEDDING_INDEX`, beside what it says now.
+  When the embedder has room, it reads that entity's record again, one small extra read, and embeds what it finds.
+- **The log line names the stream and the consumer**, for example `stream=KV_EMBEDDING_INDEX`, beside what it says now.
 
 ## A record that changed or went away while it waited
 
 - **Written again:** the newest text is embedded, once. Today a replaced text can be embedded first, for nothing.
 - **Removed, or already embedded:** nothing is sent to the embedder. The step that removed or embedded it counts it as
   done, not the Worker. So an entity deleted and quickly created again is not called ready before its text is embedded.
-- **Cannot be read:** the entity counts as failed and the existing retry, every 30 s, picks it up.
+- **Cannot be read:** the entity counts as failed and the existing retry, every 30 s, picks it up. A record written
+  again in that moment is left as it is and embedded in its own turn.
 - **The process stops:** the record stays pending and the next start embeds it, as today.
 
 ## Who notices
@@ -42,8 +43,7 @@ Measured with 20,000 entities, an embedder that takes 50 ms for each text, and #
 - The log line gains fields; none is renamed or removed.
 - A product that runs the Worker itself no longer hears of a record removed or replaced before its turn; whoever removes
   one must count it as done, as graph-embedding does. None of the sister repositories checked does.
-- At boot the order of the start, what `Start` waits for and when queries are answered stay the same. The Worker makes
-  one more small read for each text it embeds.
+- At boot nothing changes in order, in what `Start` waits for or in when queries are answered.
 
 ## Decisions you are making by approving
 
@@ -54,8 +54,7 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **The newest record wins, and the Worker reports only work it did** (recommended): an entity written several times
   while it waits is embedded and reported once. The other option embeds each version, paying for replaced vectors.
 - **The client asks the server for the names when it writes the line** (recommended). nats.go gives no other way to
-  learn them. It is one request for each such line, and the line waits for the answer, at most 5 s. The other option is
-  to leave the line as it is, since neither known cause is left.
+  learn them. The line waits for one answer, normally milliseconds and by default up to 5 s; longer when the server has
+  stopped reading the connection. The other option is to leave the line as it is, since neither known cause is left.
 
-Not part of this: other readers' watches (#750), and the false errors a stop can log for texts in progress (#771),
-which this makes fewer.
+Not part of this: other readers' watches (#750), and the false errors a stop can log for texts in progress (#771).

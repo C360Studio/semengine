@@ -315,10 +315,11 @@ says which reader fell behind:
 | `subject` | What the subscription listens on. For a KV watch this is a random inbox, which names nothing |
 | `dropped`, or `dropped_available=false` | Messages this subscription has dropped so far, when nats.go can tell |
 | `stream`, `consumer` | The JetStream stream and consumer that feed it. The stream of a KV bucket is `KV_` and the bucket's name |
-| `consumer_available=false` | The server could not be asked for those names, or no longer has the consumer |
+| `consumer_available=false` | The names could not be had: not connected, no answer, the consumer is gone or is being made again |
 
 A plain NATS subscription has neither a stream nor a consumer, so its line has none of the last three. To get the names
-the client sends the server one request for each such line.
+the client sends the server one request for each such line and waits for the answer, by default up to 5 s. It can wait
+longer while the server is not reading the connection, and until then nats.go reports nothing else, a reconnect included.
 
 ## Architecture
 

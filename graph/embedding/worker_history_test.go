@@ -74,15 +74,16 @@ func (k *steppedKV) drop(key string) {
 }
 
 // deliver hands the oldest undelivered write to the Worker, or reports that there is none.
-func (k *steppedKV) deliver() bool {
+func (k *steppedKV) deliver() (jetstream.KeyValueEntry, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if len(k.undelivered) == 0 {
-		return false
+		return nil, false
 	}
-	k.updates <- k.undelivered[0]
+	entry := k.undelivered[0]
+	k.updates <- entry
 	k.undelivered = k.undelivered[1:]
-	return true
+	return entry, true
 }
 
 func (k *steppedKV) Put(ctx context.Context, key string, value []byte) (uint64, error) {
@@ -105,10 +106,15 @@ func (k *steppedKV) Delete(ctx context.Context, key string, opts ...jetstream.KV
 	return k.memKV.Delete(ctx, key, opts...)
 }
 
+// waitingText is the text of an entity's record: the entity, the source revision and the number
+// of the write, which tells two writes at one source revision apart.
+const waitingText = "entity %d at %d, write %d"
+
 // embedCall is one embedder call in progress.
 type embedCall struct {
 	entity int
 	source uint64
+	write  int
 	answer chan error
 }
 
@@ -125,7 +131,7 @@ func newSteppedEmbedder() *steppedEmbedder {
 	e := &steppedEmbedder{}
 	e.stubEmbedder = stubEmbedder{model: "m", generate: func(texts []string) ([][]float32, error) {
 		c := &embedCall{answer: make(chan error)}
-		if _, err := fmt.Sscanf(texts[0], "entity %d at %d", &c.entity, &c.source); err != nil {
+		if _, err := fmt.Sscanf(texts[0], waitingText, &c.entity, &c.source, &c.write); err != nil {
 			return nil, err
 		}
 		e.mu.Lock()
@@ -161,12 +167,15 @@ func (e *steppedEmbedder) takeBegun() []*embedCall {
 }
 
 // waitingModel is what the reference model knows of one entity: the record the bucket holds, its
-// last source revision, and the highest source revision readiness still waits for (0 for none).
+// last source revision, the number of its last write and whether that write was delivered, and the
+// highest source revision readiness still waits for (0 for none).
 type waitingModel struct {
-	present bool
-	status  Status
-	source  uint64
-	owed    uint64
+	write     int
+	delivered bool
+	present   bool
+	status    Status
+	source    uint64
+	owed      uint64
 }
 
 // waitingHistory runs steps against a Worker and the model.
@@ -191,12 +200,18 @@ func (h *waitingHistory) step(o waitingStep) error {
 			h.source++
 			m.source = h.source
 		}
-		if err := pendingText(h.ctx, h.s, id, "", fmt.Sprintf("entity %d at %d", o.entity, m.source), m.source); err != nil {
+		if err := pendingText(h.ctx, h.s, id, "", fmt.Sprintf(waitingText, o.entity, m.source, m.write+1), m.source); err != nil {
 			return err
 		}
-		m.present, m.status, m.owed = true, StatusPending, m.source
+		m.write++
+		m.present, m.delivered, m.status, m.owed = true, false, StatusPending, m.source
 	case "deliver":
-		h.kv.deliver()
+		if entry, ok := h.kv.deliver(); ok {
+			i := slices.Index(waitingEntities, entry.Key())
+			// The bucket's last write only: a replaced one is never delivered. The Worker's own
+			// writes come through the watch too and are not work.
+			h.model[i].delivered = h.model[i].delivered || h.model[i].status == StatusPending
+		}
 	case "remove":
 		if err := h.s.DeleteEmbedding(h.ctx, id); err != nil {
 			return err
@@ -240,10 +255,12 @@ func (h *waitingHistory) step(o waitingStep) error {
 		return fmt.Errorf("callbacks %v, want %v", got, want)
 	}
 	h.reported = len(all)
-	// A call begins only for the text the bucket holds and still has to embed.
+	// A call begins only for the write the bucket holds and still has to embed, and only once that
+	// write was delivered. A failed record is the exception: an older waiting record tries it again.
 	for _, c := range h.embedder.takeBegun() {
-		if m := h.model[c.entity]; !m.present || m.source != c.source || m.status == StatusGenerated {
-			return fmt.Errorf("embedding began for entity %d at %d; the bucket holds %+v", c.entity, c.source, m)
+		m := h.model[c.entity]
+		if !m.present || m.write != c.write || m.status == StatusGenerated || (m.status == StatusPending && !m.delivered) {
+			return fmt.Errorf("embedding began for write %d of entity %d; the model has %+v", c.write, c.entity, m)
 		}
 	}
 	return nil
@@ -333,7 +350,8 @@ func runWaitingHistory(t *testing.T, steps []waitingStep) (failure error) {
 //
 //   - every callback answers an embedder call that had begun, at that call's source revision, so
 //     a record removed or replaced before its turn reports nothing;
-//   - a call begins only for the text the bucket holds then, and never for a generated record;
+//   - a call begins only for the write the bucket holds then, never for a generated record, and
+//     for a pending one only after its own delivery;
 //   - at the end each record left holds the vector of its last text, and every source revision
 //     that a removal did not cover has been covered by an outcome.
 //
@@ -352,6 +370,7 @@ func TestWaitingRecordsHistoryMatchesModel(t *testing.T) {
 		steps []waitingStep
 	}{
 		{"replaced while waiting", []waitingStep{write(0), deliver, write(0), deliver, write(0), deliver, answer, answer}},
+		{"replaced while waiting, before the replacement's delivery", []waitingStep{write(0), deliver, write(0), deliver, write(0), answer, answer}},
 		{"removed while waiting", []waitingStep{write(0), deliver, write(0), deliver, remove(0, false), answer}},
 		{"removed and created again while waiting", []waitingStep{write(0), deliver, write(0), deliver, remove(0, true), answer, again(0), deliver, answer}},
 		{"removed before its delivery", []waitingStep{write(0), remove(0, false), deliver}},

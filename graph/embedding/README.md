@@ -84,11 +84,13 @@ record per entity: a newer one takes the older one's place. When a lane is free 
 again and embeds the text stored then. An entity written five times while it waits is therefore
 embedded once.
 
-`TerminalCallback` is called for each record the Worker began to embed or could not read. It is not
-called for a record that was replaced, removed or already embedded before its turn:
+`TerminalCallback` is called when a record the Worker began to embed reaches a final outcome, and when
+a record it could not read was stored as failed. An outcome that could not be stored is not reported:
+the record stays pending. Nor is a record that was replaced, removed or already embedded before its turn:
 
-- A replacement reports its own outcome, at a newer or the same source revision. Treat an outcome as
-  covering every older source revision of that entity.
+- A replacement reports its own outcome, at the source revision it was written with. Treat an outcome
+  as covering every older source revision of that entity. If your code writes a pending record at a
+  lower source revision than the one it replaces, it must itself mark the higher one done.
 - Code that removes a record must itself mark that entity's revisions done. The Worker says nothing,
   because the entity may already have been created again and not be embedded yet.
 

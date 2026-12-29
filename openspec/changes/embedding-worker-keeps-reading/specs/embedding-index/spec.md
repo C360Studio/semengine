@@ -64,8 +64,8 @@ pending or generated record, or for none, it SHALL embed nothing and report no o
 ### Requirement: A waiting record that cannot be read is failed
 
 When the read of a waiting record fails while `Run`'s context is live, the Worker SHALL mark the record failed with
-reason `internal`, and SHALL report the outcome only when the failed record was stored. A record that is gone or newer
-by then, or a write that fails, SHALL report no outcome.
+reason `internal` only while it is still at the announced bucket revision, and SHALL report the outcome only when the
+failed record was stored. A record that is gone or was written again, or a write that fails, SHALL report no outcome.
 
 #### Scenario: The read fails
 
@@ -73,6 +73,13 @@ by then, or a write that fails, SHALL report no outcome.
   newer one, or cannot be written
 - **THEN** the first is reported failed with reason `internal`, and the other three report no outcome
 - **AND** the test that verifies this is `TestWaitingRecordReadFails`
+
+#### Scenario: Written again while the read fails
+
+- **WHEN** the record is written again at the same or a lower source revision before the failure is stored, also between
+  the read and the write of the failure's own compare-and-set
+- **THEN** the new record is still pending when its turn comes, and the one outcome reported is its own
+- **AND** the test that verifies this is `TestFailedReadLeavesReplacementToItsTurn`
 
 ## MODIFIED Requirements
 

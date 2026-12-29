@@ -35,7 +35,7 @@ to hop 1 (`graph/follower/follower.go:356-377`), and a completion at 12 covers i
 | a later generated record | nothing | the lane that stored the vector reported it before it took this entry. A report here has the same fault: the delete can remove the vector between the read and the report |
 | no record | nothing | hop 1 completes what the removal covers, and a re-creation is written again and announced |
 | an error, failed record stored | failed, at the announced source revision | that failure is stored, and is counted and retried |
-| an error, record gone or newer when marked | nothing | `markFailed` answers "skipped" and terminal here (`graph/embedding/worker.go:838-846`), which would complete 12 |
+| an error, record gone or written again when marked, whatever its source revision | nothing | `markFailed` answers "skipped" and terminal here (`graph/embedding/worker.go:838-846`), which would complete 12 |
 | an error, the mark cannot be written | nothing | the record stays pending, as today |
 
 **Who completes each removal, so that silence never strands a revision.** A delete completes its own revision; a

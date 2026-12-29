@@ -5,8 +5,9 @@ merges first; this branch then merges `main`.
 
 ## 1. Approval
 
-- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`.
+- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Approved at `sha256:9efcb6ca66c4`; the review of the code corrected both documents since (task 2.7).
+  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. The change
 
@@ -38,8 +39,12 @@ merges first; this branch then merges `main`.
   ledger. Check: `task docs:check`, `task ledger:diff`.
 - [x] 2.6 The pull request body carries the release note: the log line, and what a product that runs the Worker itself
   no longer hears. Check: the body.
+- [x] 2.7 The first review's findings: a failed read leaves a replacement alone whatever its source revision (D2), the
+  line keeps `consumer_available=false` during an ordered reset (D3), and no document says 5 s bounds the wait. The
+  history model tells writes apart, and the README says when a failed read reports. Check: each test seen to fail on
+  `3a3a723a` or by a mutant, recorded in `notes/2.1.md` and `notes/2.3.md`.
 
 ## 3. Close
 
-- [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [ ] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
 - [ ] 3.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

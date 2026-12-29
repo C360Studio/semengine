@@ -1,8 +1,7 @@
 # Design: embedding-worker-keeps-reading
 
-Premises are at base `f82f950e`, nats.go v1.56.0, nats-server v2.15.4 (`go.mod:17-18`). Paths into nats.go are relative
-to its module root. When a watch's queue grows, and every reader at boot: #750's `inventory.md` (PR #1217), not
-repeated.
+Premises are at base `f82f950e`, nats.go v1.56.0, nats-server v2.15.4 (`go.mod:17-18`). When a watch's queue grows, and
+every reader at boot: #750's `inventory.md` (PR #1217).
 
 ## Context
 
@@ -13,17 +12,16 @@ repeated.
   with no text (`worker.go:401-460`).
 - `EMBEDDING_INDEX` holds one record for each entity: a pending one, then the generated one the Worker writes over it.
   Both come through the watch, and the Worker skips the generated one (`:417-420`).
-- The vector cache reads the same watch, decodes every record and never waits. In #750's seeds it queued 0.03 MB.
 - The bucket keeps only the last write of a key, on one replica (`graph/kvcatalog/kvcatalog.go:70`). So a record written
   over before the server sent it is never delivered: the Worker already gets the newest one only, by chance of timing.
 - Completing a revision completes every lower one of that entity (`internal/revlag`, `Watermark.Complete`;
   `processor/graph-embedding/hop1.go:60-65`), and hop 1 writes records under one lock from the value it reads then
-  (`hop1.go:66-82`), so an entity's later record never has a lower source revision.
+  (`hop1.go:66-82`), so its later record never has a lower source revision, but can have the same one. A product with
+  its own hop 1 may write a lower one over a pending record (`Storage.SavePendingGuarded`).
 - `handleError` logs a subscription's subject, which for a watch is its inbox (`natsclient/client.go:1910-1951`).
   nats.go keeps the stream and consumer names private; `Subscription.ConsumerInfo` asks the server for them
-  (`js.go:2995-3016`), for at most the JetStream request wait (`js.go:3672-3676`).
-- Open issues on this code: #771 (D2), #806 (opening watches; in `later`, unchanged), #1062 (a count of work left;
-  unchanged).
+  (`js.go:2995-3016`). The JetStream request wait (`js.go:3672-3676`) bounds the answer, not the call (Risks).
+- Open issues on this code: #771 (D2); #806 (opening watches) and #1062 (a count of work left), both unchanged.
 
 ## Goals / Non-Goals
 
@@ -44,19 +42,18 @@ repeated.
 - *Keep the delivered texts in memory.* No second read and no rules for change, but memory grows with the store's text.
 - *A reader with its own byte limit.* Refused on #740: it re-implements nats.go's bucket watch.
 
-`internal/revcoalesce` is the nearest helper. It keeps a key's greatest revision, but hands over once per time window
-and carries no source revision, so the Worker keeps its own small set.
+`internal/revcoalesce`, the nearest helper, hands over once per time window and carries no source revision.
 
 **D2. A lane acts on what the bucket holds when it is free.**
 
 | The read finds | The lane | Why |
 | --- | --- | --- |
 | the announced revision | embeds it, as today | |
-| a later pending record | does nothing | that record has its own turn, and its outcome completes this one |
+| a later pending record | does nothing | that record has its own turn; from hop 1 its outcome completes this one |
 | a later failed record | embeds it | this entry was a new try, as today |
 | a later generated record | does nothing | the work that stored the vector reports it |
 | no record | does nothing | hop 1 completes a removal, at the source revision the removal covers |
-| an error | marks the record failed, `internal`, and reports that only if it was stored | the repair lane retries it |
+| an error | marks the announced record failed, `internal`, and reports that only if it was stored | the repair lane retries it |
 
 **The rule: a lane reports only an outcome it stored, or of work it began.** An outcome completes its source revision,
 and a removal need not cover that revision. Take an update at 10, a delete at 11 and a re-creation at 12. Hop 1 handles
@@ -65,6 +62,10 @@ and a removal need not cover that revision. Take an update at 10, a delete at 11
 a real server shows it, five runs of five; with this table the floor stays at the delete until the vector is stored
 (<https://github.com/C360Studio/semengine/pull/1218#issuecomment-8193293472>). `evidence.md` checks every row against
 that order.
+
+After a read error the lane knows nothing of the record but its revisions, and a replacement can have the same source
+revision or a lower one. So the mark compares the bucket revision, on every attempt of its compare-and-set, and leaves
+any other record alone. Failures of work that had begun are saved as today.
 
 A newer record that arrives before the older one reaches a lane takes its place, and only the newer one reports. A
 record that still cannot be decoded at its announced revision is handled as today. When the context has ended, a lane
@@ -78,8 +79,9 @@ left, so #771 stays open.
 **D3. `handleError` asks `ConsumerInfo` for the names, on a slow-consumer error only.**
 
 - *Recommended: ask, then log.* Attributes `stream` and `consumer`; `consumer_available=false` when the server does not
-  answer. This matches `dropped_available`. A subscription that is not JetStream's costs no request: nats.go refuses it
-  locally. nats.go calls the handler once for each run of dropped messages, not for each message (`nats.go:4249-4274`).
+  answer, and while nats.go makes an ordered consumer again and has no name for it (`js.go:2398`, `:3001-3006`). A
+  subscription that is not JetStream's costs no request: nats.go refuses it locally, with another error. nats.go calls
+  the handler once for each run of dropped messages, not for each message (`nats.go:4249-4274`).
 - *Ask on a separate goroutine.* The callback never waits, but `Close` then has one more thing to join.
 - *Leave the line.* No reader is then known to cause it, but the next one is as hard to find.
 
@@ -92,18 +94,19 @@ counts on "deleted" for its own removals would wait for ever; `TerminalCallback`
 ## Measured
 
 In a seed of 20,000 entities the Worker's watch goes from 67.1 MB queued and 17,604 messages dropped to 0.03 MB and none
-(`evidence.md`). On a restart it queued 30.8 MB against 24.4, a full window as the vector cache's, and dropped none.
+(`evidence.md`). On a restart it queued 30.8 MB against 24.4 and dropped none. One run of each.
 
 ## Risks / Trade-offs
 
-- The line waits for the server's answer on nats.go's one callback goroutine, which also reports a reconnect. The client
-  asks only while connected, so a connection that drops in between can delay that report by up to 5 s.
+- The line waits on nats.go's one callback goroutine, which also reports a reconnect, so it can delay that report. The
+  answer is waited for 5 s by default. That does not bound the wait: asking whether the client is connected, and the
+  request, need nats.go's connection lock, which a write the server is not reading holds until the write timeout, one
+  minute by default (ADR-112). Measured with a write timeout of 7 s: 9.0 s.
 - A user who may not publish to `$JS.API.CONSUMER.INFO.>` waits those 5 s for each such line, and gets a
   `permissions violation` line with it. The line itself is still written.
 - A record an operator deletes from `EMBEDDING_INDEX` by hand while it waits holds readiness until the entity is written
   again or the process restarts. Today it completes. The bucket is graph-embedding's own.
 - Waiting entities have no limit but the number of entities. The follower already keeps an entry for each of them.
-- One run of each on a fast machine that others were using.
 
 ## Generated checks
 
@@ -114,7 +117,3 @@ order above is a named example through hop 1, the follower and the Worker (`Test
 ## Migration Plan
 
 None: no stored state, configuration or API changes. Reverting the commit restores the old behaviour.
-
-## Open Questions
-
-None beyond the decisions in `proposal.md`.

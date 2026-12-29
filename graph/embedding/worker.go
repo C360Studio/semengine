@@ -96,10 +96,10 @@ const (
 // be recovered.
 //
 // It is not called for a record that was removed, replaced or already embedded before its
-// processing began. A newer record reports its own outcome, which covers the older source
-// revision; whoever removes a record completes what the removal covers. The Worker cannot: an
-// entity deleted and created again can have the re-creation's revision on the record that the
-// deletion removed.
+// processing began. The replacement reports its own outcome, at its own source revision, which
+// covers every older one; whoever removes a record completes what the removal covers. The Worker
+// cannot: an entity deleted and created again can have the re-creation's revision on the record
+// that the deletion removed.
 //
 // Ordering is GeneratedCallback's: per entity, in the order the entries were delivered, each
 // after that entry's store write; unordered across entities.
@@ -494,7 +494,8 @@ func (w *Worker) handleWaitingSafe(ctx context.Context, lane int, r waitingRecor
 //   - a later pending record: nothing, since that record has its own turn;
 //   - a later generated record: nothing, since the work that stored the vector reported it;
 //   - no record: nothing, since whoever removed it completes what the removal covers;
-//   - a failed read: the record is marked failed, and only a stored failure is reported.
+//   - a failed read: the record is marked failed if it is still the announced one, and only a
+//     stored failure is reported.
 //
 // Reporting an outcome for a record that is gone would complete r's source revision. When the
 // entity was deleted and created again, that can be the re-creation's own revision, whose text
@@ -517,7 +518,7 @@ func (w *Worker) handleWaiting(
 		return 0, false, OutcomeSkipped, "" // Run is ending
 	case err != nil:
 		w.logger.Error("Failed to read a waiting record", "entity_id", r.key, "error", err)
-		outcome, reason, terminal = w.markFailed(ctx, r.key, fmt.Errorf("read record: %w", err), failReasonInternal, r.sourceRevision)
+		outcome, reason, terminal = w.markFailedAt(ctx, r.key, fmt.Errorf("read record: %w", err), failReasonInternal, r.sourceRevision, r.kvRevision)
 		return r.sourceRevision, terminal && outcome == OutcomeFailed, outcome, reason
 	}
 
@@ -954,12 +955,20 @@ func classifyEmbedErr(err error) string {
 // cancellation is a failure. The failure counters fire on every real failure, a record-gone or
 // unrecorded one included, but not on a superseded one or a shutdown.
 func (w *Worker) markFailed(ctx context.Context, entityID string, cause error, reason string, sourceRevision uint64) (outcome TerminalOutcome, reportReason string, terminal bool) {
+	return w.markFailedAt(ctx, entityID, cause, reason, sourceRevision, 0)
+}
+
+// markFailedAt is markFailed for the record at kvRevision only; any later write of the key
+// supersedes the failure. kvRevision 0 is any.
+func (w *Worker) markFailedAt(
+	ctx context.Context, entityID string, cause error, reason string, sourceRevision, kvRevision uint64,
+) (outcome TerminalOutcome, reportReason string, terminal bool) {
 	if errors.Is(cause, context.Canceled) && ctx.Err() != nil {
 		w.logger.Debug("Skipping failure metric for context cancellation", "entity_id", entityID)
 		return OutcomeSkipped, "", true
 	}
 
-	err := w.storage.SaveFailed(ctx, entityID, cause.Error(), reason, sourceRevision)
+	err := w.storage.saveFailedAt(ctx, entityID, cause.Error(), reason, sourceRevision, kvRevision)
 	switch {
 	case err == nil:
 		w.incFailure(reason)

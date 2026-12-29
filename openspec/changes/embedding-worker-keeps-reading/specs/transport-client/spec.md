@@ -25,6 +25,12 @@ For a subscription that is not a JetStream one, the client SHALL ask nothing and
 - **THEN** the line is written with `consumer_available` false and neither name
 - **AND** the test that verifies this is `TestIntegration_SlowConsumerLineWithoutConsumer`
 
+#### Scenario: The consumer is being made again
+
+- **WHEN** a slow-consumer error of an ordered consumer is reported while nats.go makes that consumer again
+- **THEN** the line is written with `consumer_available` false and neither name, whether or not the client is connected
+- **AND** the test that verifies this is `TestIntegration_SlowConsumerLineDuringOrderedReset`
+
 #### Scenario: A plain subscription
 
 - **WHEN** a subscription that is not a JetStream one drops messages

@@ -7,6 +7,8 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/c360studio/semengine/internal/harness/probe"
@@ -119,15 +121,18 @@ func TestIntegration_ClientHandleErrorLogsObservedSlowConsumerDropCount(t *testi
 	require.Contains(t, record.attrs, "dropped")
 	assert.Equal(t, int64(observedDropped), record.attrs["dropped"].Int64())
 	// A plain subscription has no stream and no consumer to name.
-	for _, absent := range []string{"stream", "consumer", "consumer_available"} {
-		assert.NotContains(t, record.attrs, absent)
+	client.handleError(nil, sub, nats.ErrSlowConsumer) // nor while the client is not connected
+	for _, record := range []capturedAsyncErrorLog{record, handler.next(t)} {
+		for _, absent := range []string{"stream", "consumer", "consumer_available"} {
+			assert.NotContains(t, record.attrs, absent)
+		}
 	}
 }
 
 // orderedConsumer subscribes to every key of a new bucket as nats.go's KV watch does, with an
 // ordered consumer, on a client whose error lines go to the returned handler. The callback blocks
-// until the test ends.
-func orderedConsumer(t *testing.T, ctx context.Context, bucket string) (*Client, *nats.Subscription, *asyncErrorLogHandler) {
+// until release is closed; when release is nil, until the test ends.
+func orderedConsumer(t *testing.T, ctx context.Context, bucket string, release chan struct{}, opts ...nats.JSOpt) (*Client, *nats.Subscription, *asyncErrorLogHandler) {
 	t.Helper()
 	handler := newAsyncErrorLogHandler()
 	client, err := NewClient(startFixture(t).URL(), WithLogger(slog.New(handler)))
@@ -140,16 +145,16 @@ func orderedConsumer(t *testing.T, ctx context.Context, bucket string) (*Client,
 	})
 	_, err = client.CreateKeyValueBucket(ctx, jetstream.KeyValueConfig{Bucket: bucket})
 	require.NoError(t, err)
-	js, err := client.GetConnection().JetStream()
+	js, err := client.GetConnection().JetStream(opts...)
 	require.NoError(t, err)
-	release := make(chan struct{})
+	if release == nil {
+		release = make(chan struct{})
+		defer t.Cleanup(func() { close(release) })
+	}
 	sub, err := js.Subscribe("$KV."+bucket+".>", func(*nats.Msg) { <-release },
 		nats.BindStream("KV_"+bucket), nats.OrderedConsumer())
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		close(release)
-		_ = sub.Unsubscribe()
-	})
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
 	return client, sub, handler
 }
 
@@ -160,7 +165,7 @@ func TestIntegration_SlowConsumerLineNamesStreamAndConsumer(t *testing.T) {
 	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	const bucket = "SLOW_LINE"
-	client, sub, handler := orderedConsumer(t, ctx, bucket)
+	client, sub, handler := orderedConsumer(t, ctx, bucket, nil)
 	// The consumer the server lists, read from the stream and not through the subscription.
 	js, err := client.JetStream()
 	require.NoError(t, err)
@@ -200,7 +205,7 @@ func TestIntegration_SlowConsumerLineWithoutConsumer(t *testing.T) {
 	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
 	defer cancel()
 	const bucket = "SLOW_LINE_GONE"
-	client, sub, handler := orderedConsumer(t, ctx, bucket)
+	client, sub, handler := orderedConsumer(t, ctx, bucket, nil)
 	unnamed := func(record capturedAsyncErrorLog) {
 		t.Helper()
 		assert.Equal(t, sub.Subject, record.attrs["subject"].String())
@@ -220,6 +225,57 @@ func TestIntegration_SlowConsumerLineWithoutConsumer(t *testing.T) {
 	require.NoError(t, js.DeleteConsumer(ctx, "KV_"+bucket, info.Name))
 	client.handleError(client.GetConnection(), sub, nats.ErrSlowConsumer)
 	unnamed(handler.next(t))
+}
+
+// TestIntegration_SlowConsumerLineDuringOrderedReset: after messages were dropped nats.go makes the
+// ordered consumer again, and has no name for it until the server answers. A line written then
+// says consumer_available false, connected or not: the subscription is JetStream's all the same.
+func TestIntegration_SlowConsumerLineDuringOrderedReset(t *testing.T) {
+	ctx, cancel := probe.WithoutDefaultTimeout(t.Context())
+	defer cancel()
+	const bucket = "SLOW_LINE_RESET"
+	resetting, answer := make(chan struct{}), make(chan struct{})
+	var creations atomic.Int32
+	trace := nats.ClientTrace{RequestSent: func(subject string, _ []byte) {
+		if strings.Contains(subject, ".CONSUMER.CREATE.") && creations.Add(1) == 2 {
+			close(resetting)
+			<-answer
+		}
+	}}
+	release := make(chan struct{})
+	client, sub, handler := orderedConsumer(t, ctx, bucket, release, trace)
+	t.Cleanup(func() { close(answer) })
+	require.NoError(t, sub.SetPendingLimits(1, -1))
+	js, err := client.JetStream()
+	require.NoError(t, err)
+	kv, err := js.KeyValue(ctx, bucket)
+	require.NoError(t, err)
+	put := func() {
+		t.Helper()
+		_, err := kv.Put(ctx, "key", []byte("value"))
+		require.NoError(t, err)
+	}
+	for range 5 { // the first is held in the callback and fills the limit; four are dropped
+		put()
+	}
+	require.Contains(t, waitForAsyncErrorLog(t, ctx, handler).attrs, "consumer") // messages were dropped
+	waitForExactDroppedCount(t, ctx, sub, 4)
+	close(release)
+	// The next message to arrive shows nats.go the gap, once the buffer has room for it.
+	_, err = probe.Await(ctx, func(context.Context) (int, error) { n, _, err := sub.Pending(); return n, err },
+		func(pending int) bool { return pending == 0 })
+	require.NoError(t, err)
+	put()
+	<-resetting
+
+	for _, conn := range []*nats.Conn{client.GetConnection(), nil} {
+		client.handleError(conn, sub, nats.ErrSlowConsumer)
+		record := handler.next(t)
+		require.Contains(t, record.attrs, "consumer_available")
+		assert.False(t, record.attrs["consumer_available"].Bool())
+		assert.NotContains(t, record.attrs, "stream")
+		assert.NotContains(t, record.attrs, "consumer")
+	}
 }
 
 func waitForExactDroppedCount(

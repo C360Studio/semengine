@@ -1907,23 +1907,31 @@ func (m *Client) handleClosed(nc *nats.Conn) {
 	}
 }
 
-// droppingConsumerAttrs names the stream and the consumer behind sub, for a line whose subject is only an
-// inbox. nats.go keeps both names to itself, so the server is asked for them: one request, which
-// holds nats.go's callback goroutine until the answer or the JetStream request wait (5 s by
-// default). It is therefore sent only while nc is connected. consumer_available false says the
-// names could not be had. A subscription that is not JetStream's has neither, and nothing is sent
-// for it (TestIntegration_SlowConsumerLineNamesStreamAndConsumer and the tests beside it).
+// droppingConsumerAttrs names the stream and the consumer behind sub, for a line whose subject is
+// only an inbox. nats.go keeps both names to itself, so the server is asked for them, only while nc
+// is connected. consumer_available false says the names could not be had, also while nats.go is
+// making an ordered consumer again. A subscription that is not JetStream's has neither, and nothing
+// is sent for it.
+//
+// The question is one request on nats.go's callback goroutine, which reports a reconnect too. The
+// server's answer is waited for at most the JetStream request wait, 5 s by default, but that is no
+// bound on this call: IsConnected and the request both need nats.go's connection lock, and a write
+// the server is not reading holds it until the connection's write timeout (ADR-112).
 func droppingConsumerAttrs(nc *nats.Conn, sub *nats.Subscription) []any {
-	// InitialConsumerPending answers from memory, and refuses a subscription with no consumer.
-	if _, err := sub.InitialConsumerPending(); stderrors.Is(err, nats.ErrTypeSubscription) {
+	// InitialConsumerPending answers from memory and succeeds only when the consumer has a name, so
+	// only then would ConsumerInfo send a request. Without one it answers from memory as well.
+	if _, err := sub.InitialConsumerPending(); err == nil && (nc == nil || !nc.IsConnected()) {
+		return []any{slog.Bool("consumer_available", false)}
+	}
+	info, err := sub.ConsumerInfo()
+	switch {
+	case err == nil:
+		return []any{slog.String("stream", info.Stream), slog.String("consumer", info.Name)}
+	case stderrors.Is(err, nats.ErrTypeSubscription): // not JetStream's
 		return nil
+	default:
+		return []any{slog.Bool("consumer_available", false)}
 	}
-	if nc != nil && nc.IsConnected() {
-		if info, err := sub.ConsumerInfo(); err == nil {
-			return []any{slog.String("stream", info.Stream), slog.String("consumer", info.Name)}
-		}
-	}
-	return []any{slog.Bool("consumer_available", false)}
 }
 
 func (m *Client) handleError(nc *nats.Conn, sub *nats.Subscription, err error) {

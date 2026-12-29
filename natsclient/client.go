@@ -1907,6 +1907,25 @@ func (m *Client) handleClosed(nc *nats.Conn) {
 	}
 }
 
+// droppingConsumerAttrs names the stream and the consumer behind sub, for a line whose subject is only an
+// inbox. nats.go keeps both names to itself, so the server is asked for them: one request, which
+// holds nats.go's callback goroutine until the answer or the JetStream request wait (5 s by
+// default). It is therefore sent only while nc is connected. consumer_available false says the
+// names could not be had. A subscription that is not JetStream's has neither, and nothing is sent
+// for it (TestIntegration_SlowConsumerLineNamesStreamAndConsumer and the tests beside it).
+func droppingConsumerAttrs(nc *nats.Conn, sub *nats.Subscription) []any {
+	// InitialConsumerPending answers from memory, and refuses a subscription with no consumer.
+	if _, err := sub.InitialConsumerPending(); stderrors.Is(err, nats.ErrTypeSubscription) {
+		return nil
+	}
+	if nc != nil && nc.IsConnected() {
+		if info, err := sub.ConsumerInfo(); err == nil {
+			return []any{slog.String("stream", info.Stream), slog.String("consumer", info.Name)}
+		}
+	}
+	return []any{slog.Bool("consumer_available", false)}
+}
+
 func (m *Client) handleError(nc *nats.Conn, sub *nats.Subscription, err error) {
 	if nc != nil && stderrors.Is(err, nats.ErrDrainTimeout) {
 		// nats.go gave up the drain Close started (nats.go:6374-6375); Close
@@ -1930,6 +1949,7 @@ func (m *Client) handleError(nc *nats.Conn, sub *nats.Subscription, err error) {
 			} else {
 				attrs = append(attrs, slog.Bool("dropped_available", false))
 			}
+			attrs = append(attrs, droppingConsumerAttrs(nc, sub)...)
 		}
 	}
 

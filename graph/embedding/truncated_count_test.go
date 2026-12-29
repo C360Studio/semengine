@@ -29,7 +29,7 @@ func TestFailedGenerationCountsNoCut(t *testing.T) {
 	}}
 	w := NewWorker(s, refused, discardLogger()).WithMaxSourceTextLen(10).WithMetrics(m)
 
-	if _, _, terminal, outcome, _ := w.handleKVEntry(ctx, entry, false, 0); !terminal || outcome != OutcomeFailed {
+	if _, terminal, outcome, _ := handleEntry(ctx, w, entry, false); !terminal || outcome != OutcomeFailed {
 		t.Fatalf("outcome %v, terminal %v; want a terminal failure", outcome, terminal)
 	}
 	if m.truncated != 0 {
@@ -63,14 +63,14 @@ func TestFailedThenRecoveredCountsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, outcome, _ := w.handleKVEntry(ctx, pending, false, 0); outcome != OutcomeFailed {
+	if _, _, outcome, _ := handleEntry(ctx, w, pending, false); outcome != OutcomeFailed {
 		t.Fatalf("first attempt: outcome %v, want failed", outcome)
 	}
 	failed, err := index.Get(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, terminal, outcome, _ := w.handleKVEntry(ctx, failed, true, 0); !terminal || outcome != OutcomeGenerated {
+	if _, terminal, outcome, _ := handleEntry(ctx, w, failed, true); !terminal || outcome != OutcomeGenerated {
 		t.Fatalf("replay: outcome %v, terminal %v; want generated", outcome, terminal)
 	}
 	if want := []string{TruncatedByTextCap}; !slices.Equal(m.truncatedBy, want) {

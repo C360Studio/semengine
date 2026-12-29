@@ -46,7 +46,7 @@ func (r *panicLogRecorder) panics() []string {
 // lag as an eventual signal. Bulk retention deletion is precisely the workload that
 // produces concurrent tombstones at volume.
 //
-// The terminal completion runs after handleKVEntry returns, never as a defer INSIDE
+// The terminal completion runs after handleWaiting returns, never as a defer INSIDE
 // it: Go runs deferred functions during panic unwinding, so such a defer would fire
 // BEFORE the recover() above it, draining the hop-1 readiness watermark for a record
 // that stays durably pending (no markFailed, no SaveGenerated on the panic path).

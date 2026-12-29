@@ -168,6 +168,18 @@ func fixedEmbedder() *stubEmbedder {
 	}}
 }
 
+// handleEntry takes one delivered entry through the Worker's steps for it, with no watch, set or
+// pool between them: announced decides whether it is work, and handleWaiting processes it.
+func handleEntry(
+	ctx context.Context, w *Worker, entry jetstream.KeyValueEntry, duringSnapshot bool,
+) (sourceRevision uint64, terminal bool, outcome TerminalOutcome, reason string) {
+	r, work := announced(entry, duringSnapshot)
+	if !work {
+		return 0, false, OutcomeGenerated, ""
+	}
+	return w.handleWaiting(ctx, 0, r)
+}
+
 // runWorker starts w.Run on its own goroutine and returns a function that ends Run's context
 // and returns Run's error.
 func runWorker(t *testing.T, w *Worker) func() error {

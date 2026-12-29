@@ -44,9 +44,8 @@ const identityBodySeparator = "\n\n"
 // embedding input while bounding the worst-case offloaded read at utf8.UTFMax MB.
 const MaxSourceTextLenCeiling = 1_000_000
 
-// workerQueueCapacity is the Worker's keyed pool queue, split across its lanes: as many
-// accepted entries as the watch's update channel buffers (256 at nats.go v1.55.0,
-// jetstream/kv.go WatchFiltered, not promised).
+// workerQueueCapacity is the Worker's keyed pool queue, split across its lanes, so the other
+// lanes stay busy while the feed waits on a full one.
 const workerQueueCapacity = 256
 
 // embedTimeout bounds one embedder call, so an embedder that never answers holds its lane for
@@ -58,8 +57,8 @@ const embedTimeout = 30 * time.Second
 // has ended.
 //
 // It runs on the entity's lane of the Worker's keyed pool: callbacks for one entity, this one
-// and TerminalCallback, arrive in the order the watch delivered its entries to the Worker,
-// each entry's callbacks before the next entry of that entity is processed. A save that was
+// and TerminalCallback, arrive in the order the watch delivered its records to the Worker,
+// each record's callbacks before the next record of that entity is processed. A save that was
 // refused (a newer source revision is stored, or the record is gone) fires no generated
 // callback. Callbacks for different entities may run concurrently and are unordered.
 type GeneratedCallback func(ctx context.Context, entityID string, embedding []float32)
@@ -81,7 +80,8 @@ const (
 	// (superseded, record gone, or the Worker's context cancelled). None is a current failure.
 	OutcomeSkipped
 	// OutcomeDeleted means the record was removed, or newer work for the entity was stored,
-	// while this entry was processed, so its result was dropped. Not a current failure.
+	// while this record was processed, so its result was dropped. Not a current failure. A
+	// record removed or replaced before its processing began reports no outcome at all.
 	OutcomeDeleted
 )
 
@@ -94,6 +94,12 @@ const (
 // removal failed) fires nothing and stays pending, so readiness stays withheld for it.
 // sourceRevision 0 means unknown; ^uint64(0) drains an unreadable record whose revision cannot
 // be recovered.
+//
+// It is not called for a record that was removed, replaced or already embedded before its
+// processing began. A newer record reports its own outcome, which covers the older source
+// revision; whoever removes a record completes what the removal covers. The Worker cannot: an
+// entity deleted and created again can have the re-creation's revision on the record that the
+// deletion removed.
 //
 // Ordering is GeneratedCallback's: per entity, in the order the entries were delivered, each
 // after that entry's store write; unordered across entities.
@@ -147,8 +153,8 @@ type StoreResolver interface {
 var errWatchLost = errors.New("embedding: the EMBEDDING_INDEX watch was lost")
 
 // Worker turns the pending records of EMBEDDING_INDEX into generated or failed ones (hop 2).
-// Run watches the bucket and processes each pending record on a keyed pool, one entity's
-// entries at a time.
+// Run watches the bucket, remembers which records wait, and processes each on a keyed pool, one
+// entity's records at a time.
 type Worker struct {
 	storage  *Storage
 	embedder Embedder
@@ -257,32 +263,79 @@ func (w *Worker) WithMetrics(m WorkerMetrics) *Worker {
 	return w
 }
 
-// watchEntry is one put the Worker accepted from its watch, with whether it arrived during the
-// watch's initial snapshot, fixed when Run read it.
-type watchEntry struct {
-	entry          jetstream.KeyValueEntry
-	duringSnapshot bool
+// waitingRecord is one record that waits for a lane: its key, the bucket revision its write was
+// announced at, and the source revision it carried. The text is not kept; a lane reads it again.
+type waitingRecord struct {
+	key            string
+	kvRevision     uint64
+	sourceRevision uint64 // 0 when the record did not say, or could not be decoded
+}
+
+// waitingSet holds the records that wait for a lane, one for each key, in the order their keys
+// were first announced. It has no limit but the number of entities, so the watch is never held
+// back; add and take are safe for concurrent use.
+type waitingSet struct {
+	mu    sync.Mutex
+	order []string
+	byKey map[string]waitingRecord
+	// added holds one token once a record has been added, so take's caller can wait for it.
+	added chan struct{}
+}
+
+func newWaitingSet() *waitingSet {
+	return &waitingSet{byKey: make(map[string]waitingRecord), added: make(chan struct{}, 1)}
+}
+
+// add makes r wait. It takes the place of an older record of its key.
+func (s *waitingSet) add(r waitingRecord) {
+	s.mu.Lock()
+	if _, waits := s.byKey[r.key]; !waits {
+		s.order = append(s.order, r.key)
+	}
+	s.byKey[r.key] = r
+	s.mu.Unlock()
+	select {
+	case s.added <- struct{}{}:
+	default: // a token already waits
+	}
+}
+
+// take removes and returns the record that has waited longest, or false when none waits.
+func (s *waitingSet) take() (waitingRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.order) == 0 {
+		return waitingRecord{}, false
+	}
+	r := s.byKey[s.order[0]]
+	s.order = s.order[1:]
+	delete(s.byKey, r.key)
+	return r, true
 }
 
 // Run processes the pending records of EMBEDDING_INDEX until ctx ends or the watch is lost (the
 // background-work spec's Run; the component that runs it owns ctx, ADR-113).
 //
 // Run opens one watch of the bucket under a context it derives from ctx and reads it on the
-// caller's goroutine. It hands each put to a keyed pool (internal/dispatch.KeyedPool) under the
-// entity ID, so one entity's entries are processed one at a time in the order the watch
-// delivered them, through its store write and both callbacks, while different entities run in
-// parallel on the WithWorkers lanes. A full lane makes the read wait. A pending record is
-// always processed; a failed record only when it arrives in the watch's initial snapshot, so
-// each Run retries failures once, and the Worker's own failed writes never loop.
+// caller's goroutine, without waiting for a lane, the bucket or the embedder, so a slow embedder
+// never backs up the watch. A record that is work waits by key and revisions only, the newest of
+// a key in place of an older one, and is handed to a keyed pool (internal/dispatch.KeyedPool)
+// under the entity ID when its lane has room. The lane reads the record again and acts on what
+// the bucket holds then (handleWaiting). One entity's records are processed one at a time in the
+// order the watch delivered them, through the store write and both callbacks, while different
+// entities run in parallel on the WithWorkers lanes. A pending record is always work; a failed
+// record only when it arrives in the watch's initial snapshot, so each Run retries failures once,
+// and the Worker's own failed writes never loop.
 //
 // When ctx ends, or the watch's update channel closes while ctx is live, Run stops in this
-// order: it stops reading and cancels the derived context, which ends a read waiting on a full
-// lane and releases the goroutine nats.go keeps for the watch's context; it begins the pool's
-// drain and joins its lanes (entries already accepted are processed under ctx, ended or not; an
-// entry whose read was cut short stays pending in the bucket and returns in the next Run's
-// snapshot); and it stops the watch through kvwatch.Stop, which reads the update channel until
-// nats.go closes it, for at most kvwatch.DrainBudget (TestWorkerRunLeavesNoWatchDelivery drives
-// a backlogged delivery). The join has no bound of its own: a callback that blocks holds Run.
+// order: it stops reading and cancels the derived context, which ends a hand-over waiting on a
+// full lane and releases the goroutine nats.go keeps for the watch's context; it begins the pool's
+// drain and joins its lanes; and it stops the watch through kvwatch.Stop, which reads the update
+// channel until nats.go closes it, for at most kvwatch.DrainBudget (TestWorkerRunLeavesNoWatchDelivery
+// drives a backlogged delivery). Records that still wait are dropped, and so are those on a lane
+// whose processing had not begun when ctx ended: they stay pending in the bucket and return in the
+// next Run's snapshot. After a lost watch the lanes still process what they hold. The join has no
+// bound of its own: a callback that blocks holds Run.
 //
 // Run returns ctx.Err() when ctx ended and an error saying the watch was lost otherwise, joined
 // with kvwatch.Stop's error when the watch did not stop cleanly. A watch that cannot open
@@ -297,14 +350,12 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	defer w.running.Store(false)
 
-	pool, err := dispatch.NewKeyedPool(ctx, dispatch.KeyedConfig[watchEntry]{
+	pool, err := dispatch.NewKeyedPool(ctx, dispatch.KeyedConfig[waitingRecord]{
 		Lanes:      w.workers,
 		QueueDepth: max(workerQueueCapacity/w.workers, 1),
-		Process: func(ctx context.Context, lane int, item watchEntry) {
-			w.handleKVEntrySafe(ctx, item.entry, item.duringSnapshot, lane)
-		},
-		Name:   "embedding_worker",
-		Logger: w.logger,
+		Process:    w.handleWaitingSafe,
+		Name:       "embedding_worker",
+		Logger:     w.logger,
 	})
 	if err != nil {
 		return errs.WrapInvalid(err, "Worker", "Run", "start the keyed pool")
@@ -324,8 +375,15 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 	w.logger.Info("Embedding worker running", "workers", w.workers)
 
-	w.follow(watchCtx, watcher, pool)
+	waiting := newWaitingSet()
+	fed := make(chan struct{})
+	go func() {
+		defer close(fed)
+		feed(watchCtx, waiting, pool)
+	}()
+	w.follow(watchCtx, watcher, waiting)
 	cancel()
+	<-fed
 	// Shutdown only begins the drain: with ctx ended it returns ctx.Err() at once. Wait is the
 	// join.
 	_ = pool.Shutdown(ctx)
@@ -341,11 +399,10 @@ func (w *Worker) Run(ctx context.Context) error {
 }
 
 // follow reads the watch until ctx (Run's derived context) ends or the update channel closes,
-// and submits each put to the pool under its entity ID. Deletes and purges are not work. A
-// submit waiting on a full lane returns when ctx ends, and its entry is dropped: it is still
-// pending in the bucket.
-func (w *Worker) follow(ctx context.Context, watcher jetstream.KeyWatcher, pool *dispatch.KeyedPool[watchEntry]) {
-	snapshotDone := false
+// and adds each record that is work to waiting. It waits on nothing but the watch. Deletes and
+// purges are not work: a lane that finds the record gone does nothing.
+func (w *Worker) follow(ctx context.Context, watcher jetstream.KeyWatcher, waiting *waitingSet) {
+	duringSnapshot := true
 	for {
 		select {
 		case <-ctx.Done():
@@ -355,77 +412,149 @@ func (w *Worker) follow(ctx context.Context, watcher jetstream.KeyWatcher, pool 
 				return
 			}
 			if entry == nil { // the end of the initial snapshot
-				snapshotDone = true
+				duringSnapshot = false
 				continue
 			}
-			if entry.Operation() != jetstream.KeyValuePut {
-				continue
-			}
-			item := watchEntry{entry: entry, duringSnapshot: !snapshotDone}
-			if err := pool.SubmitBlocking(ctx, entry.Key(), item); err != nil {
-				return
+			if r, work := announced(entry, duringSnapshot); work {
+				waiting.add(r)
+				w.logger.Debug("Record waits for a lane", "entity_id", r.key, "source_revision", r.sourceRevision)
 			}
 		}
 	}
 }
 
-// handleKVEntrySafe processes one entry with its panic recovered here, and is the one place
-// the terminal callback fires.
+// announced returns what waits for a delivered entry, and whether it is work at all. A pending
+// record always is. A failed record is only in the initial snapshot, so a dependency outage
+// recovers on the next Run; one arriving live is the Worker's own SaveFailed write, and
+// processing it would re-embed, fail and re-write in a loop. A generated record is done. A record
+// that cannot be decoded is work: its lane ends it.
+func announced(entry jetstream.KeyValueEntry, duringSnapshot bool) (waitingRecord, bool) {
+	if entry.Operation() != jetstream.KeyValuePut {
+		return waitingRecord{}, false
+	}
+	r := waitingRecord{key: entry.Key(), kvRevision: entry.Revision()}
+	var record Record
+	if err := json.Unmarshal(entry.Value(), &record); err != nil {
+		return r, true
+	}
+	r.sourceRevision = record.SourceRevision
+	return r, record.Status == StatusPending || (record.Status == StatusFailed && duringSnapshot)
+}
+
+// feed hands the waiting records to the pool, each under its entity ID, until ctx (Run's derived
+// context) ends. A hand-over waits while the record's lane is full.
+func feed(ctx context.Context, waiting *waitingSet, pool *dispatch.KeyedPool[waitingRecord]) {
+	for {
+		r, ok := waiting.take()
+		if !ok {
+			select {
+			case <-ctx.Done():
+				return
+			case <-waiting.added:
+			}
+			continue
+		}
+		if err := pool.SubmitBlocking(ctx, r.key, r); err != nil {
+			return
+		}
+	}
+}
+
+// handleWaitingSafe processes one waiting record with its panic recovered here, and is the one
+// place the terminal callback fires.
 //
-// The callback fires only on a normal return from handleKVEntry, never from a defer inside
+// The callback fires only on a normal return from handleWaiting, never from a defer inside
 // it: Go runs deferred functions while a panic unwinds, so such a defer would complete the
 // readiness watermark for a record that is still pending, since nothing on the panic path
-// marks it failed or saves a vector. A panicking entry is logged with its stack and not
-// retried; its record stays pending and pins the watermark until an operator removes it
-// (ADR-084: readiness licenses health, not absence). The lane goes on to its next entry.
-func (w *Worker) handleKVEntrySafe(ctx context.Context, entry jetstream.KeyValueEntry, duringSnapshot bool, lane int) {
+// marks it failed or saves a vector. A panicking record is logged with its stack and not
+// retried; it stays pending and pins the watermark until an operator removes it
+// (ADR-084: readiness licenses health, not absence). The lane goes on to its next record.
+func (w *Worker) handleWaitingSafe(ctx context.Context, lane int, r waitingRecord) {
 	defer func() {
-		if r := recover(); r != nil {
+		if p := recover(); p != nil {
 			w.logger.Error("Embedding worker panic recovered; entry stays pending and its readiness watermark is NOT advanced",
 				"lane", lane,
-				"entity_id", entry.Key(),
-				"panic", r,
+				"entity_id", r.key,
+				"panic", p,
 				"stack", string(debug.Stack()))
 		}
 	}()
 
-	entityID, sourceRevision, terminal, outcome, reason := w.handleKVEntry(ctx, entry, duringSnapshot, lane)
+	sourceRevision, terminal, outcome, reason := w.handleWaiting(ctx, lane, r)
 	if terminal && w.onTerminal != nil {
-		w.onTerminal(ctx, entityID, sourceRevision, outcome, reason)
+		w.onTerminal(ctx, r.key, sourceRevision, outcome, reason)
 	}
 }
 
-// handleKVEntry processes one watch entry. It completes nothing itself; it reports the
-// outcome. terminal is true when the record reached an outcome that completes the readiness
-// watermark for entityID at sourceRevision.
-func (w *Worker) handleKVEntry(
-	ctx context.Context, entry jetstream.KeyValueEntry, duringSnapshot bool, lane int,
-) (entityID string, sourceRevision uint64, terminal bool, outcome TerminalOutcome, reason string) {
+// handleWaiting reads the record r announced again and acts on what the bucket holds now:
+//
+//   - the announced revision, or a failed record written later: it is embedded, and its outcome
+//     is reported at the source revision of the record read. A later failed record is embedded
+//     because r asked for another try;
+//   - a later pending record: nothing, since that record has its own turn;
+//   - a later generated record: nothing, since the work that stored the vector reported it;
+//   - no record: nothing, since whoever removed it completes what the removal covers;
+//   - a failed read: the record is marked failed, and only a stored failure is reported.
+//
+// Reporting an outcome for a record that is gone would complete r's source revision. When the
+// entity was deleted and created again, that can be the re-creation's own revision, whose text
+// is not embedded yet. Once ctx has ended it does nothing, and the record stays pending.
+//
+// It completes nothing itself; terminal is true when an outcome completes the readiness
+// watermark for the entity at sourceRevision.
+func (w *Worker) handleWaiting(
+	ctx context.Context, lane int, r waitingRecord,
+) (sourceRevision uint64, terminal bool, outcome TerminalOutcome, reason string) {
+	if ctx.Err() != nil {
+		return 0, false, OutcomeSkipped, ""
+	}
+	entry, err := w.storage.index.Get(ctx, r.key)
+	switch {
+	case errors.Is(err, natsclient.ErrKVKeyNotFound):
+		w.logger.Debug("Record removed before its turn", "entity_id", r.key)
+		return 0, false, OutcomeSkipped, ""
+	case err != nil && ctx.Err() != nil:
+		return 0, false, OutcomeSkipped, "" // Run is ending
+	case err != nil:
+		w.logger.Error("Failed to read a waiting record", "entity_id", r.key, "error", err)
+		outcome, reason, terminal = w.markFailed(ctx, r.key, fmt.Errorf("read record: %w", err), failReasonInternal, r.sourceRevision)
+		return r.sourceRevision, terminal && outcome == OutcomeFailed, outcome, reason
+	}
+
+	moved := entry.Revision != r.kvRevision
 	var record Record
-	if err := json.Unmarshal(entry.Value(), &record); err != nil {
+	if err := json.Unmarshal(entry.Value, &record); err != nil {
+		if moved {
+			return 0, false, OutcomeSkipped, "" // the later write has its own turn
+		}
 		// A corrupt record cannot yield its source revision, and nothing guarantees it is
 		// observed again, so drain the key at the maximum revision so one bad record cannot
 		// hold readiness forever. Not a current failure.
 		w.logger.Warn("Failed to unmarshal embedding record; draining readiness watermark for key",
-			"key", entry.Key(), "error", err)
-		return entry.Key(), ^uint64(0), true, OutcomeSkipped, ""
+			"key", r.key, "error", err)
+		return ^uint64(0), true, OutcomeSkipped, ""
+	}
+	if moved && record.Status != StatusFailed {
+		w.logger.Debug("Record replaced before its turn", "entity_id", r.key, "status", record.Status)
+		return 0, false, OutcomeSkipped, ""
 	}
 
-	// Pending records are always processed. A failed record is processed only from the
-	// initial snapshot, so a dependency outage recovers on the next Run; a failed record
-	// arriving live is the Worker's own SaveFailed write, and processing it would re-embed,
-	// fail and re-write in a loop. A generated record is done.
-	reprocessFailed := record.Status == StatusFailed && duringSnapshot
-	if record.Status != StatusPending && !reprocessFailed {
-		return "", 0, false, OutcomeGenerated, ""
-	}
+	w.logger.Debug("Processing pending embedding", "lane", lane, "entity_id", r.key)
+	terminal, outcome, reason = w.embedRecord(ctx, r.key, entry.Revision, &record)
+	return record.SourceRevision, terminal, outcome, reason
+}
 
+// embedRecord embeds the text of record, read at kvRevision, and stores the vector or the
+// failure. terminal is true when the record reached an outcome that completes the readiness
+// watermark for entityID at the record's source revision.
+func (w *Worker) embedRecord(
+	ctx context.Context, entityID string, kvRevision uint64, record *Record,
+) (terminal bool, outcome TerminalOutcome, reason string) {
 	// Every path from here is terminal unless it says otherwise.
-	entityID, sourceRevision, terminal, outcome = entry.Key(), record.SourceRevision, true, OutcomeGenerated
+	sourceRevision := record.SourceRevision
+	terminal, outcome = true, OutcomeGenerated
 
-	w.logger.Debug("Processing pending embedding", "lane", lane, "entity_id", entityID)
-
-	sourceText, capCut, err := w.getSourceText(ctx, &record)
+	sourceText, capCut, err := w.getSourceText(ctx, record)
 	if err != nil {
 		w.logger.Error("Failed to get source text", "entity_id", entityID, "error", err)
 		outcome, reason, terminal = w.markFailed(ctx, entityID, fmt.Errorf("text extraction failed: %w", err), failReasonContentError, sourceRevision)
@@ -434,12 +563,12 @@ func (w *Worker) handleKVEntry(
 
 	if sourceText == "" {
 		// Nothing to embed: remove the pending record, but only if the key is still at the
-		// revision this entry was read at. A key that moved or is gone belongs to newer work.
-		removed, err := w.storage.deleteAtRevision(ctx, entityID, entry.Revision())
+		// revision this record was read at. A key that moved or is gone belongs to newer work.
+		removed, err := w.storage.deleteAtRevision(ctx, entityID, kvRevision)
 		switch {
 		case err != nil:
 			w.logger.Error("Failed to remove the record of an entity with no text; it stays pending",
-				"entity_id", entityID, "kv_revision", entry.Revision(), "error", err)
+				"entity_id", entityID, "kv_revision", kvRevision, "error", err)
 			terminal = false
 		case removed:
 			w.logger.Debug("No source text; pending record removed", "entity_id", entityID)
@@ -472,7 +601,7 @@ func (w *Worker) handleKVEntry(
 	case generated.Truncated:
 		cutBy = TruncatedByProvider
 	}
-	terminal, outcome, reason = w.saveAndNotify(ctx, entityID, &record, generated.Vector, dedupKey, sourceRevision, wasDedupHit, cutBy)
+	terminal, outcome, reason = w.saveAndNotify(ctx, entityID, record, generated.Vector, dedupKey, sourceRevision, wasDedupHit, cutBy)
 	return
 }
 

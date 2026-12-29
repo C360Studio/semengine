@@ -84,7 +84,7 @@ func stacksIn(frame string) string {
 
 // backloggedBucket is a bucket whose Watch opens the real watch, waits until nats.go's delivery
 // is blocked on the full updates buffer, tells the test so on blocked, and hands the watcher over
-// only when the test sends on release, after it has ended Run's context. The cache therefore
+// only when the test sends on release, after it has ended Run's context. The cache or Worker therefore
 // reads the watch only after the test's cancel, as a cache whose context ends while the watch is
 // backlogged does (the shape of natsclient/storagereport's backloggedWatchStore). The view ends
 // the watch's own context only after Watch returns, so Watch cannot wait for that instead.

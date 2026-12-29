@@ -288,8 +288,12 @@ period you choose; NaN or a missing sample is not a pass.
 - **Overwritten revisions.** `ENTITY_STATES` keeps one revision per key, so a revision overwritten before the watch
   reads it is never delivered. The watermark tolerates this.
 - **Replay on every start.** Every start reads every entity in `ENTITY_STATES` again, and queries are refused until it
-  has. An entity whose record matches is not written, so this costs a read of the entity and of its record. Resuming
-  instead is an open decision.
+  has. An entity whose record matches is not written, so this costs a read of the entity and of its record, and the wait
+  grows with the number of entities. Over 40,000 unchanged entities it was about 13 s with one lane, the default, and
+  about 4 s with four, on an Apple M3 Pro with NATS in Docker; a slower host takes longer. To shorten it, raise `workers`
+  (see Configuration); what more lanes cost the NATS server during a start was not measured. graph-index does not store
+  how far it got to resume from there: reading every entity is what compares each one's planned rows with its record on
+  every start. That comparison does not look at the index rows themselves, as the next point says.
 - **What a restart does not repair.** While an entity's clean record matches its planned rows, a start does not look at
   the rows themselves, so it does not repair: rows edited or deleted by hand; an index bucket emptied in place, or
   restored from a backup with its creation time; rows written by a graph-index that kept no records, when records

@@ -7,7 +7,6 @@ merges first; this branch then merges `main`.
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. The change
 

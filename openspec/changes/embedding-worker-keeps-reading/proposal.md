@@ -1,6 +1,7 @@
 # Proposal: embedding-worker-keeps-reading
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:9efcb6ca66c4
 
 Track: `design`: Requirements are added to `embedding-index` and `transport-client`. Packages: `graph/embedding`,
 `natsclient`. Closes #1098. Design and measurements: `design.md`. No gate file changes. #750 (PR #1217) merges first.

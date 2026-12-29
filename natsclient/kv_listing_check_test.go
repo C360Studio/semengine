@@ -174,3 +174,30 @@ func TestQuietListingAsksForNoNames(t *testing.T) {
 	}
 	require.Equal(t, []string{"$JS.API.DIRECT.GET.KV_QUIET.$KV.QUIET.a.>"}, asked)
 }
+
+// checkOrderBucket is a bucket whose listing check notes whether the watcher was stopped before it.
+type checkOrderBucket struct {
+	scriptedWatchBucket
+	check func()
+}
+
+func (b checkOrderBucket) KeysMissedByWatch(context.Context, string, []string, uint64) ([]string, error) {
+	b.check()
+	return nil, nil
+}
+
+// For a user who may not delete consumers, stopping the watcher outlasts the listing's time. A check
+// made after it would fail each of that user's listings.
+func TestListingIsCheckedBeforeItsWatcherStops(t *testing.T) {
+	watcher := closedOnStopWatcher(nil)
+	checks := 0
+	bucket := checkOrderBucket{scriptedWatchBucket{watch: func(context.Context, []string) (jetstream.KeyWatcher, error) {
+		return watcher, nil
+	}}, func() {
+		checks++
+		require.Zero(t, watcher.calls.Load(), "the watcher was stopped before the check")
+	}}
+	_, err := FilteredKeys(t.Context(), bucket, "a.>")
+	require.NoError(t, err)
+	require.Equal(t, 1, checks)
+}

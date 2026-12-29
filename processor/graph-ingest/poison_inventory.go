@@ -243,11 +243,10 @@ func (c *Component) DebugStatus() any {
 // (steady-state detection rides the read points that already exist). A sweep
 // that cannot reach the end of the snapshot returns an error, which fails Start.
 //
-// Snapshot completeness leans on ENTITY_STATES History=1: with a per-subject
-// limit of 1 the pre-marker replay carries exactly the latest revision per
-// key, so gap-resets cannot inflate the received set and the nil
-// end-of-snapshot marker means the full resident state was seen. Raising the
-// bucket's history depth invalidates this marker math.
+// The nil end-of-snapshot marker means the full resident state was seen only
+// while nothing overwrites an entity: a key overwritten during the sweep can be
+// left out before the marker (measured at nats.go v1.56.0). Only graph-ingest
+// writes this bucket, it does so after this sweep, and it checks what it writes.
 func (c *Component) startEntityStateGuard(ctx context.Context, bucket *natsclient.KVStore) error {
 	watcher, err := bucket.Watch(ctx, ">")
 	if err != nil {

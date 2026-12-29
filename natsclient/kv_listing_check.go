@@ -34,6 +34,9 @@ type listingChecker interface {
 }
 
 // checkedBucket is a bucket whose key listings are checked against the server's own names.
+//
+// shortcut: a mirror's keys carry its origin's bucket name, so its listings are not checked; build
+// subjects from the origin's name when a product lists one.
 type checkedBucket struct {
 	jetstream.KeyValue
 	stream   jetstream.Stream

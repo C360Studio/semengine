@@ -31,11 +31,11 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
   `pkg/lifecycle`'s `List` over an overwritten entity.
 - [x] 2.5 The page promise (D4): `TestIntegration_PrefixPagesHoldEveryEntityThroughout` walks `prefix` and `prefixIDs`
   to the end while their entities are overwritten. Check: it fails on `main`.
-- [ ] 2.6 Cost, measured on the built code with the load average: 66,000 and 150,000 keys, quiet, written outside the
+- [x] 2.6 Cost, measured on the built code with the load average: 66,000 and 150,000 keys, quiet, written outside the
   filter, overwritten and created, for a narrow and a broad filter. Check: the table in `notes/2.6.md`, no listing over
   half the 5 s limit. Also 600,000 keys being written, reported against the 5 s limit without a pass mark: the overlap
   makes that seven replies, and the design's figures were timed with six.
-- [ ] 2.7 The sentences this makes false: `graph/query_prefix_types.go:67-69`, `graph/query_summary_types.go:82-83`,
+- [x] 2.7 The sentences this makes false: `graph/query_prefix_types.go:67-69`, `graph/query_summary_types.go:82-83`,
   `processor/graph-ingest/poison_inventory.go:246-250`, the doc comments in `natsclient/kv.go`, `natsclient/README.md`,
   and `natsclient`'s admission-ledger row. Check: `task docs:check`, `task ledger:diff`.
 - [ ] 2.8 A comment on #1017 with the page promise and D4, so that it can start from them, and that with a kept listing

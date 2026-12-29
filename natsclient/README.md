@@ -267,6 +267,25 @@ with `permissions violation`, which the client writes for each refusal.
 
 Creates a KVStore instance for high-level KV operations.
 
+`Keys`, `KeysByPrefix` and `KeysByFilter`, and the function `FilteredKeys`, name every matching key that exists from the
+call's start to its end, whatever is written meanwhile, or return no keys and an error. A key created or deleted during
+the call may be named or not. nats.go's own listings can leave out a key that is overwritten while they run, so each
+listing here ends with one more request, for the newest matching entry. When that was written after the last entry the
+listing received, it asks the server for all matching key names and reads the ones it lacks.
+
+- The bucket must be opened through the client (`CreateKeyValueBucket`, `GetKeyValueBucket`, `WaitForBucket`) or through
+  `kvcatalog.OpenCatalogReader`. One opened with nats.go itself, or wrapped in a type of your own, is listed without the
+  check.
+- The bucket must have one replica. A replica that is behind can answer the check, and a key is then left out.
+- A bucket that mirrors another is listed as nats.go lists it.
+- The check has the listing's own time limit, 5 s for a `KVStore`. While its keys are being written, a listing of
+  150,000 keys took up to 0.7 s and one of 600,000 took 3.6 s on one machine. Near that size, or on a slower machine, it
+  can fail with an error. More than 100,000 names come in several replies, and 1,000 or more names removed between two
+  of them also fail it.
+- A NATS user limited to listed subjects needs the subjects that opening a bucket and `Get` use, and no others:
+  `$JS.API.STREAM.INFO.KV_<bucket>` and `$JS.API.DIRECT.GET.KV_<bucket>.>`. Without the second a listing fails when its
+  time is up.
+
 #### `KeysByPrefixDirect`
 
 `(c *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) ([]string, error)`

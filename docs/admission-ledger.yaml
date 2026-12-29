@@ -1202,6 +1202,13 @@
     adds stream and consumer, asked of the server in one request, or consumer_available=false
     (TestIntegration_SlowConsumerLineNamesStreamAndConsumer, TestIntegration_SlowConsumerLineWithoutConsumer,
     TestIntegration_SlowConsumerLineDuringOrderedReset).
+    Changed behavior, complete-key-listing (#821): KVStore's listings, FilteredKeys and KeysByPrefixDirect's fallback
+    name every key that exists throughout the call, or return no keys and an error, over a bucket opened through
+    Client; at the watcher's end-of-snapshot marker they read the newest matching entry and, when it is past what was
+    delivered, the server's key names (TestIntegration_ListingNamesKeyOverwrittenMeanwhile,
+    TestIntegration_ListingMatchesModel, TestIntegration_ListingPagesNamesWhileKeysAreCreated,
+    TestIntegration_ListingNamesHaveNoGapBetweenReplies, TestListingCheckFailureReturnsNoKeys,
+    TestQuietListingAsksForNoNames). CreateKeyValueBucket and GetKeyValueBucket ask for the bucket's stream once more.
     Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
     StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
     (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so

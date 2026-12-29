@@ -64,9 +64,10 @@ type PrefixQueryRequest struct {
 // Total is the number of distinct keys in the request's key listing, before the
 // cursor and before any limit, so a later or byte-trimmed page names the same
 // group size as the first. A key the listing repeats is counted and served once.
-// It is true as listed, not a snapshot: under concurrent overwrites a listing can
-// omit keys (seen at nats.go v1.55.0; nats.go does not promise a snapshot), so Total
-// and the pages can miss an entity.
+// It is true as listed, not a snapshot. Following the cursor from the first page to
+// the last serves each entity that exists all that time on exactly one page. An
+// entity created or deleted in between can be on one page or on none, and Total can
+// differ from page to page.
 //
 // NextCursor is the opaque token to pass as PrefixQueryRequest.Cursor on the
 // next call. An empty NextCursor means the result set is exhausted, and the

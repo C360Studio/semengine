@@ -27,4 +27,6 @@ One pull request, #1217 (`Closes #750`). Premises are at base `3fbc6eb3`. No tas
 
 - [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
   Passed at `6a3346a8`, `main` merged in.
-- [ ] 3.2 Archive the change and sync the spec, after the approving review record. Check: `task spec:check`.
+- [x] 3.2 Archive the change and sync the spec, after the approving review record. Check: `task spec:check`.
+  Approved at `25624b71`: <https://github.com/C360Studio/semengine/pull/1217#issuecomment-8193679546>. The archive commit
+  also takes that record's two wording points, in `docs/boot.md` and the spec's first scenario.

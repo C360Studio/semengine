@@ -75,8 +75,8 @@ missing from `/metrics`:
 A counter with labels has no series until it first counts something.
 
 **Set `max_pending: 536870912` (512 MiB) in the NATS server's configuration.** nats-server's default is 64 MiB, and a
-warm restart over a stored graph needs more. At boot every reader that follows a whole bucket replays it at once, over
-the one connection:
+warm restart over a stored graph needs more. At boot every graph reader that follows a whole bucket replays it, at the
+same time as the others and over the one connection:
 
 | Bucket | Readers |
 | --- | --- |
@@ -85,13 +85,17 @@ the one connection:
 | `EMBEDDING_INDEX` | graph-embedding's worker and its vector cache |
 | `COMMUNITY_INDEX` | graph-query's community view |
 
+graph-embedding also scans `EMBEDDING_INDEX` once while it starts, and finishes before its two readers of that bucket
+begin. The optional `storage-observability` service is not a graph reader but follows the whole `STORAGE_REPORT` bucket:
+count it as one more reader if you enable it.
+
 The server lets each replay run up to about one flow-control window ahead of the reader. When the bytes waiting on a
 connection pass `max_pending`, the server closes it as a slow consumer and logs
 `Slow Consumer Detected: MaxPending of 67108864 Exceeded`. A component whose `Start` runs while the connection is down
 fails with `not connected to NATS`, and so does the boot.
 
 The bytes waiting grow with the number of readers, not with the size of the store. As an estimate, allow 40 MB for each
-reader: 512 MiB then covers thirteen, and the table has eleven without rule packs. Count your rule packs with an entity
+reader: 512 MiB then covers thirteen, and the table has eleven without rule packs. Add your rule packs with an entity
 input, and set a higher value when you pass thirteen. The estimate comes from measurements and is not a promise of
 nats-server's. On nats-server 2.15.0 one reader alone peaked at 33 to 47 MB, and ten at once at about 344 MB, at both
 230 MB and 460 MB stored. On 2.15.4 all eleven, over 181 MB stored, peaked at about 166 MB; no rule pack ran.

@@ -11,7 +11,7 @@ count none.
 
 #### Scenario: The watch on the server
 
-- **WHEN** graph-embedding has started and applied an entity
+- **WHEN** graph-embedding, the only reader of `ENTITY_STATES`, has started and applied an entity
 - **THEN** the server lists one consumer on the `ENTITY_STATES` stream, and it delivers headers only
 - **AND** the test that verifies this is `TestWatchCarriesKeysOnly` in `processor/graph-embedding`
 

@@ -30,7 +30,7 @@ merges first; this branch then merges `main`.
   (`natsclient/client.go:1912-1936`). Tests: the two the `transport-client` delta adds, the first seen to fail first,
   and the existing one with the three attributes shown absent. Check: `natsclient`'s unit and integration tests,
   recorded in `notes/2.3.md`.
-- [ ] 2.4 The measurement of `evidence.md` § 1 repeated on the finished code after #750 is merged in. Check: no
+- [x] 2.4 The measurement of `evidence.md` § 1 repeated on the finished code after #750 is merged in. Check: no
   message dropped on the Worker's watch, in a pull request comment.
 - [x] 2.5 The sentences this makes false or that are missing: the doc comments of `Run`, `follow`, `TerminalCallback`
   and `workerQueueCapacity`; `graph/embedding/README.md`, "Running the Worker and the cache"; `natsclient/README.md`,
@@ -41,5 +41,5 @@ merges first; this branch then merges `main`.
 
 ## 3. Close
 
-- [ ] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
 - [ ] 3.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

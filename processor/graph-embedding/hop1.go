@@ -23,15 +23,14 @@ import (
 // map before the revision completes, so readiness never reads ready over them, and the repair
 // lane retries them; each convergence of an entity clears them.
 
-// deliver is the follower's Deliver, on its Run goroutine. It counts the entry before any
-// coalescing. A delete goes through at once and drops the key's pending coalesced update;
-// an update is coalesced when coalesce_ms is above zero and reconciled at once otherwise.
-// Hop 1 reads the entity's current value rather than applying the entry's Value: a coalesced
-// update and the repair lane must see current truth, not the value one delivery carried (ADR-108
-// Decision 4).
+// deliver is the follower's Deliver, on its Run goroutine. The watch carries no values, so
+// DataFlow's input is counted where the entity is read (reconcileLocked). A delete goes through
+// at once and drops the key's pending coalesced update; an update is coalesced when coalesce_ms
+// is above zero and reconciled at once otherwise. Hop 1 reads the entity's current value: a
+// coalesced update and the repair lane must see current truth, not the value one delivery
+// carried (ADR-108 Decision 4).
 func (c *Component) deliver(ctx context.Context, e follower.Entry) {
 	c.delivered.Store(e.Revision)
-	c.lifecycle.CountInput(e.Bytes)
 	if e.Deleted {
 		if c.coalescer != nil {
 			c.coalescer.Remove(e.Key)
@@ -77,6 +76,8 @@ func (c *Component) reconcileLocked(ctx context.Context, key string) {
 		c.readFailed(ctx, key, delivered, err)
 		return
 	}
+	// One input is one entity read, of the bytes read.
+	c.lifecycle.CountInput(len(entry.Value()))
 	c.queueEntity(ctx, key, entry.Revision(), entry.Value())
 }
 

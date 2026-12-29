@@ -25,5 +25,6 @@ One pull request, #1217 (`Closes #750`). Premises are at base `3fbc6eb3`. No tas
 
 ## 3. Close
 
-- [ ] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+  Passed at `6a3346a8`, `main` merged in.
 - [ ] 3.2 Archive the change and sync the spec, after the approving review record. Check: `task spec:check`.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/config"
+	"github.com/c360studio/semengine/internal/harness/probe"
 	"github.com/c360studio/semengine/pkg/security"
 	"github.com/c360studio/semengine/types"
 )
@@ -130,6 +131,12 @@ func TestMainListenerAppliesServerTLS(t *testing.T) {
 			check(false)
 			release.release()
 			require.NoError(t, start.wait(t))
+			// StartAll can return before the component manager's first health check has run, and
+			// /readyz answers 503 until it has.
+			_, err := probe.Await(t.Context(),
+				func(context.Context) (string, error) { return manager.currentStartupSnapshot().Status, nil },
+				func(status string) bool { return status == "ready" })
+			require.NoError(t, err, "the manager never became ready")
 			check(true)
 		})
 	}
@@ -192,7 +199,8 @@ func TestHealthListenerStaysPlainUnderRequiredClientCertificates(t *testing.T) {
 	require.NoError(t, manager.StartAll(t.Context()))
 	requireHandshakeRefused(t, mainListenerAddr(t, manager), ca.client(t, ""), "the main listener requires a certificate")
 	requireAnswer(t, health+"/healthz", http.StatusOK, "OK")
-	requireAnswer(t, health+"/readyz", http.StatusOK, "READY")
+	// StartAll can return before the component manager's first health check has run.
+	awaitStartupAnswer(t, health+"/readyz", http.StatusOK, "READY")
 }
 
 // TestStartAllRefusesAnUnusableTLSBlock: a block no TLS configuration can be built from fails

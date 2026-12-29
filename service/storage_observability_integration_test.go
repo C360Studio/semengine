@@ -317,7 +317,8 @@ func TestStorageObservabilityCriticalPressureKeepsReadiness(t *testing.T) {
 			return ok && row.Pressure.Evaluated && row.Pressure.State == storagereport.PressureCritical
 		})
 
-	requireAnswer(t, base+"/readyz", http.StatusOK, "READY")
+	// The report can carry the row before the service's first health check has run.
+	awaitStartupAnswer(t, base+"/readyz", http.StatusOK, "READY")
 
 	status, body, err := httpGet(t.Context(), base+"/health")
 	require.NoError(t, err)

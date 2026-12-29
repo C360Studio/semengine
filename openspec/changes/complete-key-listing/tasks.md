@@ -1,0 +1,37 @@
+# Tasks: complete-key-listing
+
+One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No task changes a gate file.
+
+## 1. Approval
+
+- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+
+## 2. The change
+
+- [ ] 2.1 Buckets from `Client.CreateKeyValueBucket` and `GetKeyValueBucket` (`natsclient/client.go:1587`, `:1638`) and
+  `KeysByPrefixDirect`'s fallback (`kv_direct.go:71`) carry the check, and `keysByFilter` (`kv.go:655`) runs it (D1 to
+  D3, D5). Tests, seen to fail first against a real server: `TestIntegration_ListingNamesKeyOverwrittenMeanwhile` (held
+  so that the overwrite always lands before the marker is read, for history 1 and 5, through `KeysByFilter`, `Keys` and
+  `FilteredKeys`), and `TestIntegration_ListingMatchesModel` (generated writes, deletes and re-creations, seed
+  recorded). Check: `-race`, and `task mutate:check` with the check skipped.
+- [ ] 2.2 Past the server's 100,000 names a reply (D3): `TestIntegration_ListingPagesNamesWhileKeysAreCreated`. Check:
+  it fails with nats.go's own paging in place.
+- [ ] 2.3 A check that fails, or runs out of time, returns no keys and an error; a quiet bucket makes one extra request
+  and asks for no names. Check: `TestListingCheckFailureReturnsNoKeys`, `TestQuietListingAsksForNoNames`.
+- [ ] 2.4 Readers from `kvcatalog.OpenCatalogReader` (`graph/kvcatalog/kvcatalog.go:292`) carry the check to
+  `FilteredKeys` and still expose no write (D2). Check: `TestIntegration_CatalogReaderListingIsChecked`, and
+  `pkg/lifecycle`'s `List` over an overwritten entity.
+- [ ] 2.5 The page promise (D4): `TestIntegration_PrefixPagesHoldEveryEntityThroughout` walks `prefix` and `prefixIDs`
+  to the end while their entities are overwritten. Check: it fails on `main`.
+- [ ] 2.6 Cost, measured on the built code with the load average: 66,000 and 150,000 keys, quiet, overwritten and
+  created. Check: the table in `notes/2.6.md`, no listing over half the 5 s limit.
+- [ ] 2.7 The sentences this makes false: `graph/query_prefix_types.go:67-69`, `graph/query_summary_types.go:82-83`,
+  `processor/graph-ingest/poison_inventory.go:246-250`, the doc comments in `natsclient/kv.go`, `natsclient/README.md`,
+  and `natsclient`'s admission-ledger row. Check: `task docs:check`, `task ledger:diff`.
+- [ ] 2.8 A comment on #1017 with the page promise and D4, so that it can start from them. Check: the comment's link.
+
+## 3. Close
+
+- [ ] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [ ] 3.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

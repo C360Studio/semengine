@@ -19,19 +19,23 @@ memory. Each question has one home, and each home is a `gh` or `task` query. The
   is posted as an issue comment and the label removed. `status:blocked` names its blocker in a comment.
 - **An epic:** a tracking issue labeled `type:epic` whose body carries a task list of `#n` children. GitHub renders
   the progress; there is no separate epic document.
-- **What gates a release:** a GitHub milestone, one for each pre-release tag. `backlog` holds work that is not
-  scheduled, and `tier-2` the LLM-backed tier, which is admitted separately. An epic sits in exactly one milestone.
+- **What gates a release:** a GitHub milestone, one for each pre-release tag. Three buckets gate no release:
+  `later` holds work that waits for a named event, `tests and tooling` holds test, CI and tooling work, and `tier-2`
+  holds the LLM-backed tier, which is admitted separately. `backlog` takes no new issue ("File" below). An epic sits
+  in exactly one milestone.
   A release milestone follows four rules (owner ruling, #845), which a reviewer and the owner apply; no command
   enforces them:
   - **One capability.** It holds one consumer-visible capability: about 5 to 8 issues, sized for a coordinator run of
     a day or less. A port that needs more is split across several tags, each leaving something a consumer can use.
-  - **Scope is fixed when it opens.** A defect found on the way joins only if it breaks that capability. Any other is
-    filed and placed in `backlog` or a later milestone. Adding an issue to an open release milestone is a question of
-    milestone scope: the owner's, or a judge's in hold-my-beer mode.
-  - **No harness upgrades.** An ateam pin or a change to CI plumbing is placed in `backlog`, never in a release
-    milestone.
+  - **Scope is fixed when it opens.** A defect found on the way joins only if it breaks that capability. Any other,
+    when it passes the filter under "File" below, is filed and placed in a later milestone or in `later`. Adding an
+    issue to an open release milestone is a question of milestone scope: the owner's, or a judge's in hold-my-beer
+    mode.
+  - **No harness upgrades.** An ateam pin or a change to CI plumbing is placed in `tests and tooling`, never in a
+    release milestone.
   - **A whole-repository review at each tag.** Review of a pull request sees one diff; this one reads the tree as a
-    system. `ateam review whole --at <sha>` records it.
+    system. `ateam review whole --at <sha>` records it. It files the findings that pass the filter under "File" below
+    and lists the rest in its record under "Exceptional edges"; the record's issue is closed once its tag ships.
 
   `ateam state queue-check` reports a finished milestone left open, an issue with no milestone or missing from its
   milestone's `Order:` line, and a milestone over its size setting (15 open issues unless set), which is larger than
@@ -198,7 +202,8 @@ on optional maintenance.
   worktree of its own and their local branches; GitHub deletes the remote branch on merge. Never remove another
   agent's worktree, or one that is dirty or unpushed. Heavy local gates run one agent at a time on a shared host:
   worktrees fix the git collision, not the CPU one. CI is the arbiter; a local red under contention is not a finding.
-- **File:** a defect in code in this repository that the change does not fix is always filed as an issue, whether
+- **File:** a defect in code in this repository that the change does not fix is filed as an issue when it passes
+  the filter in the next paragraph, whether
   the code was carried or ported (brought over from the SemStreams pin, unchanged or adapted) or written here, such as
   the test harness or a script (two owner rulings of 2026-10-13 on #212, comments 6156218594 and 6156601031: the
   first writes down the owner's word of 2026-10-12 on carried code, quoted on #193 and #212; the second extends it to
@@ -216,6 +221,22 @@ on optional maintenance.
   PR #93 merged, #189 kept the label until the owner's word removed it (#189 comment 6152552748). Filing tracks a
   defect; it does not satisfy a guarantee the pull request claims, and a finding about the defect keeps the severity
   the reviewer contract gives it (#185).
+
+  **The filter** (owner decision of 2026-12-29, #1213, which narrows the two rulings on #212). A defect is filed, and
+  an issue stays open, only when it answers three questions:
+  1. *Who hits it.* A named consumer, or an operator doing something routine: a restart, a redeploy, an upgrade, a
+     configuration edit that follows our documents, a power cut on an edge machine.
+  2. *What it costs them.* A wrong answer, a lost write, a hang, or a start that fails without a clear message. A
+     mistake that the program or the NATS server refuses loudly at start costs nothing.
+  3. *Why now.* The fix would break a consumer, so it must come before the release candidate; or a consumer is
+     waiting for it.
+
+  A fault in a test, in CI or in tooling passes when it has failed a run or blocks a merge. A defect that does not
+  pass gets one line where it was found (a whole-repository review's "Exceptional edges" list, or the pull request's
+  review record) and no issue. An open issue sits in a release milestone, in `later` with a comment that names the
+  event it waits for, in `tests and tooling`, or in `tier-2`. One that fits none of these, an issue still in
+  `backlog` included, waits for the owner, who places it or closes it with its reason: a close with no merged pull
+  request behind it takes the owner's word ("Close" below), and the filter does not change that.
 
   Route every other finding before opening an issue. A defect is not a residual: a residual is a cost or loose end of
   a decision this change just made deliberately, not code that behaves wrongly, and it belongs in a doc comment at

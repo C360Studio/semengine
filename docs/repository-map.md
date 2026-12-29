@@ -126,7 +126,7 @@ There is no `/tickets` state and no handoff document; each question has one home
 | Question | Home |
 | --- | --- |
 | What is wanted, is it decided | GitHub issues; rulings are issue comments |
-| What gates a release | A GitHub milestone: one for each pre-release tag; `backlog` and `tier-2` gate none |
+| What gates a release | A GitHub milestone: one for each pre-release tag; `later`, `tests and tooling` and `tier-2` gate none |
 | Who has claimed it | A draft PR: `Closes #n` for a leaf issue, `Addresses #n` for an epic |
 | Target state, tasks, holds | The OpenSpec change inside that PR; `task spec:queue` reads the holds |
 | What is true now | `openspec/specs/`, verified against code |

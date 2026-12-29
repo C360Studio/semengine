@@ -26,21 +26,22 @@ version of a key counts. The issue's explanation holds: all 3,622 missed keys la
 
 ## What changes
 
-- After a listing, natsclient asks the server whether the bucket changed since the last entry it received. If it did,
-  natsclient asks for the names of the keys and reads the ones the listing did not deliver.
-- The promise becomes: a listing names every key that exists from its start to its end, or it returns an error.
+- After a listing, natsclient asks the server whether a key that matches the listing's filter was written since the last
+  entry it received. If so, natsclient asks for the names of the matching keys and reads the ones it did not get.
+- The promise becomes: a listing names every key that exists from its start to its end, or it returns an error. It is
+  made for buckets with one replica, as all of SemEngine's catalog has; on others a replica that is behind can hide a key.
 - For pages: an entity that exists from the first page's request to the last page's reply is on exactly one page.
 
-The check left nothing out in 40,000 listings of 5 keys being overwritten, in the large stores above, or against keys
-being deleted and created again.
+The check left nothing out in 40,000 listings of 5 keys being overwritten, in large stores, or with deletes.
 
 ## Who notices
 
 - No build, configuration, stored record or wire format breaks. No function changes its signature. SemSource gets the
   fix without changing code, and so does semteams in every listing but one, which reads records written only once.
-- A quiet bucket costs one more small request, about 0.5 ms. A bucket being written costs more, see the third decision.
-- At boot, the listings the configuration manager and the rules make get the same check. The order of the start is the
-  same. If the check fails, the listing fails, and so does that start, as when the listing itself fails today.
+- A listing whose own keys are quiet costs one more small request, whatever is written elsewhere in the bucket: 0.2 ms
+  for one key, 1 ms for 66,000. A listing whose keys are being written costs more, see the third decision.
+- At boot, the listings the configuration manager and the rules make get the same check, and opening a bucket sends one
+  more small request. The order of the start is the same. If the check fails, that start fails, as when the listing does.
 
 ## Decisions you are making by approving
 
@@ -52,7 +53,8 @@ Approving accepts the recommended option of each decision unless you name anothe
   program that opens a bucket with nats.go itself and passes it in keeps today's behaviour, and the function's comment
   says so. semteams does this once, for records it never overwrites, so this fault cannot reach it. The other option
   is a new function that every consumer would have to move to.
-- **A page of a large store that is being written costs about twice as much until #1017** (recommended): 187 ms instead
-  of 89 ms for 66,000 keys. A wrong answer is worse than a slower one, and #1017 is next in this release.
+- **A page of a large store that is being written costs about twice as much until #1017** (recommended): 196 ms instead
+  of 108 ms for 66,000 keys, the largest store we know. Near 600,000 keys it can pass the 5 s limit and return an error
+  where today it returns a list that may have keys missing. #1017 is next in this release.
 - **#1017 stays its own pull request, after this one** (recommended). It keeps one listing across pages, which needs
   rules for memory and for lost listings, in graph-ingest only. The page promise above is written so that it can.

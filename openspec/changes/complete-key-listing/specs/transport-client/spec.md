@@ -6,7 +6,8 @@
 
 A key listing over a bucket opened through the client SHALL name every matching key that exists from the call's start
 until it returns, whatever is written meanwhile, or return no keys and an error. A key created or deleted during the
-call MAY be named or not.
+call MAY be named or not. For a bucket with more than one replica the promise is not made: a replica that is behind can
+answer the check.
 
 #### Scenario: A key is overwritten during the listing
 
@@ -47,12 +48,12 @@ SHALL return no keys and an error.
 - **WHEN** the watcher's snapshot completes and the server refuses the request that checks it
 - **THEN** the listing returns no keys and an error (`TestListingCheckFailureReturnsNoKeys`)
 
-### Requirement: A quiet bucket costs a listing one more request
+### Requirement: A listing whose keys are quiet costs one more request
 
-When nothing was written to the bucket after the last entry the listing received, the listing SHALL send one request
-beside its watch and SHALL NOT ask the server for key names.
+When no key that matches the filter was written after the last entry the listing received, the listing SHALL send one
+request beside its watch and SHALL NOT ask the server for key names, whatever was written outside the filter.
 
-#### Scenario: Nothing is written
+#### Scenario: The last write is outside the filter
 
-- **WHEN** a bucket is listed with a filter that matches its last written key, and nothing writes to it
+- **WHEN** a bucket is listed with a filter that does not match its last written key, and nothing writes a matching key
 - **THEN** the listing sends one request to check it and asks for no names (`TestQuietListingAsksForNoNames`)

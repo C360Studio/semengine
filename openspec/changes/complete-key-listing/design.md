@@ -11,7 +11,7 @@ caller, the cause and the measurements.
   matching entry lies past that sequence, nothing was missed.
 - The configuration manager's boot check compares the last sequence before and after and refuses a start when they
   differ (`config/key_family.go:158-173`, PR #827). A listing cannot refuse: under steady writes, "nothing changed" held
-  in 1 of 40,000 listings.
+  in 3 of 40,000 listings.
 - natsclient already sends one JetStream request nats.go has no call for (`natsclient/kv_direct.go:86-100`).
 
 ## Goals / Non-Goals
@@ -22,11 +22,15 @@ marker (`inventory.md` § 1); reporting the early marker to nats.go, which waits
 
 ## Decisions
 
-**D1. After the marker, check the listing against the server's names.** Read the bucket's last sequence. At or below
-the last one delivered, the listing is complete. Otherwise ask for the names that match the filter, and read each name
-the watch did not deliver: a key that is there is added, a deleted one is not. The names come from one read of the
-store, so a key that exists throughout is among them. The watch also has to report deleted keys, so that they are not
-read again.
+**D1. After the marker, check the listing against the server's names.** Read the last sequence under the listing's
+filter (nats.go's `GetLastMsgForSubject`, which the configuration manager uses the same way, `config/manager.go:569`).
+At or below the last one delivered, the listing is complete. Otherwise ask for the names that match the filter, and read
+each name the watch did not deliver: a key that is there is added, a deleted one is not. The names come from one read of
+the store, so a key that exists throughout is among them. The watch also has to report deleted keys: they count as
+delivered and are not read again.
+
+The server also answers "no message" when it cannot read its store (`server/filestore.go:9931-9941`). So that answer
+completes a listing only when the watch delivered nothing; after a delivery, the names are asked for.
 
 - *Recommended: the names check.* 0 short in every run. Cost: `inventory.md` § 3.
 - *Watch again from the next sequence until nothing comes.* No new request, but it proves nothing while writes go on:
@@ -34,10 +38,16 @@ read again.
 - *List again, or fail, when something changed.* Under steady writes it never ends or always fails.
 - *Names only, no watch.* The names include deleted keys, and nothing in the reply tells them apart.
 - *The batched direct read of `KeysByPrefixDirect`.* One atomic answer, but the server refuses it past 1,024 entries.
+- *Compare with the bucket's last sequence.* A write outside the filter then makes every later listing ask for the
+  names, however quiet the bucket is: a second listing's cost for a broad filter.
+- *Read on, one message at a time, from the last one delivered until none is left* (`GetMsg` with a subject). No names
+  and no paging, but it has to outrun the writers: it hit the 5 s limit under five writers in every store, and under one
+  writer in a bucket that keeps 5 versions.
 
 **D2. The buckets natsclient hands out carry the check, and `keysByFilter` uses it when its reader has it.**
 `CreateKeyValueBucket` and `GetKeyValueBucket` return nats.go's bucket with the check added; `OpenCatalogReader`'s
 reader passes it on without exposing a write. `KVStore`, `FilteredKeys` and the direct read's fallback then all have it.
+Opening a bucket asks for its stream once more, on the subject that opening already uses.
 
 - *Recommended.* No signature changes. A consumer's `FilteredKeys(ctx, reader, filter)` compiles and gets the fix. The
   exported types stay the same; the values behind them gain one method, named so that no consumer's own reader has it
@@ -67,8 +77,9 @@ one page. One created or deleted in between may or may not be. `total` is the co
 - It holds with one listing kept across pages, because the first listing names it. If that listing is lost to a restart
   or to a memory limit, listing again from the same cursor keeps it. So #1017 changes only cost, and its cursor can stay
   a key.
-- What #1017 would change is allowed by it: a kept listing leaves out an entity created after the first page, which a
-  fresh listing shows when it sorts after the cursor.
+- What #1017 would change is allowed by it. A kept listing leaves out an entity created after the first page, which a
+  fresh listing shows when it sorts after the cursor. And `prefixIDs`, which reads no entity, can then return the ID of
+  an entity deleted after the first page. #1017 has to say so in its own proposal and in the query's documentation.
 - *Rejected: "the pages are a snapshot".* Entities are read page by page, so their contents are not from one instant.
 
 **D5. A check that fails is a listing that fails**, under the listing's own time limit. Returning the unchecked keys
@@ -83,15 +94,22 @@ fails the listing; one that is gone is left out.
 
 ## Risks / Trade-offs
 
-- **Cost while writing** (`inventory.md` § 3): a page over 66,000 keys goes from 89 to 187 ms with overwrites, and from
-  165 to 549 ms with 9,600 new keys a second. SemSource's pass of 236 pages would take about 23 s longer on this machine
-  if its store were written all through. #1017 removes it from every page but the first.
-- **The time limit.** The slowest case measured, 150,000 keys with 14,300 new keys a second, took 2.1 s of the 5 s a
-  `KVStore` listing has. A slower machine or a larger store has less room. Task 2.6 measures the built code, where keys
-  are read several at a time.
-- **A large reply.** The names of 66,000 keys are one 7.9 MB message. The watch they check is about as large.
-- **Replicated buckets** were not tested. The names come from the stream's leader; the watch and the key reads can be
-  answered by a copy that is behind, as today.
+- **Cost while writing** (`inventory.md` § 3): a page over 66,000 keys goes from 108 to 196 ms with overwrites.
+  SemSource's pass of 236 pages would take about 21 s longer on this machine if its store were written all through.
+  #1017 removes it from every page but the first.
+- **The time limit.** For each reply of 100,000 names the server lists them all again, so the cost grows faster than the
+  store. With keys being written: up to 0.8 s at 150,000 to 225,000 keys, up to 2.7 s at 300,000, and 3.2 to 5.2 s at
+  600,000, of the 5 s a `KVStore` listing has. Today's listing of 600,000 takes 0.6 to 1.1 s. So near that size a store
+  being written can answer with an error; a quiet one does not ask for names. A slower machine reaches this earlier.
+- **Large replies.** The check's direct read returns the newest matching value with it, 0.6 ms for 900 KB here; a slow
+  link pays more. The names of 66,000 keys are one 7.9 MB message, about as large as the watch they check.
+- **Replicated buckets are a limit.** The last sequence under a filter is a direct read, which any copy of the bucket
+  can answer (`server/stream.go:5384-5398`). A copy that is behind can say that nothing is newer, and the listing then
+  leaves the key out, as today. The promise is therefore made for a bucket with one copy, which is what every bucket in
+  the catalog has (`graph/kvcatalog/kvcatalog.go:70`, `:159`). The leader would answer `STREAM.MSG.GET`, but a NATS user
+  limited to listed subjects may not have that one; every key read already uses the direct one. Not tested.
+- **Merge order.** PR #1218 (#1098) also changes `natsclient/client.go` (another function), `natsclient/README.md` and
+  the ledger row, and merges first. This branch then takes `main` in before task 2.1.
 
 ## Migration Plan
 

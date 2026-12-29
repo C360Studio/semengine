@@ -17,19 +17,23 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
   recorded). Check: `-race`, and `task mutate:check` with the check skipped.
 - [ ] 2.2 Past the server's 100,000 names a reply (D3): `TestIntegration_ListingPagesNamesWhileKeysAreCreated`. Check:
   it fails with nats.go's own paging in place.
-- [ ] 2.3 A check that fails, or runs out of time, returns no keys and an error; a quiet bucket makes one extra request
-  and asks for no names. Check: `TestListingCheckFailureReturnsNoKeys`, `TestQuietListingAsksForNoNames`.
+- [ ] 2.3 A check that fails, or runs out of time, returns no keys and an error. "No message" after a delivery asks for
+  the names (D1). A listing whose own keys are quiet makes one extra request and asks for no names. Check:
+  `TestListingCheckFailureReturnsNoKeys`, and `TestQuietListingAsksForNoNames` with a filter that does **not** match the
+  bucket's last written key; `task mutate:check` with the bucket's last sequence compared instead.
 - [ ] 2.4 Readers from `kvcatalog.OpenCatalogReader` (`graph/kvcatalog/kvcatalog.go:292`) carry the check to
   `FilteredKeys` and still expose no write (D2). Check: `TestIntegration_CatalogReaderListingIsChecked`, and
   `pkg/lifecycle`'s `List` over an overwritten entity.
 - [ ] 2.5 The page promise (D4): `TestIntegration_PrefixPagesHoldEveryEntityThroughout` walks `prefix` and `prefixIDs`
   to the end while their entities are overwritten. Check: it fails on `main`.
-- [ ] 2.6 Cost, measured on the built code with the load average: 66,000 and 150,000 keys, quiet, overwritten and
-  created. Check: the table in `notes/2.6.md`, no listing over half the 5 s limit.
+- [ ] 2.6 Cost, measured on the built code with the load average: 66,000 and 150,000 keys, quiet, written outside the
+  filter, overwritten and created, for a narrow and a broad filter. Check: the table in `notes/2.6.md`, no listing over
+  half the 5 s limit.
 - [ ] 2.7 The sentences this makes false: `graph/query_prefix_types.go:67-69`, `graph/query_summary_types.go:82-83`,
   `processor/graph-ingest/poison_inventory.go:246-250`, the doc comments in `natsclient/kv.go`, `natsclient/README.md`,
   and `natsclient`'s admission-ledger row. Check: `task docs:check`, `task ledger:diff`.
-- [ ] 2.8 A comment on #1017 with the page promise and D4, so that it can start from them. Check: the comment's link.
+- [ ] 2.8 A comment on #1017 with the page promise and D4, so that it can start from them, and that with a kept listing
+  `prefixIDs` can return the ID of an entity deleted after the first page. Check: the comment's link.
 
 ## 3. Close
 

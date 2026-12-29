@@ -124,6 +124,27 @@ The names of 66,000 keys are one 7.9 MB reply. The server sends it past its 1 MB
 the check left out 0 and named 0 deleted ones, in 5,408 checks at history 1 and 6,844 at history 5. Today's listing
 left out 2,385 at history 1.
 
+**Names in several replies**, second run, load 2 to 5. A probe paged the names with the offset moved on by the whole
+reply, and by the reply less 1 or 1,000 names, each further reply having to start at or before the end of the last.
+
+100,001 names, K the last; between the two replies some names before K were removed and as many created after it. The
+server's total stayed at 100,001:
+
+| Removed and created | No overlap | 1 name | 1,000 names |
+| --- | --- | --- | --- |
+| 1 | K left out, no error | refused | K named |
+| 999 | K left out, no error | refused | K named |
+| 1,000 | K left out, no error | refused | refused |
+
+150,000 names that stay, about 900 more created a second, 20 rounds a cell, the two loads side by side:
+
+| Load | No overlap | 1 name | 1,000 names |
+| --- | --- | --- | --- |
+| created only | 0 left out, 292 ms | 0 left out, 0 refused, 320 ms | 0 left out, 0 refused, 330 ms |
+| created, and as many removed | 7 left out a name, 284 ms | 0 left out, 11 refused, 294 ms | 0 left out, 0 refused, 295 ms |
+
+Quiet, 25 rounds: 276, 268 and 248 ms.
+
 **nats.go's paging of names** (`jetstream/stream.go`, `Info` with a subject filter) sends the number of distinct names
 so far as the next offset. A name created between two replies moves the rest along, and the loop asks for the same last
 name again without end. At 150,000 keys: 0.47 s when quiet; with keys being created, still running at the 20 s limit,

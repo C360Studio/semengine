@@ -30,6 +30,7 @@ version of a key counts. The issue's explanation holds: all 3,622 missed keys la
   entry it received. If so, natsclient asks for the names of the matching keys and reads the ones it did not get.
 - The promise becomes: a listing names every key that exists from its start to its end, or it returns an error. It is
   made for buckets with one replica, as all of SemEngine's catalog has; on others a replica that is behind can hide a key.
+- Past 100,000 names the server answers in parts. If a key could have slipped between two parts, the listing fails.
 - For pages: an entity that exists from the first page's request to the last page's reply is on exactly one page.
 
 The check left nothing out in 40,000 listings of 5 keys being overwritten, in large stores, or with deletes.
@@ -50,9 +51,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A listing is checked against the server's own list of names** (recommended). Reading again from where the listing
   stopped is cheaper, but under five writers it still left keys out, 20 times in 10,000.
 - **The check covers buckets opened through natsclient** (recommended), which is every bucket SemEngine lists. A
-  program that opens a bucket with nats.go itself and passes it in keeps today's behaviour, and the function's comment
-  says so. semteams does this once, for records it never overwrites, so this fault cannot reach it. The other option
-  is a new function that every consumer would have to move to.
+  program that opens a bucket with nats.go itself and passes it in keeps today's behaviour. semteams does this once, for
+  records it never overwrites. The other option is a new function that every consumer would have to move to.
 - **A page of a large store that is being written costs about twice as much until #1017** (recommended): 196 ms instead
   of 108 ms for 66,000 keys, the largest store we know. Near 600,000 keys it can pass the 5 s limit and return an error
   where today it returns a list that may have keys missing. #1017 is next in this release.

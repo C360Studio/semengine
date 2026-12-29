@@ -15,8 +15,13 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
   so that the overwrite always lands before the marker is read, for history 1 and 5, through `KeysByFilter`, `Keys` and
   `FilteredKeys`), and `TestIntegration_ListingMatchesModel` (generated writes, deletes and re-creations, seed
   recorded). Check: `-race`, and `task mutate:check` with the check skipped.
-- [ ] 2.2 Past the server's 100,000 names a reply (D3): `TestIntegration_ListingPagesNamesWhileKeysAreCreated`. Check:
-  it fails with nats.go's own paging in place.
+- [ ] 2.2 Past the server's 100,000 names a reply (D3). `TestIntegration_ListingPagesNamesWhileKeysAreCreated`, at the
+  scenario's 150,000 keys; check: it fails with nats.go's own paging in place.
+  `TestIntegration_ListingNamesHaveNoGapBetweenReplies`: 100,001 names, the last of them, K, dropped from the reader's
+  watch; the second names request is held on the test's connection (`Client.netDial`, which natsclient's tests already
+  replace) while names before K are removed and as many created after it. One name: K is returned. 1,000 names: no keys
+  and an error. Check: with the offset moved on by the whole reply and no overlap, K is left out without an error; and
+  `task mutate:check` with the comparison of the two replies removed.
 - [ ] 2.3 A check that fails, or runs out of time, returns no keys and an error. "No message" after a delivery asks for
   the names (D1). A listing whose own keys are quiet makes one extra request and asks for no names. Check:
   `TestListingCheckFailureReturnsNoKeys`, and `TestQuietListingAsksForNoNames` with a filter that does **not** match the

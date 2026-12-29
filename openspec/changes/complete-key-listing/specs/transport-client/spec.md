@@ -23,9 +23,24 @@ answer the check.
 
 #### Scenario: More names than one server reply holds
 
-- **WHEN** a bucket holds more than 100,000 keys and keys are created and overwritten during the listing
-- **THEN** the listing returns before its time limit and names every key that existed throughout
-  (`TestIntegration_ListingPagesNamesWhileKeysAreCreated`)
+- **WHEN** a bucket of 150,000 keys is listed while about 1,000 keys a second are created and others are overwritten
+- **THEN** the listing names every key that existed throughout (`TestIntegration_ListingPagesNamesWhileKeysAreCreated`)
+
+### Requirement: Names that come in several replies have no gap
+
+When the server's names need more than one reply, each further reply SHALL start at or before the end of the one before
+it. When one does not, or holds no name, the listing SHALL return no keys and an error.
+
+#### Scenario: Names are removed and created between two replies
+
+- **WHEN** the watcher did not deliver a key that exists throughout, that key is the first name past the first reply,
+  and between the two replies one name before it is removed and one after it is created
+- **THEN** the listing names the key (`TestIntegration_ListingNamesHaveNoGapBetweenReplies`)
+
+#### Scenario: More names are removed than the replies overlap
+
+- **WHEN** the same happens with as many names removed and created as the replies overlap
+- **THEN** the listing returns no keys and an error (`TestIntegration_ListingNamesHaveNoGapBetweenReplies`)
 
 ### Requirement: Every key listing over a client's bucket makes that promise
 

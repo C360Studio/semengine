@@ -1,6 +1,7 @@
 # Proposal: complete-key-listing
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:ef1356f7556d
 
 Track: `design`: requirements are added to `transport-client` and `graph-transport-boundary`. Packages: `natsclient`,
 `graph/kvcatalog`, and comments in `graph` and `processor/graph-ingest`. Closes #821. Design: `design.md`; callers and

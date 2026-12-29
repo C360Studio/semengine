@@ -306,6 +306,21 @@ watcher that handles a removal checks this one predicate rather than testing for
 
 `WithLogger(logger *slog.Logger) ClientOption` sets the logger for debug output.
 
+When a subscription's messages arrive faster than the program takes them, nats.go drops the ones its buffer cannot
+hold and the client logs `NATS error` at error level with `error="nats: slow consumer, messages dropped"`. The line
+says which reader fell behind:
+
+| Attribute | Meaning |
+| --- | --- |
+| `subject` | What the subscription listens on. For a KV watch this is a random inbox, which names nothing |
+| `dropped`, or `dropped_available=false` | Messages this subscription has dropped so far, when nats.go can tell |
+| `stream`, `consumer` | The JetStream stream and consumer that feed it. The stream of a KV bucket is `KV_` and the bucket's name |
+| `consumer_available=false` | The names could not be had: not connected, no answer, the consumer is gone or is being made again |
+
+A plain NATS subscription has neither a stream nor a consumer, so its line has none of the last three. To get the names
+the client sends the server one request for each such line and waits for the answer, by default up to 5 s. It can wait
+longer while the server is not reading the connection, and until then nats.go reports nothing else, a reconnect included.
+
 ## Architecture
 
 ### Design Decisions

@@ -45,22 +45,24 @@ func workerStacks() string {
 
 // TestWorkerRunLeavesNoWatchDelivery: after Run's context ends while nats.go's watch delivery
 // is blocked on its full updates buffer, Run returns context.Canceled only after that delivery
-// has ended, and no goroutine is left in a Worker method or a pool lane. One lane, whose
-// terminal callback blocks until the cycle's context ends, holds the pool; the lane's queue
-// fills, Run's read waits on it, and the 600-record snapshot (above the 256-entry buffer,
-// jetstream/kv.go WatchFiltered, plus the 256-entry lane queue) backs the delivery up behind
-// it. As in TestVectorCacheRunLeavesNoWatchDelivery, ten cycles make missing the drain on code
-// without it unlikely.
+// has ended, and no goroutine is left in a Worker method or a pool lane. A running Worker never
+// backs its watch up, so backloggedBucket keeps Run from reading the watch of a 600-record
+// snapshot (above the 256-entry buffer, jetstream/kv.go WatchFiltered) until the cycle's context
+// has ended. Once it has, Run's loop picks at random between it and a ready update, so only some
+// cycles leave the delivery blocked at the stop; as in TestVectorCacheRunLeavesNoWatchDelivery,
+// ten cycles make missing the drain on code without it unlikely.
 func TestWorkerRunLeavesNoWatchDelivery(t *testing.T) {
-	s, _ := newWorkerStorage(t)
+	client := fixtureClient(t)
+	index := createBucket(t, client, cacheBucket)
+	bucket := &backloggedBucket{KeyValue: index, blocked: make(chan error, 1), release: make(chan struct{})}
+	s := NewStorage(client.NewKVStore(bucket), client.NewKVStore(createBucket(t, client, "EMBEDDING_DEDUP")))
 	for i := 1; i <= 600; i++ {
 		id := fmt.Sprintf("acme.ops.robotics.gcs.drone.w%d", i)
 		if err := pendingText(t.Context(), s, id, "", fmt.Sprintf("text %d", i), 1); err != nil {
 			t.Fatal(err)
 		}
 	}
-	w := NewWorker(s, fixedEmbedder(), discardLogger()).WithWorkers(1).
-		WithOnTerminal(func(ctx context.Context, _ string, _ uint64, _ TerminalOutcome, _ string) { <-ctx.Done() })
+	w := NewWorker(s, fixedEmbedder(), discardLogger())
 	if err := w.Run(nil); err == nil {
 		t.Fatal("Run(nil) = nil; want a refusal")
 	}
@@ -68,13 +70,12 @@ func TestWorkerRunLeavesNoWatchDelivery(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- w.Run(ctx) }()
-		// The stack dump showing the native delivery blocked on its full buffer orders the
-		// cancellation after the backlog, not elapsed time.
-		if err := natsfixture.AwaitNativeDeliveryBlocked(t.Context()); err != nil {
+		if err := <-bucket.blocked; err != nil {
 			cancel()
-			t.Fatal(err)
+			t.Fatalf("cycle %d: %v", cycle, err)
 		}
 		cancel()
+		bucket.release <- struct{}{}
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Fatalf("cycle %d: Run returned %v; want context.Canceled", cycle, err)
 		}

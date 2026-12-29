@@ -4,7 +4,7 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
 
 ## 2. The change
@@ -33,7 +33,8 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
   to the end while their entities are overwritten. Check: it fails on `main`.
 - [ ] 2.6 Cost, measured on the built code with the load average: 66,000 and 150,000 keys, quiet, written outside the
   filter, overwritten and created, for a narrow and a broad filter. Check: the table in `notes/2.6.md`, no listing over
-  half the 5 s limit.
+  half the 5 s limit. Also 600,000 keys being written, reported against the 5 s limit without a pass mark: the overlap
+  makes that seven replies, and the design's figures were timed with six.
 - [ ] 2.7 The sentences this makes false: `graph/query_prefix_types.go:67-69`, `graph/query_summary_types.go:82-83`,
   `processor/graph-ingest/poison_inventory.go:246-250`, the doc comments in `natsclient/kv.go`, `natsclient/README.md`,
   and `natsclient`'s admission-ledger row. Check: `task docs:check`, `task ledger:diff`.

@@ -6,8 +6,8 @@
 
 A key listing over a bucket opened through the client SHALL name every matching key that exists from the call's start
 until it returns, whatever is written meanwhile, or return no keys and an error. A key created or deleted during the
-call MAY be named or not. For a bucket with more than one replica the promise is not made: a replica that is behind can
-answer the check.
+call MAY be named or not. The promise is not made for a bucket with more than one replica, where a replica that is
+behind can answer, or for a bucket that mirrors another, which a listing answers with no keys and no error.
 
 #### Scenario: A key is overwritten during the listing
 
@@ -35,7 +35,8 @@ it. When one does not, or holds no name, the listing SHALL return no keys and an
 
 - **WHEN** the watcher did not deliver a key that exists throughout, that key is the first name past the first reply,
   and between the two replies one name before it is removed and one after it is created
-- **THEN** the listing names the key (`TestIntegration_ListingNamesHaveNoGapBetweenReplies`)
+- **THEN** the names asked for hold the key, and the listing names it
+  (`TestIntegration_ListingNamesHaveNoGapBetweenReplies`)
 
 #### Scenario: More names are removed than the replies overlap
 
@@ -44,9 +45,9 @@ it. When one does not, or holds no name, the listing SHALL return no keys and an
 
 ### Requirement: Every key listing over a client's bucket makes that promise
 
-The promise SHALL hold for `KVStore.Keys`, `KVStore.KeysByPrefix`, `KVStore.KeysByFilter`, `natsclient.FilteredKeys` and
-`Client.KeysByPrefixDirect`. A bucket opened through the client is one that `Client.CreateKeyValueBucket`,
-`Client.GetKeyValueBucket` or `kvcatalog.OpenCatalogReader` returned.
+The promise, with the exceptions it states, SHALL hold for `KVStore.Keys`, `KVStore.KeysByPrefix`,
+`KVStore.KeysByFilter`, `natsclient.FilteredKeys` and `Client.KeysByPrefixDirect`. A bucket opened through the client is
+one that `Client.CreateKeyValueBucket`, `Client.GetKeyValueBucket` or `kvcatalog.OpenCatalogReader` returned.
 
 #### Scenario: A catalog reader
 
@@ -55,20 +56,55 @@ The promise SHALL hold for `KVStore.Keys`, `KVStore.KeysByPrefix`, `KVStore.Keys
 
 ### Requirement: A listing that cannot be checked returns no keys
 
-When the server does not answer the check, answers with an error, or the listing's time runs out during it, the listing
-SHALL return no keys and an error.
+When the server does not answer the check, refuses it other than for a limit on consumers, or the caller's context ends
+before the check does, the listing SHALL return no keys and an error. A key name that the server gave and the watcher
+does not deliver, as a value or as a deletion, SHALL fail the listing when its time runs out.
 
 #### Scenario: The check fails
 
 - **WHEN** the watcher's snapshot completes and the server refuses the request that checks it
 - **THEN** the listing returns no keys and an error (`TestListingCheckFailureReturnsNoKeys`)
 
-### Requirement: A listing whose keys are quiet costs one more request
+#### Scenario: Cancelled in the last part of the check
 
-When no key that matches the filter was written after the last entry the listing received, the listing SHALL send one
-request beside its watch and SHALL NOT ask the server for key names, whatever was written outside the filter.
+- **WHEN** the caller's context is cancelled during the check, and the check still succeeds
+- **THEN** the listing returns no keys and the context's error (`TestListingCancelledDuringItsCheckReturnsNoKeys`)
+
+#### Scenario: A name that never arrives
+
+- **WHEN** the server names a key that the watcher did not deliver, and the listing's time ends without its entry
+- **THEN** the listing returns no keys and an error (`TestListingFailsOnANameThatNeverArrives`)
+
+#### Scenario: No consumer is left for the check
+
+- **WHEN** the stream allows one consumer, which the listing's watcher is, and a key is overwritten during the listing
+- **THEN** the listing names every key that exists throughout (`TestListingWithOneConsumerAllowedIsChecked`)
+
+### Requirement: The check needs no new permission and receives no stored value
+
+A checked listing SHALL publish only to the subjects that opening a bucket and watching it with the listing's filter
+use: `$JS.API.STREAM.INFO.KV_<bucket>`, consumer creation and deletion, and flow control. It SHALL ask for no stored
+value. The direct read that `Client.KeysByPrefixDirect` tries before it lists is not a listing.
+
+#### Scenario: A user who may only open and watch
+
+- **WHEN** a user who may not publish to `$JS.API.DIRECT.GET.KV_<bucket>.>` or `$JS.API.STREAM.MSG.GET.KV_<bucket>`
+  lists a bucket, through each entry point, while a key is overwritten
+- **THEN** the listing names every key that exists throughout (`TestListingNeedsNoPermissionToReadEntries`)
+
+#### Scenario: Large values
+
+- **WHEN** a bucket is listed whose values are 900,000 bytes, quiet and with a key written past the last entry delivered
+- **THEN** the connection receives no more than a listing of 1-byte values does, within 1,000 bytes
+  (`TestListingReceivesNoStoredValue`)
+
+### Requirement: A listing whose keys are quiet asks for no names
+
+When the listing received an entry, and no key that matches the filter was written after the last one, the listing SHALL
+create and delete one consumer beside its watch and SHALL NOT ask the server for key names, whatever was written outside
+the filter.
 
 #### Scenario: The last write is outside the filter
 
 - **WHEN** a bucket is listed with a filter that does not match its last written key, and nothing writes a matching key
-- **THEN** the listing sends one request to check it and asks for no names (`TestQuietListingAsksForNoNames`)
+- **THEN** the listing creates one consumer to check it and asks for no names (`TestQuietListingAsksForNoNames`)

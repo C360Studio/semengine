@@ -151,3 +151,63 @@ name again without end. At 150,000 keys: 0.47 s when quiet; with keys being crea
 259 MB received.
 
 **Not measured:** a replicated bucket, a slow machine or link, a store past 600,000 keys.
+
+## 4. The second check, after review round 1
+
+The review of `d988c108` measured what the first check, a direct read of the last matching entry, costs its user: a user
+who may not publish to `$JS.API.DIRECT.GET.KV_<bucket>.>` can no longer list, and a listing over a 900,000-byte value
+receives 901,106 bytes. Three more findings are answered in the design: a cancel during the check (D5), mirrors (D7),
+and a "no message" for a name the server had just given (D1, which no longer reads entries by name).
+
+A probe of the check in D1, 2026-12-29, load 2 to 5, no race detector. Source and output are on PR #1219.
+
+**Is the start of a "last" consumer right?** 16,000 creations while three writers overwrote one key, history 1 and 5:
+none started below an entry already acknowledged. In the same loop a new watch from that entry never said that nothing
+was there; that count can still be wrong by the server's code.
+
+**Small buckets**, 5 keys, 5,000 listings a cell:
+
+| Writers | Short or failed, history 1 / 5 | Mean, history 1 / 5 | Names asked, of 10,000 | Most entries read on |
+| --- | --- | --- | --- | --- |
+| none | 0 / 0 | 1.1 / 0.6 ms | 0 | 0 |
+| one, outside the filter | 0 / 0 | 0.7 / 0.7 ms | 0 | 0 |
+| one, on the keys | 0 / 0 | 1.3 / 0.9 ms | 9,874 | 1 |
+| five, on the keys | 0 / 0 | 1.0 / 1.0 ms | 9,967 | 4 |
+
+**Deletes, purges and re-creations**, 12 keys, 3,000 listings a side: 0 left out and 0 deleted ones named, in 9,298 key
+checks at history 1 and 9,295 at history 5.
+
+**Large stores**, 20 listings a cell, none short. "Created" is about 800 to 1,100 keys a second, the rest 10,000 to
+20,000 writes a second. "Narrow" matches 100 keys:
+
+| Keys | Load | Filter | Median | Slowest | Watch | Is anything newer? | Names |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 66,000 | none | narrow | 2.2 ms | 3.2 ms | 0.5 ms | 1.5 ms | not asked |
+| 66,000 | none | broad | 77 ms | 88 ms | 64 ms | 13 ms | not asked |
+| 66,000 | outside the filter | broad | 82 ms | 86 ms | 68 ms | 13 ms | not asked |
+| 66,000 | overwrites | narrow | 1.1 ms | 2.4 ms | 0.5 ms | 0.4 ms | 0.1 ms |
+| 66,000 | overwrites | broad | 145 ms | 156 ms | 67 ms | 6 ms | 71 ms |
+| 66,000 | created | broad | 137 ms | 144 ms | 65 ms | 9 ms | 62 ms |
+| 150,000 | none | narrow | 1.6 ms | 1.8 ms | 0.4 ms | 0.9 ms | not asked |
+| 150,000 | none | broad | 153 ms | 156 ms | 140 ms | 12 ms | not asked |
+| 150,000 | outside the filter | broad | 161 ms | 165 ms | 149 ms | 12 ms | not asked |
+| 150,000 | overwrites | narrow | 1.2 ms | 5.5 ms | 0.7 ms | 0.3 ms | under 0.1 ms |
+| 150,000 | overwrites | broad | 427 ms | 462 ms | 148 ms | 9 ms | 273 ms |
+| 150,000 | created | broad | 403 ms | 423 ms | 144 ms | 9 ms | 251 ms |
+
+Reading on took 0.1 ms or less in each. At 600,000 keys, 5 listings a cell: 0.6 s quiet, and 3.3 to 3.4 s under one or
+five writers, 2.7 s of it the names. A store that grew from 150,000 keys by 14,500 a second: 20 listings, none failed,
+median 1.1 s, slowest 3.7 s, 15,486 entries read on in the mean. The first check failed 3 of 20 in a run of that kind.
+
+**Permissions.** A user who may publish only to `$JS.API.STREAM.INFO.KV_<bucket>`,
+`$JS.API.CONSUMER.CREATE.KV_<bucket>.>`, `$JS.API.CONSUMER.DELETE.KV_<bucket>.>` and `$JS.FC.>`: 1,000 listings, all
+complete, half of them with a writer. Without the delete: complete, and 5 s late, as today. A consumer that was not
+deleted was gone after 1.3 s.
+
+**Values.** A listing of two keys received 1,638 bytes with 1-byte values and 1,668 with 900,000-byte values.
+
+**Limits on consumers.** On a stream that allows one consumer, 200 of 200 listings were complete, each by the names.
+
+**A mirror** in the same account lists as empty, without an error, as before.
+
+**Not measured:** as in § 3, and an account's own limit on consumers.

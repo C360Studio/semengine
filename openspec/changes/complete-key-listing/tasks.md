@@ -6,8 +6,12 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
 
 - [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
+- [ ] 1.2 The owner approves the revised check (D1, D2, D5, D7) after review round 1, or a judge writes a new
+  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
 
-## 2. The change
+## 2. The first version
+
+Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, section 3 holds.
 
 - [x] 2.1 Buckets from `Client.CreateKeyValueBucket` and `GetKeyValueBucket` (`natsclient/client.go:1587`, `:1638`) and
   `KeysByPrefixDirect`'s fallback (`kv_direct.go:71`) carry the check, and `keysByFilter` (`kv.go:655`) runs it (D1 to
@@ -41,7 +45,29 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
 - [x] 2.8 A comment on #1017 with the page promise and D4, so that it can start from them, and that with a kept listing
   `prefixIDs` can return the ID of an entity deleted after the first page. Check: the comment's link.
 
-## 3. Close
+## 3. The revised check, after 1.2
 
-- [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
-- [ ] 3.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.
+- [ ] 3.1 `KeysMissedByWatch` becomes a method that answers D1's steps 1 and 2: the names to wait for, or none. It
+  creates the consumer in `natsclient/stream.go`. `keysByFilter` reads on in its own watch, then reads the caller's
+  context (D5). The bucket's extra stream request and every direct read go. `catalogReader` passes the new method on.
+- [ ] 3.2 Tests seen to fail at `d988c108`: `TestListingNeedsNoPermissionToReadEntries` (each entry point, and
+  `KeysByPrefixDirect` past its limit), `TestListingReceivesNoStoredValue`,
+  `TestListingCancelledDuringItsCheckReturnsNoKeys` (`checkOrderBucket` cancels inside the check and returns no error).
+  Seen to fail against a wrong change: `TestListingWithOneConsumerAllowedIsChecked`, and
+  `TestListingFailsOnANameThatNeverArrives`, beside a name that arrives as a deletion.
+- [ ] 3.3 The tests of 2.1 to 2.5 pass on the new check, with the key held back behind the marker where a test drops it
+  today. `TestIntegration_ListingNamesHaveNoGapBetweenReplies` also reads the names themselves, because reading on can
+  find a key that the names lack. `task mutate:check`: the check skipped, the reading on skipped, the two replies not
+  compared, the bucket's last sequence compared, a refused check ignored, the context not read again.
+- [ ] 3.4 `TestListingOfAMirrorIsUnchanged`: a mirror that has caught up lists as empty without an error, through each
+  entry point (D7).
+- [ ] 3.5 The cost again on the built code, in `notes/3.5.md`, as 2.6 has it, and with a store that grows. Check: no
+  listing of 66,000 or 150,000 keys over half the 5 s limit. SemSource's pass is 573 pages.
+- [ ] 3.6 The sentences: the README's permission entry goes, and mirrors are named in the README, the ledger row and the
+  comments on `NewKVStore` and `FilteredKeys`. The PR body no longer asks for a permission. #1017 gets the new cost
+  figures. Check: `task docs:check`.
+
+## 4. Close
+
+- [ ] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [ ] 4.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

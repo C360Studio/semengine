@@ -78,6 +78,22 @@ caller owns `ctx` and ends it to stop. `Run` refuses a nil context and a second 
 is running; after it returns it can be called again. A lost watch is an error to act on: report
 it or run again, but do not drop it.
 
+The Worker reads its watch as fast as records arrive, however slow the embedder is. While records
+wait it holds only the entity ID and two revision numbers for each, never the text, and one waiting
+record per entity: a newer one takes the older one's place. When a lane is free it reads the record
+again and embeds the text stored then. An entity written five times while it waits is therefore
+embedded once.
+
+`TerminalCallback` is called for each record the Worker began to embed or could not read. It is not
+called for a record that was replaced, removed or already embedded before its turn:
+
+- A replacement reports its own outcome, at a newer or the same source revision. Treat an outcome as
+  covering every older source revision of that entity.
+- Code that removes a record must itself mark that entity's revisions done. The Worker says nothing,
+  because the entity may already have been created again and not be embedded yet.
+
+When `ctx` ends, records whose turn had not come stay pending, and the next `Run` embeds them.
+
 Each `Run` of the Worker retries failed records once, because a failed record is processed when
 it arrives in the watch's initial contents but not when it is written later.
 

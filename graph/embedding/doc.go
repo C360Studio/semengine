@@ -48,10 +48,12 @@
 //
 // # Ordering
 //
-// The Worker hands each watch entry to a keyed pool (internal/dispatch.KeyedPool), keyed by
-// entity ID. One entity's entries are processed one at a time, in the order the watch delivered
-// them, from reading the record through the store write to GeneratedCallback and
-// TerminalCallback. Different entities run in parallel on the WithWorkers lanes (default 5).
+// The Worker reads its watch without waiting for the embedder. It remembers the newest waiting
+// record of each entity by its revisions, and hands each to a keyed pool
+// (internal/dispatch.KeyedPool) keyed by entity ID, whose lane reads the record again when its
+// turn comes. One entity's records are processed one at a time, in the order the watch delivered
+// them, from that read through the store write to GeneratedCallback and TerminalCallback. A
+// record replaced, removed or already embedded before its turn reports nothing. Different entities run in parallel on the WithWorkers lanes (default 5).
 // Callbacks for different entities are unordered. The package promises nothing about the order
 // the watch delivers entries in; the revision checks in Storage are what keep an older save from
 // replacing a newer generated record.

@@ -299,6 +299,47 @@ func TestRecordChangedWhileWaiting(t *testing.T) {
 	}
 }
 
+// TestReplacedRecordIsTriedOnce: when a waiting record is replaced and the embedder then refuses
+// the new text, the text is tried once and one failure is reported. A lane that acted on the
+// older announcement too would try it a second time.
+func TestReplacedRecordIsTriedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newTestStorage(t, newWatchKV(), newMemKV())
+		release := make(chan struct{})
+		var tries atomic.Int64
+		embedder := &stubEmbedder{model: "m", dimensions: 3, generate: func(texts []string) ([][]float32, error) {
+			if texts[0] == "blocker" {
+				<-release
+				return [][]float32{{1, 2, 3}}, nil
+			}
+			tries.Add(1)
+			return nil, errors.New("embedder exploded")
+		}}
+		log := &terminalLog{}
+		stop := runWorker(t, NewWorker(s, embedder, discardLogger()).WithWorkers(1).WithOnTerminal(log.callback))
+		synctest.Wait() // Run is reading its watch, so records arrive in the order written
+		for _, r := range []struct {
+			id, text string
+			rev      uint64
+		}{{blockerID, "blocker", 1}, {waitingID, "first", 5}, {waitingID, "second", 6}} {
+			if err := pendingText(t.Context(), s, r.id, "", r.text, r.rev); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait() // the lane or its queue has the record
+		}
+		close(release)
+		synctest.Wait()
+		stopWorker(t, stop)
+
+		if got := tries.Load(); got != 1 {
+			t.Errorf("the new text was tried %d times; want once", got)
+		}
+		if got, want := eventsOf(log, waitingID), []terminalEvent{{waitingID, 6, OutcomeFailed, failReasonEmbedderError}}; !slices.Equal(got, want) {
+			t.Errorf("terminal callbacks = %v; want %v", got, want)
+		}
+	})
+}
+
 // readFaultKV is a watchKV whose next Get of waitingID, once fault is set, runs fault and returns
 // its error.
 type readFaultKV struct {
@@ -318,7 +359,7 @@ func (k *readFaultKV) Get(ctx context.Context, key string) (jetstream.KeyValueEn
 // TestWaitingRecordReadFails: when the read of a waiting record fails, the record is marked
 // failed, and the failure is reported only when it was stored. A record that is gone or newer by
 // then, or a mark that cannot be written, reports nothing at the announced source revision; nor
-// does a read cut short by Run's own context, which marks nothing either.
+// does a read cut short by Run's own context, which marks nothing and logs no error either.
 func TestWaitingRecordReadFails(t *testing.T) {
 	broken := errors.New("transport failure")
 	for _, tc := range []struct {
@@ -326,23 +367,24 @@ func TestWaitingRecordReadFails(t *testing.T) {
 		during func(ctx context.Context, s *Storage, kv *readFaultKV, cancel func()) error // while the read is out
 		status Status                                                                      // "" for no record
 		events []terminalEvent
+		quiet  bool // no error is logged
 	}{
 		{"the failure is stored", func(context.Context, *Storage, *readFaultKV, func()) error { return broken },
-			StatusFailed, []terminalEvent{{waitingID, 5, OutcomeFailed, failReasonInternal}}},
+			StatusFailed, []terminalEvent{{waitingID, 5, OutcomeFailed, failReasonInternal}}, false},
 		{"the record is gone", func(ctx context.Context, s *Storage, _ *readFaultKV, _ func()) error {
 			return errors.Join(broken, s.DeleteEmbedding(ctx, waitingID))
-		}, "", nil},
+		}, "", nil, false},
 		{"a newer record is stored", func(ctx context.Context, s *Storage, _ *readFaultKV, _ func()) error {
 			return errors.Join(broken, pendingText(ctx, s, waitingID, "", "second", 6))
-		}, StatusGenerated, []terminalEvent{{waitingID, 6, OutcomeGenerated, ""}}},
+		}, StatusGenerated, []terminalEvent{{waitingID, 6, OutcomeGenerated, ""}}, false},
 		{"the mark cannot be written", func(_ context.Context, _ *Storage, kv *readFaultKV, _ func()) error {
 			kv.failUpdates.Store(true)
 			return broken
-		}, StatusPending, nil},
+		}, StatusPending, nil, false},
 		{"Run's context ends during the read", func(_ context.Context, _ *Storage, _ *readFaultKV, cancel func()) error {
 			cancel()
 			return broken
-		}, StatusPending, nil},
+		}, StatusPending, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -351,7 +393,8 @@ func TestWaitingRecordReadFails(t *testing.T) {
 				budget := func(o *natsclient.KVOptions) { o.MaxRetries = 0 }
 				s := NewStorage(newTestKVStore(t, kv, budget), newTestKVStore(t, newMemKV(), budget))
 				log := &terminalLog{}
-				w := NewWorker(s, fixedEmbedder(), discardLogger()).WithOnTerminal(log.callback)
+				logs := &logRecorder{min: slog.LevelError}
+				w := NewWorker(s, fixedEmbedder(), slog.New(logs)).WithOnTerminal(log.callback)
 
 				if err := pendingText(t.Context(), s, waitingID, "", "first", 5); err != nil {
 					t.Fatal(err)
@@ -372,6 +415,9 @@ func TestWaitingRecordReadFails(t *testing.T) {
 				}
 				if got := log.all(); !slices.Equal(got, tc.events) {
 					t.Errorf("terminal callbacks = %v; want %v", got, tc.events)
+				}
+				if msgs := logs.messages(); (len(msgs) == 0) != tc.quiet {
+					t.Errorf("errors logged: %q; want none: %v", msgs, tc.quiet)
 				}
 				rec, err := s.GetEmbedding(t.Context(), waitingID)
 				if err != nil {

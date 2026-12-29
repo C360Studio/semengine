@@ -4993,7 +4993,9 @@
     QueryReady narrowed by follower.Config.Withhold to hop 1's failures (spec graph-embedding; ADR-071);
     (15) DeclarePorts and OutputPorts report a kv-write output on EMBEDDING_INDEX and on EMBEDDING_DEDUP, the buckets
     it alone writes, whatever the configuration says; a configured output is still refused, naming the remedy (spec
-    component-registration; feat-875-declare-catalog-buckets, #875)
+    component-registration; feat-875-declare-catalog-buckets, #875);
+    (16) the ENTITY_STATES watch carries keys only and DataFlow counts one input per entity hop 1 reads, of that
+    read's bytes (spec graph-embedding; embedding-follower-keys-only, #750)
   dependencies_and_side_effects: >-
     component, graph, graph/embedding, graph/entitytext, graph/follower, graph/kvcatalog, graph/readiness,
     internal/cache, natsclient, metric, pkg/errs, storage/storeregistry (in-set); nats.go/jetstream; the follower's
@@ -5023,6 +5025,7 @@
     embedder_test.go (TestRegisterWithoutEmbedderRefuses),
     failed_test.go (TestFailedMapHistoryMatchesModel), the integration-tagged files (TestReadinessWaitsForHopTwo,
     TestRestartCompletesGeneratedRevision, TestCoalescedRevisionsComplete, TestRecreatedRevisionWaitsForWorker,
+    TestWatchCarriesKeysOnly, TestDataFlowCountsEachEntityRead, TestDataFlowCountsReplayedBytes,
     TestStorageRefLaneEmbedsIdentityThenBody,
     TestStopJoinsWorker, TestHealthNamesLostWorkerWatch, TestStrandedWithoutRevisionClearsOnlyOnConvergence,
     TestRepairConvergesStranded, TestStartSeedsFailedMap, TestLateFailureAfterAbsenceNotCounted,

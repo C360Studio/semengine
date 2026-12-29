@@ -5,8 +5,9 @@ merges first; this branch then merges `main`.
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Approved at `sha256:9efcb6ca66c4`; the review of the code corrected both documents since (task 2.7).
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Approved at `sha256:9efcb6ca66c4`, and again at `sha256:488b2dc0b7bf` after the review of the code
+  corrected both documents (task 2.7).
 
 ## 2. The change
 

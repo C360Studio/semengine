@@ -25,9 +25,10 @@ That is eleven without rule packs. graph-embedding also scans `EMBEDDING_INDEX` 
 (`graph/embedding/storage.go:570`), stopped before its two watches of that bucket open. `docs/boot.md:77-89` names
 neither graph-index-spatial nor graph-index-temporal.
 
-The run in #750 composed graph-index, graph-clustering and graph-lexical (`internal/smoke/stack_integration_test.go:87-93` at
-`755486ae`), and only graph-index dropped. #1098's runs had graph-index, graph-lexical and graph-embedding following the
-entities, and only graph-embedding dropped. No large run has recorded drops with spatial and temporal composed.
+The run in #750 composed graph-index, graph-clustering and graph-lexical
+(`internal/smoke/stack_integration_test.go:87-93` at `755486ae`), and only graph-index dropped. The runs in #1098 had
+graph-index, graph-lexical and graph-embedding following the entities, and only graph-embedding dropped. No large run has
+recorded drops, or their absence, with spatial and temporal composed.
 
 No open pull request changes these files: #1215 changes `processor/graph-index/README.md`, and #1216 has no files yet.
 Merge order is free.

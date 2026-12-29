@@ -653,7 +653,12 @@ type filteredWatchReader interface {
 // empty arrives as the marker alone, so it needs no error mapping
 // (TestIntegration_FilteredKeyListingsNoMatch).
 func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern string) ([]string, error) {
-	watcher, constructErr := reader.WatchFiltered(ctx, []string{pattern}, jetstream.IgnoreDeletes(), jetstream.MetaOnly())
+	checker, checked := reader.(listingChecker)
+	options := []jetstream.WatchOpt{jetstream.MetaOnly()}
+	if !checked {
+		options = append(options, jetstream.IgnoreDeletes())
+	}
+	watcher, constructErr := reader.WatchFiltered(ctx, []string{pattern}, options...)
 	if watcher == nil {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("kv keys by filter %q: %w", pattern, err)
@@ -664,7 +669,10 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 		return nil, fmt.Errorf("kv keys by filter %q: missing watcher", pattern)
 	}
 
-	var keys []string
+	var (
+		keys, removed []string
+		last          uint64
+	)
 	primaryErr := constructErr
 	if primaryErr == nil {
 	collect:
@@ -689,7 +697,21 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 				}
 				if entry == nil {
 					primaryErr = ctx.Err()
+					// The check runs before Stop, which can outlast ctx for a user who may not delete
+					// consumers. That listing would otherwise have no time left for it.
+					if primaryErr == nil && checked {
+						var missed []string
+						missed, primaryErr = checker.KeysMissedByWatch(ctx, pattern, slices.Concat(keys, removed), last)
+						keys = append(keys, missed...)
+					}
 					break collect
+				}
+				if checked {
+					last = max(last, entry.Revision())
+					if IsKVTombstone(entry.Operation()) {
+						removed = append(removed, entry.Key())
+						continue
+					}
 				}
 				keys = append(keys, entry.Key())
 			}

@@ -9,27 +9,27 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
 
 ## 2. The change
 
-- [ ] 2.1 Buckets from `Client.CreateKeyValueBucket` and `GetKeyValueBucket` (`natsclient/client.go:1587`, `:1638`) and
+- [x] 2.1 Buckets from `Client.CreateKeyValueBucket` and `GetKeyValueBucket` (`natsclient/client.go:1587`, `:1638`) and
   `KeysByPrefixDirect`'s fallback (`kv_direct.go:71`) carry the check, and `keysByFilter` (`kv.go:655`) runs it (D1 to
   D3, D5). Tests, seen to fail first against a real server: `TestIntegration_ListingNamesKeyOverwrittenMeanwhile` (held
   so that the overwrite always lands before the marker is read, for history 1 and 5, through `KeysByFilter`, `Keys` and
   `FilteredKeys`), and `TestIntegration_ListingMatchesModel` (generated writes, deletes and re-creations, seed
   recorded). Check: `-race`, and `task mutate:check` with the check skipped.
-- [ ] 2.2 Past the server's 100,000 names a reply (D3). `TestIntegration_ListingPagesNamesWhileKeysAreCreated`, at the
+- [x] 2.2 Past the server's 100,000 names a reply (D3). `TestIntegration_ListingPagesNamesWhileKeysAreCreated`, at the
   scenario's 150,000 keys; check: it fails with nats.go's own paging in place.
   `TestIntegration_ListingNamesHaveNoGapBetweenReplies`: 100,001 names, the last of them, K, dropped from the reader's
   watch; the second names request is held on the test's connection (`Client.netDial`, which natsclient's tests already
   replace) while names before K are removed and as many created after it. One name: K is returned. 1,000 names: no keys
   and an error. Check: with the offset moved on by the whole reply and no overlap, K is left out without an error; and
   `task mutate:check` with the comparison of the two replies removed.
-- [ ] 2.3 A check that fails, or runs out of time, returns no keys and an error. "No message" after a delivery asks for
+- [x] 2.3 A check that fails, or runs out of time, returns no keys and an error. "No message" after a delivery asks for
   the names (D1). A listing whose own keys are quiet makes one extra request and asks for no names. Check:
   `TestListingCheckFailureReturnsNoKeys`, and `TestQuietListingAsksForNoNames` with a filter that does **not** match the
   bucket's last written key; `task mutate:check` with the bucket's last sequence compared instead.
-- [ ] 2.4 Readers from `kvcatalog.OpenCatalogReader` (`graph/kvcatalog/kvcatalog.go:292`) carry the check to
+- [x] 2.4 Readers from `kvcatalog.OpenCatalogReader` (`graph/kvcatalog/kvcatalog.go:292`) carry the check to
   `FilteredKeys` and still expose no write (D2). Check: `TestIntegration_CatalogReaderListingIsChecked`, and
   `pkg/lifecycle`'s `List` over an overwritten entity.
-- [ ] 2.5 The page promise (D4): `TestIntegration_PrefixPagesHoldEveryEntityThroughout` walks `prefix` and `prefixIDs`
+- [x] 2.5 The page promise (D4): `TestIntegration_PrefixPagesHoldEveryEntityThroughout` walks `prefix` and `prefixIDs`
   to the end while their entities are overwritten. Check: it fails on `main`.
 - [ ] 2.6 Cost, measured on the built code with the load average: 66,000 and 150,000 keys, quiet, written outside the
   filter, overwritten and created, for a narrow and a broad filter. Check: the table in `notes/2.6.md`, no listing over

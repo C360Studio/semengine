@@ -277,11 +277,18 @@ type CatalogReader interface {
 	Status(ctx context.Context) (jetstream.KeyValueStatus, error)
 }
 
+// listingChecker is the read natsclient.FilteredKeys makes, on a bucket opened through a
+// natsclient.Client, to find the keys its watcher left out.
+type listingChecker interface {
+	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) ([]string, error)
+}
+
 // catalogReader is deliberately private and delegates only CatalogReader's
-// read/watch/status methods. Its dynamic type cannot satisfy
-// jetstream.KeyValue or any mutation-only interface.
+// read/watch/status methods and the listing check. Its dynamic type cannot
+// satisfy jetstream.KeyValue or any mutation-only interface.
 type catalogReader struct {
 	CatalogReader
+	listingChecker
 }
 
 // OpenCatalogReader resolves a catalog bucket by name and binds it must-exist
@@ -298,7 +305,12 @@ func OpenCatalogReader(ctx context.Context, client *natsclient.Client, name stri
 	if err != nil {
 		return nil, err
 	}
-	return &catalogReader{CatalogReader: bucket}, nil
+	checker, ok := bucket.(listingChecker)
+	if !ok {
+		return nil, errs.WrapFatal(fmt.Errorf("bucket %q was opened without its listing check", name),
+			"kvcatalog", "OpenCatalogReader", "open catalog reader")
+	}
+	return &catalogReader{CatalogReader: bucket, listingChecker: checker}, nil
 }
 
 // CheckGenericWrite refuses a write by a generic KV writer, such as the rule

@@ -72,6 +72,9 @@ func (m *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) 
 		if err != nil {
 			return nil, fmt.Errorf("open bucket %s to list %q: %w", bucket, filter, err)
 		}
+		if kv, err = withListingCheck(ctx, js, kv); err != nil {
+			return nil, err
+		}
 		return keysByFilter(ctx, kv, filter)
 	}
 	if err != nil {

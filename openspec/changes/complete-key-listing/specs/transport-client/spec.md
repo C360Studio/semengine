@@ -7,7 +7,8 @@
 A key listing over a bucket opened through the client SHALL name every matching key that exists from the call's start
 until it returns, whatever is written meanwhile, or return no keys and an error. A key created or deleted during the
 call MAY be named or not. The promise is not made for a bucket with more than one replica, where a replica that is
-behind can answer, or for a bucket that mirrors another, which a listing answers with no keys and no error.
+behind can answer, or for a bucket that mirrors another. A listing answers a mirror of a bucket in the same account with
+no keys and no error.
 
 #### Scenario: A key is overwritten during the listing
 
@@ -56,13 +57,15 @@ one that `Client.CreateKeyValueBucket`, `Client.GetKeyValueBucket` or `kvcatalog
 
 ### Requirement: A listing that cannot be checked returns no keys
 
-When the server does not answer the check, refuses it other than for a limit on consumers, or the caller's context ends
-before the check does, the listing SHALL return no keys and an error. A key name that the server gave and the watcher
-does not deliver, as a value or as a deletion, SHALL fail the listing when its time runs out.
+When the server does not answer the check, refuses it for another reason than an exhausted consumer count, or the
+caller's context ends before the check does, the listing SHALL return no keys and an error. A key name that the server
+gave and the watcher does not deliver, as a value or as a deletion, SHALL fail the listing when its context ends. A
+caller whose context has no deadline waits until it is cancelled.
 
 #### Scenario: The check fails
 
-- **WHEN** the watcher's snapshot completes and the server refuses the request that checks it
+- **WHEN** the watcher's snapshot completes and the server refuses the request that checks it, for another reason than
+  an exhausted consumer count
 - **THEN** the listing returns no keys and an error (`TestListingCheckFailureReturnsNoKeys`)
 
 #### Scenario: Cancelled in the last part of the check
@@ -75,16 +78,50 @@ does not deliver, as a value or as a deletion, SHALL fail the listing when its t
 - **WHEN** the server names a key that the watcher did not deliver, and the listing's time ends without its entry
 - **THEN** the listing returns no keys and an error (`TestListingFailsOnANameThatNeverArrives`)
 
+#### Scenario: Cancelled while it waits for a name
+
+- **WHEN** a caller whose context has no deadline cancels it while the listing waits for such a name
+- **THEN** the listing returns no keys and the context's error (`TestListingCancelledWhileItWaitsForAName`)
+
+### Requirement: The check keeps within the limits that the watch keeps within
+
+The check's consumer SHALL leave its inactivity threshold unset, and the listing SHALL request its deletion as soon as
+the server has answered. On a stream whose configuration limits its consumers, the listing SHALL create none for the
+check, unless the names cannot be asked for.
+
+#### Scenario: The stream limits how long a consumer may be inactive
+
+- **WHEN** a bucket's stream allows an inactivity threshold of 500 ms at most, and the bucket is listed
+- **THEN** the listing names its keys (`TestListingUnderAShortInactiveThresholdIsChecked`)
+
 #### Scenario: No consumer is left for the check
 
-- **WHEN** the stream allows one consumer, which the listing's watcher is, and a key is overwritten during the listing
+- **WHEN** the stream or the account allows one consumer, which the listing's watcher is, and the bucket is listed, both
+  quiet and while a key is overwritten
 - **THEN** the listing names every key that exists throughout (`TestListingWithOneConsumerAllowedIsChecked`)
 
-### Requirement: The check needs no new permission and receives no stored value
+#### Scenario: A limited stream keeps its places
+
+- **WHEN** a bucket is listed whose stream limits its consumers
+- **THEN** the server creates one consumer, the watcher's (`TestListingTakesOnePlaceOnALimitedStream`)
+
+### Requirement: Names are asked for only where the reply can arrive
+
+When the stream is on another server and cluster than the connection's, and the names delivered show that the reply
+could pass the connection's `max_payload`, the listing SHALL NOT ask for the names. It SHALL read on and check again
+until no matching key is newer than the last entry received, or return no keys and an error when its context ends.
+
+#### Scenario: A large listing over a leaf node link
+
+- **WHEN** a client behind a leaf node lists a bucket whose names take more than `max_payload`, quiet and with a key
+  overwritten during the listing
+- **THEN** the listing names every key that exists throughout and the link stays up (`TestListingOverALeafNodeLink`)
+
+### Requirement: The check needs no new permission and requests no stored value
 
 A checked listing SHALL publish only to the subjects that opening a bucket and watching it with the listing's filter
-use: `$JS.API.STREAM.INFO.KV_<bucket>`, consumer creation and deletion, and flow control. It SHALL ask for no stored
-value. The direct read that `Client.KeysByPrefixDirect` tries before it lists is not a listing.
+use: `$JS.API.STREAM.INFO.KV_<bucket>`, consumer creation and deletion, and flow control. No value SHALL be requested or
+sent to the listing. The direct read that `Client.KeysByPrefixDirect` tries before it lists is not a listing.
 
 #### Scenario: A user who may only open and watch
 
@@ -98,13 +135,14 @@ value. The direct read that `Client.KeysByPrefixDirect` tries before it lists is
 - **THEN** the connection receives no more than a listing of 1-byte values does, within 1,000 bytes
   (`TestListingReceivesNoStoredValue`)
 
-### Requirement: A listing whose keys are quiet asks for no names
+### Requirement: A quiet listing whose check is accepted needs no names
 
-When the listing received an entry, and no key that matches the filter was written after the last one, the listing SHALL
-create and delete one consumer beside its watch and SHALL NOT ask the server for key names, whatever was written outside
-the filter.
+When the watch delivered an entry and the server accepts the check consumer, a start at or below the last delivered
+revision needs no names: the listing SHALL NOT ask for them, whatever was written outside the filter. If the consumer
+count is exhausted, the listing SHALL check the names even when it is quiet.
 
 #### Scenario: The last write is outside the filter
 
-- **WHEN** a bucket is listed with a filter that does not match its last written key, and nothing writes a matching key
+- **WHEN** a bucket on a stream without a limit on consumers is listed with a filter that does not match its last
+  written key, and nothing writes a matching key
 - **THEN** the listing creates one consumer to check it and asks for no names (`TestQuietListingAsksForNoNames`)

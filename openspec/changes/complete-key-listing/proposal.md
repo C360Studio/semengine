@@ -29,17 +29,19 @@ key counts. The issue's explanation holds: all 3,622 missed keys lay past the la
   entry it received. If so, it asks for the names of the matching keys and reads on until each has arrived.
 - The promise becomes: a listing names every key that exists from its start to its end, or it returns an error. It
   covers buckets with one replica that mirror no other, as all of SemEngine's catalog is.
-- The check needs no permission that opening and listing a bucket do not already use, and no stored value is sent.
+- The check needs no permission that opening and listing a bucket do not already use. No value is requested or sent.
 - Past 100,000 names the server answers in parts. A listing fails if a key could have slipped between two.
 - For pages: an entity that exists from the first page's request to the last page's reply is on exactly one page.
 
-The check left nothing out in 40,000 listings of 5 keys, in large stores, or with deletes. It replaces the first
+The check left nothing out in 80,000 listings of 5 keys, in large stores, or with deletes. It replaces the first
 version, which needed a new permission and was sent a whole value (review round 1).
 
 ## Who notices
 
-- No build, configuration, stored record or wire format breaks. No function changes its signature. SemSource gets the
-  fix without changing code, and so does semteams in every listing but one, which reads records written only once.
+- No build, stored record or wire format breaks, and no signature changes. SemSource gets the fix without changing code,
+  and so does semteams in every listing but one, which reads records written only once.
+- Of the server's limits, two can still refuse a listing that works today: an account-wide limit on consumers with no
+  place to spare, and a `max_pending` far below the default. No known deployment sets either (design D8, Risks).
 - A listing whose own keys are quiet costs 1 to 2 ms more for 100 keys and about 13 ms more for 66,000 or 150,000,
   whatever is written elsewhere. One whose keys are being written costs more, see the third decision.
 - At boot, the configuration manager's and the rules' listings are checked too. A failed check fails that start.
@@ -50,11 +52,14 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **A listing is checked against the server's own list of names** (recommended). Listing again from where it stopped is
   cheaper, but under five writers it still left keys out, 20 times in 10,000.
+- **Behind a leaf node link, a large listing does not ask for the names** (recommended), because the reply would close
+  the link for everyone behind it. It reads on until nothing is newer, or ends in an error when writes do not pause. The
+  smaller option is an error at once. No known consumer lists this way (design D9).
 - **The check covers buckets opened through natsclient** (recommended), which is every bucket SemEngine lists. One
   opened with nats.go itself keeps today's behaviour; semteams does this once, for records it never overwrites. The
   other option is a new function that every consumer would have to move to.
 - **A page of a large store that is being written costs about twice as much until #1017** (recommended): 145 ms instead
-  of 67 ms for 66,000 keys, the largest store we know. At 600,000 keys it took 3.4 s of the 5 s limit, so a larger store
+  of 67 ms for 66,000 keys, the largest store we know. At 600,000 keys it took 3.5 s of the 5 s limit, so a larger store
   or a slower machine can get an error where today it gets a list that may have keys missing.
 - **#1017 stays its own pull request, after this one** (recommended). It keeps one listing across pages, which needs
   rules for memory and for lost listings, in graph-ingest only. The page promise above is written so that it can.

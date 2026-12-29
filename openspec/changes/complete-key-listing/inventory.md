@@ -163,7 +163,7 @@ A probe of the check in D1, 2026-12-29, load 2 to 5, no race detector. Source an
 
 **Is the start of a "last" consumer right?** 16,000 creations while three writers overwrote one key, history 1 and 5:
 none started below an entry already acknowledged. In the same loop a new watch from that entry never said that nothing
-was there; that count can still be wrong by the server's code.
+was there. A second run of 16,000 agreed on the start, and the new watch wrongly said once that nothing was there.
 
 **Small buckets**, 5 keys, 5,000 listings a cell:
 
@@ -210,4 +210,50 @@ deleted was gone after 1.3 s.
 
 **A mirror** in the same account lists as empty, without an error, as before.
 
-**Not measured:** as in § 3, and an account's own limit on consumers.
+**Not measured:** as in § 3. The limits are in § 5.
+
+## 5. Limits, after the second ruling
+
+Same day and versions, load 2 to 6. The check in its final form: the inactivity threshold unset, no check consumer on a
+stream with its own limit (D8), and no names over a link they might close (D9). Source and output are on PR #1219.
+
+**§ 4 again with this form.** 40,000 listings of 5 keys, 6,000 with deletes and every large-store cell: none short,
+none failed. 66,000 keys: 77 ms quiet, 144 ms overwritten. 150,000: 152 and 435 ms. 600,000 overwritten: 3.4 s, slowest 3.5
+s. The growing store: slowest 3.7 s. At most 5 entries read on with 5 keys.
+
+**Each limit in D8's second table**, on a server of its own, one listing of 2 quiet keys: the watch alone, the check
+with the fixed second, and the check in its final form. Two rows refuse the watch itself:
+`ConsumerLimits.MaxAckPending`, and work queue retention. Of the rest, the final form is complete in every one, and the
+fixed second fails in one, the 500 ms inactivity threshold: `10153 consumer inactive threshold exceeds system limit of
+500ms`. Accounts were also run with `max_mem: 0`, and streams with interest retention and in memory.
+
+**How long a check consumer stays** when nobody deletes it: 5.4 and 5.5 s by default, 0.9 s on the 500 ms stream.
+
+**Places taken**, two listings at a time, 2,000 a cell, refused:
+
+| Room for | Watch alone | Stream's limit, consumer always created | Stream's limit, final form | Account's limit, final form |
+| --- | --- | --- | --- | --- |
+| 2 | 0 | 106 | 0 | 176 |
+| 3 | 0 | 0 | 0 | 0 |
+| 4 | 0 | 0 | 0 | 0 |
+
+A user who may not delete consumers, six listings in a row, stream with room for two: all complete with the watch alone
+and in the final form; with the consumer always created, only the first. With room for one, only the first is complete
+today too.
+
+**Over a leaf node link** (a hub with JetStream, a leaf without, a shared system account), before D9: 20,000 keys, one
+writer, 3 of 3 listings failed after 5 s and the link went down. 5,000 keys passed. The same on one server with
+`max_pending: 1MB`: 3 of 3 failed and the client was disconnected. In the final form the link was never lost:
+
+| Keys | Writes a second | From the stream's own server | From behind the link |
+| --- | --- | --- | --- |
+| 5 | 0 to 50,000 | 500 of 500 complete | 500 of 500 complete |
+| 20,000 | 0 | 100 of 100 complete | 89 of 89 complete |
+| 20,000 | 100 | 100 of 100 complete | 74 of 74 complete |
+| 20,000 | about 700 and more | 181 of 181 complete, at most 0.3 s | 6 of 6 failed after 5 s |
+
+**Who has these limits:** a code search of the organization on 2026-12-29 found no server or stream that limits its
+consumers (the recorded server states say `-1`), no `max_pending` below the default (semsource sets 512 MB), and no leaf
+node configuration.
+
+**Not measured:** a cluster's refusals (read only), a link with more than one leaf node in a row, and as in § 3.

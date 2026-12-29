@@ -3,7 +3,8 @@
 Premises are at base `6d2e47c0`, nats.go v1.56.0, nats-server v2.15.4, and #821's design at `fabe520e`
 (`openspec/changes/complete-key-listing/`). Evidence on PR #1222:
 [output](https://github.com/C360Studio/semengine/pull/1222#issuecomment-8198127647),
-[probe source](https://github.com/C360Studio/semengine/pull/1222#issuecomment-8198128177).
+[probe source](https://github.com/C360Studio/semengine/pull/1222#issuecomment-8198128177), and the
+[second round](https://github.com/C360Studio/semengine/pull/1222#issuecomment-8198381709), after the first ruling.
 
 ## Context
 
@@ -12,8 +13,10 @@ Premises are at base `6d2e47c0`, nats.go v1.56.0, nats-server v2.15.4, and #821'
   cursor. The cursor is the last key served, encoded (`encodeCursor`).
 - NATS has no "keys after X" read (`graph/query_prefix_types.go:33-36`).
 - One listing of 66,198 keys took 229 ms here (median). The rest of a page, reading about 127 entities, took 17 ms.
-- Each verb has one subscription (`query.go:55`), and its handler runs inside the delivery callback
-  (`natsclient/owned_delivery.go:43-50`). So a slow page holds up every other caller of that verb.
+- **Each verb is served one request at a time, and the two verbs side by side.** Each has one subscription
+  (`query.go:55`); natsclient promises one handler call at a time for a subscription (`natsclient/README.md:75-84`,
+  `TestRequestHandlerRunsOneRequestAtATime`). Probed on the component: of 100 queued requests a verb, never two at once.
+  A slow page also holds up that verb's other callers.
 - **Who pages.** Read on 2026-12-29: semsource `3ee1c5ce` (`graph/prefixlist`), semteams `6d329c7f` (lessons),
   semsparql `e7f827c4`, semmachina `4812ac1d` (four callers). All go on until `next_cursor` is empty and none stops at
   an empty page. SemSource also fails on an entity it has already seen. In this repository graph-query and graph-gateway
@@ -22,7 +25,8 @@ Premises are at base `6d2e47c0`, nats.go v1.56.0, nats-server v2.15.4, and #821'
 
 ## Goals / Non-Goals
 
-**Goals:** a later page costs about one page; #821's page promise (its D4) holds; memory has a limit.
+**Goals:** a later page costs about one page while its listing stays kept; #821's page promise (its D4) holds; memory has
+a budget.
 **Non-Goals:** the cost of the first page; a snapshot; `natsclient`; how entities are read; SemSource's code.
 
 ## Decisions
@@ -31,7 +35,7 @@ Premises are at base `6d2e47c0`, nats.go v1.56.0, nats-server v2.15.4, and #821'
 
 | Option | Listing cost of one whole read | Why not |
 | --- | --- | --- |
-| *Recommended: keep the listing* | 1 listing, 0.2 s | |
+| *Recommended: keep the listing* | 1 listing, 0.2 s, while it stays kept | |
 | List only the cursor's own type, and everything once where a page passes to the next type | 5.0 million keys, 24 s | A prefix that is one large type costs as much as today. `total` still needs a full count. |
 | Ask the server for its names on every page | 522 × 55 ms, 29 s, 3 GB | Still keys times pages. The names include deleted keys (#821, D1). |
 | Page in the order of writing, from a sequence | about a page | An overwritten entity moves to the end: it is on two pages, or on none. Breaks the promise; SemSource fails on a repeat. |
@@ -39,29 +43,38 @@ Premises are at base `6d2e47c0`, nats.go v1.56.0, nats-server v2.15.4, and #821'
 | A new verb that streams a prefix once | 1 listing | New surface, and SemSource gains nothing until it moves. |
 | The caller lists IDs and reads them with `batch` | 67 listings | Every consumer has to change. |
 
-**D2. A first page always lists. A later page uses a kept listing only if that listing started after its caller's first
-page was asked for.** Without this, sharing breaks the promise: caller B could go on with a
-listing that caller A started before an entity was created that B's own first page showed. One rule gives it:
+**D2. At most one listing is kept for each verb and filter, and a first page always lists afresh.** The filter is the one
+sent to NATS. A first page drops the listing kept for its pair before it lists, also when its own result then cannot be
+kept. A later page uses its pair's unexpired listing when there is one. Otherwise it lists afresh, goes on strictly after
+the cursor, and what it listed is kept.
 
-- Listings are kept by the filter sent to NATS, so both verbs and all callers of one prefix share.
-- Starting a listing drops the one kept for its filter and marks the filter. A listing that ends is kept only if the mark
-  is still its own. So the one kept is always the last one started for its filter.
-- A listing that is dropped takes its mark with it, so an older one still running cannot take its place. One that fails
-  keeps nothing and removes its mark.
+That is enough for the promise. A verb is served one request at a time, so listings of one pair never overlap, and the one
+kept is the last one started. It therefore started after the first page of every caller that can use it. A cursor is
+promised only on the verb that gave it (`graph/query_prefix_types.go:14-17`), so no walk crosses pairs. One lock covers
+the kept listings, since both verbs and the status loop reach them; it is never held while keys are listed.
 
-A page that finds nothing kept lists from its cursor, as today, and that listing follows the same rule.
+A walk whose listing stays available needs one listing. Two overlapping walks of different verbs on one filter need one
+each, when both listings fit and stay available. A model of four callers confirms both laws over 300,000 histories each:
+no page uses a listing older than its caller's first page, and with room and no expiry there are as many listings as first
+pages. If a verb were not served one at a time, both would fail; the model shows it, and the type's comment says so.
 
-- *Recommended.* The cursor stays a key, so a cursor from before an upgrade or a restart works. Checked with a model of
-  three callers and two prefixes: 300,000 histories, 568,378 pages from a kept listing, no violation. With any one part
-  of the rule removed it fails within 149. My first rule, "keep the newest start", failed as well.
-- *One listing for each caller, named in the cursor.* No sharing to reason about. The cursor format changes, two callers
-  take twice the memory, and a listing nobody finishes stays until its age runs out.
+- *Recommended.* The cursor stays a key, so one from before an upgrade or a restart works. The cost is that a filter used
+  by both verbs counts twice.
+- *One listing for both verbs, kept by whoever started last.* The first proposal. Two walks started close together can
+  drop each other's listing for as long as their listings overlap: in the ruling's order, 50 listings for 50 pages, for
+  both verbs. On the real store it cost one listing too many in two runs of two.
+- *One listing for each caller, named in the cursor.* The cursor format changes, and a listing nobody finishes stays until
+  its age runs out.
 - *A first page may use a kept listing.* Fewer listings, but a caller would not see what it has just written.
 
-**D3. A listing is kept for one minute from its start, and all together for at most 64 MiB.** Size is counted as the
-length of each key plus 48 bytes, which gives 7.5 MB for the measured 7.6 MB. When a new listing does not fit, the oldest
-others are dropped. One that alone is over the limit is not kept, and its pages list again as today. A listing of fewer
-than two keys has no second page and is not kept. Every other first page's listing is, also when one page held it all.
+**D3. A listing is kept for one minute from its start, within an accounting budget of 64 MiB for both verbs together.**
+Each key counts as its length plus 48 bytes. This is an estimate, not a cap on the heap: SemSource's listing counts as
+7.5 MB and grew the heap by 7.6 MB. When a new listing does not fit, the oldest others are dropped. One that alone is over
+the budget is not kept. A listing of fewer than two keys has no second page and is not kept. Every other listing is, also
+when one page held it all.
+
+**When a listing expires, is dropped or is over the budget, a later page pays for a fresh listing.** Walks whose listings
+do not fit together can push each other out and list on every page. That is today's cost, not more. The README says so.
 
 Age is checked at each use; the status loop, every 5 s (`readiness.go:157-163`), frees what has expired. No new goroutine
 and nothing for `Stop` to end.
@@ -70,8 +83,8 @@ and nothing for `Stop` to end.
   On a slower machine a long read costs one listing a minute. It also limits how far behind a page can be (D4).
 - *Kept while it is used.* One listing for any read. A caller that asks again and again from its last cursor, to see what
   is new, would then never see it.
-- *Dropped after the last page.* Frees memory sooner, but the other callers of that prefix list again.
-- *A setting.* Nobody has asked, and a wrong value is hard to notice.
+- *A setting, or a counter of later pages that list again.* Nobody has asked for either. The tests and the cost probe count
+  the listings.
 
 **D4. What a page shows of a change made after the first page.** Entities are still read when their page is asked for, so
 an overwritten one is always current. Only which IDs are considered is up to a minute old:
@@ -82,22 +95,19 @@ an overwritten one is always current. Only which IDs are considered is up to a m
   possible today, when the deletes land between a page's listing and its reads.
 - *`total`* is the count of the listing the page was cut from, so pages of one kept listing agree.
 
-**D5. A later page that has to list again is counted**: `semengine_graph_ingest_prefix_relistings_total`. A long read adds
-about one a minute. A prefix over the limit adds one a page, which is how an operator sees it.
-
 **Adopter seam.** A consumer does nothing. A developer who changes these handlers must know that the kept keys are shared:
 read them, never sort or change them. The type's comment says so, and the race detector covers it.
 
 ## Risks / Trade-offs
 
-- **Memory** goes up by the kept listing, for up to a minute and 5 s. Garbage goes down: a page allocated 83 MB, and
-  allocates 20 MB with the listing kept (the probe's client included).
-- **First pages of one prefix in a tight loop** drop and replace the listing. A read beside one such request a second took
-  18 s and 19 listings, not 12 s and one. Still far from today's 142 s.
+- **Memory** goes up by what is kept, for up to a minute and 5 s after a listing starts. Garbage goes
+  down: a page allocated 83 MB, and allocates 20 MB with the listing kept (the probe's client included).
+- **First pages of one verb and prefix in a tight loop** drop and replace the listing. A read beside one such
+  request a second took 18 s and 19 listings, not 12 s and one. Still far from today's 142 s.
 - **#821 makes a listing dearer while its keys are written**: 196 ms instead of 108 ms by its measurements. With this
   change only a first page, or one that lists again, pays it.
 - **Not measured:** SemSource's own machine, writes during the walk, and #821's code, which is not written. Task 2.6 runs
-  the walk on the built code of both.
+  the walk on the built code of both. A store near the budget was not measured either.
 - **Merge order.** #1218, then #1219, then this. #1219 also changes `graph/query_prefix_types.go` (its task 2.7) and adds
   the promise to the same spec, so this branch takes `main` in after both, before task 2.1.
 

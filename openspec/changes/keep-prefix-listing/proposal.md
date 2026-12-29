@@ -15,7 +15,7 @@ the 236 pages in the issue were counted in 77 seconds, not over a whole read).
 
 Measured on a store of that size (66,198 entities, 527 MB, 522 pages; two runs, load average 3.5 to 5.9):
 
-| Reading the whole prefix | Today | One listing kept |
+| Reading the whole prefix | Today | While one listing stays kept |
 | --- | --- | --- |
 | `prefix`, time | 140 to 144 s | 10 s |
 | `prefix`, NATS server CPU | 165 to 168 s | 2.4 s |
@@ -25,11 +25,12 @@ Measured on a store of that size (66,198 entities, 527 MB, 522 pages; two runs, 
 
 ## What changes
 
-- graph-ingest keeps the sorted keys of a first page's listing in memory. Later pages are cut from it.
+- graph-ingest keeps the sorted keys of a first page's listing in memory, one listing for each verb and prefix or pattern.
+  Later pages are cut from it.
 - A first page always lists, so it always shows what is stored now.
-- A listing is kept for one minute, and all of them together take at most 64 MiB. When a listing is gone, also after a
-  restart, the next page lists again and goes on from the same cursor.
-- A new counter shows how often a later page had to list again.
+- A listing is kept for one minute, and all of them together stay within a budget of 64 MiB, counted from the keys. When
+  a listing expires, is dropped to make room or is over the budget, and after a restart, a later page pays for a fresh
+  listing and goes on from the same cursor.
 
 ## Who notices
 
@@ -43,14 +44,17 @@ Measured on a store of that size (66,198 entities, 527 MB, 522 pages; two runs, 
 Approving accepts the recommended option of each decision unless you name another.
 
 - **graph-ingest keeps one listing between pages** (recommended). It is the only option measured that makes a later page
-  cost about one page. The best option that keeps nothing still spends about 24 s listing for each read, depends on how
-  the IDs are spread, and cannot answer the reply's `total`.
-- **Callers that page the same prefix share a listing, and only the one started last is kept** (recommended). Two callers
-  at once cost two listings. The other option, one listing for each caller, needs a new cursor format and more memory.
-- **One minute and 64 MiB, fixed, with no setting** (recommended). SemSource's listing takes 7.6 MB; 64 MiB is about
-  590,000 entities. A larger prefix is paged as today, and the counter shows it. A read that lasts longer than a minute
-  lists about once a minute. A setting can be added when someone needs one.
+  cost about one page, as long as the listing stays kept. The best option that keeps nothing still spends about 24 s
+  listing for each read, depends on how the IDs are spread, and cannot answer the reply's `total`.
+- **One listing is kept for each verb and prefix, and a new first page replaces it** (recommended). Callers of one verb
+  that read the same prefix share it. Two reads of one prefix at once, by the same verb or by both, cost two listings when
+  both fit and stay kept. A prefix read by both verbs is counted twice against the budget. The other option, one listing
+  for both verbs, can make two such reads list on every page.
+- **One minute and a budget of 64 MiB, fixed, with no setting** (recommended). SemSource's listing counts as 7.5 MB; the
+  budget holds about 590,000 entities. A larger prefix is read as today. So are reads that take turns pushing each other's
+  listing out. A read that lasts longer than a minute lists about once a minute. A setting can be added when someone needs
+  one.
 - **Later pages can be up to a minute behind on what was created or deleted after the first page** (recommended). A new
   entity may not show until the next first page. `prefixIDs` can name an entity that was deleted. `prefix` leaves a
   deleted entity out, so a page can hold no entities and still have a next page. All of this can happen today, within
-  milliseconds. Every consumer that pages goes by the cursor, so an empty page stops none of them.
+  milliseconds. Every consumer found that pages goes by the cursor, so an empty page stops none of them.

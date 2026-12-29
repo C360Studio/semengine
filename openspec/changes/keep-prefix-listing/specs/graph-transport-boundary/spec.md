@@ -4,15 +4,22 @@
 
 ### Requirement: A continued prefix page is cut from the kept listing
 
-graph-ingest SHALL keep the sorted key listing of a `prefix` or `prefixIDs` request, by the prefix or pattern asked for,
-when it names two keys or more and fits the bounds below. A request with a cursor SHALL be answered from the kept
-listing without listing keys again; when none is kept, it SHALL list the keys and go on after its cursor. The cursor's
-format SHALL NOT depend on whether a listing is kept.
+graph-ingest SHALL keep at most one sorted key listing for each verb, `prefix` or `prefixIDs`, and each prefix or pattern
+asked for. A request with a cursor SHALL be answered from its pair's listing, without listing keys again, while that
+listing is available. Otherwise it SHALL list the keys and go on strictly after its cursor. The cursor's format SHALL NOT
+depend on whether a listing is kept.
 
 #### Scenario: A walk to the end
 
-- **WHEN** a caller follows the cursor of `prefix` or `prefixIDs`, by prefix or by pattern, to the end within a minute
+- **WHEN** a caller follows the cursor of `prefix` or `prefixIDs`, by prefix or by pattern, to the end, and its listing
+  stays available
 - **THEN** the keys are listed once (`TestIntegration_ContinuedPagesListOnce`)
+
+#### Scenario: Both verbs walk one prefix at once
+
+- **WHEN** a walk of each verb starts on one prefix, each asks for its next page while the other is listing, and both
+  listings fit and stay available
+- **THEN** the keys are listed once for each verb (`TestStaggeredVerbsListOnceEach`)
 
 #### Scenario: The kept listing is lost
 
@@ -22,41 +29,35 @@ format SHALL NOT depend on whether a listing is kept.
 
 ### Requirement: A first prefix page always lists the keys
 
-A `prefix` or `prefixIDs` request without a cursor SHALL list the keys, whether or not a listing is kept.
+A `prefix` or `prefixIDs` request without a cursor SHALL list the keys, whether or not a listing is kept. It SHALL
+replace the listing kept for its verb and prefix or pattern, and that one SHALL NOT be used again, even when the new one
+cannot be kept. So no later page is cut from a listing older than its caller's first page.
 
 #### Scenario: A first page after a write
 
 - **WHEN** a listing is kept for a prefix, an entity is created under it, and a request without a cursor follows
 - **THEN** the reply counts and shows the entity (`TestFirstPageListsAgain`)
 
-### Requirement: A kept listing is never older than its caller's first page
+#### Scenario: The new listing cannot be kept
 
-A request with a cursor SHALL NOT be answered from a listing that started before its caller's first page was asked for.
-Of several listings of one prefix or pattern, only the one that started last SHALL be kept.
+- **WHEN** a listing is kept, and a first page of the same verb and prefix lists more than the budget holds
+- **THEN** the next page lists the keys again and does not use the earlier listing (`TestKeptListings`)
 
-#### Scenario: An older listing ends after a newer one
+### Requirement: Kept listings have an age and a budget
 
-- **WHEN** two callers list one prefix, the later one ends first, and the earlier one ends after it, whether or not the
-  later one was kept, has expired or was pushed out
-- **THEN** the later caller's next page does not use the earlier listing (`TestKeptListingNeverOlderThanFirstPage`)
-
-### Requirement: Kept listings are bounded
-
-A listing SHALL be kept for at most one minute from its start. All kept listings together SHALL take at most 64 MiB, each
-key counted as its length plus 48 bytes; to make room, the oldest SHALL be dropped. A listing that alone is over the limit
-SHALL NOT be kept, and its pages SHALL be answered by listing again. Each request with a cursor that lists the keys SHALL
-be counted in `semengine_graph_ingest_prefix_relistings_total`.
+A listing SHALL be available for at most one minute from its start. The kept listings of both verbs together SHALL stay
+within an accounting budget of 64 MiB, each key counted as its length plus 48 bytes; to make room, the oldest SHALL be
+dropped. A listing that alone is over the budget, or that names fewer than two keys, SHALL NOT be kept.
 
 #### Scenario: A listing grows too old
 
 - **WHEN** a minute has passed since a kept listing started
-- **THEN** no page uses it, and its memory is freed without another request (`TestExpiredListingIsFreed`)
+- **THEN** no page uses it, and it is freed without another request (`TestExpiredListingIsFreed`)
 
-#### Scenario: A prefix over the limit
+#### Scenario: A prefix over the budget
 
-- **WHEN** the keys under a prefix take more than 64 MiB and a caller pages it
-- **THEN** every page is answered, none is kept, and the counter rises by one for each page after the first
-  (`TestListingOverLimitIsNotKept`)
+- **WHEN** the keys under a prefix count for more than 64 MiB and a caller pages it
+- **THEN** every page is answered, and each one lists the keys (`TestListingOverBudgetIsNotKept`)
 
 ### Requirement: Continued pages may miss changes made after the first page
 

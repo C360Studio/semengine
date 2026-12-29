@@ -267,6 +267,14 @@ func (h *harness) awaitPending(t *testing.T, id string, rev uint64) *embedding.R
 		})
 }
 
+// awaitDelivered waits until the follower has handed graph-embedding revision rev.
+func (h *harness) awaitDelivered(t *testing.T, rev uint64) {
+	t.Helper()
+	await(t, fmt.Sprintf("revision %d delivered", rev),
+		func(context.Context) (uint64, error) { return h.c.delivered.Load(), nil },
+		func(got uint64) bool { return got >= rev })
+}
+
 // TestReadinessWaitsForHopTwo: a revision whose pending record is written is not caught up until
 // the Worker reports its terminal outcome (graph-embedding spec, "A pending record is not caught
 // up"). A's body is offloaded to a store that holds the Worker's read until the test
@@ -575,19 +583,16 @@ func TestStartContextEndStopsNothing(t *testing.T) {
 // completes only the revisions delivered before its read, so a re-creation the follower observes
 // during that read stays outstanding until its own terminal outcome. The test runs a batch's
 // reconcileEntity with its ENTITY_STATES read held once the read has found the entity absent, and
-// re-creates the entity meanwhile: the await on DataFlow's message count, which deliver counts
-// after the watermark observes the revision, orders the release, and so the completion, after that
-// observation. The Worker is held on the re-created entity's body, so its record stays pending and
+// re-creates the entity meanwhile: the await on the highest delivered revision, which deliver
+// stores after the watermark observes the revision, orders the release, and so the completion,
+// after that observation. The Worker is held on the re-created entity's body, so its record stays pending and
 // the floor must stay below it.
 func TestRecreatedRevisionWaitsForWorker(t *testing.T) {
 	store := newGatedStore()
 	// The coalescer never fires within the test, so the reconciles below are the only readers.
 	h := startEmbedding(t, fixtureClient(t), `{"coalesce_ms":3600000}`, store.stores(t))
 	a := entityID(99)
-	h.put(t, a, entityValue(t, a, nil, "doc.meta.title", "before delete"))
-	await(t, "old delivery", func(context.Context) (int64, error) {
-		return h.c.DataFlow().Messages, nil
-	}, func(n int64) bool { return n >= 1 })
+	h.awaitDelivered(t, h.put(t, a, entityValue(t, a, nil, "doc.meta.title", "before delete")))
 	if err := h.states.Delete(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
@@ -605,11 +610,8 @@ func TestRecreatedRevisionWaitsForWorker(t *testing.T) {
 		<-reconciled
 		t.Fatalf("held read = %v, want the entity absent", err)
 	}
-	before := h.c.DataFlow().Messages
 	rev := h.put(t, a, entityValue(t, a, bodyRef("held"), "doc.meta.title", "recreated"))
-	await(t, "recreation observed", func(context.Context) (int64, error) {
-		return h.c.DataFlow().Messages, nil
-	}, func(n int64) bool { return n > before })
+	h.awaitDelivered(t, rev)
 	close(read.release)
 	<-reconciled // the absent read's completion has run
 

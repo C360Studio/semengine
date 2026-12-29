@@ -280,8 +280,9 @@ func (c *Component) identity() embedding.EmbedderIdentity {
 	return embedding.IdentityOf(c.embedderType, c.embedder, c.config.MaxTextLen)
 }
 
-// DataFlow reports input messages: one per delivered ENTITY_STATES entry, update or delete,
-// with the delivered value's length, counted before coalescing.
+// DataFlow reports input messages: one per entity hop 1 reads from ENTITY_STATES, with the length
+// of the value read. Writes the coalescer folds count once, a repair read counts, and a delete
+// counts none.
 func (c *Component) DataFlow() component.FlowMetrics { return c.lifecycle.DataFlow() }
 
 // Initialize marks the component initialized (no I/O); the factory validated the
@@ -325,7 +326,10 @@ func (c *Component) start(ctx context.Context) error {
 		StartupAttempts: c.config.StartupAttempts,
 		StartupInterval: time.Duration(c.config.StartupInterval) * time.Millisecond,
 		Deliver:         c.deliver,
-		Failed:          c.failed.counts,
+		// Hop 1 reads each entity itself, so the watch need not carry values; with them a large seed
+		// overruns the client's subscription buffer.
+		KeysOnly: true,
+		Failed:   c.failed.counts,
 		// Only hop 1's failures, which can leave a stale vector in the index, withhold the verbs;
 		// a Worker failure leaves no vector and is answered past.
 		Withhold: c.failed.withheld,

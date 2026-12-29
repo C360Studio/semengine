@@ -30,7 +30,8 @@ Measured with 20,000 entities, an embedder that takes 50 ms for each text, and #
 ## A record that changed or went away while it waited
 
 - **Written again:** the newest text is embedded, once. Today a replaced text can be embedded first, for nothing.
-- **Removed, or already embedded:** nothing is sent to the embedder, and the entity counts as done, as today.
+- **Removed, or already embedded:** nothing is sent to the embedder. The step that removed or embedded it counts it as
+  done, not the Worker. So an entity deleted and quickly created again is not called ready before its text is embedded.
 - **Cannot be read:** the entity counts as failed and the existing retry, every 30 s, picks it up.
 - **The process stops:** the record stays pending and the next start embeds it, as today.
 
@@ -38,6 +39,8 @@ Measured with 20,000 entities, an embedder that takes 50 ms for each text, and #
 
 - No configuration, stored record, wire format or exported Go API changes. No build or file breaks.
 - The log line gains fields; none is renamed or removed.
+- A product that runs the Worker itself no longer hears of a record removed or replaced before its turn; whoever removes
+  one must count it as done, as graph-embedding does. None of the sister repositories checked does.
 - At boot the order of the start, what `Start` waits for and when queries are answered stay the same. The Worker makes
   one more small read for each text it embeds.
 
@@ -47,8 +50,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **The Worker remembers which entities wait, and reads the record when its turn comes** (recommended). Asking NATS for
   keys only, as in #750, would make every restart read every stored record again just to learn that it is done.
-- **The newest record wins** (recommended): an entity written several times while it waits is embedded once, and
-  reported once. The other option embeds each version, which pays for vectors that are replaced at once.
+- **The newest record wins, and the Worker reports only work it did** (recommended): an entity written several times
+  while it waits is embedded and reported once. The other option embeds each version, paying for replaced vectors.
 - **The client asks the server for the names when it writes the line** (recommended). nats.go gives no other way to
   learn them. It is one request for each such line, and the line waits for the answer, at most 5 s. The other option is
   to leave the line as it is, since neither known cause is left.

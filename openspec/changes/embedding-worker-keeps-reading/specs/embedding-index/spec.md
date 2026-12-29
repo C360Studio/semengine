@@ -39,34 +39,39 @@ When `Run`'s context ends, every record whose processing has not begun SHALL be 
 
 ### Requirement: The Worker embeds what the bucket holds when a lane is free
 
-Before it embeds, the Worker SHALL read the record from `EMBEDDING_INDEX`. It SHALL embed the record read when it is at
-the announced revision or is a failed one at a later revision. It SHALL embed nothing for a later generated record or
-for none, reporting the outcome as deleted at the announced source revision, and nothing for a later pending record,
-which has its own turn.
+Before it embeds, the Worker SHALL read the record from `EMBEDDING_INDEX`. It SHALL embed the record read, and report at
+that record's source revision, when it is at the announced revision or is a failed one at a later revision. For a later
+pending or generated record, or for none, it SHALL embed nothing and report no outcome.
 
 #### Scenario: Changed or removed while waiting
 
 - **WHEN** a waiting record is replaced by a pending, a failed or a generated record, or is removed
 - **THEN** the pending one is embedded once, in its own turn; the failed one is embedded; for the other two the embedder
-  is not called and the outcome is deleted
+  is not called and no outcome is reported
 - **AND** the test that verifies this is `TestRecordChangedWhileWaiting`
 
-#### Scenario: Any sequence of writes
+#### Scenario: Any history
 
-- **WHEN** a generated sequence of pending writes, removals and released embedder calls over several entities has run
-- **THEN** every record left is generated from the last text written, and for each entity the greatest reported source
-  revision is the last one written before a removal or the end
+- **WHEN** a generated history runs over several entities, each step one of: a pending record written, at a new source
+  revision or again at the last one; a written record delivered to the Worker; a record removed, covering a source
+  revision that may be below the record's; an embedder call answered
+- **THEN** after every step, each outcome reported is one the model allows: for a record that was delivered and whose
+  embedding had begun, at that record's source revision, and never for one removed or replaced before that
+- **AND** at the end every record that is left and was delivered is generated from the last text written, while a record
+  removed before it was delivered owes nothing
 - **AND** the test that verifies this is `TestWaitingRecordsHistoryMatchesModel`
 
 ### Requirement: A waiting record that cannot be read is failed
 
 When the read of a waiting record fails while `Run`'s context is live, the Worker SHALL mark the record failed with
-reason `internal`. When that cannot be stored either, it SHALL report no outcome and leave the record pending.
+reason `internal`, and SHALL report the outcome only when the failed record was stored. A record that is gone or newer
+by then, or a write that fails, SHALL report no outcome.
 
 #### Scenario: The read fails
 
-- **WHEN** the read of a waiting record fails, first with the failed record stored and then with that write failing too
-- **THEN** the first is reported failed with reason `internal`, and the second stays pending with no outcome
+- **WHEN** the read of a waiting record fails, and the failed record is then stored, finds the record gone, finds a
+  newer one, or cannot be written
+- **THEN** the first is reported failed with reason `internal`, and the other three report no outcome
 - **AND** the test that verifies this is `TestWaitingRecordReadFails`
 
 ## MODIFIED Requirements

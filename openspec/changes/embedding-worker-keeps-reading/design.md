@@ -54,16 +54,25 @@ and carries no source revision, so the Worker keeps its own small set.
 | the announced revision | embeds it, as today | |
 | a later pending record | does nothing | that record has its own turn, and its outcome completes this one |
 | a later failed record | embeds it | this entry was a new try, as today |
-| a later generated record | reports deleted | today it embeds first and drops the vector |
-| no record | reports deleted at the announced source revision | as a save refused for a gone record today |
-| an error | marks the record failed, `internal` | the repair lane retries that reason |
+| a later generated record | does nothing | the work that stored the vector reports it |
+| no record | does nothing | hop 1 completes a removal, at the source revision the removal covers |
+| an error | marks the record failed, `internal`, and reports that only if it was stored | the repair lane retries it |
 
-A newer record that arrives before the older one reaches a lane takes its place, and only the newer one reports. When a
-failed read cannot be marked either, the record stays pending with no outcome, as today. A record that cannot be decoded
-is handled as today. When the context has ended, a lane starts nothing more: those records stay pending. That removes
-most of #771; what is left is the few calls in flight at the stop, so #771 stays open.
+**The rule: a lane reports only an outcome it stored, or of work it began.** An outcome completes its source revision,
+and a removal need not cover that revision. Take an update at 10, a delete at 11 and a re-creation at 12. Hop 1 handles
+10 but reads 12, and stores pending(12). It handles 11: the record goes, and 11 completes. The follower then observes
+12. A lane that finds no record and reports "deleted at 12" completes 12 before hop 1 has written it again. A probe on
+a real server shows it, five runs of five; with this table the floor stays at the delete until the vector is stored
+(<https://github.com/C360Studio/semengine/pull/1218#issuecomment-8193293472>). `evidence.md` checks every row against
+that order.
 
-- *Recommended: the table.* The embedder sees the newest text once.
+A newer record that arrives before the older one reaches a lane takes its place, and only the newer one reports. A
+record that still cannot be decoded at its announced revision is handled as today. When the context has ended, a lane
+starts nothing more: those records stay pending. That removes most of #771; the few calls in flight at the stop are
+left, so #771 stays open.
+
+- *Recommended: the table.* The embedder sees the newest text once. No new state and no extra read of the entity.
+- *Report a removed record, after reading the entity to learn if it was re-created.* One more read, and still a race.
 - *Embed whatever is found, whichever entry asked.* Simpler, but one record can be embedded twice after a failure.
 
 **D3. `handleError` asks `ConsumerInfo` for the names, on a slow-consumer error only.**
@@ -76,26 +85,14 @@ most of #771; what is left is the few calls in flight at the stop, so #771 stays
 
 The level stays error: the client cannot know whether the owner's messages are fetched again.
 
-**Adopter seam.** A product that runs `embedding.Worker` itself changes nothing. It gets one outcome for the newest
-record of an entity. One that writes a lower source revision over a higher one would hear only of the lower.
+**Adopter seam.** A product that runs `embedding.Worker` itself gets one outcome for the newest record of an entity, and
+none for a record removed before its turn: whoever removes it completes it, as hop 1 does. One that does nothing and
+counts on "deleted" for its own removals would wait for ever; `TerminalCallback`'s comment and the README say so.
 
 ## Measured
 
-The probe of #750, with its change in both columns: 20,000 entities, 181 MB, 50 ms for each text. Source and output:
-<https://github.com/C360Studio/semengine/pull/1218#issuecomment-8192871632>.
-
-| The Worker's watch | Today | Prototype of D1 and D2 |
-| --- | --- | --- |
-| seed | 67.1 MB queued, 17,604 dropped, 10 lines | 0.03 MB queued, none dropped |
-| restart | 24.4 MB queued, none dropped | 30.8 MB queued, none dropped |
-
-In the prototype's seed at most 18,014 entities waited. On the restart the Worker, no longer held back, takes a full
-window from the server as the vector cache does; the server's side of the connection peaked at 168 MB of the advised
-512, within #750's rule of 40 MB for each reader. The ten lines of the first column named `KV_EMBEDDING_INDEX`, and each
-request took 1 to 16 ms.
-
-The two packages' existing unit and integration tests pass on the prototype, leaving out
-`TestWorkerRunLeavesNoWatchDelivery`, whose setup needs a Worker that stops reading (task 2.1).
+In a seed of 20,000 entities the Worker's watch goes from 67.1 MB queued and 17,604 messages dropped to 0.03 MB and none
+(`evidence.md`). On a restart it queued 30.8 MB against 24.4, a full window as the vector cache's, and dropped none.
 
 ## Risks / Trade-offs
 
@@ -103,13 +100,16 @@ The two packages' existing unit and integration tests pass on the prototype, lea
   asks only while connected, so a connection that drops in between can delay that report by up to 5 s.
 - A user who may not publish to `$JS.API.CONSUMER.INFO.>` waits those 5 s for each such line, and gets a
   `permissions violation` line with it. The line itself is still written.
+- A record an operator deletes from `EMBEDDING_INDEX` by hand while it waits holds readiness until the entity is written
+  again or the process restarts. Today it completes. The bucket is graph-embedding's own.
 - Waiting entities have no limit but the number of entities. The follower already keeps an entry for each of them.
 - One run of each on a fast machine that others were using.
 
 ## Generated checks
 
-The order of writes, removals and embedder answers matters, so a generated history is checked against a model
-(`TestWaitingRecordsHistoryMatchesModel`), beside one named example for each row of D2.
+The order of writes, deliveries, removals and embedder answers matters, so a generated history is checked against a
+model after every step (`TestWaitingRecordsHistoryMatchesModel`), beside one named example for each row of D2. The
+order above is a named example through hop 1, the follower and the Worker (`TestRecreatedEntityWaitsForItsEmbedding`).
 
 ## Migration Plan
 

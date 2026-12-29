@@ -6,7 +6,6 @@ One pull request, #1217 (`Closes #750`). Premises are at base `3fbc6eb3`. No tas
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. The change
 

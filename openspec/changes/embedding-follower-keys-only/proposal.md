@@ -1,6 +1,7 @@
 # Proposal: embedding-follower-keys-only
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:6312a4905d7a
 
 Track: `design`: one Requirement is added to `graph-embedding`. Packages: `processor/graph-embedding`, and
 `docs/boot.md`. Closes #750. Design: `design.md`; readers and measurements: `inventory.md`. No gate file changes.

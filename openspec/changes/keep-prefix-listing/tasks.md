@@ -14,7 +14,8 @@ One pull request, #1222 (`Closes #1017`). Premises are at base `6d2e47c0`. No ta
 - [ ] 2.2 The kept listings, an unexported type in `processor/graph-ingest` that follows D2 and D3, with the time passed
   in. Check: `TestKeptListings` (generated histories of callers, verbs, filters, sizes, expiry and dropping against a
   reference model, seed recorded, each verb one request at a time) for two laws: no page uses a listing older than its
-  caller's first page, and with room and no expiry there are as many listings as first pages. Named cases run before it:
+  caller's first page, and when every listing has at least two keys, all fit together and none expires, there are as
+  many listings as first pages. Named cases run before it:
   a first page whose result is over the budget, a listing that expired, one dropped for room. `task mutate:check` with
   each part of the rule removed in turn.
 - [ ] 2.3 `listPrefixKeys` (`query.go:288-372`) uses it for a request with a cursor and lists for one without. Checks,

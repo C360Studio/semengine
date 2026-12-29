@@ -17,8 +17,8 @@ depend on whether a listing is kept.
 
 #### Scenario: Both verbs walk one prefix at once
 
-- **WHEN** a walk of each verb starts on one prefix, each asks for its next page while the other is listing, and both
-  listings fit and stay available
+- **WHEN** both verbs start listing one prefix, the first to finish asks for its next page while the other is still
+  listing, both walks continue to the end, and both listings fit and stay available
 - **THEN** the keys are listed once for each verb (`TestStaggeredVerbsListOnceEach`)
 
 #### Scenario: The kept listing is lost

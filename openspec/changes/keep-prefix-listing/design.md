@@ -55,8 +55,9 @@ the kept listings, since both verbs and the status loop reach them; it is never 
 
 A walk whose listing stays available needs one listing. Two overlapping walks of different verbs on one filter need one
 each, when both listings fit and stay available. A model of four callers confirms both laws over 300,000 histories each:
-no page uses a listing older than its caller's first page, and with room and no expiry there are as many listings as first
-pages. If a verb were not served one at a time, both would fail; the model shows it, and the type's comment says so.
+no page uses a listing older than its caller's first page, and when each listing has at least two keys, all fit together
+and none expires, there are as many listings as first pages. Both laws rely on serial handling within each verb, as the
+model shows and the type's comment explains.
 
 - *Recommended.* The cursor stays a key, so one from before an upgrade or a restart works. The cost is that a filter used
   by both verbs counts twice.

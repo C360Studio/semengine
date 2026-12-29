@@ -493,7 +493,9 @@ predicate values a model writes is not carried: this module carries no agent act
   A filed defect is never that finding: a defect
   is code that behaves wrongly, not a loose end of the change's own decision. A defect the change found in code in
   this repository, did not fix, and did not file as an issue (named only in a comment, a note or a review request) is
-  a finding; the remedy is filing it (owner ruling of 2026-10-13, #212).
+  a finding when it passes the protocol's filter (who hits it, what it costs them, why now); the remedy is filing it
+  (owner ruling of 2026-10-13, #212). One that does not pass is named in the review record and needs no issue, and an
+  issue filed for it is a finding (owner decision of 2026-12-29, #1213).
 - Review fix commits as adversarially as the original diff; remedies are where new blockers enter.
 - **A silent skip, drop, or degrade is a finding at any severity.** Any path that continues past a failure, takes a
   fallback, drops an element, or runs with less than was asked either refuses loudly or emits BOTH a log line and a

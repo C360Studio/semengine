@@ -164,7 +164,7 @@ A new repo-wide or agent-conduct rule updates this file and `.agents/rules-index
 | `verify+review` | A step ends at a local clean-tree `task verify` (docs-only: `preflight`); push at review/end; CI checked once before merge; `PASS` cites commit + local run, never CI (#171) | `dev`, `rev`; `protocol` |
 | `CI required` | A merge needs `Required` and `Merge check` green | `protocol` |
 | `merge:check` | No merge while a known flake (`class:flake` issue) is open, unless the PR closes all of them | `protocol`; `merge-gate` spec |
-| `review` | A defect in repo code the change does not fix is filed as an issue (`status:blocked`, linked without a closing keyword on a PR branch), never a residual or comment (#212, #193) | `protocol`; `rev` |
+| `review` | A defect in repo code the change does not fix is filed as an issue (`status:blocked`, linked without a closing keyword on a PR branch) when routine use hits it at a real cost, else noted in the review record (#212, #1213) | `protocol`; `rev` |
 | `review` | A finding needing an unchosen condition (library timing/ordering, OS/network state, fault injection, test-only calls) is `BLOCKING`/`HIGH` only with a named real-world trigger, else `MEDIUM` at most (#185) | `rev`, `dev`; `protocol` |
 | `review` | A new rule names what enforces it and adds its row to `AGENTS.md` and `.agents/rules-index.md` | `rev` |
 | `review` | Before claiming, mutating state, or spawning role subagents, run the Clarify gate below (#224) | `protocol`; `.agents/README.md` |

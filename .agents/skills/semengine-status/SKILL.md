@@ -27,9 +27,9 @@ task status -- --check      # fail if any milestone title has whitespace or any 
 Every open issue MUST carry:
 
 1. **A slug milestone** (no spaces, colons, or characters that break unquoted GitHub search): active serial
-   pre-release milestones (`v0.1.0-alpha.<N>`), `tier-2` (separately admitted LLM-backed features), or `backlog`
-   (unscheduled `class:port-refactor` cleanups, adoption sweeps, and blocked decision epics). Read each open
-   milestone's current scope from GitHub (`gh api 'repos/C360Studio/semengine/milestones?state=open'`).
+   pre-release milestones (`v0.1.0-alpha.<N>`), `tier-2` (separately admitted LLM-backed features), `later`
+   (work that waits for a named event) or `tests and tooling`; `backlog` takes no new issue (protocol, "File"). Read
+   each open milestone's current scope from GitHub (`gh api 'repos/C360Studio/semengine/milestones?state=open'`).
 2. **At least one classification label:**
    - `bug` for defects in carried, ported, or harness code;
    - `class:port-refactor` for structural adaptations away from the pin shape;
@@ -41,7 +41,7 @@ When `task status -- --check` reports a violation, inspect the issue body and op
 milestone and label with:
 
 ```bash
-gh issue edit <n> --milestone "<v0.1.0-alpha.N|tier-2|backlog>" --add-label "<label>"
+gh issue edit <n> --milestone "<release milestone|tier-2|later|tests and tooling>" --add-label "<label>"
 ```
 
 ## Sync the GitHub Project v2 board

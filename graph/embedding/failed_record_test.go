@@ -26,16 +26,16 @@ func seedFailedRecord(t *testing.T, s *Storage, entityID, sourceText, reason str
 	}
 }
 
-// TestHandleKVEntry_SaveFailedPersistenceMissIsNonTerminal is the worker-side statement of
+// TestUnrecordedFailureIsNotTerminal is the worker-side statement of
 // an unrecorded failure: when generation fails AND the failure cannot be durably recorded
-// (SaveFailed's revision CAS never converges — a persistence MISS), handleKVEntry must return
+// (SaveFailed's revision CAS never converges — a persistence MISS), handleWaiting must return
 // terminal==false so the readiness watermark does NOT advance over a record that is still
 // durably pending. Recovery rides re-delivery. This mirrors saveAndNotify's retry-exhaustion
 // handling; the deadlock-avoidance property is preserved for failures that DID durably record.
 //
 // It fails if markFailed's non-superseded/non-gone error path reports a terminal
 // OutcomeSkipped, which would advance the watermark over the pending record.
-func TestHandleKVEntry_SaveFailedPersistenceMissIsNonTerminal(t *testing.T) {
+func TestUnrecordedFailureIsNotTerminal(t *testing.T) {
 	t.Parallel()
 	// In a bubble, so the KVStore's retry backoff runs on the fake clock.
 	synctest.Test(t, func(t *testing.T) {
@@ -62,7 +62,7 @@ func TestHandleKVEntry_SaveFailedPersistenceMissIsNonTerminal(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Get seed: %v", err)
 		}
-		_, srcRev, terminal, _, _ := w.handleKVEntry(ctx, entry, false /*live phase*/, 0)
+		srcRev, terminal, _, _ := handleEntry(ctx, w, entry, false)
 
 		require.Equal(t, rev, srcRev)
 		require.False(t, terminal,
@@ -76,15 +76,12 @@ func TestHandleKVEntry_SaveFailedPersistenceMissIsNonTerminal(t *testing.T) {
 	})
 }
 
-// TestHandleKVEntry_FailedRecordReprocessGatedByPhase is the statement that the
-// snapshot-vs-live phase, captured at dequeue and passed as an immutable parameter, gates
-// FAILED-record reprocessing: a failed record classified snapshot IS re-embedded, one
-// classified live is SKIPPED (the hot-loop guard). The two are asserted deterministically
-// against handleKVEntry directly, independent of the goroutine scheduling.
-//
-// It fails if handleKVEntry reads a shared snapshot-complete flag instead of its parameter
-// (that flag defaults to false in a bare Worker), so the live case would reprocess too.
-func TestHandleKVEntry_FailedRecordReprocessGatedByPhase(t *testing.T) {
+// TestFailedRecordIsWorkOnlyInSnapshot is the statement that the
+// snapshot-vs-live phase of a delivery gates FAILED-record reprocessing: a failed record
+// delivered in the snapshot IS re-embedded, one delivered live is SKIPPED (the hot-loop guard).
+// The two are asserted on announced and handleWaiting directly, independent of the goroutine
+// scheduling.
+func TestFailedRecordIsWorkOnlyInSnapshot(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
@@ -106,7 +103,7 @@ func TestHandleKVEntry_FailedRecordReprocessGatedByPhase(t *testing.T) {
 		s, entry, gen := newFailedWorker()
 		w := &Worker{storage: s, embedder: &stubEmbedder{model: "m", dimensions: 3, generate: gen.generate}, logger: discardLogger()}
 
-		_, _, terminal, outcome, _ := w.handleKVEntry(ctx, entry, true /*snapshot*/, 0)
+		_, terminal, outcome, _ := handleEntry(ctx, w, entry, true)
 		require.True(t, terminal)
 		require.Equal(t, OutcomeGenerated, outcome)
 		require.Equal(t, 1, gen.count(), "a failed record delivered in the restart snapshot must be re-embedded")
@@ -120,7 +117,7 @@ func TestHandleKVEntry_FailedRecordReprocessGatedByPhase(t *testing.T) {
 		s, entry, gen := newFailedWorker()
 		w := &Worker{storage: s, embedder: &stubEmbedder{model: "m", dimensions: 3, generate: gen.generate}, logger: discardLogger()}
 
-		_, _, terminal, _, _ := w.handleKVEntry(ctx, entry, false /*live*/, 0)
+		_, terminal, _, _ := handleEntry(ctx, w, entry, false)
 		require.False(t, terminal, "a live failed record must not be reprocessed (hot-loop guard)")
 		require.Equal(t, 0, gen.count(), "a live failed record must not be re-embedded")
 
@@ -152,7 +149,7 @@ func TestFailedRecordRecoveredByHop1RepublishBackstop(t *testing.T) {
 	// Live phase: the failed record is skipped (as if the race had misclassified it).
 	failedEntry, err := index.Get(ctx, entityID)
 	require.NoError(t, err)
-	_, _, terminal, _, _ := w.handleKVEntry(ctx, failedEntry, false, 0)
+	_, terminal, _, _ := handleEntry(ctx, w, failedEntry, false)
 	require.False(t, terminal)
 	require.Equal(t, 0, gen.count())
 
@@ -160,7 +157,7 @@ func TestFailedRecordRecoveredByHop1RepublishBackstop(t *testing.T) {
 	require.NoError(t, pendingText(ctx, s, entityID, "", "text", 6))
 	pendingEntry, err := index.Get(ctx, entityID)
 	require.NoError(t, err)
-	_, _, terminal2, outcome2, _ := w.handleKVEntry(ctx, pendingEntry, false, 0)
+	_, terminal2, outcome2, _ := handleEntry(ctx, w, pendingEntry, false)
 	require.True(t, terminal2)
 	require.Equal(t, OutcomeGenerated, outcome2)
 	require.Equal(t, 1, gen.count(),

@@ -349,11 +349,23 @@ func (s *Storage) SaveGenerated(
 // stored record carries a newer source revision, or is generated at the same one: a
 // generated outcome wins over a failure at an equal revision. Neither writes.
 func (s *Storage) SaveFailed(ctx context.Context, entityID, errorMsg, reason string, sourceRevision uint64) error {
+	return s.saveFailedAt(ctx, entityID, errorMsg, reason, sourceRevision, 0)
+}
+
+// saveFailedAt is SaveFailed for the record at kvRevision only: any other write of the key, at
+// whatever source revision, is newer work and returns ErrSupersededRevision. It is for a caller
+// that never read the record and so cannot tell a replacement by its content. kvRevision 0 is any.
+func (s *Storage) saveFailedAt(
+	ctx context.Context, entityID, errorMsg, reason string, sourceRevision, kvRevision uint64,
+) error {
 	if err := validateEntityID(entityID, "SaveFailed"); err != nil {
 		return err
 	}
 
-	_, err := s.index.UpdateWithRetryRead(ctx, entityID, func(current []byte, _ uint64) ([]byte, error) {
+	_, err := s.index.UpdateWithRetryRead(ctx, entityID, func(current []byte, revision uint64) ([]byte, error) {
+		if kvRevision != 0 && revision != 0 && revision != kvRevision {
+			return nil, ErrSupersededRevision
+		}
 		existing, err := decodeRecord(current, "SaveFailed")
 		if err != nil {
 			return nil, err

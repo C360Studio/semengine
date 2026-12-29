@@ -142,7 +142,9 @@ stored value refused this way; a repeated failure of an entity already failed, s
 and a failure older than the entity's latest outcome add nothing. graph-index counts the same way. The count never
 lowers `Healthy` by itself (ADR-109). A lost Worker watch, a lost cache watch and a lost feed hold until the process
 restarts; nothing rebinds them.
-`DataFlow` counts one input per delivered `ENTITY_STATES` entry, update or delete, before merging.
+The `ENTITY_STATES` watch carries keys only, and hop 1 reads each entity itself. `DataFlow` counts one input per
+successful entity read, with the byte length of the value read: writes merged by `coalesce_ms` count once, a retry by
+the repair lane counts, and a delete counts none.
 
 The follower publishes the readiness record to `GRAPH_STATUS` at once and then every heartbeat, with
 `indexed_revision`, `target_revision`, `failed_count` and `failed_reasons` (the count of failed entities per bounded

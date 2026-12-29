@@ -160,7 +160,7 @@ func TestHandleKVEntry_DeregisteredInstanceSkipsAndDeletesStaleRecord(t *testing
 	if err != nil {
 		t.Fatalf("Get pending: %v", err)
 	}
-	_, _, terminal, outcome, reason := w.handleKVEntry(ctx, entry, false, 0)
+	_, terminal, outcome, reason := handleEntry(ctx, w, entry, false)
 	if !terminal || outcome != OutcomeSkipped || reason != "" {
 		t.Fatalf("terminal outcome = (%v, %v, %q), want (true, skipped, empty reason)", terminal, outcome, reason)
 	}
@@ -233,7 +233,7 @@ func TestHandleKVEntry_ResolvedStoreFailureRemainsContentFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get pending: %v", err)
 	}
-	_, _, terminal, outcome, reason := w.handleKVEntry(ctx, entry, false, 0)
+	_, terminal, outcome, reason := handleEntry(ctx, w, entry, false)
 	if !terminal || outcome != OutcomeFailed || reason != failReasonContentError {
 		t.Fatalf("terminal outcome = (%v, %v, %q), want (true, failed, content_error)", terminal, outcome, reason)
 	}

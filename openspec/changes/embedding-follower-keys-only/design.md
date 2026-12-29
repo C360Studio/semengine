@@ -34,8 +34,8 @@ reader, the source lines behind the limit, and the benchmark.
   higher limit moves the overflow to a larger store.
 - *A reader with its own byte limit.* Refused on #740 (its design, D1): it re-implements nats.go's bucket watch.
 
-Limit that remains: a key-only message still takes an estimated 200 to 370 bytes, so the queue holds about 180,000 to
-330,000 entities waiting. The largest store reported is 50,833. graph-index has the same limit today.
+Limit that remains: a key-only message counts for 73 bytes (measured), so nats.go's other limit, 500,000 messages, comes
+first: about 500,000 entities waiting. The largest store reported is 50,833. graph-index has the same limit today.
 
 **D2. The input count moves to the read** (`reconcileLocked`, after a successful `Get`).
 
@@ -46,17 +46,16 @@ Limit that remains: a key-only message still takes an estimated 200 to 370 bytes
 
 **D3. The four readers that apply values are not changed.**
 
-- *Recommended: leave them.* Measured on one core of an M3 Pro: clustering 53 to 154 MB/s, spatial and temporal 189 to
-  502, lexical 140, and 15 when every entity has 900 random words. lexical and clustering ran in #750's restart, and
-  lexical in #1098's seeds, and dropped nothing; spatial and temporal were in neither. What remains: lexical on a much
-  slower or busy machine, over a large store of long text, can still log the line. nats.go then fetches again what it
-  dropped, as in both issues.
+- *Recommended: leave them.* With every reader running over 181 MB, none of the four dropped a message in a seed or a
+  restart. The largest queue was graph-lexical's, 33 MB of 67 (`inventory.md` § 4). Alone on one core they take in 15 to
+  502 MB/s (§ 3). What remains: graph-lexical on a much slower or busy machine, over a large store of long text, can
+  still log the line. nats.go then fetches again what it dropped.
 - *Keys only, with the follower reading each value.* A read for each entity in each reader on every start, and a rule
   for a value replaced before it is read.
 
 **D4. `docs/boot.md` gives a rule, not only a number.** Allow 40 MB for each reader that replays a whole bucket. #740
 measured 33 to 47 MB for one alone, and 34 to 37 each for five and ten together. 512 MiB then covers thirteen. With
-every component and no rule pack there are eleven after this change, two of them keys only.
+every component and no rule pack there are eleven, and together they peaked at 148 and 166 MB in the two restarts here.
 
 - *Recommended: name the readers, give the rule, keep 512 MiB.* Someone who adds rule packs with entity inputs can work
   out their own value. Someone who does nothing keeps a value that works.
@@ -68,8 +67,9 @@ entity itself sets `KeysOnly`; the field's comment says so.
 ## Risks / Trade-offs
 
 - A dashboard on graph-embedding's input rate shows fewer messages; the pull request's release note says so.
-- D3 and D4 rest on figures from other versions or from a benchmark. Task 2.1 measures the whole set and stops the
-  change if a reader in D3 drops, or if the bytes waiting pass 40 MB for each reader.
+- The measurement is one run of each on a fast machine that others were using. No slow machine was measured. The
+  server's figures are sampled, so they are lower bounds; the 40 MB rule is far above them.
+- A large first seed still logs the line, from the Worker, until #1098.
 
 ## Migration Plan
 

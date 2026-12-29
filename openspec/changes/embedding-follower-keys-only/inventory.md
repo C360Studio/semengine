@@ -27,8 +27,8 @@ neither graph-index-spatial nor graph-index-temporal.
 
 The run in #750 composed graph-index, graph-clustering and graph-lexical
 (`internal/smoke/stack_integration_test.go:87-93` at `755486ae`), and only graph-index dropped. The runs in #1098 had
-graph-index, graph-lexical and graph-embedding following the entities, and only graph-embedding dropped. No large run has
-recorded drops, or their absence, with spatial and temporal composed.
+graph-index, graph-lexical and graph-embedding following the entities, and only graph-embedding dropped. The run
+in § 4 has all of them.
 
 No open pull request changes these files: #1215 changes `processor/graph-index/README.md`, and #1216 has no files yet.
 Merge order is free.
@@ -49,8 +49,8 @@ So each 5 s in which the reader does not reach the question lets about 16 MiB mo
 rate below which the queue grows. Check against #750: graph-index took in 110 to 215 entities/s of about 8 KB, 0.9 to
 1.8 MB/s, which predicts 8 to 12 MB more every 5 s. It measured 5 to 11.
 
-A key-only message is counted as its header, subject and reply (`nats.go`, `processMsg`, `wsz`): about 200 bytes for a
-short entity ID and 370 for the longest. This is arithmetic, not a measurement.
+A message counts for its header and data (`nats.go:889-892`, `:4137`). A key-only one counted for 73 bytes in § 4, so
+500,000 messages is the limit it meets first.
 
 ## 3. How fast the readers that apply values take them in
 
@@ -145,3 +145,26 @@ func BenchmarkZApply(b *testing.B) {
   }
 }
 ```
+
+## 4. Every reader together, today and with keys only
+
+One seed and one restart of each, 20,000 entities, 181 MB in `ENTITY_STATES`, an embedder that takes 50 ms for each text,
+`max_pending` 512 MiB, Apple M3 Pro. Source, full output and limits: <https://github.com/C360Studio/semengine/pull/1217#issuecomment-8192295957>.
+Peak MB queued in nats.go for each watch; the limit is 67.1. Only the cells in bold dropped messages.
+
+| Reader | Seed, today | Seed, keys only | Restart, today | Restart, keys only |
+| --- | --- | --- | --- | --- |
+| graph-embedding's follower | **67.1** (2,387 dropped) | 1.1 | 33.1 | 1.0 |
+| embedding Worker | **67.1** (16,984 dropped) | **67.1** (19,455 dropped) | 13.7 | 4.8 |
+| graph-lexical | 0.4 | 0.1 | 32.9 | 32.9 |
+| graph-clustering | 0.1 | 0.1 | 32.3 | 32.0 |
+| vector cache | 0.0 | 0.0 | 31.0 | 30.6 |
+| graph-embedding's scan in `Start` | empty bucket | empty bucket | 30.3 | 29.9 |
+| graph-ingest's boot sweep | empty bucket | empty bucket | 14.9 | 7.1 |
+| graph-index-spatial | 0.1 | 0.1 | 8.7 | 7.2 |
+| graph-index-temporal | 0.1 | 0.1 | 7.9 | 8.6 |
+| websocket output's view | 8.5 | 22.3 | 7.5 | 8.8 |
+| graph-index (keys only in all four) | 1.3 | 1.3 | 1.0 | 1.0 |
+| the server's side of the connection | 25.3 | 17.1 | 147.8 | 166.3 |
+
+The restart took 16.7 s today and 16.6 s with keys only. The server closed no connection.

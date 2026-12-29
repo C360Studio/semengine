@@ -282,9 +282,11 @@ listing received, it asks the server for all matching key names and reads the on
   150,000 keys took up to 0.7 s and one of 600,000 took 3.6 s on one machine. Near that size, or on a slower machine, it
   can fail with an error. More than 100,000 names come in several replies, and 1,000 or more names removed between two
   of them also fail it.
-- A NATS user limited to listed subjects needs the subjects that opening a bucket and `Get` use, and no others:
-  `$JS.API.STREAM.INFO.KV_<bucket>` and `$JS.API.DIRECT.GET.KV_<bucket>.>`. Without the second a listing fails when its
-  time is up.
+- **A NATS user limited to listed subjects** must be allowed to publish to `$JS.API.DIRECT.GET.KV_<bucket>.>`, which
+  `Get` also uses, and to `$JS.API.STREAM.INFO.KV_<bucket>`, which opening the bucket also uses. The server does not
+  answer a user who lacks the first, so every listing returns no keys and `context deadline exceeded` when its time is
+  up, after 5 s for a `KVStore`. This holds also for a user who only lists the bucket and never calls `Get`. The
+  client's log names the refused subject.
 
 #### `KeysByPrefixDirect`
 

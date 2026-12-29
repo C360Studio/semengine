@@ -28,8 +28,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **No resume point for graph-index (recommended).** Every start keeps reading every entity.
   - *What it would save:* at most the times above, and only for entities nobody wrote since the stop. SemSource sends
-    its whole seed again on every boot (#765), which gives every entity a new revision, so it would save SemSource little or
-    nothing.
+    its whole seed again on every boot (#765), which gives every entity a new revision, so it would save
+    SemSource little or nothing.
   - *What it would cost:* a stored position is only safe with six more pieces (#108, comment of 2026-11-27): a stored
     list of failed and damaged entities, writes in the right order, deletes made while it was down, a replaced store, a
     change to the indexing rules, and one position per component. A mistake in any of them is an index that says it is

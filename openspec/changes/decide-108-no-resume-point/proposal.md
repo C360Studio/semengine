@@ -1,6 +1,7 @@
 # Proposal: decide-108-no-resume-point
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:4e1c50138c46
 
 Track: `quick`: one README paragraph. No spec Requirement is added, no capability under `openspec/specs/` is touched,
 and no code, configuration or exported surface changes. Closes #108.

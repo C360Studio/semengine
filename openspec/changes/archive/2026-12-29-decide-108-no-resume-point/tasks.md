@@ -14,5 +14,6 @@ One documents-only pull request. Gate: `task docs:check` and `task spec:check`.
 
 ## 2. Review and archive
 
-- [ ] 2.1 A review record approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive decide-108-no-resume-point` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 A review record approves the head. Check: the record's URL,
+  <https://github.com/C360Studio/semengine/pull/1215#issuecomment-8192038739>.
+- [x] 2.2 Archive: `openspec archive decide-108-no-resume-point` in one documents-only commit. Check: `task spec:check`.

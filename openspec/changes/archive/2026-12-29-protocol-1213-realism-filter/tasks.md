@@ -19,5 +19,5 @@ instruction files only.
 
 ## 3. Land
 
-- [ ] 3.1 After the approving review record, archive the change in one documents-only commit. Check:
+- [x] 3.1 After the approving review record, archive the change in one documents-only commit. Check:
   `task spec:check`.

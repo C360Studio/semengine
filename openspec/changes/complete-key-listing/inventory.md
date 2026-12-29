@@ -218,8 +218,8 @@ Same day and versions, load 2 to 6. The check in its final form: the inactivity 
 stream with its own limit (D8), and no names over a link they might close (D9). Source and output are on PR #1219.
 
 **§ 4 again with this form.** 40,000 listings of 5 keys, 6,000 with deletes and every large-store cell: none short,
-none failed. 66,000 keys: 77 ms quiet, 144 ms overwritten. 150,000: 152 and 435 ms. 600,000 overwritten: 3.4 s, slowest 3.5
-s. The growing store: slowest 3.7 s. At most 5 entries read on with 5 keys.
+none failed. 66,000 keys: 77 ms quiet, 144 ms overwritten. 150,000: 152 and 435 ms. 600,000 overwritten: 3.4 s,
+slowest 3.5 s. The growing store: slowest 3.7 s. At most 5 entries read on with 5 keys.
 
 **Each limit in D8's second table**, on a server of its own, one listing of 2 quiet keys: the watch alone, the check
 with the fixed second, and the check in its final form. Two rows refuse the watch itself:

@@ -234,7 +234,9 @@ on optional maintenance.
   A fault in a test, in CI or in tooling passes when it has failed a run or blocks a merge. A defect that does not
   pass gets one line where it was found (a whole-repository review's "Exceptional edges" list, or the pull request's
   review record) and no issue. An open issue sits in a release milestone, in `later` with a comment that names the
-  event it waits for, in `tests and tooling`, or in `tier-2`; one that fits none of these is closed with its reason.
+  event it waits for, in `tests and tooling`, or in `tier-2`. One that fits none of these, an issue still in
+  `backlog` included, waits for the owner, who places it or closes it with its reason: a close with no merged pull
+  request behind it takes the owner's word ("Close" below), and the filter does not change that.
 
   Route every other finding before opening an issue. A defect is not a residual: a residual is a cost or loose end of
   a decision this change just made deliberately, not code that behaves wrongly, and it belongs in a doc comment at

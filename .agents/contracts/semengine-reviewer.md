@@ -495,7 +495,10 @@ predicate values a model writes is not carried: this module carries no agent act
   this repository, did not fix, and did not file as an issue (named only in a comment, a note or a review request) is
   a finding when it passes the protocol's filter (who hits it, what it costs them, why now); the remedy is filing it
   (owner ruling of 2026-10-13, #212). One that does not pass is named in the review record and needs no issue, and an
-  issue filed for it is a finding (owner decision of 2026-12-29, #1213).
+  issue filed for it is a finding (owner decision of 2026-12-29, #1213). The same filter governs the base contract's
+  rule that the author files each `Non-blocking:` finding as a follow-up issue before merge: here the author files
+  the ones that pass, and the record keeps the rest. A fix that a guarantee claimed by the pull request needs is not
+  a filing question: it is made in the pull request.
 - Review fix commits as adversarially as the original diff; remedies are where new blockers enter.
 - **A silent skip, drop, or degrade is a finding at any severity.** Any path that continues past a failure, takes a
   fallback, drops an element, or runs with less than was asked either refuses loudly or emits BOTH a log line and a
@@ -518,9 +521,10 @@ predicate values a model writes is not carried: this module carries no agent act
   that removes it, or keeps it without naming its contract line, is a finding; a defect in it is fixed or tracked,
   never a reason to remove it. Review that contract line as a product need, with those callers as its evidence (owner
   ruling of 2026-10-12, #190). The contract-line finding binds slice designs from this rule's merge on; PR #93's
-  `component` package takes it through #189 item 2. A defect found in ported surface that is neither fixed nor tracked
-  as an issue is a finding. An item the slice design did not list is a finding. A kept config field without a test that
-  fails when the field is ignored is a finding.
+  `component` package takes it through #189 item 2. A defect found in ported surface that passes the
+  protocol's **File** filter and is neither fixed nor tracked as an issue is a finding; one that does not pass is
+  named in the review record and needs no issue. An item the slice design did not list is a finding. A kept config
+  field without a test that fails when the field is ignored is a finding.
 - **Check that the package's guidance came with it.** The slice names the SemStreams contract sections and skills
   that apply to the package and carries the adapted text. A ported package whose known footguns are documented only
   in SemStreams is a finding.

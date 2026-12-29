@@ -26,10 +26,14 @@ task status -- --check      # fail if any milestone title has whitespace or any 
 
 Every open issue MUST carry:
 
-1. **A slug milestone** (no spaces, colons, or characters that break unquoted GitHub search): active serial
-   pre-release milestones (`v0.1.0-alpha.<N>`), `tier-2` (separately admitted LLM-backed features), `later`
-   (work that waits for a named event) or `tests and tooling`; `backlog` takes no new issue (protocol, "File"). Read
-   each open milestone's current scope from GitHub (`gh api 'repos/C360Studio/semengine/milestones?state=open'`).
+1. **A milestone:** an active release milestone (`v0.1.0-alpha.<N>` and its successors), `tier-2` (separately
+   admitted LLM-backed features), `later` (work that waits for a named event) or `tests and tooling`. `backlog` takes
+   no new issue, and an issue still there waits for the owner to place or close it (protocol, "File"). A new
+   milestone's title is a slug: no spaces, colons, or characters that break unquoted GitHub search. `tests and
+   tooling` is the one approved title with spaces (owner, 2026-12-17): `task status -- --check` reports
+   `milestone title 'tests and tooling' contains whitespace` while it is open. That line is expected; moving issues
+   or renaming the milestone is not the fix, and a search for it quotes the title. Read each open milestone's current
+   scope from GitHub (`gh api 'repos/C360Studio/semengine/milestones?state=open'`).
 2. **At least one classification label:**
    - `bug` for defects in carried, ported, or harness code;
    - `class:port-refactor` for structural adaptations away from the pin shape;

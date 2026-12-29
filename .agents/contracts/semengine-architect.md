@@ -99,7 +99,9 @@ Five obligations ride on every slice design in addition to its ledger row:
   package `README.md`, or the admission ledger's `contract` field), and a defect in it is fixed or tracked, never
   removed with the symbol (owner ruling of 2026-10-12, #190). Naming the contract line binds slice designs from this
   rule's merge on; PR #93's `component` package takes it through #189 item 2. Defects found in ported surface are fixed
-  in the port or tracked as an issue, never carried silently: porting a package whole does not admit its defects.
+  in the port or, when they pass the protocol's **File** filter (who hits it, what it costs them, why now), tracked
+  as an issue; one that does not pass is named in the design, never carried silently: porting a package whole does
+  not admit its defects.
   Surface that SemEngine adds and the pin does not have still needs someone it is for (inventory category 4 below).
   Source: owner ruling 2026-10-03, #9 comment 5968830525. It replaced a reading that judged each symbol by whether its
   caller was in the same change; on PR #48 that reading cascaded through most of `internal/cache`, and each round cost

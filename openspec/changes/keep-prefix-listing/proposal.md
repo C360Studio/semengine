@@ -1,6 +1,7 @@
 # Proposal: keep-prefix-listing
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:8889b988202c
 
 Track: `design`: requirements are added to `graph-transport-boundary`. Packages: `processor/graph-ingest`, and comments
 in `graph`. Closes #1017. Design and measurements: `design.md`. Merges after PR #1218 (#1098) and then PR #1219 (#821),

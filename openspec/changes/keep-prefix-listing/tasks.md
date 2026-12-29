@@ -5,7 +5,7 @@ One pull request, #1222 (`Closes #1017`). Premises are at base `6d2e47c0`. No ta
 ## 1. Approval
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+  `Judged-by:`.
 
 ## 2. The change
 

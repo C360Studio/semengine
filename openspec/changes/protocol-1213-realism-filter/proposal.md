@@ -1,6 +1,6 @@
 # Proposal: protocol-1213-realism-filter
 
-Approved-by:
+Approved-by: Coby Leuschke (2026-12-29) sha256:f9e84d62c345
 
 Track: `quick`. No spec Requirement is added and no capability under `openspec/specs/` changes: the change is the
 shared protocol's text on what is filed and where an open issue sits, one sentence of the reviewer contract, one rule

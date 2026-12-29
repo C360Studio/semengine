@@ -38,10 +38,10 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
 - [x] 2.7 The sentences this makes false: `graph/query_prefix_types.go:67-69`, `graph/query_summary_types.go:82-83`,
   `processor/graph-ingest/poison_inventory.go:246-250`, the doc comments in `natsclient/kv.go`, `natsclient/README.md`,
   and `natsclient`'s admission-ledger row. Check: `task docs:check`, `task ledger:diff`.
-- [ ] 2.8 A comment on #1017 with the page promise and D4, so that it can start from them, and that with a kept listing
+- [x] 2.8 A comment on #1017 with the page promise and D4, so that it can start from them, and that with a kept listing
   `prefixIDs` can return the ID of an entity deleted after the first page. Check: the comment's link.
 
 ## 3. Close
 
-- [ ] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
 - [ ] 3.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

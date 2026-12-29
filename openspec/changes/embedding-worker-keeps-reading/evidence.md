@@ -51,5 +51,5 @@ neither widens nor fixes it.
 
 `processor/graph-embedding/component.go:385` is the only caller of `embedding.NewWorker` here. The local checkouts of the
 sister repositories were searched for `embedding.NewWorker`, `embedding.TerminalCallback` and `WithOnTerminal` on
-2026-12-29, semsource `32050d2b`, semteams `fb526d9f`, semconnect `dff1265`, semmachina `6065dcd` and boxbotix/bbops `e9d9c96` among
-them. Only semstreams, the source of the port, has them.
+2026-12-29, semsource `32050d2b`, semteams `fb526d9f`, semconnect `dff1265`, semmachina `6065dcd` and
+boxbotix/bbops `e9d9c96` among them. Only semstreams, the source of the port, has them.

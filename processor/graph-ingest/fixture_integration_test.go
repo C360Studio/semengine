@@ -128,8 +128,15 @@ func startBatchTestComponent(ctx context.Context, t *testing.T) (*Component, *gr
 // is waited for, as in startBatchTestComponent.
 func startPrefixTestComponent(ctx context.Context, t *testing.T, opts ...testComponentOption) (*Component, *natsclient.Client, *graphIngestTestOwner) {
 	t.Helper()
-
 	nc := newFixtureClient(t, entityStream)
+	c, owner := startPrefixTestComponentOn(ctx, t, nc, opts...)
+	return c, nc, owner
+}
+
+// startPrefixTestComponentOn is startPrefixTestComponent on a broker that is already in use, so a
+// second graph-ingest can take over what a stopped one stored.
+func startPrefixTestComponentOn(ctx context.Context, t *testing.T, nc *natsclient.Client, opts ...testComponentOption) (*Component, *graphIngestTestOwner) {
+	t.Helper()
 
 	config := DefaultConfig()
 	deps := testDependencies(t, nc, opts...)
@@ -146,7 +153,7 @@ func startPrefixTestComponent(ctx context.Context, t *testing.T, opts ...testCom
 	require.NoError(t, c.Start(owner.startContext(ctx)))
 
 	owner.transfer()
-	return c, nc, owner
+	return c, owner
 }
 
 // seedPrefixEntity writes a minimal entity to the KV bucket through CreateEntity so

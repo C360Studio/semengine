@@ -12,22 +12,22 @@ file.
 
 - [x] 2.1 Take `main` in once #1218 and #1219 have merged, and check the premises below again. Check: `task build`, and
   the changed line numbers corrected here.
-- [ ] 2.2 The kept listings, an unexported type in `processor/graph-ingest` that follows D2 and D3, with the time passed
+- [x] 2.2 The kept listings, an unexported type in `processor/graph-ingest` that follows D2 and D3, with the time passed
   in. Check: `TestKeptListings` (generated histories of callers, verbs, filters, sizes, expiry and dropping against a
   reference model, seed recorded, each verb one request at a time) for two laws: no page uses a listing older than its
   caller's first page, and when every listing has at least two keys, all fit together and none expires, there are as
   many listings as first pages. Named cases run before it:
   a first page whose result is over the budget, a listing that expired, one dropped for room. `task mutate:check` with
   each part of the rule removed in turn.
-- [ ] 2.3 `listPrefixKeys` (`query.go:288-372`) uses it for a request with a cursor and lists for one without. Checks,
+- [x] 2.3 `listPrefixKeys` (`query.go:288-372`) uses it for a request with a cursor and lists for one without. Checks,
   each counting the listings at the bucket, seen to fail first: `TestStaggeredVerbsListOnceEach`, the ruling's order with
   both listings fitting and every listing held and released by the test (`prefixIDs` starts, `prefix` starts, `prefixIDs`
   ends and asks for its next page before `prefix` ends, and so on): one listing a verb;
   `TestIntegration_ContinuedPagesListOnce`, whole walks of `prefix`, `prefixIDs`, a pattern, and two walks of one verb at
   once (two listings), under `-race`; `TestFirstPageListsAgain`, an entity just written.
-- [ ] 2.4 The status loop (`readiness.go:157-163`) frees expired listings. Check: `TestExpiredListingIsFreed`, and
+- [x] 2.4 The status loop (`readiness.go:157-163`) frees expired listings. Check: `TestExpiredListingIsFreed`, and
   `TestListingOverBudgetIsNotKept`: every page is answered and each one lists.
-- [ ] 2.5 The page promise with a kept listing. #821's `TestIntegration_PrefixPagesHoldEveryEntityThroughout` still
+- [x] 2.5 The page promise with a kept listing. #821's `TestIntegration_PrefixPagesHoldEveryEntityThroughout` still
   passes, and `TestIntegration_WalkGoesOnAfterRestart` walks across a restart of graph-ingest. Deletes after the first
   page: `TestIntegration_PageAfterDeletes`, for both verbs, the empty page included.
 - [ ] 2.6 Cost on the built code, with the load average: the walks of the proposal's table, quiet and with every

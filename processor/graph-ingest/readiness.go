@@ -146,7 +146,7 @@ func (c *Component) clearBoundConsumers() {
 
 // statusMetricsLoop republishes the readiness envelope on the shared heartbeat.
 // The write doubles as a liveness heartbeat, so it is unconditional rather than
-// on-change.
+// on-change. Each tick also frees the kept key listings that have expired.
 func (c *Component) statusMetricsLoop(ctx context.Context) {
 	// Publish once up front so the key is populated before the first tick rather
 	// than reading absent (which consumers correctly treat as unknown) for a whole
@@ -159,6 +159,7 @@ func (c *Component) statusMetricsLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			c.listings.dropExpired(time.Now())
 			c.refreshReadinessStatus(ctx)
 		}
 	}

@@ -276,17 +276,18 @@ matching key names and reads on until each key it lacks has arrived and that ent
 of a key decides. The check asks for no value, and uses only the permissions that opening and watching the bucket
 already need.
 
-- **A connection that drops while a bucket that keeps several versions of a key is listed** is not covered. nats.go then
-  resumes the watch and old versions arrive again. The check corrects them when nothing is written meanwhile, but the
-  list can still leave out a key that exists, or name a deleted one, without an error. That can happen when keys are
-  overwritten at that moment, when the check's consumer finds no place, or when nothing had arrived before the check. A
-  bucket with `History: 1` is not affected. In SemEngine it can meet the configuration bucket, which is listed at boot
-  and by `config.KeyFamily.Names`, and the storage report.
+- **A connection that drops while a bucket that keeps several versions of a key is listed** is not covered, nor is
+  another interruption after which nats.go resumes the watch, such as missed heartbeats. Old versions then arrive again.
+  The check corrects them when nothing is written meanwhile and it found the newest entry, but the list can still leave
+  out a key that exists, or name a deleted one, without an error. That can happen when keys are overwritten at that
+  moment. It can also happen with no writes, when the check's consumer finds no place or nothing had arrived before the
+  check. A bucket with `History: 1` is not affected. In SemEngine it can meet the configuration bucket, which is listed
+  at boot and by `config.KeyFamily.Names`, and the storage report.
 - The bucket must be opened through the client (`CreateKeyValueBucket`, `GetKeyValueBucket`, `WaitForBucket`) or through
   `kvcatalog.OpenCatalogReader`. One opened with nats.go itself, or wrapped in a type of your own, is listed without the
   check.
-- A bucket that mirrors another of the same account is listed as empty, without an error, though it holds the other's
-  entries.
+- A bucket that mirrors another is not covered. One that mirrors a bucket of the same account is listed as empty,
+  without an error, though it holds the other's entries.
 - The check has the listing's own time limit, 5 s for a `KVStore`. While its keys are being written, a listing of
   150,000 keys took up to 0.5 s and one of 600,000 up to 3.7 s on one machine. Near that size, or on a slower machine, it
   can fail with an error. More than 100,000 names come in several replies, and 1,000 or more names removed between two

@@ -53,14 +53,15 @@ type KVStore struct {
 
 // NewKVStore creates a new KV store with the given bucket. The store's key
 // listings name every key that exists throughout, or return no keys and an error,
-// when bucket was opened through a Client and has one replica. One opened with
-// nats.go itself, or wrapped in another type, is listed without that check, and a
-// key overwritten meanwhile can be left out. A bucket that mirrors another of the
-// same account is listed as empty, without an error.
+// when bucket was opened through a Client, has one replica and mirrors no other.
+// One opened with nats.go itself, or wrapped in another type, is listed without
+// that check, and a key overwritten meanwhile can be left out. A bucket that
+// mirrors another of the same account is listed as empty, without an error.
 //
-// The promise leaves out a connection that drops while a bucket that keeps several
-// versions of a key is listed: the list can then miss a key that exists, or name a
-// deleted one, without an error.
+// The promise leaves out a bucket that keeps several versions of a key when its
+// watch is interrupted during the listing, as by a dropped connection, and
+// resumed: the list can then miss a key that exists, or name a deleted one,
+// without an error.
 func (c *Client) NewKVStore(bucket jetstream.KeyValue, opts ...func(*KVOptions)) *KVStore {
 	options := DefaultKVOptions()
 	for _, opt := range opts {
@@ -640,12 +641,13 @@ func (kv *KVStore) KeysByFilter(ctx context.Context, pattern string) ([]string, 
 // nil and no error when no key matches (TestIntegration_FilteredKeyListingsNoMatch).
 //
 // When the reader is a bucket opened through a Client, or a reader from
-// kvcatalog.OpenCatalogReader, and the bucket has one replica, the keys include
-// every one that exists from the call's start to its end, unless the bucket keeps
-// several versions of a key and the connection drops meanwhile: the list can then
-// miss such a key, or name a deleted one, without an error. Any other reader is
-// listed without that check, and a key overwritten meanwhile can be left out. A
-// bucket that mirrors another of the same account is listed as empty.
+// kvcatalog.OpenCatalogReader, and the bucket has one replica and mirrors no
+// other, the keys include every one that exists from the call's start to its end,
+// unless the bucket keeps several versions of a key and its watch is interrupted
+// meanwhile, as by a dropped connection, and resumed: the list can then miss such
+// a key, or name a deleted one, without an error. Any other reader is listed
+// without that check, and a key overwritten meanwhile can be left out. A bucket
+// that mirrors another of the same account is listed as empty.
 //
 // A call whose context has no deadline can wait without end, until it is
 // cancelled: when the server does not answer the check, or when a key it named, or

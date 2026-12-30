@@ -8,7 +8,7 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
   `Judged-by:`.
 - [x] 1.2 The owner approves the revised check (D1, D2, D5, D7 to D9) after review round 1, or a judge writes a new
   `Judged-by:`.
-- [ ] 1.3 The owner approves the changes after review round 2 and the owner's ruling to narrow the promise (D1, D9, the
+- [x] 1.3 The owner approves the changes after review round 2 and the owner's ruling to narrow the promise (D1, D9, the
   fifth known limit and the spec), or a judge writes a new `Judged-by:`.
 
 ## 2. The first version

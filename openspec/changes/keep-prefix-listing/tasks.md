@@ -40,5 +40,5 @@ file.
 
 ## 3. Close
 
-- [ ] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
 - [ ] 3.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

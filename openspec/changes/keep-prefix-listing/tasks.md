@@ -1,6 +1,7 @@
 # Tasks: keep-prefix-listing
 
-One pull request, #1222 (`Closes #1017`). Premises are at base `6d2e47c0`. No task changes a gate file.
+One pull request, #1222 (`Closes #1017`). Line numbers are at `c2b3067b`, the merge of #1219. No task changes a gate
+file.
 
 ## 1. Approval
 
@@ -9,7 +10,7 @@ One pull request, #1222 (`Closes #1017`). Premises are at base `6d2e47c0`. No ta
 
 ## 2. The change
 
-- [ ] 2.1 Take `main` in once #1218 and #1219 have merged, and check the premises below again. Check: `task build`, and
+- [x] 2.1 Take `main` in once #1218 and #1219 have merged, and check the premises below again. Check: `task build`, and
   the changed line numbers corrected here.
 - [ ] 2.2 The kept listings, an unexported type in `processor/graph-ingest` that follows D2 and D3, with the time passed
   in. Check: `TestKeptListings` (generated histories of callers, verbs, filters, sizes, expiry and dropping against a
@@ -33,7 +34,7 @@ One pull request, #1222 (`Closes #1017`). Premises are at base `6d2e47c0`. No ta
   entity being overwritten, the number of listings, and the memory of the kept listing. Check: the table in
   `notes/2.6.md`; one listing for each walk under a minute, and a later page's median at most a quarter of `main`'s in
   the same run.
-- [ ] 2.7 The sentences this makes false or leaves out: `graph/query_prefix_types.go:27-36`, `:64-69` and `:85-92`,
+- [ ] 2.7 The sentences this makes false or leaves out: `graph/query_prefix_types.go:27-36`, `:64-70` and `:86-93`,
   `query.go:243-247`, `processor/graph-ingest/README.md:252-260` (with the age, the budget and what happens past
   them), and graph-ingest's admission-ledger row. Check: `task docs:check`, `task ledger:diff`.
 

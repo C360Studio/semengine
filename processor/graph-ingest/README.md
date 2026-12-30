@@ -255,6 +255,25 @@ read the stored entities, not an index that can be behind. `appliedSequence` ref
 exclusive; omitting both matches all entities. Its reply's `total` is the length of the key listing, before the cursor
 and any limit, on every path; it is true as listed, not a snapshot.
 
+A request for `prefix` or `prefixIDs` without a cursor always lists the keys, so it shows what was written before it.
+graph-ingest keeps the listing, one for each verb and each prefix or pattern, and cuts the later pages from it:
+
+- **How long:** one minute from the start of the listing.
+- **How much:** 64 MiB for all kept listings together, each key counted as its length plus 48 bytes. That is an
+  estimate, not a limit on the heap. The oldest are dropped to make room. One that is over 64 MiB by itself, about
+  220,000 keys of the longest length or 600,000 of 64 bytes, is not kept.
+- **After that,** or after a restart, a later page lists the keys again and goes on from the same cursor. No entity that
+  exists the whole time is skipped or repeated, and the page costs what a first page costs. That is every page of a
+  prefix over 64 MiB, and it can be every page of walks at the same time whose listings do not fit together.
+
+A later page can therefore be up to a minute behind on which entities there are. One created after the first page can be
+missing until the next first page. `prefixIDs` can return the ID of an entity deleted since. `prefix` leaves that entity
+out, and a page whose entities were all deleted is empty and still has a `next_cursor` when more keys follow: go on
+until `next_cursor` is absent. The entities themselves are read when their page is asked for.
+
+A first page replaces the listing kept for its verb and prefix. A caller that asks for first pages of one prefix in a
+tight loop therefore makes another caller's later pages list more often.
+
 `graph.ingest.query.prefixIDs` takes the same `graph.PrefixQueryRequest` and answers `graph.PrefixIDsResponse`: `ids`
 (the page's keys in order), `total` (counted as above) and `next_cursor`. It reads no stored value, so an entity whose
 stored value cannot be read is listed like any other, where `prefix` refuses the whole page. A caller that must

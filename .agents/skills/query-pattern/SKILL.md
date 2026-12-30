@@ -79,7 +79,7 @@ answers `temporal` with `results` (each `entity_id` at its indexed `time`, earli
   one reply refuses the whole walk with `response_too_large`, naming the entity. Narrowing `predicates` cannot shrink
   that reply, since a hop sends only `entity_id` and `min_revision` and `predicates` filters after it; narrowing can
   only avoid reaching the hub, and changing `direction` helps only if it avoids the oversized direction.
-- **`hierarchyStats` and `summary`** each read one prefix page, so each request costs one key scan of the group, and a
+- **`hierarchyStats` and `summary`** each read one prefix page: a first page costs one key scan of the group, and a
   count covers that page and no more. `total_entities` is the whole group as listed, live and not a snapshot (#512).
   `truncated` false says only that this is the last page. On a first page with `truncated` true, the counts and examples
   are of the lexically smallest IDs: a sample. Send `next_cursor` as `cursor` for the next page. `hierarchyStats` is

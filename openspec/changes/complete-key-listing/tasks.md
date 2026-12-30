@@ -8,8 +8,8 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
   `Judged-by:`.
 - [x] 1.2 The owner approves the revised check (D1, D2, D5, D7 to D9) after review round 1, or a judge writes a new
   `Judged-by:`.
-- [ ] 1.3 The owner approves the changes after review round 2 (D1 step 3, D9 and two risks), or a judge writes a new
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+- [ ] 1.3 The owner approves the changes after review round 2 and the owner's ruling to narrow the promise (D1, D9, the
+  fifth known limit and the spec), or a judge writes a new `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. The first version
 
@@ -78,7 +78,11 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
   before it: `TestIntegration_ListingSurvivesADroppedConnection` drops a real connection, checks a live and a deleted
   key, and has a run without a drop; `TestListingTakesTheNewestOfReplayedVersions` replays old versions before, across
   and after the marker. Check: both fail when the first entry decides, and when the sequence is not waited for; the
-  cost of a listing without a drop does not change.
+  cost of a listing without a drop does not change. In both tests nobody writes during the listing: the other cases are
+  the fifth known limit.
+- [x] 3.8 The narrower promise: the spec, `natsclient/README.md`, the ledger row, the comments on `NewKVStore`,
+  `FilteredKeys`, `keysByFilter` and the check, and the PR body's release notes state the fifth known limit and who can
+  meet it. No behavior changes. Check: `task docs:check`, `task ledger:check`, and the Go diff holds comments only.
 
 ## 4. Close
 

@@ -57,6 +57,10 @@ type KVStore struct {
 // nats.go itself, or wrapped in another type, is listed without that check, and a
 // key overwritten meanwhile can be left out. A bucket that mirrors another of the
 // same account is listed as empty, without an error.
+//
+// The promise leaves out a connection that drops while a bucket that keeps several
+// versions of a key is listed: the list can then miss a key that exists, or name a
+// deleted one, without an error.
 func (c *Client) NewKVStore(bucket jetstream.KeyValue, opts ...func(*KVOptions)) *KVStore {
 	options := DefaultKVOptions()
 	for _, opt := range opts {
@@ -637,7 +641,9 @@ func (kv *KVStore) KeysByFilter(ctx context.Context, pattern string) ([]string, 
 //
 // When the reader is a bucket opened through a Client, or a reader from
 // kvcatalog.OpenCatalogReader, and the bucket has one replica, the keys include
-// every one that exists from the call's start to its end. Any other reader is
+// every one that exists from the call's start to its end, unless the bucket keeps
+// several versions of a key and the connection drops meanwhile: the list can then
+// miss such a key, or name a deleted one, without an error. Any other reader is
 // listed without that check, and a key overwritten meanwhile can be left out. A
 // bucket that mirrors another of the same account is listed as empty.
 //
@@ -664,7 +670,9 @@ type filteredWatchReader interface {
 // overwritten meanwhile, so a reader that is a listingChecker is then asked for
 // the keys still to come, and the same watcher is read on until each of them has
 // arrived and the last entry written before the check has been passed; the
-// reader has to know the deleted keys the watcher delivered too.
+// reader has to know the deleted keys the watcher delivered too. That does not
+// settle every key when the watcher was interrupted and resumed on a bucket that
+// keeps several versions: NewKVStore says what is then not promised.
 // A key that never arrives, such as one purged from the stream without a
 // marker, holds the listing until ctx ends. A returned native watcher owns delivery
 // until its Updates channel closes
@@ -742,7 +750,8 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 				} else {
 					// nats.go resumes an interrupted watch by sequence, and the server then sends every
 					// version kept from there on, old ones first. So the newest entry of a key decides,
-					// and the listing is complete only past the last one written before the check.
+					// and the listing reads to the last one written before the check. An old version can
+					// still decide when overwrites remove the one that would have corrected it.
 					last = max(last, entry.Revision())
 					if _, seen := live[entry.Key()]; !seen {
 						keys = append(keys, entry.Key())

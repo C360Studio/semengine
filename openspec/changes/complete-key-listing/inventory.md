@@ -27,6 +27,8 @@ moved, `graph-index`'s incoming read now uses `KeysByPrefixDirect`, and six call
 | semsource `cmd/semsource/config_drift.go:81` *new* | a component key is not pruned at boot |
 | semteams `internal/agentic/tools/executors/register_graph_query.go:112` *new* | an entity missing from a tool's answer |
 | semteams `internal/agentic/loop/trajectory_reader.go:80` *new* | nothing: its records are written once |
+| semteams `internal/persona/manager.go:145` *new*, five versions kept | a persona missing from the list |
+| semteams `internal/agentic/tools/executors/lazy_loops_kv.go:30` *new*, ten versions kept | nothing: the tool it is made for does not call it |
 
 Production code here opens buckets only at `natsclient/client.go:1602`, `:1610`, `:1620`, `:1652` and
 `kv_direct.go:71`. semteams' trajectory reader gets a bucket opened with nats.go (`component.go:915` there).
@@ -330,6 +332,9 @@ With room for one consumer on the stream, 30 of 30 drops ended in an error and n
 nats.go sometimes sees the gap only at a heartbeat, seconds later. A `KVStore` listing then ends at its 5 s limit with
 an error. The check before 3.7 waited like that too.
 
+Nobody wrote to the bucket during these listings. Overwrites after the check can still make a list wrong; that history is
+derived from the source and was not run (design D1).
+
 **How far there is to read**, one version kept, five writers, 15 s each, load 6: with 5 keys 9,936 listings, 6
 sequences on average and 36 at most; with 66,000 keys 84 listings, 248 and 482. None was short.
 
@@ -351,3 +356,6 @@ are read from the same server's store, the names first.
 | --- | --- | --- |
 | Names always, no sequence | 0 | 20 |
 | Names first, then the sequence from their server | 20 | 0 |
+
+Both rows took the sequence from the names' server, and the first threw it away. So this shows that the sequence helps on
+this history, not that the server it comes from matters, and nothing about elections.

@@ -24,8 +24,8 @@ type listingChecker interface {
 	// KeysMissedByWatch returns the keys matching filter that the watcher has yet to deliver. Each of
 	// them arrives on that watcher, as a value or as a removal. delivered holds every key the watcher
 	// delivered, removed ones included, and last is the highest revision of those, 0 for none. until is
-	// the revision the watcher has to reach before the newest entry it delivered of a key is current, 0
-	// when it is not known.
+	// the revision of the newest matching entry, 0 when it is not known. The watcher has to reach it too:
+	// one that was interrupted and resumed may have delivered old versions only.
 	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) (missed []string, until uint64, err error)
 }
 
@@ -35,8 +35,13 @@ type listingChecker interface {
 // lastMatchStart can sit on a server that is behind, and the check then finds nothing missing. There
 // the names have to be asked for every time, and first, and the consumer made again until it is on the
 // server that answered for them. That alone does not prove a listing complete: first establish which
-// server answers for the names during an election, whether it has every acknowledged write, and
-// what a listing does when none answers.
+// server answers for the names during an election, whether it has every acknowledged write, how often
+// to ask again, and what a listing does when none answers.
+//
+// shortcut: on a bucket that keeps several versions, a watch that was interrupted and resumed is not
+// promised to be complete. It delivers old versions again, and one of them can decide when overwrites
+// remove the newer entry before it is read, or when until is not known. Find out whether a
+// key is there before leaving it out when a product cannot live with that.
 //
 // shortcut: a mirror's keys carry its origin's bucket name, so its listings are not checked; build
 // subjects from the origin's name when a product lists one.
@@ -63,10 +68,6 @@ func (b *checkedBucket) KeysMissedByWatch(ctx context.Context, filter string, de
 		case errors.Is(err, jetstream.ErrMaximumConsumersLimit):
 			// The names answer without a consumer. Any other refusal fails the listing, because the
 			// server also refuses when it cannot read its store.
-			//
-			// shortcut: without the revision to reach, old versions that a resumed watch delivers can
-			// pass for current ones. The resumed watch needs a place too, and without one the listing
-			// fails; ask the stream for its last sequence when a product runs at such a limit.
 		case err != nil:
 			return nil, 0, fmt.Errorf("find the last write to check the listing: %w", err)
 		case until <= last:

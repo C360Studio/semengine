@@ -197,7 +197,8 @@ func requireLongKeys(t *testing.T, got []string, from, to int) {
 }
 
 // The connection drops while a bucket that keeps several versions is listed. nats.go then resumes the
-// watch by sequence and delivers every version kept from there on, old ones included.
+// watch by sequence and delivers every version kept from there on, old ones included. Nobody writes during
+// the listing: with overwrites at that moment a complete list is not promised.
 func TestIntegration_ListingSurvivesADroppedConnection(t *testing.T) {
 	// Enough that the server mostly still has entries to send after the drop: the next one shows the
 	// client the gap. Otherwise only a heartbeat does, seconds later.

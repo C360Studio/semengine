@@ -6,9 +6,9 @@
 
 A key listing over a bucket opened through the client SHALL name every matching key that exists from the call's start
 until it returns, whatever is written meanwhile, or return no keys and an error. A key created or deleted during the
-call MAY be named or not. The promise is not made for a bucket with more than one replica, where a replica that is
-behind can answer, or for a bucket that mirrors another. A listing answers a mirror of a bucket in the same account with
-no keys and no error.
+call MAY be named or not. The promise leaves out a bucket with more than one replica; one that mirrors another of its
+account, which is listed as empty without an error; and a listing whose watch is interrupted and resumed on a bucket
+that keeps several versions.
 
 #### Scenario: A key is overwritten during the listing
 
@@ -27,17 +27,18 @@ no keys and no error.
 - **WHEN** a bucket of 150,000 keys is listed while about 1,000 keys a second are created and others are overwritten
 - **THEN** the listing names every key that existed throughout (`TestIntegration_ListingPagesNamesWhileKeysAreCreated`)
 
-### Requirement: An interrupted watch brings back no old version
+### Requirement: A resumed listing goes by the newest entry it received
 
-When a listing's watch is interrupted and resumed, the newest entry of each key SHALL decide whether the listing names
-it, and the listing SHALL read up to the last matching entry written before its check. This, and the promise to name
-every key, are not made for a bucket that keeps several versions when the check cannot learn that entry's sequence:
-the consumer count is exhausted, or the watch's snapshot held nothing.
+When a listing's watch is interrupted and resumed, the newest entry the listing received of each key SHALL decide
+whether it names the key, and the listing SHALL read to the last matching entry that its check found, when it found
+one. On a bucket that keeps several versions this corrects old versions that the resumed watch brings back, but not in
+every case: such a listing can still leave out a key that exists, or name a deleted one, without an error.
 
-#### Scenario: The connection drops during the listing
+#### Scenario: The connection drops while nobody writes
 
 - **WHEN** a bucket that keeps several versions holds a key that was deleted and written again and one that was written
-  and deleted, both before the listing starts, and the connection drops and comes back while the listing runs
+  and deleted, both before the listing starts, the connection drops and comes back while the listing runs, nothing is
+  written meanwhile, and the check finds the last matching entry
 - **THEN** a listing that returns keys names the first and not the second
   (`TestIntegration_ListingSurvivesADroppedConnection`, `TestListingTakesTheNewestOfReplayedVersions`)
 

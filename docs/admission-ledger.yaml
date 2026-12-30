@@ -1205,10 +1205,12 @@
     Changed behavior, complete-key-listing (#821): KVStore's listings, FilteredKeys and KeysByPrefixDirect's fallback
     name every key that exists throughout the call, or return no keys and an error, over a bucket opened through
     Client that has one replica and mirrors no other (a mirror in the same account still lists as empty,
-    TestListingOfAMirrorIsUnchanged). At the watcher's end-of-snapshot marker they create and delete one consumer to
+    TestListingOfAMirrorIsUnchanged). Not promised for a watch that is interrupted, as by a dropped connection, and
+    resumed on a bucket that keeps several versions, such as the configuration bucket: a key can then be left out, or a
+    deleted one named, without an error. At the watcher's end-of-snapshot marker they create and delete one consumer to
     find the newest matching entry. When it is past what was delivered, or the consumer count is exhausted, they ask
     for the server's key names and read the same watcher until each has arrived and that entry is passed. The newest
-    entry of a key decides (TestIntegration_ListingSurvivesADroppedConnection,
+    entry received of a key decides (TestIntegration_ListingSurvivesADroppedConnection,
     TestListingTakesTheNewestOfReplayedVersions, TestIntegration_ListingNamesKeyOverwrittenMeanwhile,
     TestIntegration_ListingMatchesModel,
     TestIntegration_ListingPagesNamesWhileKeysAreCreated, TestIntegration_ListingNamesHaveNoGapBetweenReplies,

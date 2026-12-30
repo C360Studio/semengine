@@ -27,10 +27,10 @@ key counts. The issue's explanation holds: all 3,622 missed keys lay past the la
 
 - At the end of a listing, natsclient asks the server whether a key that matches its filter was written since the last
   entry it received. If so, it asks for the names of the matching keys and reads on until each has arrived and that last
-  write is passed. The newest entry of a key decides, so a connection that drops meanwhile brings back no old version.
+  write is passed. The newest entry it received of a key decides.
 - The promise becomes: a listing names every key that exists from its start to its end, or it returns an error. It
-  covers buckets with one replica that mirror no other, as all of SemEngine's catalog is. One case stays open: a drop
-  while a bucket with several versions is listed and no consumer can be added for the check (design, Risks).
+  covers buckets with one replica that mirror no other, as all of SemEngine's catalog is. It leaves out one case: when
+  the connection drops while a bucket that keeps old versions is listed, the list may be wrong, without an error.
 - The check needs no permission that opening and listing a bucket do not already use. No value is requested or sent.
 - Past 100,000 names the server answers in parts. A listing fails if a key could have slipped between two.
 - For pages: an entity that exists from the first page's request to the last page's reply is on exactly one page.
@@ -41,11 +41,14 @@ version, which needed a new permission and was sent a whole value (review round 
 ## Who notices
 
 - No build, stored record or wire format breaks, and no signature changes. SemSource gets the fix without changing code,
-  and so does semteams in every listing but one, which reads records written only once.
+  and so does semteams in every listing it makes through natsclient but one, whose records are written only once.
 - **Four setups can make a listing fail that works today.** No known consumer runs one: a limit on consumers with no
   place to spare, a leaf node between the client and a large store, a `max_pending` far below the default, and a
-  replicated bucket whose leader changes. The leaf node case also takes the link down for everyone behind it. The README
-  and the release notes say so (design, Known limits).
+  replicated bucket whose leader changes. The leaf node case also takes the link down for everyone behind it.
+- **A dropped connection can still make a list wrong**, in a bucket that keeps old versions. The reading on corrects the
+  list when nobody writes meanwhile, not always. It can meet the configuration bucket, listed at boot and by
+  `KeyFamily.Names`, the storage report, and semteams' personas. The README and the release notes state all five limits
+  (design, Known limits).
 - A listing whose own keys are quiet costs 1 to 2 ms more for 100 keys and about 13 ms more for 66,000 or 150,000,
   whatever is written elsewhere. One whose keys are being written costs more, see the decision on pages below.
 - At boot, the configuration manager's and the rules' listings are checked too. A failed check fails that start.
@@ -57,11 +60,14 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **A listing is checked against the server's own list of names** (recommended). Listing again from where it stopped is
   cheaper, but under five writers it still left keys out, 20 times in 10,000.
 - **Only the setups known consumers run are covered** (the owner's ruling, 2026-12-29: "known setups only but only if we
-  are not creating debt for clusters"). A three-node cluster was tried: nothing was left out, and supporting replicated
-  buckets later adds two steps to the check and replaces nothing (design D9).
+  are not creating debt for clusters"). A three-node cluster was tried: nothing was left out. Supporting replicated
+  buckets later adds two steps to the check and replaces nothing; elections are still open (design D9).
+- **A dropped connection is a known limit for buckets that keep old versions** (the owner's ruling, 2026-12-29: "#821:
+  narrow the promise"). The option chosen: "keep all the code, including the reconnect fix; state a known limit: if the
+  connection drops while listing a bucket that keeps old versions, the list may be wrong".
 - **The check covers buckets opened through natsclient** (recommended), which is every bucket SemEngine lists. One
-  opened with nats.go itself keeps today's behaviour; semteams does this once, for records it never overwrites. The
-  other option is a new function that every consumer would have to move to.
+  opened with nats.go itself keeps today's behaviour; semteams lists one such bucket through natsclient, whose records
+  it never overwrites. The other option is a new function that every consumer would have to move to.
 - **A page of a large store that is being written costs about twice as much until #1017** (recommended): 145 ms instead
   of 67 ms for 66,000 keys, the largest store we know. At 600,000 keys it took up to 3.7 s of the 5 s limit, so a larger
   store or a slower machine can get an error where today it gets a list that may have keys missing.

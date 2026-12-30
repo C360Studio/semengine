@@ -268,14 +268,20 @@ with `permissions violation`, which the client writes for each refusal.
 Creates a KVStore instance for high-level KV operations.
 
 `Keys`, `KeysByPrefix` and `KeysByFilter`, and the function `FilteredKeys`, name every matching key that exists from the
-call's start to its end, whatever is written meanwhile, or return no keys and an error. A key created or deleted during
-the call may be named or not. nats.go's own listings can leave out a key that is overwritten while they run, so each
-listing here ends with a check. It asks the server where the newest matching entry is, by creating and deleting one
-consumer. When that entry was written after the last one the listing received, it asks for all matching key names and
-reads on until each key it lacks has arrived and that entry is passed. The newest entry of a key decides, so a
-connection that drops during the listing brings back no old version from a bucket that keeps several. The check asks for
-no value, and uses only the permissions that opening and watching the bucket already need.
+call's start to its end, whatever is written meanwhile, or return no keys and an error, with the exceptions below. A key
+created or deleted during the call may be named or not. nats.go's own listings can leave out a key that is overwritten
+while they run, so each listing here ends with a check. It asks the server where the newest matching entry is, by
+creating and deleting one consumer. When that entry was written after the last one the listing received, it asks for all
+matching key names and reads on until each key it lacks has arrived and that entry is passed. The newest entry received
+of a key decides. The check asks for no value, and uses only the permissions that opening and watching the bucket
+already need.
 
+- **A connection that drops while a bucket that keeps several versions of a key is listed** is not covered. nats.go then
+  resumes the watch and old versions arrive again. The check corrects them when nothing is written meanwhile, but the
+  list can still leave out a key that exists, or name a deleted one, without an error. That can happen when keys are
+  overwritten at that moment, when the check's consumer finds no place, or when nothing had arrived before the check. A
+  bucket with `History: 1` is not affected. In SemEngine it can meet the configuration bucket, which is listed at boot
+  and by `config.KeyFamily.Names`, and the storage report.
 - The bucket must be opened through the client (`CreateKeyValueBucket`, `GetKeyValueBucket`, `WaitForBucket`) or through
   `kvcatalog.OpenCatalogReader`. One opened with nats.go itself, or wrapped in a type of your own, is listed without the
   check.
@@ -294,9 +300,7 @@ In four setups a listing can fail that would succeed without the check:
 - **A limit on consumers with no place to spare**, set for the stream, for the account, or as the server's default. The
   check's consumer can take the place that another listing's watch needs, and that listing fails with `maximum consumers
   limit reached`. Leave one place more for each listing that runs at the same time. For a user who may not delete
-  consumers, leave one for each listing made in 6 s, because the server keeps the check's consumer that long. When the
-  check itself finds no place, a bucket that keeps several versions is not protected against a connection that drops
-  during the listing: an old version can then decide, without an error.
+  consumers, leave one for each listing made in 6 s, because the server keeps the check's consumer that long.
 - **A leaf node between the client and the bucket's server.** The key names come in one message, 7.9 MB for 66,000 long
   keys. A leaf node closes its link when a message is larger than its `max_payload`, 1 MB by default. A listing of a
   large bucket that is being written therefore **cuts the link for every client behind that leaf node**, whether they

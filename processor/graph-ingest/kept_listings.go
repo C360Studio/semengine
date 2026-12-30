@@ -81,6 +81,8 @@ func (k *keptListings) keep(pair listingPair, keys []string, started time.Time) 
 	for _, kept := range k.byPair {
 		total += kept.size
 	}
+	// shortcut: each listing dropped scans all that are kept, with mu held; sort them once by their start
+	// when thousands of small listings are kept at a time.
 	for total > keptListingsBudget {
 		var oldest listingPair
 		var found bool

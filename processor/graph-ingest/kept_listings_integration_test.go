@@ -36,15 +36,16 @@ func countListings(t *testing.T, client *natsclient.Client) listingCount {
 }
 
 // taken returns the number of listings since the last call. The flush orders it after every listing
-// that a reply already received was cut from: the server has then sent their requests to created.
-func (l listingCount) taken(t *testing.T) int {
+// that a reply already received was cut from: the server has then sent their requests to created. It
+// needs a context with a deadline, which probe.WithoutDefaultTimeout gives.
+func (l listingCount) taken(ctx context.Context, t *testing.T) int {
 	t.Helper()
-	require.NoError(t, l.client.GetConnection().Flush())
+	require.NoError(t, l.client.GetConnection().FlushWithContext(ctx))
 	pending, _, err := l.created.Pending()
 	require.NoError(t, err)
 	listings := 0
 	for range pending {
-		msg, err := l.created.NextMsg(wireRequestTimeout)
+		msg, err := l.created.NextMsgWithContext(t.Context())
 		require.NoError(t, err)
 		var request struct {
 			Config struct {
@@ -139,7 +140,7 @@ func TestIntegration_ContinuedPagesListOnce(t *testing.T) {
 			for i := range served {
 				require.Equal(t, ids, served[i], "walk %d", i)
 			}
-			require.Equal(t, len(tc.walks), listings.taken(t), "listings")
+			require.Equal(t, len(tc.walks), listings.taken(ctx, t), "listings")
 		})
 	}
 }
@@ -172,7 +173,7 @@ func TestIntegration_WalkGoesOnAfterRestart(t *testing.T) {
 		rest, err := walkPrefixVerb(ctx, nc, verb, graph.PrefixQueryRequest{Prefix: "acme", Limit: 2, Cursor: first[verb].cursor})
 		require.NoError(t, err)
 		require.Equal(t, ids, slices.Concat(first[verb].ids, rest), verb)
-		require.Equal(t, 1, listings.taken(t), "listings of %s after the restart", verb)
+		require.Equal(t, 1, listings.taken(ctx, t), "listings of %s after the restart", verb)
 	}
 }
 

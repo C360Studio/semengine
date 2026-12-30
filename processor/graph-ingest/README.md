@@ -271,8 +271,8 @@ missing until the next first page. `prefixIDs` can return the ID of an entity de
 out, and a page whose entities were all deleted is empty and still has a `next_cursor` when more keys follow: go on
 until `next_cursor` is absent. The entities themselves are read when their page is asked for.
 
-A first page replaces the listing kept for its verb and prefix. A caller that asks for first pages of one prefix in a
-tight loop therefore makes another caller's later pages list more often.
+Every first page costs one listing of the keys, and replaces the listing kept for its verb and prefix. Another caller's
+later pages are then cut from the new one. They list the keys again only when no listing is kept that they can use.
 
 `graph.ingest.query.prefixIDs` takes the same `graph.PrefixQueryRequest` and answers `graph.PrefixIDsResponse`: `ids`
 (the page's keys in order), `total` (counted as above) and `next_cursor`. It reads no stored value, so an entity whose

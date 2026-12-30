@@ -270,23 +270,38 @@ Creates a KVStore instance for high-level KV operations.
 `Keys`, `KeysByPrefix` and `KeysByFilter`, and the function `FilteredKeys`, name every matching key that exists from the
 call's start to its end, whatever is written meanwhile, or return no keys and an error. A key created or deleted during
 the call may be named or not. nats.go's own listings can leave out a key that is overwritten while they run, so each
-listing here ends with one more request, for the newest matching entry. When that was written after the last entry the
-listing received, it asks the server for all matching key names and reads the ones it lacks.
+listing here ends with a check. It asks the server where the newest matching entry is, by creating and deleting one
+consumer. When that entry was written after the last one the listing received, it asks for all matching key names and
+reads on until each key it lacks has arrived. The check asks for no value, and uses only the permissions that opening and
+watching the bucket already need.
 
 - The bucket must be opened through the client (`CreateKeyValueBucket`, `GetKeyValueBucket`, `WaitForBucket`) or through
   `kvcatalog.OpenCatalogReader`. One opened with nats.go itself, or wrapped in a type of your own, is listed without the
   check.
-- The bucket must have one replica. A replica that is behind can answer the check, and a key is then left out.
-- A bucket that mirrors another is listed as nats.go lists it.
+- A bucket that mirrors another of the same account is listed as empty, without an error, though it holds the other's
+  entries.
 - The check has the listing's own time limit, 5 s for a `KVStore`. While its keys are being written, a listing of
-  150,000 keys took up to 0.7 s and one of 600,000 took 3.6 s on one machine. Near that size, or on a slower machine, it
+  150,000 keys took up to @150@ and one of 600,000 up to @600@ on one machine. Near that size, or on a slower machine, it
   can fail with an error. More than 100,000 names come in several replies, and 1,000 or more names removed between two
   of them also fail it.
-- **A NATS user limited to listed subjects** must be allowed to publish to `$JS.API.DIRECT.GET.KV_<bucket>.>`, which
-  `Get` also uses, and to `$JS.API.STREAM.INFO.KV_<bucket>`, which opening the bucket also uses. The server does not
-  answer a user who lacks the first, so every listing returns no keys and `context deadline exceeded` when its time is
-  up, after 5 s for a `KVStore`. This holds also for a user who only lists the bucket and never calls `Get`. The
-  client's log names the refused subject.
+- `FilteredKeys` has only its caller's context. **With no deadline it can wait without end**, until it is cancelled: when
+  the server does not answer the check, or when a key it named was purged from the stream without a deletion marker.
+
+In four setups a listing can fail that would succeed without the check:
+
+- **A limit on consumers with no place to spare**, set for the stream, for the account, or as the server's default. The
+  check's consumer can take the place that another listing's watch needs, and that listing fails with `maximum consumers
+  limit reached`. Leave one place more for each listing that runs at the same time. For a user who may not delete
+  consumers, leave one for each listing made in 6 s, because the server keeps the check's consumer that long.
+- **A leaf node between the client and the bucket's server.** The key names come in one message, 7.9 MB for 66,000 long
+  keys. A leaf node closes its link when a message is larger than its `max_payload`, 1 MB by default. A listing of a
+  large bucket that is being written therefore **cuts the link for every client behind that leaf node**, whether they
+  list anything or not, and fails when its time is up. Raise `max_payload` on the leaf node above the size of the names.
+- **A `max_pending` smaller than the names.** The server then disconnects the client as a slow consumer. The default,
+  64 MiB, is enough for 100,000 entity IDs, and [docs/boot.md](../docs/boot.md) asks for more.
+- **A bucket with more than one replica.** The promise is not made for it: a server that is behind can answer the check,
+  and a key is then left out. When the bucket's leader changes during the check, the listing can fail when its time is
+  up.
 
 #### `KeysByPrefixDirect`
 

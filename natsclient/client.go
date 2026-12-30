@@ -1603,7 +1603,7 @@ func (m *Client) CreateKeyValueBucket(ctx context.Context, cfg jetstream.KeyValu
 	if err == nil {
 		// Bucket already exists, use it
 		m.logger.Info("Using existing KV bucket", slog.String("bucket", cfg.Bucket))
-		return withListingCheck(ctx, js, bucket)
+		return withListingCheck(js, bucket), nil
 	}
 
 	// Bucket doesn't exist, try to create it
@@ -1623,7 +1623,7 @@ func (m *Client) CreateKeyValueBucket(ctx context.Context, cfg jetstream.KeyValu
 					fmt.Sprintf("access existing bucket %s", cfg.Bucket))
 			}
 			m.logger.Info("Successfully accessed existing KV bucket", slog.String("bucket", cfg.Bucket))
-			return withListingCheck(ctx, js, bucket)
+			return withListingCheck(js, bucket), nil
 		}
 		// Real error, record failure
 		return nil, err
@@ -1631,7 +1631,7 @@ func (m *Client) CreateKeyValueBucket(ctx context.Context, cfg jetstream.KeyValu
 
 	// Successfully created new bucket
 	m.logger.Info("Created new KV bucket", slog.String("bucket", cfg.Bucket))
-	return withListingCheck(ctx, js, bucket)
+	return withListingCheck(js, bucket), nil
 }
 
 // GetKeyValueBucket gets an existing KV bucket
@@ -1654,7 +1654,7 @@ func (m *Client) GetKeyValueBucket(ctx context.Context, name string) (jetstream.
 		return nil, err
 	}
 
-	return withListingCheck(ctx, js, bucket)
+	return withListingCheck(js, bucket), nil
 }
 
 // bucketLookupInterval is the pause between two of WaitForBucket's lookups.

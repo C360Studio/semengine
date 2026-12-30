@@ -385,8 +385,8 @@ func TestIntegration_ListingPagesNamesWhileKeysAreCreated(t *testing.T) {
 	t.Logf("%d listings in %v, %.0f creations a second", len(listings), took, float64(total)/took.Seconds())
 }
 
-// 100,001 names, so that the last one, which the watcher does not deliver, is alone past the first
-// reply. The request for the second is held while names before it are removed and as many are created
+// 100,001 names, so that the last one, which the watcher delivers after its marker, is alone past the
+// first reply. The request for the second is held while names before it are removed and as many are created
 // after it: the total stays, and the missing name moves into the part already sent.
 func TestIntegration_ListingNamesHaveNoGapBetweenReplies(t *testing.T) {
 	const last = 100_000
@@ -394,7 +394,10 @@ func TestIntegration_ListingNamesHaveNoGapBetweenReplies(t *testing.T) {
 	bucket, err := writer.Client.CreateKeyValueBucket(t.Context(), jetstream.KeyValueConfig{Bucket: "BOUNDARY"})
 	require.NoError(t, err)
 	fillLong(t, writer.Client, "BOUNDARY", last+1)
-	stream := bucket.(*checkedBucket).stream
+	js, err := writer.Client.JetStream()
+	require.NoError(t, err)
+	stream, err := js.Stream(t.Context(), KVStreamPrefix+"BOUNDARY")
+	require.NoError(t, err)
 
 	var socket *heldWrites
 	reader := openOver(t, writer.URL, func(conn net.Conn) net.Conn {
@@ -416,11 +419,14 @@ func TestIntegration_ListingNamesHaveNoGapBetweenReplies(t *testing.T) {
 		}
 		return nil
 	}
+	var missed []string // the names themselves: reading on can find a key that they lack
 	list := func(n int) (got []string, err error) {
 		socket.arm("PUB $JS.API.STREAM.INFO.KV_BOUNDARY ", 2)
 		var group errgroup.Group
 		group.Go(func() error {
-			got, err = FilteredKeys(t.Context(), withoutKey{read.(*checkedBucket), longKey(last)}, "acme.>")
+			got, err = FilteredKeys(t.Context(), lateKeys{
+				checkedBucket: read.(*checkedBucket), late: []string{longKey(last)}, awaited: func(names []string) { missed = names },
+			}, "acme.>")
 			return nil
 		})
 		<-socket.held
@@ -433,6 +439,7 @@ func TestIntegration_ListingNamesHaveNoGapBetweenReplies(t *testing.T) {
 
 	got, err := list(1)
 	require.NoError(t, err)
+	require.Contains(t, missed, longKey(last))
 	requireLongKeys(t, got, 1, last+1)
 
 	// The names as they were. The missing key is written again, so that it is the newest again.

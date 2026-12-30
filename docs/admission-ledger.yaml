@@ -1204,11 +1204,15 @@
     TestIntegration_SlowConsumerLineDuringOrderedReset).
     Changed behavior, complete-key-listing (#821): KVStore's listings, FilteredKeys and KeysByPrefixDirect's fallback
     name every key that exists throughout the call, or return no keys and an error, over a bucket opened through
-    Client; at the watcher's end-of-snapshot marker they read the newest matching entry and, when it is past what was
-    delivered, the server's key names (TestIntegration_ListingNamesKeyOverwrittenMeanwhile,
-    TestIntegration_ListingMatchesModel, TestIntegration_ListingPagesNamesWhileKeysAreCreated,
-    TestIntegration_ListingNamesHaveNoGapBetweenReplies, TestListingCheckFailureReturnsNoKeys,
-    TestQuietListingAsksForNoNames). CreateKeyValueBucket and GetKeyValueBucket ask for the bucket's stream once more.
+    Client that has one replica and mirrors no other (a mirror in the same account still lists as empty,
+    TestListingOfAMirrorIsUnchanged). At the watcher's end-of-snapshot marker they create and delete one consumer to
+    find the newest matching entry. When it is past what was delivered, or the consumer count is exhausted, they ask
+    for the server's key names and read the same watcher until each has arrived
+    (TestIntegration_ListingNamesKeyOverwrittenMeanwhile, TestIntegration_ListingMatchesModel,
+    TestIntegration_ListingPagesNamesWhileKeysAreCreated, TestIntegration_ListingNamesHaveNoGapBetweenReplies,
+    TestListingCheckFailureReturnsNoKeys, TestListingWithOneConsumerAllowedIsChecked,
+    TestQuietListingAsksForNoNames). No new permission and no stored value (TestListingNeedsNoPermissionToReadEntries,
+    TestListingReceivesNoStoredValue).
     Changed surface, refuse-heartbeat-ack-policies (#1089): ValidateHeartbeatDeliveryPolicy refuses a
     StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
     (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so

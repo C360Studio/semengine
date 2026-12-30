@@ -113,8 +113,8 @@ func TestIntegration_OpenCatalogReader_DelegatesOnlyReadCapabilities(t *testing.
 	assert.Equal(t, graph.BucketEntityStates, status.Bucket())
 }
 
-// overwrittenReader overwrites key the moment its watcher delivers it, and leaves that delivery out:
-// a listing that relies on the watcher alone misses the key.
+// overwrittenReader overwrites key the moment its watcher delivers it, leaves that delivery out, and
+// delivers the newer entry after the end-of-snapshot marker: a listing that stops there misses the key.
 type overwrittenReader struct {
 	CatalogReader
 	key       string
@@ -136,17 +136,26 @@ func (r overwrittenReader) WatchFiltered(ctx context.Context, keys []string, opt
 	watcher := overwrittenWatcher{native, make(chan jetstream.KeyValueEntry)}
 	go func() { // ends when the listing, having stopped the watcher, has drained Updates
 		defer close(watcher.updates)
-		overwritten := false
+		overwritten, marked := false, false
+		var newer jetstream.KeyValueEntry
 		for entry := range native.Updates() {
-			if entry == nil || entry.Key() != r.key {
+			switch {
+			case entry == nil:
+				marked = true
+				watcher.updates <- nil
+			case entry.Key() != r.key:
 				watcher.updates <- entry
-				continue
-			}
-			if !overwritten {
+			case !overwritten:
 				overwritten = true
 				if r.overwrite() != nil {
 					return // the listing fails: its watcher closed early
 				}
+			default:
+				newer = entry
+			}
+			if marked && newer != nil {
+				watcher.updates <- newer
+				newer = nil
 			}
 		}
 	}()

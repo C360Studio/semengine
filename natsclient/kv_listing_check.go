@@ -5,72 +5,66 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
 
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"golang.org/x/sync/errgroup"
 )
 
-const (
-	// namesOverlap is how many names a further names request asks for again. Up to one fewer can be
-	// removed between two replies without failing the listing.
-	namesOverlap = 1000
-	// missedKeyReads is how many keys the check reads at a time.
-	missedKeyReads = 16
-)
+// namesOverlap is how many names a further names request asks for again. Up to one fewer can be
+// removed between two replies without failing the listing.
+const namesOverlap = 1000
 
 // errNamesGap fails a listing whose names have a gap between two of the server's replies.
 var errNamesGap = errors.New("keys removed meanwhile left a gap between two replies with key names")
 
 // listingChecker is the method a bucket opened through Client has beside jetstream.KeyValue's.
 // keysByFilter calls it at the watcher's end-of-snapshot marker, which can come before a key that was
-// overwritten meanwhile. It is exported only so that kvcatalog's reader can pass it on.
+// overwritten meanwhile. It is exported only so that kvcatalog's reader can pass it on: it is not part
+// of the package's API, and its shape can change with the check.
 type listingChecker interface {
-	// KeysMissedByWatch returns the live keys matching filter that are not in delivered, which holds
-	// every key the watcher delivered, deleted ones included. last is the highest revision of those,
-	// 0 for none.
+	// KeysMissedByWatch returns the keys matching filter that the watcher has yet to deliver. Each of
+	// them arrives on that watcher, as a value or as a removal. delivered holds every key the watcher
+	// delivered, removed ones included, and last is the highest revision of those, 0 for none.
 	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) ([]string, error)
 }
 
 // checkedBucket is a bucket whose key listings are checked against the server's own names.
 //
+// shortcut: the check is complete for a stream with one replica. With more, the consumer of
+// lastMatchStart can sit on a server that is behind, and the check then finds nothing missing. Asking
+// for the names every time is needed there, but does not prove a listing complete: first establish
+// which server answers for the names during an election, whether it has every acknowledged write, and
+// what a listing does when none answers.
+//
 // shortcut: a mirror's keys carry its origin's bucket name, so its listings are not checked; build
 // subjects from the origin's name when a product lists one.
 type checkedBucket struct {
 	jetstream.KeyValue
-	stream   jetstream.Stream
-	conn     *nats.Conn
+	js       jetstream.JetStream
 	subjects string // what the server's names of this bucket's keys start with
 }
 
 // withListingCheck returns kv, opened through js, with the listing check added.
-func withListingCheck(ctx context.Context, js jetstream.JetStream, kv jetstream.KeyValue) (jetstream.KeyValue, error) {
-	stream, err := js.Stream(ctx, KVStreamPrefix+kv.Bucket())
-	if err != nil {
-		return nil, fmt.Errorf("open the stream of bucket %s: %w", kv.Bucket(), err)
-	}
-	return &checkedBucket{KeyValue: kv, stream: stream, conn: js.Conn(), subjects: "$KV." + kv.Bucket() + "."}, nil
+func withListingCheck(js jetstream.JetStream, kv jetstream.KeyValue) jetstream.KeyValue {
+	return &checkedBucket{KeyValue: kv, js: js, subjects: "$KV." + kv.Bucket() + "."}
 }
 
 // KeysMissedByWatch implements listingChecker.
 //
-// The watcher delivers in stream order, so a key it left out was written after last. When no matching
-// key was, nothing is missing. Otherwise the server's names hold every key that is there throughout,
-// deleted ones too, so each name that was not delivered is read.
+// The watcher delivers in stream order, so a key it left out was written after last, and its entry, or
+// a newer one, is still to come. When no matching key was written after last, nothing is missing.
+// Otherwise the server's names hold every key that is there throughout, removed ones too.
 func (b *checkedBucket) KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) ([]string, error) {
-	newest, err := b.stream.GetLastMsgForSubject(ctx, b.subjects+filter)
-	switch {
-	case errors.Is(err, jetstream.ErrMsgNotFound):
-		// The server gives this answer also when it cannot read its store (nats-server v2.15.4,
-		// server/filestore.go:9931-9941, read), so it does not outweigh a delivery.
-		if last == 0 {
+	if last > 0 {
+		start, err := lastMatchStart(ctx, b.js, KVStreamPrefix+b.Bucket(), b.subjects+filter)
+		switch {
+		case errors.Is(err, jetstream.ErrMaximumConsumersLimit):
+			// The names answer without a consumer. Any other refusal fails the listing, because the
+			// server also refuses when it cannot read its store.
+		case err != nil:
+			return nil, fmt.Errorf("find the last write to check the listing: %w", err)
+		case start <= last:
 			return nil, nil
 		}
-	case err != nil:
-		return nil, fmt.Errorf("read the last write to check the listing: %w", err)
-	case newest.Sequence <= last:
-		return nil, nil
 	}
 	names, err := b.names(ctx, filter)
 	if err != nil {
@@ -79,36 +73,14 @@ func (b *checkedBucket) KeysMissedByWatch(ctx context.Context, filter string, de
 	for _, key := range delivered {
 		delete(names, b.subjects+key)
 	}
-
-	var (
-		mu     sync.Mutex
-		missed []string
-	)
-	reads, ctx := errgroup.WithContext(ctx)
-	reads.SetLimit(missedKeyReads)
+	missed := make([]string, 0, len(names))
 	for subject := range names {
-		reads.Go(func() error {
-			msg, err := b.stream.GetLastMsgForSubject(ctx, subject)
-			if errors.Is(err, jetstream.ErrMsgNotFound) || err == nil && isRemovalMarker(msg.Header) {
-				return nil // deleted
-			}
-			key := subject[len(b.subjects):]
-			if err != nil {
-				return fmt.Errorf("read key %s, which the watcher did not deliver: %w", key, err)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			missed = append(missed, key)
-			return nil
-		})
-	}
-	if err := reads.Wait(); err != nil {
-		return nil, err
+		missed = append(missed, subject[len(b.subjects):])
 	}
 	return missed, nil
 }
 
-// names returns the subject of every key matching filter, deleted ones included.
+// names returns the subject of every key matching filter, removed ones included.
 //
 // The server sends up to 100,000 names a reply: one run, from the offset asked for, of all the names
 // it then has in byte order (nats-server v2.15.4, server/jetstream_api.go:2212-2245, read). So a name
@@ -124,7 +96,7 @@ func (b *checkedBucket) names(ctx context.Context, filter string) (map[string]st
 		if err != nil {
 			return nil, err
 		}
-		msg, err := b.conn.RequestWithContext(ctx, jetstream.DefaultAPIPrefix+"STREAM.INFO."+KVStreamPrefix+b.Bucket(), request)
+		msg, err := b.js.Conn().RequestWithContext(ctx, jetstream.DefaultAPIPrefix+"STREAM.INFO."+KVStreamPrefix+b.Bucket(), request)
 		if err != nil {
 			return nil, err
 		}

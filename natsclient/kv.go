@@ -52,9 +52,11 @@ type KVStore struct {
 }
 
 // NewKVStore creates a new KV store with the given bucket. The store's key
-// listings name every key that exists throughout when bucket was opened through a
-// Client. One opened with nats.go itself, or wrapped in another type, is listed
-// without that check, and a key overwritten meanwhile can be left out.
+// listings name every key that exists throughout, or return no keys and an error,
+// when bucket was opened through a Client and has one replica. One opened with
+// nats.go itself, or wrapped in another type, is listed without that check, and a
+// key overwritten meanwhile can be left out. A bucket that mirrors another of the
+// same account is listed as empty, without an error.
 func (c *Client) NewKVStore(bucket jetstream.KeyValue, opts ...func(*KVOptions)) *KVStore {
 	options := DefaultKVOptions()
 	for _, opt := range opts {
@@ -634,9 +636,14 @@ func (kv *KVStore) KeysByFilter(ctx context.Context, pattern string) ([]string, 
 // nil and no error when no key matches (TestIntegration_FilteredKeyListingsNoMatch).
 //
 // When the reader is a bucket opened through a Client, or a reader from
-// kvcatalog.OpenCatalogReader, the keys include every one that exists from the
-// call's start to its end. Any other reader is listed without that check, and a
-// key overwritten meanwhile can be left out.
+// kvcatalog.OpenCatalogReader, and the bucket has one replica, the keys include
+// every one that exists from the call's start to its end. Any other reader is
+// listed without that check, and a key overwritten meanwhile can be left out. A
+// bucket that mirrors another of the same account is listed as empty.
+//
+// A call whose context has no deadline can wait without end, until it is
+// cancelled: when the server does not answer the check, or a key it named was
+// purged from the stream without a deletion marker.
 func FilteredKeys(ctx context.Context, kv interface {
 	WatchFiltered(ctx context.Context, keys []string, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error)
 }, pattern string) ([]string, error) {
@@ -655,8 +662,10 @@ type filteredWatchReader interface {
 // FilteredKeys. It returns the watcher's initial snapshot, ended by its nil
 // marker, or no keys and an error. The marker can come before a key that was
 // overwritten meanwhile, so a reader that is a listingChecker is then asked for
-// the keys missed; it has to know the deleted keys the watcher delivered too.
-// A returned native watcher owns delivery
+// the keys still to come, and the same watcher is read on until each of them has
+// arrived; the reader has to know the deleted keys the watcher delivered too.
+// A key that never arrives, such as one purged from the stream without a
+// marker, holds the listing until ctx ends. A returned native watcher owns delivery
 // until its Updates channel closes
 // (TestIntegration_KVStoreFilteredNativeDeliveryClosure); cancellation must not
 // turn a partial owner snapshot into successful keys. Once the snapshot is
@@ -684,6 +693,7 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 	var (
 		keys, removed []string
 		last          uint64
+		missed        map[string]struct{} // from the marker on: the keys still to come
 	)
 	primaryErr := constructErr
 	if primaryErr == nil {
@@ -708,24 +718,43 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 					break collect
 				}
 				if entry == nil {
-					primaryErr = ctx.Err()
+					if !checked {
+						primaryErr = ctx.Err()
+						break collect
+					}
 					// The check runs before Stop, which can outlast ctx for a user who may not delete
 					// consumers. That listing would otherwise have no time left for it.
-					if primaryErr == nil && checked {
-						var missed []string
-						missed, primaryErr = checker.KeysMissedByWatch(ctx, pattern, slices.Concat(keys, removed), last)
-						keys = append(keys, missed...)
+					names, err := checker.KeysMissedByWatch(ctx, pattern, slices.Concat(keys, removed), last)
+					if err != nil {
+						primaryErr = err
+						break collect
 					}
+					missed = make(map[string]struct{}, len(names))
+					for _, name := range names {
+						missed[name] = struct{}{}
+					}
+				} else if missed != nil {
+					// Only a missing key counts now: any other was delivered before, or is new.
+					if _, ok := missed[entry.Key()]; ok {
+						delete(missed, entry.Key())
+						if !IsKVTombstone(entry.Operation()) {
+							keys = append(keys, entry.Key())
+						}
+					}
+				} else {
+					if checked {
+						last = max(last, entry.Revision())
+						if IsKVTombstone(entry.Operation()) {
+							removed = append(removed, entry.Key())
+							continue
+						}
+					}
+					keys = append(keys, entry.Key())
+				}
+				if missed != nil && len(missed) == 0 {
+					primaryErr = ctx.Err() // ctx can have ended while the check or the last key came
 					break collect
 				}
-				if checked {
-					last = max(last, entry.Revision())
-					if IsKVTombstone(entry.Operation()) {
-						removed = append(removed, entry.Key())
-						continue
-					}
-				}
-				keys = append(keys, entry.Key())
 			}
 		}
 	}

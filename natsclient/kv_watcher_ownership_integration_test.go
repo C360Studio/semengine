@@ -125,9 +125,10 @@ func TestIntegration_FilteredKeyListingsNoMatch(t *testing.T) {
 	bucket, err := testClient.Client.CreateKeyValueBucket(ctx, jetstream.KeyValueConfig{Bucket: "KV_FILTER_NO_MATCH"})
 	require.NoError(t, err)
 
-	// An empty bucket first, then one whose only key the filter does not match:
-	// every listing gives nil and no error on the pinned server and SDK. Keys
-	// lists the whole bucket, so only the empty bucket is a no-match for it.
+	// An empty bucket first, then one whose matching keys were all removed, then
+	// one that also has a key the filter does not match: every listing gives nil,
+	// which a caller can tell from an empty slice, and no error on the pinned
+	// server and SDK. Keys lists the whole bucket, so the last is a match for it.
 	assertNoMatch := func(state string, empty bool) {
 		t.Helper()
 		for _, listing := range filteredListings {
@@ -140,6 +141,14 @@ func TestIntegration_FilteredKeyListingsNoMatch(t *testing.T) {
 		}
 	}
 	assertNoMatch("an empty bucket", true)
+	for key, remove := range map[string]func(context.Context, string, ...jetstream.KVDeleteOpt) error{
+		"diag.deleted": bucket.Delete, "diag.purged": bucket.Purge,
+	} {
+		_, err = bucket.Put(ctx, key, []byte("v"))
+		require.NoError(t, err)
+		require.NoError(t, remove(ctx, key))
+	}
+	assertNoMatch("a bucket whose keys were all removed", true)
 	_, err = bucket.Put(ctx, "other.one", []byte("v"))
 	require.NoError(t, err)
 	assertNoMatch("a bucket with no matching key", false)

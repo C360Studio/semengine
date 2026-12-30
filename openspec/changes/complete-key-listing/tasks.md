@@ -83,6 +83,11 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
 - [x] 3.8 The narrower promise: the spec, `natsclient/README.md`, the ledger row, the comments on `NewKVStore`,
   `FilteredKeys`, `keysByFilter` and the check, and the PR body's release notes state the fifth known limit and who can
   meet it. No behavior changes. Check: `task docs:check`, `task ledger:check`, and the Go diff holds comments only.
+- [x] 3.9 After review round 3, an uninterrupted listing answers as `main` does. A match of deleted keys alone gives nil,
+  not an empty slice: `TestIntegration_FilteredKeyListingsNoMatch`, and 1,025 removed keys in
+  `TestIntegration_KeysByPrefixDirectAtServerLimit`. A listing whose matching entries were all purged without a deletion
+  marker after it received them does not wait for more: `TestListingDoesNotWaitWhenNothingMatchesAnyMore`. Check: each
+  fails without its fix, and a comparison of every entry point with `main`, listed on the pull request.
 
 ## 4. Close
 

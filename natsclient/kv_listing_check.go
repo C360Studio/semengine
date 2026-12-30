@@ -24,8 +24,8 @@ type listingChecker interface {
 	// KeysMissedByWatch returns the keys matching filter that the watcher has yet to deliver. Each of
 	// them arrives on that watcher, as a value or as a removal. delivered holds every key the watcher
 	// delivered, removed ones included, and last is the highest revision of those, 0 for none. until is
-	// the revision of the newest matching entry, 0 when it is not known. The watcher has to reach it too:
-	// one that was interrupted and resumed may have delivered old versions only.
+	// the revision of the newest matching entry, 0 when it is not known or there is none. The watcher
+	// has to reach it too: one that was interrupted and resumed may have delivered old versions only.
 	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) (missed []string, until uint64, err error)
 }
 
@@ -77,6 +77,10 @@ func (b *checkedBucket) KeysMissedByWatch(ctx context.Context, filter string, de
 	names, err := b.names(ctx, filter)
 	if err != nil {
 		return nil, 0, fmt.Errorf("ask for the key names to check the listing: %w", err)
+	}
+	if len(names) == 0 {
+		// No entry matches any more, so none is still to come, and until is not a matching entry's.
+		return nil, 0, nil
 	}
 	for _, key := range delivered {
 		delete(names, b.subjects+key)

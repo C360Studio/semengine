@@ -76,11 +76,14 @@ func TestIntegration_KeysByPrefixDirectAtServerLimit(t *testing.T) {
 	for _, key := range churned[25:] {
 		require.NoError(t, kv.Delete(t.Context(), key))
 	}
+	for _, key := range putKeys(t, kv, "removed.%d", 1025) {
+		require.NoError(t, kv.Delete(t.Context(), key))
+	}
 	for _, tc := range []struct {
 		prefix    string
 		want      []string
 		consumers int
-	}{{"at.", atLimit, 0}, {"over.", over, 2}, {"churned.", churned[:25], 2}} {
+	}{{"at.", atLimit, 0}, {"over.", over, 2}, {"churned.", churned[:25], 2}, {"removed.", nil, 2}} {
 		var got []string
 		consumers := consumersDuring(t, client, "LIMIT", func() {
 			var err error
@@ -88,6 +91,9 @@ func TestIntegration_KeysByPrefixDirectAtServerLimit(t *testing.T) {
 			require.NoError(t, err)
 		})
 		require.ElementsMatch(t, tc.want, got, tc.prefix)
+		if tc.want == nil {
+			require.Nil(t, got, tc.prefix) // ElementsMatch takes an empty slice for nil
+		}
 		require.Equal(t, tc.consumers, consumers, "consumers created for %s", tc.prefix)
 	}
 }

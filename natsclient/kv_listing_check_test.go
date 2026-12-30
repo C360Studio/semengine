@@ -224,6 +224,24 @@ func TestListingCancelledWhileItWaitsForAName(t *testing.T) {
 	})
 }
 
+// Every matching entry is purged from the stream, without a deletion marker, after the listing received
+// it. Nothing is then still to come, and the listing does not wait until the store's time is up.
+func TestListingDoesNotWaitWhenNothingMatchesAnyMore(t *testing.T) {
+	client := listingClient(t, listingServer(t))
+	bucket := listingBucket(t, client, "PURGED", 1, nil, "a.1", "other")
+	js, err := client.JetStream()
+	require.NoError(t, err)
+	stream, err := js.Stream(t.Context(), KVStreamPrefix+"PURGED")
+	require.NoError(t, err)
+	var purgeErr error
+	keys, err := client.NewKVStore(lateKeys{checkedBucket: bucket, atMarker: func() {
+		purgeErr = stream.Purge(t.Context(), jetstream.WithPurgeSubject("$KV.PURGED.a.>"))
+	}}).KeysByFilter(t.Context(), "a.>")
+	require.NoError(t, purgeErr)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a.1"}, keys)
+}
+
 // nats.go resumes a watch that was interrupted by sequence, and every version kept from there on arrives,
 // the old ones first. Here that happens before the marker and after it.
 func TestListingTakesTheNewestOfReplayedVersions(t *testing.T) {

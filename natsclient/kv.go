@@ -799,6 +799,9 @@ drain:
 	}
 	if checked {
 		keys = slices.DeleteFunc(keys, func(key string) bool { return !live[key] })
+		if len(keys) == 0 {
+			return nil, nil // DeleteFunc leaves an empty slice, which a caller can tell from nil
+		}
 	}
 	return keys, nil
 }

@@ -92,4 +92,4 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
 ## 4. Close
 
 - [x] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
-- [ ] 4.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.
+- [x] 4.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

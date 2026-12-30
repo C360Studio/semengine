@@ -28,12 +28,17 @@ const MaxPrefixQueryLimit = 1000
 //   - The server sorts matching keys lexicographically and uses the last
 //     returned key as the page boundary. Entities whose IDs sort before the
 //     cursor position and that are inserted between page fetches will not
-//     appear on later pages — standard keyset behaviour.
+//     appear on later pages — standard keyset behaviour. One that sorts after it
+//     can be missing too, until the next first page.
 //
 // Backend note (informational, subject to change):
-//   - NATS KV has no ranged scan; the server fetches ALL keys matching the
-//     prefix, sorts them, then slices the requested page. Large namespaces
-//     therefore incur a full key scan on every request.
+//   - NATS KV has no ranged scan, so a first page lists ALL keys matching the
+//     prefix. The server keeps that listing for up to a minute, and cuts the
+//     later pages from it. Once it is no longer kept, because it grew too old,
+//     did not fit the memory set aside for listings, or the server restarted, a
+//     later page lists the keys again and goes on from the same cursor.
+//   - A first page always lists the keys, so it shows what was written before it.
+//     To see what is new, ask for a first page; do not send the last cursor again.
 type PrefixQueryRequest struct {
 	// Prefix is a dot-delimited entity-ID prefix (e.g. "acme.ops.robotics").
 	// Empty string matches all entities when Pattern is also empty. Do NOT
@@ -67,7 +72,9 @@ type PrefixQueryRequest struct {
 // It is true as listed, not a snapshot. Following the cursor from the first page to
 // the last serves each entity that exists all that time on exactly one page. An
 // entity created or deleted in between can be on one page or on none, and Total can
-// differ from page to page.
+// differ from page to page. Each entity on a page is as stored when that page was
+// read. A page whose entities were all deleted since is empty and still has a
+// NextCursor when more keys follow, so only an empty NextCursor means the end.
 //
 // NextCursor is the opaque token to pass as PrefixQueryRequest.Cursor on the
 // next call. An empty NextCursor means the result set is exhausted, and the
@@ -87,7 +94,8 @@ type PrefixQueryResponse struct {
 // paged as the prefix verb pages, with no stored value read. A damaged entity is listed like
 // any other, so a caller can find it and read the rest around it.
 //
-// IDs is the page's keys in lexicographic order, never null: an empty page is []. Total is
+// IDs is the page's keys in lexicographic order, never null: an empty page is []. On a page
+// after the first, an ID can name an entity deleted since the first page was asked for. Total is
 // counted as PrefixQueryResponse.Total is. NextCursor continues the listing on the next
 // prefixIDs request and is omitted when no key follows the page; a cursor is promised only
 // on the verb that gave it.

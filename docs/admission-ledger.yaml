@@ -2722,7 +2722,11 @@
     min_revision, appliedSequence refuses it (fix-887-strict-query-requests, #887); (12) an input whose
     application fails is sent back with a wait of 5 s on its first delivery and 30 s on a later one, and with none
     on the last delivery its consumer allows or while stopping, where the pin sent it back at once
-    (spec graph-ingest-recovery; wait-between-ingest-retries, #859)
+    (spec graph-ingest-recovery; wait-between-ingest-retries, #859); (13) prefix and prefixIDs cut the pages after a
+    first one from its sorted key listing, kept for each verb and filter for one minute from its start and within 64 MiB
+    for all, each key counted as its length plus 48 bytes, where the pin listed the keys for every page; a first page
+    always lists, a listing that is gone is made again from the same cursor, and the cursor's format is unchanged (spec
+    graph-transport-boundary; keep-prefix-listing, #1017)
   dependencies_and_side_effects: >-
     component, graph, graph/inference, graph/kvcatalog, graph/readiness, internal/cache,
     internal/damage, internal/dispatch, internal/graphmutation, message, metric, natsclient,
@@ -2752,6 +2756,7 @@
     guard_record_test.go, settlement_integration_test.go, long_apply_integration_test.go,
     interrupted_work_test.go, fact_lane_fence_test.go, fact_lane_fence_integration_test.go,
     query_verbs_integration_test.go, query_prefix_unit_test.go, query_prefix_integration_test.go,
+    kept_listings_test.go, kept_listings_query_test.go, kept_listings_integration_test.go,
     entity_writes_seam_test.go, write_modes_test.go, hierarchy_birth_test.go,
     metrics_registry_test.go, config_strict_test.go, failed_start_callbacks_integration_test.go,
     query_refusal_codes_test.go (TestQueryRequestsDecodeStrictly),

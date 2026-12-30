@@ -119,8 +119,9 @@ a walk: the handler's context ends a wait for a reply, but not a wait to write b
 
 ### `hierarchyStats` and `summary`
 
-Both read one page of entity IDs under a prefix from graph-ingest, so each request costs one scan of that group's keys
-and a caller who wants more pays per page. A count covers that page and no more.
+Both read one page of entity IDs under a prefix from graph-ingest. A first page costs one scan of that group's keys;
+graph-ingest keeps what it listed for up to a minute, and cuts the pages after it from that. A count covers its page
+and no more.
 
 - `total_entities` is the whole group as listed, before the cursor and any limit. It is live and as listed, not a
   snapshot: an entity created or deleted while the group is listed may be counted or not. A repeated key counts once.

@@ -88,8 +88,7 @@ type SummaryData struct {
 
 	// Truncated is true exactly when NextCursor is set, so false says only that this is the last page.
 	// EntityTypes covers this page and no more: on a first page with Truncated true, a sample of the
-	// lexically smallest IDs. A caller wanting the rest sends NextCursor as Cursor, paying one key scan
-	// per page.
+	// lexically smallest IDs. A caller wanting the rest sends NextCursor as Cursor.
 	Truncated bool `json:"truncated"`
 
 	// NextCursor is the page's cursor, opaque, absent on the last page.

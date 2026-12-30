@@ -228,7 +228,7 @@ func (c *Component) handleQueryPrefixWithMaxPayload(
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	listing, err := c.listPrefixKeys(ctx, data)
+	listing, err := c.listPrefixKeys(ctx, "prefix", data)
 	if err != nil {
 		return nil, err
 	}
@@ -241,10 +241,10 @@ func (c *Component) handleQueryPrefixWithMaxPayload(
 	}
 
 	// Fetch full entities with bounded concurrency and cache. Missing IDs are
-	// deliberately NOT reported here: pageKeys came from a live key scan moments ago,
-	// so an absence is a concurrent delete rather than an unanswerable question about a
-	// caller-supplied ID. The prefix contract is "what is under this prefix now", and a
-	// key deleted mid-page is honestly not under it.
+	// deliberately NOT reported here: pageKeys came from a key listing at most
+	// keptListingAge old, so an absence is an entity deleted since rather than an
+	// unanswerable question about a caller-supplied ID. A deleted entity is honestly not
+	// under the prefix, also when that leaves the page empty with keys after it.
 	fetched, err := c.fetchEntitiesConcurrent(ctx, pageKeys, defaultMaxConcurrent)
 	// A damaged entity refuses the page, and outranks another read fault: the caller
 	// named a prefix, not the IDs, so it has no per-ID list to read the damage from.
@@ -283,9 +283,10 @@ type prefixListing struct {
 	limit int
 }
 
-// listPrefixKeys decodes and checks a PrefixQueryRequest and lists the keys it selects. It reads
-// no stored value: an exact six-part prefix with nothing under it is only checked for existence.
-func (c *Component) listPrefixKeys(ctx context.Context, data []byte) (prefixListing, error) {
+// listPrefixKeys decodes and checks a PrefixQueryRequest sent to verb, prefix or prefixIDs, and
+// returns the keys it selects. It reads no stored value: an exact six-part prefix with nothing under
+// it is only checked for existence. The keys can be shared with other pages: read them only.
+func (c *Component) listPrefixKeys(ctx context.Context, verb string, data []byte) (prefixListing, error) {
 	// Parse the typed request. An omitted cursor denotes the first page.
 	var req struct {
 		graph.PrefixQueryRequest
@@ -315,45 +316,10 @@ func (c *Component) listPrefixKeys(ctx context.Context, data []byte) (prefixList
 		limit = graph.MaxPrefixQueryLimit
 	}
 
-	var (
-		keys []string
-		err  error
-	)
-	if req.Pattern != "" {
-		keys, err = c.entityBucket.KeysByFilter(ctx, req.Pattern)
-		if err != nil {
-			return prefixListing{}, rejectInternal(fmt.Errorf("failed to get keys: %w", err))
-		}
-	} else {
-		// Build prefix for server-side filtering.
-		prefixDot := req.Prefix
-		if req.Prefix != "" {
-			prefixDot = req.Prefix + "."
-		}
-
-		// Use server-side prefix filtering instead of loading all keys.
-		keys, err = c.entityBucket.KeysByPrefix(ctx, prefixDot)
-		if err != nil {
-			return prefixListing{}, rejectInternal(fmt.Errorf("failed to get keys: %w", err))
-		}
-
-		// Also check exact match for full entity ID queries (6-part IDs
-		// where KeysByPrefix("org.plat.dom.sys.type.inst.") finds nothing).
-		if req.Prefix != "" && len(keys) == 0 {
-			if _, getErr := c.entityBucket.Get(ctx, req.Prefix); getErr == nil {
-				keys = []string{req.Prefix}
-			} else if !natsclient.IsKVNotFoundError(getErr) {
-				return prefixListing{}, rejectInternal(fmt.Errorf("failed to check exact entity key: %w", getErr))
-			}
-		}
+	keys, err := c.keysForPage(ctx, verb, req.PrefixQueryRequest)
+	if err != nil {
+		return prefixListing{}, err
 	}
-
-	// MANDATORY: sort before cursor application — cursor is meaningless
-	// without a deterministic key order. Compact then drops repeated keys (nats.go does
-	// not promise a listing names each key once under concurrent overwrites), so an entity is served
-	// at most once and total counts distinct keys.
-	sort.Strings(keys)
-	keys = slices.Compact(keys)
 
 	// The reply's total is the listing as listed, whichever page this request reads.
 	total := len(keys)
@@ -373,6 +339,51 @@ func (c *Component) listPrefixKeys(ctx context.Context, data []byte) (prefixList
 		keys = keys[idx:]
 	}
 	return prefixListing{keys: keys, total: total, limit: limit}, nil
+}
+
+// keysForPage returns every key the prefix or pattern of req selects, sorted, each once. A first page
+// lists them, and what it listed is kept for the pages after it. A later page lists them only when no
+// listing is kept for its verb and filter any more.
+func (c *Component) keysForPage(ctx context.Context, verb string, req graph.PrefixQueryRequest) ([]string, error) {
+	filter := req.Pattern
+	if filter == "" {
+		filter = ">"
+		if req.Prefix != "" {
+			filter = req.Prefix + ".>"
+		}
+	}
+	pair := listingPair{verb: verb, filter: filter}
+	started := time.Now()
+	if keys, ok := c.listings.lookup(pair, req.Cursor == "", started); ok {
+		// An ended context refuses the page here too, as it fails a listing, with the same error.
+		if err := ctx.Err(); err != nil {
+			return nil, rejectInternal(fmt.Errorf("failed to get keys: kv keys by filter %q: %w", filter, err))
+		}
+		return keys, nil
+	}
+
+	// The server filters the keys, so only those selected are sent.
+	keys, err := c.entityBucket.KeysByFilter(ctx, filter)
+	if err != nil {
+		return nil, rejectInternal(fmt.Errorf("failed to get keys: %w", err))
+	}
+	// A six-part prefix is a whole entity ID, with nothing under it: check for that entity.
+	if req.Prefix != "" && len(keys) == 0 {
+		if _, getErr := c.entityBucket.Get(ctx, req.Prefix); getErr == nil {
+			keys = []string{req.Prefix}
+		} else if !natsclient.IsKVNotFoundError(getErr) {
+			return nil, rejectInternal(fmt.Errorf("failed to check exact entity key: %w", getErr))
+		}
+	}
+
+	// MANDATORY: sort before a cursor is applied, since a cursor is meaningless
+	// without a deterministic key order. Compact then drops repeated keys (nats.go does
+	// not promise a listing names each key once under concurrent overwrites), so an entity is served
+	// at most once and total counts distinct keys.
+	sort.Strings(keys)
+	keys = slices.Compact(keys)
+	c.listings.keep(pair, keys, started)
+	return keys, nil
 }
 
 // handleQueryPrefixIDsNATS lists the IDs a PrefixQueryRequest selects, paged as the prefix
@@ -395,7 +406,7 @@ func (c *Component) handleQueryPrefixIDsWithMaxPayload(
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	listing, err := c.listPrefixKeys(ctx, data)
+	listing, err := c.listPrefixKeys(ctx, "prefixIDs", data)
 	if err != nil {
 		return nil, err
 	}

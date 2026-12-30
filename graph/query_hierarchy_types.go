@@ -26,8 +26,7 @@ type HierarchyChild struct {
 // those rows alone, so they cover this page and no more: on a first page with Truncated true, a sample
 // of the lexically smallest IDs; on a page read with a cursor, that page. An entity whose ID is the
 // prefix is scanned and in no child. Truncated is true exactly when NextCursor is set, so false says
-// only that this is the last page; a caller wanting the rest sends NextCursor as Cursor, paying one
-// key scan per page.
+// only that this is the last page; a caller wanting the rest sends NextCursor as Cursor.
 type HierarchyStatsData struct {
 	Prefix          string           `json:"prefix"`
 	TotalEntities   int              `json:"total_entities"`

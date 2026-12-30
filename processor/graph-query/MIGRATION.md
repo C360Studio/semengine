@@ -260,8 +260,8 @@ page; `name` is gone, being the prefix's last segment. Request keys: `prefix`, `
 ignored since no index is read; any unknown key is refused.
 
 A page with no `entities` or `total` key read as zero; it is now refused transient `internal`, as is a row whose ID
-does not parse or is not under the prefix. A refusal by graph-ingest reaches you with its class, code and detail. Each
-request, so each page, costs one key scan of the group.
+does not parse or is not under the prefix. A refusal by graph-ingest reaches you with its class, code and detail. A
+first page costs one key scan of the group.
 
 ### `summary`
 

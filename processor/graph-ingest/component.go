@@ -73,6 +73,7 @@ type Component struct {
 	// Domain resources
 	entityBucket *natsclient.KVStore            // authoritative KV operations, snapshot watch, and CAS support
 	entityCache  cache.Cache[graph.EntityState] // Read-through cache for query handlers
+	listings     keptListings                   // Key listings the pages after a first prefix or prefixIDs page are cut from
 
 	// Inference components
 	hierarchyInference *inference.HierarchyInference
@@ -599,6 +600,7 @@ func (c *Component) clearLifecycleHandles() {
 	c.mu.Lock()
 	c.entityCache = nil
 	c.mu.Unlock()
+	c.listings.clear() // the status loop, which frees expired ones, has ended
 	c.statusPublisher = nil
 	c.clearBoundConsumers()
 }

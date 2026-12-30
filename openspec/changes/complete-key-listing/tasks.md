@@ -7,7 +7,7 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
 - [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
 - [ ] 1.2 The owner approves the revised check (D1, D2, D5, D7 to D9) after review round 1, or a judge writes a new
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+  `Judged-by:`.
 
 ## 2. The first version
 

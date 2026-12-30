@@ -281,7 +281,7 @@ watching the bucket already need.
 - A bucket that mirrors another of the same account is listed as empty, without an error, though it holds the other's
   entries.
 - The check has the listing's own time limit, 5 s for a `KVStore`. While its keys are being written, a listing of
-  150,000 keys took up to @150@ and one of 600,000 up to @600@ on one machine. Near that size, or on a slower machine, it
+  150,000 keys took up to 0.5 s and one of 600,000 up to 3.7 s on one machine. Near that size, or on a slower machine, it
   can fail with an error. More than 100,000 names come in several replies, and 1,000 or more names removed between two
   of them also fail it.
 - `FilteredKeys` has only its caller's context. **With no deadline it can wait without end**, until it is cancelled: when

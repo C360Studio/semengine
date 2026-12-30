@@ -158,7 +158,10 @@ func TestListingCancelledDuringItsCheckReturnsNoKeys(t *testing.T) {
 	defer cancel()
 	bucket := checkOrderBucket{scriptedWatchBucket{watch: func(context.Context, []string) (jetstream.KeyWatcher, error) {
 		return closedOnStopWatcher(revisedEntry{ownershipEntry{key: "a.1"}}, nil), nil
-	}}, cancel}
+	}}, func() []string {
+		cancel()
+		return nil
+	}}
 	keys, err := FilteredKeys(ctx, bucket, "a.>")
 	require.ErrorIs(t, err, context.Canceled)
 	require.Nil(t, keys)
@@ -190,12 +193,35 @@ func TestListingFailsOnANameThatNeverArrives(t *testing.T) {
 
 // spec: transport-client / A listing that cannot be checked returns no keys
 func TestListingCancelledWhileItWaitsForAName(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	// The listing has received the removal of a.3 after the marker, so it is waiting for a.2.
-	keys, err := FilteredKeys(ctx, lateKeys{checkedBucket: removedKey(t), never: []string{"a.2"}, late: []string{"a.3"}, delivered: cancel}, "a.>")
-	require.ErrorIs(t, err, context.Canceled)
-	require.Nil(t, keys)
+	// nats.go's watcher closes its updates when the context ends.
+	t.Run("the watcher closes", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		// The listing has received the removal of a.3 after the marker, so it is waiting for a.2.
+		keys, err := FilteredKeys(ctx, lateKeys{checkedBucket: removedKey(t), never: []string{"a.2"}, late: []string{"a.3"}, delivered: cancel}, "a.>")
+		require.ErrorIs(t, err, context.Canceled)
+		require.Nil(t, keys)
+	})
+	t.Run("the watcher stays open", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		updates := make(chan jetstream.KeyValueEntry)
+		watcher := &scriptedWatcher{updates: updates, stopFn: func() error {
+			close(updates)
+			return nil
+		}}
+		go func() {
+			updates <- revisedEntry{ownershipEntry{key: "a.1"}}
+			updates <- nil
+			updates <- revisedEntry{ownershipEntry{key: "a.1"}} // received while it waits for a.2
+			cancel()
+		}()
+		keys, err := FilteredKeys(ctx, checkOrderBucket{scriptedWatchBucket{watch: func(context.Context, []string) (jetstream.KeyWatcher, error) {
+			return watcher, nil
+		}}, func() []string { return []string{"a.2"} }}, "a.>")
+		require.ErrorIs(t, err, context.Canceled)
+		require.Nil(t, keys)
+	})
 }
 
 // spec: transport-client / The check keeps within the limits that the watch keeps within
@@ -352,15 +378,14 @@ func (revisedEntry) Revision() uint64 { return 1 }
 
 func (revisedEntry) Operation() jetstream.KeyValueOp { return jetstream.KeyValuePut }
 
-// checkOrderBucket is a bucket whose listing check only calls check.
+// checkOrderBucket is a bucket whose listing check answers what check returns.
 type checkOrderBucket struct {
 	scriptedWatchBucket
-	check func()
+	check func() []string
 }
 
 func (b checkOrderBucket) KeysMissedByWatch(context.Context, string, []string, uint64) ([]string, error) {
-	b.check()
-	return nil, nil
+	return b.check(), nil
 }
 
 // For a user who may not delete consumers, stopping the watcher outlasts the listing's time. A check
@@ -370,9 +395,10 @@ func TestListingIsCheckedBeforeItsWatcherStops(t *testing.T) {
 	checks := 0
 	bucket := checkOrderBucket{scriptedWatchBucket{watch: func(context.Context, []string) (jetstream.KeyWatcher, error) {
 		return watcher, nil
-	}}, func() {
+	}}, func() []string {
 		checks++
 		require.Zero(t, watcher.calls.Load(), "the watcher was stopped before the check")
+		return nil
 	}}
 	_, err := FilteredKeys(t.Context(), bucket, "a.>")
 	require.NoError(t, err)

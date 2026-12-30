@@ -29,8 +29,8 @@ key counts. The issue's explanation holds: all 3,622 missed keys lay past the la
   entry it received. If so, it asks for the names of the matching keys and reads on until each has arrived and that last
   write is passed. The newest entry it received of a key decides.
 - The promise becomes: a listing names every key that exists from its start to its end, or it returns an error. It
-  covers buckets with one replica that mirror no other, as all of SemEngine's catalog is. It leaves out one case: when
-  the connection drops while a bucket that keeps old versions is listed, the list may be wrong, without an error.
+  covers buckets with one replica that mirror no other, as all of SemEngine's catalog is. On a bucket that keeps old
+  versions, a list can be wrong without an error if the watch resumes after a dropped connection or other interruption.
 - The check needs no permission that opening and listing a bucket do not already use. No value is requested or sent.
 - Past 100,000 names the server answers in parts. A listing fails if a key could have slipped between two.
 - For pages: an entity that exists from the first page's request to the last page's reply is on exactly one page.
@@ -45,8 +45,8 @@ version, which needed a new permission and was sent a whole value (review round 
 - **Four setups can make a listing fail that works today.** No known consumer runs one: a limit on consumers with no
   place to spare, a leaf node between the client and a large store, a `max_pending` far below the default, and a
   replicated bucket whose leader changes. The leaf node case also takes the link down for everyone behind it.
-- **A dropped connection can still make a list wrong**, in a bucket that keeps old versions. The reading on corrects the
-  list when nobody writes meanwhile, not always. It can meet the configuration bucket, listed at boot and by
+- **A resumed watch can still give a wrong list** on a bucket that keeps old versions. Reading on corrected the list
+  in tests with no writes and a sequence to reach. This risk affects the configuration bucket, listed at boot and by
   `KeyFamily.Names`, the storage report, and semteams' personas. The README and the release notes state all five limits
   (design, Known limits).
 - A listing whose own keys are quiet costs 1 to 2 ms more for 100 keys and about 13 ms more for 66,000 or 150,000,

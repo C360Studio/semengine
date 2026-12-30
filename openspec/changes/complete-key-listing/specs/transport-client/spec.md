@@ -6,9 +6,9 @@
 
 A key listing over a bucket opened through the client SHALL name every matching key that exists from the call's start
 until it returns, whatever is written meanwhile, or return no keys and an error. A key created or deleted during the
-call MAY be named or not. The promise leaves out a bucket with more than one replica; one that mirrors another of its
-account, which is listed as empty without an error; and a listing whose watch is interrupted and resumed on a bucket
-that keeps several versions.
+call MAY be named or not. The promise excludes all mirrors, buckets with more than one replica, and listings whose
+watch is interrupted and resumed on a bucket that keeps several versions. A mirror in the same account
+is listed as empty without an error.
 
 #### Scenario: A key is overwritten during the listing
 

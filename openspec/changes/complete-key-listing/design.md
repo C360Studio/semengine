@@ -270,13 +270,13 @@ and no known consumer runs such a setup. In the fifth a list can be wrong withou
   (D9). All of SemEngine's catalog has one (`graph/kvcatalog/kvcatalog.go:70`, `:159`). The example of a bucket with
   three in `natsclient/README.md:546` is not listed there.
 - **A connection that drops while a bucket that keeps old versions is listed**, or another interruption after which
-  nats.go resumes the watch. The list can leave out an existing key or name a deleted one, without an error (D1). It
-  takes the drop within the listing, in the median 1 to 17 ms for a configuration bucket of 20 to 10,000 keys, and then
-  writes in the same moment, or no place for the check's consumer, or a snapshot that held nothing. Issue #1225, in the
-  milestone `later`, holds the correction. Who lists such a bucket:
+  nats.go resumes the watch. The list can leave out an existing key or name a deleted one, without an error (D1).
+  The interruption has to occur during the listing (median 1 to 17 ms for 20 to 10,000 configuration keys). The risk
+  remains with concurrent overwrites or when the check gets no sequence (no consumer slot or no entry before the
+  check). Issue #1225 in `later` tracks the correction. Who lists such a bucket:
   - the configuration bucket, five versions: the configuration manager at boot (`config/manager.go:1328`, `:1629`), the
-    rules' start through `KeyFamily.ParentNames`, and `KeyFamily.Names`. At boot the manager does not load a key that
-    was left out, and a deleted one named fails the start, as its value cannot be read;
+    rules' start through `KeyFamily.ParentNames`, and `KeyFamily.Names`. At boot, `syncFromKV` can miss a setting.
+    If it tries to read a deleted key, the start fails. It skips keys with three or more parts.
   - the storage report, ten versions (`natsclient/storagereport/storage_report.go:708`): a row to delete waits for
     the next collection;
   - the message logger's debug view, for whichever bucket it is asked for;

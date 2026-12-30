@@ -40,10 +40,12 @@ version, which needed a new permission and was sent a whole value (review round 
 
 - No build, stored record or wire format breaks, and no signature changes. SemSource gets the fix without changing code,
   and so does semteams in every listing but one, which reads records written only once.
-- Of the server's limits, two can still refuse a listing that works today: an account-wide limit on consumers with no
-  place to spare, and a `max_pending` far below the default. No known deployment sets either (design D8, Risks).
+- **Four setups can make a listing fail that works today.** No known consumer runs one: a limit on consumers with no
+  place to spare, a leaf node between the client and a large store, a `max_pending` far below the default, and a
+  replicated bucket whose leader changes. The leaf node case also takes the link down for everyone behind it. The README
+  and the release notes say so (design, Known limits).
 - A listing whose own keys are quiet costs 1 to 2 ms more for 100 keys and about 13 ms more for 66,000 or 150,000,
-  whatever is written elsewhere. One whose keys are being written costs more, see the third decision.
+  whatever is written elsewhere. One whose keys are being written costs more, see the decision on pages below.
 - At boot, the configuration manager's and the rules' listings are checked too. A failed check fails that start.
 
 ## Decisions you are making by approving
@@ -52,9 +54,9 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **A listing is checked against the server's own list of names** (recommended). Listing again from where it stopped is
   cheaper, but under five writers it still left keys out, 20 times in 10,000.
-- **Behind a leaf node link, a large listing does not ask for the names** (recommended), because the reply would close
-  the link for everyone behind it. It reads on until nothing is newer, or ends in an error when writes do not pause. The
-  smaller option is an error at once. No known consumer lists this way (design D9).
+- **Only the setups known consumers run are covered** (the owner's ruling, 2026-12-29: "known setups only but only if we
+  are not creating debt for clusters"). A three-node cluster was tried: nothing was left out, and supporting replicated
+  buckets later adds one condition and replaces nothing (design D9).
 - **The check covers buckets opened through natsclient** (recommended), which is every bucket SemEngine lists. One
   opened with nats.go itself keeps today's behaviour; semteams does this once, for records it never overwrites. The
   other option is a new function that every consumer would have to move to.

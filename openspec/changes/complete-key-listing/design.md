@@ -3,7 +3,7 @@
 Premises are at base `f82f950e`, nats.go v1.56.0, nats-server v2.15.4 (`go.mod:17-18`). `inventory.md` holds every
 caller, the cause and the measurements. A first version is built at `d988c108`. Review round 1 refused its check, so D1,
 D2 and D5 are new here, D7 is added, and D3, D4 and D6 stand. The second ruling kept that approach and refused the fixed
-inactivity threshold; D8 and D9 answer it and what a search for further cases found.
+inactivity threshold: D1 and D8 answer it. The owner then ruled on scope: D9.
 
 ## Context
 
@@ -38,9 +38,9 @@ marker (`inventory.md` § 1); reporting the early marker to nats.go, which waits
    key the watch left out was written after the last entry delivered, and the watch delivers in stream order, so its
    entry, or a newer one, is still to come.
 
-Step 1 only saves work. The names decide without it when the watch delivered nothing, when the server refuses the
-consumer because the consumer count is exhausted, and on a stream that has its own limit on consumers (D8). The watch
-has to report deletions. It and the consumer are headers-only: no value is requested or sent to the listing.
+Step 1 only saves work. The names decide without it when the watch delivered nothing, and when the server refuses the
+consumer because the consumer count is exhausted. The watch has to report deletions. It and the consumer are
+headers-only: no value is requested or sent to the listing.
 
 Leave the temporary consumer's inactivity threshold unset so it inherits the stream limit or server default. Request
 deletion immediately. If deletion is denied, server inactivity cleanup applies: 5 to 6 s by default (5.5 s measured), or
@@ -63,15 +63,14 @@ the same filter. A user who may not delete consumers is served as today.
   ends it.
 
 **D2. The buckets natsclient hands out carry the check, and `keysByFilter` uses it when its reader has it.**
-`CreateKeyValueBucket` and `GetKeyValueBucket` return nats.go's bucket with one method added, which answers steps 1 and
-2; the reading on is `keysByFilter`'s, which has the watch. `OpenCatalogReader`'s reader passes the method on without
-exposing a write. `KVStore`, `FilteredKeys` and the direct read's fallback then all have it. Opening a bucket asks once
-more for the stream's info, which D8 and D9 use. The consumer is created in `natsclient/stream.go`, where the
-repository's guard allows it.
+`CreateKeyValueBucket` and `GetKeyValueBucket` return nats.go's bucket with one method added, which answers steps 1
+and 2; the reading on is `keysByFilter`'s, which has the watch. `OpenCatalogReader`'s reader passes the method on
+without exposing a write. `KVStore`, `FilteredKeys` and the direct read's fallback then all have it. Opening a bucket
+sends nothing more. The consumer is created in `natsclient/stream.go`, where the repository's guard allows it.
 
 - *Recommended.* No signature changes. A consumer's `FilteredKeys(ctx, reader, filter)` compiles and gets the fix. The
   exported types stay the same; the values behind them gain one method, named so that no consumer's own reader has it
-  by chance.
+  by chance. That method is not part of the API, and its comment says so: its shape can change with the check.
 - *A new `Client` function.* Clearer to read, but every consumer keeps the fault until it moves.
 - *Only `KVStore`.* Leaves `lifecycle.List`, the triples endpoint, semsource and semteams wrong.
 
@@ -132,8 +131,8 @@ origin's.
   release.
 - *List it under the origin's subjects.* A new feature that nobody asked for.
 
-**D8. The check's consumer asks for nothing that a limit can refuse where it accepts the watch, except a place.** It sets
-six options. Everything else is left unset, so the server fills in what the stream and the server allow.
+**D8. The check's consumer asks for nothing that a limit can refuse where it accepts the watch, except a place.** It
+sets six options. Everything else is left unset, so the server fills in what the stream and the server allow.
 
 | The consumer sets | The watch | Can it be refused where the watch is not? |
 | --- | --- | --- |
@@ -149,45 +148,45 @@ The name is generated, in the same place of the same subject. These are the limi
 | Limit | The watch alone | The check |
 | --- | --- | --- |
 | Stream: inactivity threshold (500 ms) | accepted | accepted, inherits it; a fixed second is refused (10153) |
-| Stream: consumer count | accepted | none is created; the names are asked for |
-| Account or server default: consumer count | accepted | refused (10026), the names are asked for |
+| Stream, account or server default: consumer count | accepted | refused (10026), the names are asked for |
 | Stream: unacknowledged messages | **refused**, as today | not reached |
 | Account, server: unacknowledged messages | accepted | accepted |
 | Server: batch size of a pull request | does not apply | accepted, inherits it; nothing is pulled |
 | Server: strict requests | accepted | accepted |
-| Cluster: no resources, no leader (read, not run) | fails the listing when it happens | the same |
+| Cluster: no leader (D9), no resources (read, not run) | fails the listing when it happens | the same |
 
 Any other refusal fails the listing (D5), because the server gives one also when its store cannot be read.
 
-A consumer also takes a place that another listing's *watch* may need, and then that listing is refused. With room for
-two and two listings at a time, that was 106 of 2,000, and none today. So a stream whose own configuration limits its
-consumers gets no check consumer: 0 of 2,000, at the price of the names on every listing. Only where D9 rules the names
-out is it created there too.
+**D9. Scope: the setups that known consumers run, and no debt for clusters.** Two rules were designed for setups that no
+known consumer runs. One made no check consumer on a stream that limits its consumers. The other asked for no names over
+a leaf node link. The owner ruled on 2026-12-29, relayed by the coordinator: "known setups only but only if we are not
+creating debt for clusters". Both rules are cut, and their cases are known limits, below.
 
-- *Recommended.* The stream's info shows its limit, and asking for it needs no new permission.
-- *Leave it to the refusal.* Simpler, but the listing that is refused is not the one that can fall back.
-- *Never create one.* Every quiet listing of 66,000 keys would cost 71 ms more instead of 13 ms.
+*Is there debt?* No. The check without the two rules ran on a three-node cluster, with the client on a node that does
+not lead the stream (`inventory.md` § 6). A cluster can be supported later by adding to it:
 
-**What is left:** an account's or the server's default limit does not show there, and reading it needs a permission. With
-no place to spare it can still refuse a listing that works today. The risks below give the numbers.
+| Setup | Today's listing | The check | To support it later |
+| --- | --- | --- | --- |
+| Cluster, bucket with one replica | 797 of 5,095 short | 0 short, no error | Nothing: the promise holds |
+| Cluster, bucket with three replicas | 437 of 5,155 short | 0 short, no error | Skip step 1, below |
+| Cluster, 66,000 keys listed from another node | complete | complete | Nothing: `max_payload` is not applied between nodes (`server/route.go:1980`) |
 
-**D9. The names are asked for only where the reply can arrive.** It is one message, 7.9 MB for 66,000 keys. A client of
-the stream's own server or cluster gets it whatever its size, but a leaf node closes its link when a message is larger
-than its `max_payload`, 1 MB by default (`server/leafnode.go:3429`, `:3503`). Measured with 20,000 keys: the link went
-down for every client behind it, and the listing failed. Today's listing works there, because a watch sends small
-messages.
+- *One replica.* The server puts the check's consumer where the stream is (`server/jetstream_cluster.go:12912-12955`),
+  so step 1 is as exact as on one server: 0 of 21,466 starts lay below an entry already acknowledged.
+- *Three replicas.* The consumer may sit on a server that is behind: 12 of 18,485 starts lay below an acknowledged
+  entry, by up to 16 entries. A key could be left out that way, though none was, so the promise stays with one
+  replica. The names come from the stream's leader (`server/jetstream_api.go`, stream info). A replicated bucket
+  therefore needs **one condition: skip step 1 and always ask for the names.** That was run beside the check: 0 short,
+  and with a server 20 ms behind 1.1 ms instead of 42 ms. Steps 2 and 3 and the method stay. Before the promise is
+  made, two things need an answer: whether a new leader can name keys before it has applied every acknowledged write,
+  and asking again when the leader changes. In 1 of 4,043 listings of a bucket whose leader kept changing, nobody
+  answered and the listing failed after 5 s. Today's never failed there, and left a key out in 81.
+- *The cluster's own leader changes.* 1,924 listings failed with the check, and 1,929 without it: opening the watch
+  needs that leader already.
+- *The two rules that were cut* can be added later: the first is a condition before step 1, the second a second answer
+  from the method in D2. Neither changes the promise, a signature or a stored state.
 
-When the stream's info names another server and cluster than the connection's, and twice the size of the names delivered
-is over the connection's `max_payload`, the names are not asked for. The listing reads on to the start that step 1 gave
-and does step 1 again, until nothing is newer or its context ends.
-
-- *Recommended.* The link stays up. Quiet listings, and those of 20,000 keys with 100 writes a second, are complete; at
-  about 700 writes a second they end in an error after 5 s, where today a key may be missing.
-- *Return an error at once.* Less code, but one write during the listing fails it.
-- *Ask anyway.* Takes the link down.
-- *Read on like this everywhere.* On the stream's own server a busy large store would end in an error, not in 145 ms.
-
-No known consumer lists across a leaf node link. This is here because the harm reaches clients that list nothing.
+Not run: several clusters joined by gateways, and a real network between the nodes.
 
 ## Risks / Trade-offs
 
@@ -196,22 +195,32 @@ No known consumer lists across a leaf node link. This is here because the harm r
 - **The time limit.** For each reply of 100,000 names the server lists them all again, so the cost grows faster than the
   store. With keys being written: 0.4 s at 150,000 keys, 3.3 to 3.5 s at 600,000, of the 5 s a `KVStore` listing has. A
   store that grew from 150,000 keys by 14,500 a second took up to 3.7 s. A larger store or a slower machine can get an
-  error; a quiet store asks for no names, unless its stream limits its consumers.
+  error; a quiet store asks for no names.
 - **Reading on has no proven end.** A key overwritten again and again could stay ahead of the watch. It never did so in
   the runs, and the listing's context ends it with an error (D5: a caller with no deadline has no such end).
 - **The watch waits while the names are fetched.** The server holds back at 32 MB unread (`consumer.go:608`), below
   nats.go's limit of 64 MB for a subscription, and headers are small.
-- **One more consumer for a moment.** It lasts 1 to 13 ms, or 5 to 6 s for a user who may not delete consumers. Under an
-  account's or the server's default limit it can take the last place: with room for exactly two, 176 of 2,000 listings
-  made two at a time were refused, and with room for three, none. Such a deployment needs one more place for each
-  listing that runs at the same time, or for each made in 6 s where deletion is denied. A user without that permission
-  also causes two refusals a listing in the client's log and counter instead of one.
-- **A `max_pending` below the names reply** makes the server drop the client, seen with 1 MB and 20,000 keys. The
-  default is 64 MB, and `docs/boot.md` asks for 512 MB; 100,000 entity IDs are under 30 MB. The client cannot read the
-  setting.
-- **Replicated buckets are a limit.** A copy that is behind may hold the watch, the consumer or the names, and a key it
-  does not have yet is left out, as today. So the promise is for buckets with one copy, as the whole catalog has
-  (`graph/kvcatalog/kvcatalog.go:70`, `:159`). Not tested.
+- **One more consumer for a moment.** It lasts 1 to 13 ms, or 5 to 6 s for a user who may not delete consumers. Such a
+  user also causes two refusals a listing in the client's log and counter instead of one.
+
+**Known limits.** A listing that works today can fail in these setups. No known consumer runs one. The README and the
+release notes state all four:
+
+- **A limit on consumers with no place to spare**, set for the stream, the account or as the server's default. The
+  check's consumer can take the place that another listing's watch needs. Two listings at a time with room for two: 106
+  of 2,000 refused on one server, 1,198 of 8,478 in a cluster, none with room for three. Leave one place more for each
+  listing that runs at the same time, or for each made in 6 s by a user who may not delete consumers.
+- **A leaf node between the client and the stream.** The names are one message, 7.9 MB for 66,000 keys, and a leaf node
+  closes its link when a message is over its `max_payload`, 1 MB by default (`server/leafnode.go:3429`, `:3503`). A
+  listing of 20,000 keys that were being written took the link down **for every client behind it**, and failed after
+  5 s. Listings of 5,000 keys, and quiet ones, passed. With `max_payload: 8MB` on the leaf node the same listings were
+  complete and the link stayed up.
+- **A `max_pending` below the names reply.** The server drops the client, seen with 1 MB and 20,000 keys. The default is
+  64 MB, `docs/boot.md` asks for 512 MB, and 100,000 entity IDs are under 30 MB.
+- **A bucket with more than one replica** gets no promise, as today, and its listing can fail when the leader changes
+  (D9). All of SemEngine's catalog has one (`graph/kvcatalog/kvcatalog.go:70`, `:159`). The example of a bucket with
+  three in `natsclient/README.md:523` is not listed there.
+
 - **Merge order.** This one, then PR #1222 (#1017). Of what #1222 builds on, D4 does not move.
 
 ## Migration Plan

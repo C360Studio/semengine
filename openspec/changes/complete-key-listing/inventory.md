@@ -214,36 +214,37 @@ deleted was gone after 1.3 s.
 
 ## 5. Limits, after the second ruling
 
-Same day and versions, load 2 to 6. The check in its final form: the inactivity threshold unset, no check consumer on a
-stream with its own limit (D8), and no names over a link they might close (D9). Source and output are on PR #1219.
+Same day and versions, load 2 to 6. The inactivity threshold is unset. This check also had two rules that the owner's
+ruling cut (D9): no check consumer on a stream with its own limit, and no names over a link they might close. "With the
+rules" marks what they changed; everything else here holds for the check as designed. Source and output are on PR #1219.
 
 **§ 4 again with this form.** 40,000 listings of 5 keys, 6,000 with deletes and every large-store cell: none short,
 none failed. 66,000 keys: 77 ms quiet, 144 ms overwritten. 150,000: 152 and 435 ms. 600,000 overwritten: 3.4 s,
 slowest 3.5 s. The growing store: slowest 3.7 s. At most 5 entries read on with 5 keys.
 
 **Each limit in D8's second table**, on a server of its own, one listing of 2 quiet keys: the watch alone, the check
-with the fixed second, and the check in its final form. Two rows refuse the watch itself:
-`ConsumerLimits.MaxAckPending`, and work queue retention. Of the rest, the final form is complete in every one, and the
-fixed second fails in one, the 500 ms inactivity threshold: `10153 consumer inactive threshold exceeds system limit of
-500ms`. Accounts were also run with `max_mem: 0`, and streams with interest retention and in memory.
+with the fixed second, and the check as designed. Two rows refuse the watch itself: `ConsumerLimits.MaxAckPending`,
+and work queue retention. Of the rest, the check as designed is complete in every one, and the fixed second fails in
+one, the 500 ms inactivity threshold: `10153 consumer inactive threshold exceeds system limit of 500ms`. Accounts were
+also run with `max_mem: 0`, and streams with interest retention and in memory.
 
 **How long a check consumer stays** when nobody deletes it: 5.4 and 5.5 s by default, 0.9 s on the 500 ms stream.
 
 **Places taken**, two listings at a time, 2,000 a cell, refused:
 
-| Room for | Watch alone | Stream's limit, consumer always created | Stream's limit, final form | Account's limit, final form |
+| Room for | Watch alone | Stream's limit | Stream's limit, with the rules | Account's limit |
 | --- | --- | --- | --- | --- |
 | 2 | 0 | 106 | 0 | 176 |
 | 3 | 0 | 0 | 0 | 0 |
 | 4 | 0 | 0 | 0 | 0 |
 
 A user who may not delete consumers, six listings in a row, stream with room for two: all complete with the watch alone
-and in the final form; with the consumer always created, only the first. With room for one, only the first is complete
+and with the rules; with the check as designed, only the first. With room for one, only the first is complete
 today too.
 
-**Over a leaf node link** (a hub with JetStream, a leaf without, a shared system account), before D9: 20,000 keys, one
+**Over a leaf node link** (a hub with JetStream, a leaf without, a shared system account): 20,000 keys, one
 writer, 3 of 3 listings failed after 5 s and the link went down. 5,000 keys passed. The same on one server with
-`max_pending: 1MB`: 3 of 3 failed and the client was disconnected. In the final form the link was never lost:
+`max_pending: 1MB`: 3 of 3 failed and the client was disconnected. With the rules the link was never lost:
 
 | Keys | Writes a second | From the stream's own server | From behind the link |
 | --- | --- | --- | --- |
@@ -252,8 +253,63 @@ writer, 3 of 3 listings failed after 5 s and the link went down. 5,000 keys pass
 | 20,000 | 100 | 100 of 100 complete | 74 of 74 complete |
 | 20,000 | about 700 and more | 181 of 181 complete, at most 0.3 s | 6 of 6 failed after 5 s |
 
+**The leaf node's own remedy**, for the check as designed: 20,000 keys, one writer, 3 listings each. With the default
+`max_payload` all 3 failed and the link went down; with `max_payload: 8MB` on the leaf node alone all 3 were complete
+and the link stayed up. Quiet listings were complete with both.
+
 **Who has these limits:** a code search of the organization on 2026-12-29 found no server or stream that limits its
 consumers (the recorded server states say `-1`), no `max_pending` below the default (semsource sets 512 MB), and no leaf
 node configuration.
 
-**Not measured:** a cluster's refusals (read only), a link with more than one leaf node in a row, and as in § 3.
+**Not measured:** a link with more than one leaf node in a row, and as in § 3. Clusters are in § 6.
+
+## 6. A cluster, for the owner's ruling on scope
+
+2026-12-29, three nats-server 2.15.4 nodes in one process, load 2 to 8, no race detector. The check as designed,
+today's listing and "names always" (step 1 skipped) took turns while the same writers ran. The client was on a node
+that does not lead the stream, the writers on all three. Source and output are on PR #1219.
+
+| Replicas | Keys | Writes a second | Listings each | Today: short | The check: short | Names always: short | Median, today / check / always |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 5 | none | 2,000 | 0 | 0 | 0 | 0.5 / 0.8 / 0.6 ms |
+| 1 | 5 | 44,800 | 2,000 | 787 | 0 | 0 | 0.7 / 1.2 / 0.8 ms |
+| 1 | 2,000 | none | 690 | 0 | 0 | 0 | 2.7 / 3.7 / 4.8 ms |
+| 1 | 2,000 | 21,900 | 405 | 10 | 0 | 0 | 4.7 / 7.9 / 6.9 ms |
+| 3 | 5 | none | 2,000 | 0 | 0 | 0 | 0.5 / 0.8 / 0.6 ms |
+| 3 | 5 | 22,300 | 2,000 | 431 | 0 | 0 | 0.7 / 1.3 / 0.9 ms |
+| 3 | 2,000 | none | 746 | 0 | 0 | 0 | 2.6 / 3.6 / 4.3 ms |
+| 3 | 2,000 | 18,700 | 409 | 6 | 0 | 0 | 4.7 / 7.7 / 6.7 ms |
+
+No listing of the three kinds failed or was refused, and no check consumer was left on a stream at the end of a cell.
+
+**The start of a "last" consumer** under three writers: with one replica 0 of 21,466 lay below an entry acknowledged
+before the request, with three 12 of 18,485, by up to 16 entries.
+
+**One server late**, by delaying its links to the other two; the leader and the client on the quick ones; 20 keys:
+
+| Late by | Replicas | Listings each | Today: short | The check: short | Names always: short | Median, today / check / always |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 ms | 1 | 4,450 | 1,523 | 0 | 0 | 0.6 / 1.1 / 0.8 ms |
+| 2 ms | 3 | 932 | 123 | 0 | 0 | 0.8 / 5.3 / 1.0 ms |
+| 20 ms | 1 | 4,616 | 1,671 | 0 | 0 | 0.6 / 1.1 / 0.8 ms |
+| 20 ms | 3 | 115 | 20 | 0 | 0 | 1.0 / 42 / 1.1 ms |
+
+The late server is also late to create the consumer, which hides its being behind. A server that is late only in
+applying writes was not made.
+
+**66,000 keys** from another node, 20 listings a cell: complete, no link between nodes lost, no client disconnected.
+With one replica and 9,500 writes a second: 74 ms today, 153 ms with the check, 144 ms with the names always.
+
+**Leaders that step down** every 0.7 s, one writer. Two runs of the first row, one of which stopped before the last:
+
+| Who steps down | Replicas | Listings each | Today: short / failed | The check | Names always |
+| --- | --- | --- | --- | --- | --- |
+| The stream's leader, 44 times | 3 | 4,043 | 81 / 0 | 0 / 1 | 0 / 2 |
+| The cluster's leader, 56 times | 1 | 4,575 | 213 / 1,347 | 0 / 1,342 | 0 / 1,343 |
+| The cluster's leader, 23 times | 3 | 2,087 | 69 / 582 | 0 / 582 | 0 / 580 |
+
+**Room for few consumers**, one replica, two listings at a time for 3 s, refused: with room for two, 1,198 of 8,478
+with the check and 0 of 9,837 today. With room for three, four and six, and without a limit for one and eight at a
+time: none.
+
+**Not measured:** clusters joined by gateways, nodes on separate machines, and a server that stops during a listing.

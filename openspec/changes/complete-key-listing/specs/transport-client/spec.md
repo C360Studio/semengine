@@ -86,8 +86,7 @@ caller whose context has no deadline waits until it is cancelled.
 ### Requirement: The check keeps within the limits that the watch keeps within
 
 The check's consumer SHALL leave its inactivity threshold unset, and the listing SHALL request its deletion as soon as
-the server has answered. On a stream whose configuration limits its consumers, the listing SHALL create none for the
-check, unless the names cannot be asked for.
+the server has answered.
 
 #### Scenario: The stream limits how long a consumer may be inactive
 
@@ -99,23 +98,6 @@ check, unless the names cannot be asked for.
 - **WHEN** the stream or the account allows one consumer, which the listing's watcher is, and the bucket is listed, both
   quiet and while a key is overwritten
 - **THEN** the listing names every key that exists throughout (`TestListingWithOneConsumerAllowedIsChecked`)
-
-#### Scenario: A limited stream keeps its places
-
-- **WHEN** a bucket is listed whose stream limits its consumers
-- **THEN** the server creates one consumer, the watcher's (`TestListingTakesOnePlaceOnALimitedStream`)
-
-### Requirement: Names are asked for only where the reply can arrive
-
-When the stream is on another server and cluster than the connection's, and the names delivered show that the reply
-could pass the connection's `max_payload`, the listing SHALL NOT ask for the names. It SHALL read on and check again
-until no matching key is newer than the last entry received, or return no keys and an error when its context ends.
-
-#### Scenario: A large listing over a leaf node link
-
-- **WHEN** a client behind a leaf node lists a bucket whose names take more than `max_payload`, quiet and with a key
-  overwritten during the listing
-- **THEN** the listing names every key that exists throughout and the link stays up (`TestListingOverALeafNodeLink`)
 
 ### Requirement: The check needs no new permission and requests no stored value
 
@@ -143,6 +125,6 @@ count is exhausted, the listing SHALL check the names even when it is quiet.
 
 #### Scenario: The last write is outside the filter
 
-- **WHEN** a bucket on a stream without a limit on consumers is listed with a filter that does not match its last
+- **WHEN** a bucket is listed with a filter that does not match its last
   written key, and nothing writes a matching key
 - **THEN** the listing creates one consumer to check it and asks for no names (`TestQuietListingAsksForNoNames`)

@@ -47,10 +47,10 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
 
 ## 3. The revised check, after 1.2
 
-- [ ] 3.1 `KeysMissedByWatch` becomes a method that answers D1's steps 1 and 2: the names to wait for, a sequence to
-  read on to (D9), or neither. It creates the consumer in `natsclient/stream.go`, with the options of D8 and no others,
-  and deletes it without waiting. `keysByFilter` reads on in its own watch, then reads the caller's context (D5). Every
-  direct read goes; the stream's info stays, read when the bucket is opened. `catalogReader` passes the method on.
+- [ ] 3.1 `KeysMissedByWatch` becomes a method that answers D1's steps 1 and 2: the names to wait for, or none. It
+  creates the consumer in `natsclient/stream.go`, with the options of D8 and no others, and deletes it without waiting.
+  `keysByFilter` reads on in its own watch, then reads the caller's context (D5). The bucket's extra stream request and
+  every direct read go. `catalogReader` passes the method on. Its comment says that it is not part of the API.
 - [ ] 3.2 Tests seen to fail at `d988c108`: `TestListingNeedsNoPermissionToReadEntries` (each entry point, and
   `KeysByPrefixDirect` past its limit), `TestListingReceivesNoStoredValue`,
   `TestListingCancelledDuringItsCheckReturnsNoKeys` (`checkOrderBucket` cancels inside the check and returns no error).
@@ -58,21 +58,19 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
   second), `TestListingWithOneConsumerAllowedIsChecked` (stream and account, quiet and overwritten; with the refusal not
   handled), `TestListingFailsOnANameThatNeverArrives`, beside a name that arrives as a deletion, and
   `TestListingCancelledWhileItWaitsForAName` (no deadline; with the wait not watching the context).
-- [ ] 3.3 Limits (D8, D9), each seen to fail with its rule removed: `TestListingTakesOnePlaceOnALimitedStream`, by the
-  server's own notices of consumers created, and `TestListingOverALeafNodeLink`, two servers in the test's process and a
-  small `max_payload`: quiet, and with a key held back behind the marker; the link is not lost.
-- [ ] 3.4 The tests of 2.1 to 2.5 pass on the new check, with the key held back behind the marker where a test drops it
+- [ ] 3.3 The tests of 2.1 to 2.5 pass on the new check, with the key held back behind the marker where a test drops it
   today. `TestIntegration_ListingNamesHaveNoGapBetweenReplies` also reads the names themselves, because reading on can
   find a key that the names lack. `task mutate:check`: the check skipped, the reading on skipped, the two replies not
   compared, the bucket's last sequence compared, a refused check ignored, the context not read again.
-- [ ] 3.5 `TestListingOfAMirrorIsUnchanged`: a mirror in the same account that has caught up lists as empty without an
+- [ ] 3.4 `TestListingOfAMirrorIsUnchanged`: a mirror in the same account that has caught up lists as empty without an
   error, through each entry point (D7).
-- [ ] 3.6 The cost again on the built code, in `notes/3.6.md`, as 2.6 has it, and with a store that grows. Check: no
+- [ ] 3.5 The cost again on the built code, in `notes/3.5.md`, as 2.6 has it, and with a store that grows. Check: no
   listing of 66,000 or 150,000 keys over half the 5 s limit. SemSource's pass is 573 pages.
-- [ ] 3.7 The sentences: the README's permission entry goes, and mirrors, the wait without a deadline (D5), an
-  account's limit on consumers and a low `max_pending` are named in the README, the ledger row and the
-  comments on `NewKVStore` and `FilteredKeys`. The PR body no longer asks for a permission. #1017 gets the new cost
-  figures. Check: `task docs:check`.
+- [ ] 3.6 The sentences. The README's permission entry goes. The README states mirrors, the wait without a deadline
+  (D5) and the four known limits of the design, the leaf node one with its harm to everyone behind the link; the
+  ledger row and the comments on `NewKVStore` and `FilteredKeys` say which buckets the promise covers. The PR body
+  gives the release notes the same four limits and no longer asks for a permission. #1017 gets the new cost figures.
+  Check: `task docs:check`, `task ledger:diff`.
 
 ## 4. Close
 

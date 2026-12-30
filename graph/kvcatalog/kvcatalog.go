@@ -280,7 +280,7 @@ type CatalogReader interface {
 // listingChecker is what natsclient.FilteredKeys asks a bucket opened through a natsclient.Client, to
 // find the keys its watcher left out. It writes no entry.
 type listingChecker interface {
-	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) ([]string, error)
+	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) (missed []string, until uint64, err error)
 }
 
 // catalogReader is deliberately private and delegates only CatalogReader's

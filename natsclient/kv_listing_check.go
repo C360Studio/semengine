@@ -23,8 +23,10 @@ var errNamesGap = errors.New("keys removed meanwhile left a gap between two repl
 type listingChecker interface {
 	// KeysMissedByWatch returns the keys matching filter that the watcher has yet to deliver. Each of
 	// them arrives on that watcher, as a value or as a removal. delivered holds every key the watcher
-	// delivered, removed ones included, and last is the highest revision of those, 0 for none.
-	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) ([]string, error)
+	// delivered, removed ones included, and last is the highest revision of those, 0 for none. until is
+	// the revision the watcher has to reach before the newest entry it delivered of a key is current, 0
+	// when it is not known.
+	KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) (missed []string, until uint64, err error)
 }
 
 // checkedBucket is a bucket whose key listings are checked against the server's own names.
@@ -53,31 +55,35 @@ func withListingCheck(js jetstream.JetStream, kv jetstream.KeyValue) jetstream.K
 // The watcher delivers in stream order, so a key it left out was written after last, and its entry, or
 // a newer one, is still to come. When no matching key was written after last, nothing is missing.
 // Otherwise the server's names hold every key that is there throughout, removed ones too.
-func (b *checkedBucket) KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) ([]string, error) {
+func (b *checkedBucket) KeysMissedByWatch(ctx context.Context, filter string, delivered []string, last uint64) (missed []string, until uint64, err error) {
 	if last > 0 {
-		start, err := lastMatchStart(ctx, b.js, KVStreamPrefix+b.Bucket(), b.subjects+filter)
+		until, err = lastMatchStart(ctx, b.js, KVStreamPrefix+b.Bucket(), b.subjects+filter)
 		switch {
 		case errors.Is(err, jetstream.ErrMaximumConsumersLimit):
 			// The names answer without a consumer. Any other refusal fails the listing, because the
 			// server also refuses when it cannot read its store.
+			//
+			// shortcut: without the revision to reach, old versions that a resumed watch delivers can
+			// pass for current ones. The resumed watch needs a place too, and without one the listing
+			// fails; ask the stream for its last sequence when a product runs at such a limit.
 		case err != nil:
-			return nil, fmt.Errorf("find the last write to check the listing: %w", err)
-		case start <= last:
-			return nil, nil
+			return nil, 0, fmt.Errorf("find the last write to check the listing: %w", err)
+		case until <= last:
+			return nil, until, nil
 		}
 	}
 	names, err := b.names(ctx, filter)
 	if err != nil {
-		return nil, fmt.Errorf("ask for the key names to check the listing: %w", err)
+		return nil, 0, fmt.Errorf("ask for the key names to check the listing: %w", err)
 	}
 	for _, key := range delivered {
 		delete(names, b.subjects+key)
 	}
-	missed := make([]string, 0, len(names))
+	missed = make([]string, 0, len(names))
 	for subject := range names {
 		missed = append(missed, subject[len(b.subjects):])
 	}
-	return missed, nil
+	return missed, until, nil
 }
 
 // names returns the subject of every key matching filter, removed ones included.

@@ -663,7 +663,8 @@ type filteredWatchReader interface {
 // marker, or no keys and an error. The marker can come before a key that was
 // overwritten meanwhile, so a reader that is a listingChecker is then asked for
 // the keys still to come, and the same watcher is read on until each of them has
-// arrived; the reader has to know the deleted keys the watcher delivered too.
+// arrived and the last entry written before the check has been passed; the
+// reader has to know the deleted keys the watcher delivered too.
 // A key that never arrives, such as one purged from the stream without a
 // marker, holds the listing until ctx ends. A returned native watcher owns delivery
 // until its Updates channel closes
@@ -691,9 +692,11 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 	}
 
 	var (
-		keys, removed []string
-		last          uint64
-		missed        map[string]struct{} // from the marker on: the keys still to come
+		keys   []string
+		live   = map[string]bool{} // of each delivered key, whether its newest entry is a value
+		last   uint64
+		missed map[string]struct{} // from the marker on: the keys still to come
+		until  uint64              // from the marker on: the revision the watcher has to reach
 	)
 	primaryErr := constructErr
 	if primaryErr == nil {
@@ -724,34 +727,30 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 					}
 					// The check runs before Stop, which can outlast ctx for a user who may not delete
 					// consumers. That listing would otherwise have no time left for it.
-					names, err := checker.KeysMissedByWatch(ctx, pattern, slices.Concat(keys, removed), last)
+					names, through, err := checker.KeysMissedByWatch(ctx, pattern, keys, last)
 					if err != nil {
 						primaryErr = err
 						break collect
 					}
+					until = through
 					missed = make(map[string]struct{}, len(names))
 					for _, name := range names {
 						missed[name] = struct{}{}
 					}
-				} else if missed != nil {
-					// Only a missing key counts now: any other was delivered before, or is new.
-					if _, ok := missed[entry.Key()]; ok {
-						delete(missed, entry.Key())
-						if !IsKVTombstone(entry.Operation()) {
-							keys = append(keys, entry.Key())
-						}
-					}
-				} else {
-					if checked {
-						last = max(last, entry.Revision())
-						if IsKVTombstone(entry.Operation()) {
-							removed = append(removed, entry.Key())
-							continue
-						}
-					}
+				} else if !checked {
 					keys = append(keys, entry.Key())
+				} else {
+					// nats.go resumes an interrupted watch by sequence, and the server then sends every
+					// version kept from there on, old ones first. So the newest entry of a key decides,
+					// and the listing is complete only past the last one written before the check.
+					last = max(last, entry.Revision())
+					if _, seen := live[entry.Key()]; !seen {
+						keys = append(keys, entry.Key())
+					}
+					live[entry.Key()] = !IsKVTombstone(entry.Operation())
+					delete(missed, entry.Key())
 				}
-				if missed != nil && len(missed) == 0 {
+				if missed != nil && len(missed) == 0 && last >= until {
 					primaryErr = ctx.Err() // ctx can have ended while the check or the last key came
 					break collect
 				}
@@ -786,6 +785,9 @@ drain:
 	}
 	if err := errors.Join(primaryErr, cleanupErr); err != nil {
 		return nil, fmt.Errorf("kv keys by filter %q: %w", pattern, err)
+	}
+	if checked {
+		keys = slices.DeleteFunc(keys, func(key string) bool { return !live[key] })
 	}
 	return keys, nil
 }

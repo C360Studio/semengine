@@ -7,10 +7,12 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
@@ -88,10 +90,10 @@ func (c *heldWrites) Write(p []byte) (int, error) {
 }
 
 // openOver connects a Client whose socket wrap replaces.
-func openOver(t *testing.T, url string, wrap func(net.Conn) net.Conn) *Client {
+func openOver(t *testing.T, url string, wrap func(net.Conn) net.Conn, options ...ClientOption) *Client {
 	t.Helper()
 	return natsfixture.Open(t, url, func(ctx context.Context, url string) (*Client, func(context.Context) error, error) {
-		client, err := NewClient(url, WithTimeout(fixtureClientTimeout), WithMaxReconnects(0))
+		client, err := NewClient(url, append([]ClientOption{WithTimeout(fixtureClientTimeout), WithMaxReconnects(0)}, options...)...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -191,6 +193,69 @@ func requireLongKeys(t *testing.T, got []string, from, to int) {
 		if _, ok := named[longKey(i)]; !ok {
 			t.Fatalf("%s is left out", longKey(i))
 		}
+	}
+}
+
+// The connection drops while a bucket that keeps several versions is listed. nats.go then resumes the
+// watch by sequence and delivers every version kept from there on, old ones included.
+func TestIntegration_ListingSurvivesADroppedConnection(t *testing.T) {
+	// Enough that the server mostly still has entries to send after the drop: the next one shows the
+	// client the gap. Otherwise only a heartbeat does, seconds later.
+	const fillers = 40_000
+	writer := newFixtureClient(t)
+	bucket, err := writer.Client.CreateKeyValueBucket(t.Context(), jetstream.KeyValueConfig{Bucket: "DROPPED", History: 5})
+	require.NoError(t, err)
+	put := func(key string) {
+		_, err := bucket.Put(t.Context(), key, nil)
+		require.NoError(t, err)
+	}
+	put("acme.live")
+	fillLong(t, writer.Client, "DROPPED", fillers)
+	require.NoError(t, bucket.Delete(t.Context(), "acme.live"))
+	put("acme.gone")
+	put("acme.live")
+	require.NoError(t, bucket.Delete(t.Context(), "acme.gone"))
+	want := []string{"acme.live"}
+	for i := range fillers {
+		want = append(want, longKey(i))
+	}
+
+	for name, drops := range map[string]bool{"no drop": false, "a drop before the marker": true} {
+		t.Run(name, func(t *testing.T) {
+			var socket *heldReads
+			reader := openOver(t, writer.URL, func(conn net.Conn) net.Conn {
+				if socket != nil { // the connection after the drop
+					return conn
+				}
+				socket = &heldReads{Conn: conn}
+				return socket
+			}, WithMaxReconnects(-1))
+			read, err := reader.GetKeyValueBucket(t.Context(), "DROPPED")
+			require.NoError(t, err)
+			listed := lateKeys{checkedBucket: read.(*checkedBucket)}
+			if drops {
+				// The check's request fails while the client is not connected.
+				connected := reader.GetConnection().StatusChanged(nats.CONNECTED)
+				listed.atMarker = func() { <-connected }
+				socket.arm("$KV.DROPPED." + longKey(1000) + " ") // well past the reply that opened the watch
+			}
+			var got []string
+			var group errgroup.Group
+			group.Go(func() (err error) {
+				// Not through a KVStore: nats.go can need longer than its 5 s to see the gap.
+				got, err = FilteredKeys(t.Context(), listed, "acme.>")
+				return err
+			})
+			if drops {
+				<-socket.held
+				dropErr := reader.GetConnection().ForceReconnect()
+				close(socket.release)
+				require.NoError(t, dropErr)
+			}
+			require.NoError(t, group.Wait())
+			slices.Sort(got)
+			require.Equal(t, slices.Sorted(slices.Values(want)), got)
+		})
 	}
 }
 

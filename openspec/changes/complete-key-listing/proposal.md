@@ -64,7 +64,8 @@ Approving accepts the recommended option of each decision unless you name anothe
   buckets later adds two steps to the check and replaces nothing; elections are still open (design D9).
 - **A dropped connection is a known limit for buckets that keep old versions** (the owner's ruling, 2026-12-29: "#821:
   narrow the promise"). The option chosen: "keep all the code, including the reconnect fix; state a known limit: if the
-  connection drops while listing a bucket that keeps old versions, the list may be wrong".
+  connection drops while listing a bucket that keeps old versions, the list may be wrong". The owner confirmed it for
+  every bucket named under "Who notices" and the message logger's debug view. Follow-up: #1225, in `later`.
 - **The check covers buckets opened through natsclient** (recommended), which is every bucket SemEngine lists. One
   opened with nats.go itself keeps today's behaviour; semteams lists one such bucket through natsclient, whose records
   it never overwrites. The other option is a new function that every consumer would have to move to.

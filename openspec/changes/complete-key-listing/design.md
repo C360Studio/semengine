@@ -9,7 +9,8 @@ connection can bring back old versions of a key, and the third ruling that the f
 The owner ruled on that on 2026-12-29, relayed by the coordinator: "#821: narrow the promise". The option chosen read:
 "keep all the code, including the reconnect fix; state a known limit: if the connection drops while listing a bucket
 that keeps old versions, the list may be wrong; one more judge only confirms the wording". D1 and the fifth known limit
-say what the code does there and what it does not.
+say what the code does there and what it does not. The limit had first named the configuration bucket alone. The owner
+then saw the full list of affected buckets and confirmed the ruling, relayed on 2026-12-30.
 
 ## Context
 
@@ -271,7 +272,8 @@ and no known consumer runs such a setup. In the fifth a list can be wrong withou
 - **A connection that drops while a bucket that keeps old versions is listed**, or another interruption after which
   nats.go resumes the watch. The list can leave out an existing key or name a deleted one, without an error (D1). It
   takes the drop within the listing, in the median 1 to 17 ms for a configuration bucket of 20 to 10,000 keys, and then
-  writes in the same moment, or no place for the check's consumer, or a snapshot that held nothing. Who lists such a bucket:
+  writes in the same moment, or no place for the check's consumer, or a snapshot that held nothing. Issue #1225, in the
+  milestone `later`, holds the correction. Who lists such a bucket:
   - the configuration bucket, five versions: the configuration manager at boot (`config/manager.go:1328`, `:1629`), the
     rules' start through `KeyFamily.ParentNames`, and `KeyFamily.Names`. At boot the manager does not load a key that
     was left out, and a deleted one named fails the start, as its value cannot be read;

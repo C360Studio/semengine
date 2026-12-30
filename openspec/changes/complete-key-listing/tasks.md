@@ -66,7 +66,7 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
   error, through each entry point (D7).
 - [x] 3.5 The cost again on the built code, in `notes/3.5.md`, as 2.6 has it, and with a store that grows. Check: no
   listing of 66,000 or 150,000 keys over half the 5 s limit. SemSource's pass is 573 pages.
-- [ ] 3.6 The sentences. The README's permission entry goes. The README states mirrors, the wait without a deadline
+- [x] 3.6 The sentences. The README's permission entry goes. The README states mirrors, the wait without a deadline
   (D5) and the four known limits of the design, the leaf node one with its harm to everyone behind the link; the
   ledger row and the comments on `NewKVStore` and `FilteredKeys` say which buckets the promise covers. The PR body
   gives the release notes the same four limits and no longer asks for a permission. #1017 gets the new cost figures.
@@ -74,5 +74,5 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
 
 ## 4. Close
 
-- [ ] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [x] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
 - [ ] 4.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

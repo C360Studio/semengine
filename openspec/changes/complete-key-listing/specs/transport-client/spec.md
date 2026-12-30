@@ -27,6 +27,20 @@ no keys and no error.
 - **WHEN** a bucket of 150,000 keys is listed while about 1,000 keys a second are created and others are overwritten
 - **THEN** the listing names every key that existed throughout (`TestIntegration_ListingPagesNamesWhileKeysAreCreated`)
 
+### Requirement: An interrupted watch brings back no old version
+
+When a listing's watch is interrupted and resumed, the newest entry of each key SHALL decide whether the listing names
+it, and the listing SHALL read up to the last matching entry written before its check. This, and the promise to name
+every key, are not made for a bucket that keeps several versions when the check cannot learn that entry's sequence:
+the consumer count is exhausted, or the watch's snapshot held nothing.
+
+#### Scenario: The connection drops during the listing
+
+- **WHEN** a bucket that keeps several versions holds a key that was deleted and written again and one that was written
+  and deleted, both before the listing starts, and the connection drops and comes back while the listing runs
+- **THEN** a listing that returns keys names the first and not the second
+  (`TestIntegration_ListingSurvivesADroppedConnection`, `TestListingTakesTheNewestOfReplayedVersions`)
+
 ### Requirement: Names that come in several replies have no gap
 
 When the server's names need more than one reply, each further reply SHALL start at or before the end of the one before

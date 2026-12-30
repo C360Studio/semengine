@@ -3,7 +3,8 @@
 Premises are at base `f82f950e`, nats.go v1.56.0, nats-server v2.15.4 (`go.mod:17-18`). `inventory.md` holds every
 caller, the cause and the measurements. A first version is built at `d988c108`. Review round 1 refused its check, so D1,
 D2 and D5 are new here, D7 is added, and D3, D4 and D6 stand. The second ruling kept that approach and refused the fixed
-inactivity threshold: D1 and D8 answer it. The owner then ruled on scope: D9.
+inactivity threshold: D1 and D8 answer it. The owner then ruled on scope: D9. Review round 2 found that a dropped
+connection can bring back old versions of a key: D1, D9 and the risks answer it.
 
 ## Context
 
@@ -11,6 +12,10 @@ inactivity threshold: D1 and D8 answer it. The owner then ruled on scope: D9.
   came before nats.go's end-of-snapshot marker. The marker can come early (`inventory.md` § 2).
 - A key missed this way always lies past the last sequence delivered. The watch delivers in stream order, so when no
   matching entry lies past that sequence, nothing was missed.
+- After an interruption, such as a dropped connection, nats.go resumes the watch by sequence (`js.go:2310-2386`). From
+  there on the server sends every version the bucket keeps, old ones first. They count towards the snapshot, so the
+  marker can come while a key's newest version is still to be sent. Only a bucket that keeps several versions is
+  affected; in SemEngine that is the configuration bucket.
 - The configuration manager's boot check compares the last sequence before and after and refuses a start when they
   differ (`config/key_family.go:158-173`, PR #827). A listing cannot refuse: under steady writes, "nothing changed" held
   in 3 of 40,000 listings.
@@ -34,13 +39,16 @@ marker (`inventory.md` § 1); reporting the early marker to nats.go, which waits
    delivers nothing (`server/consumer.go:6573-6588`, `filestore.go:3692-3747`). At or below the last sequence delivered,
    the listing is complete.
 2. *Which names?* Otherwise ask for the names that match the filter (D3). A key that exists throughout is among them.
-3. *Read on.* The watch is still open. Read it until each of those names has arrived, as a value or as a deletion. A
-   key the watch left out was written after the last entry delivered, and the watch delivers in stream order, so its
-   entry, or a newer one, is still to come.
+3. *Read on.* The watch is still open. Read it until each of those names has arrived, as a value or as a deletion, and
+   the watch has passed the sequence from step 1. The newest entry of a key decides. A key the watch left out was
+   written after the last entry delivered, and the watch delivers in stream order, so its entry, or a newer one, is
+   still to come. What each key was at step 1 lies at or below step 1's sequence, so past it no old version stands for a
+   key, however often the watch was resumed.
 
-Step 1 only saves work. The names decide without it when the watch delivered nothing, and when the server refuses the
-consumer because the consumer count is exhausted. The watch has to report deletions. It and the consumer are
-headers-only: no value is requested or sent to the listing.
+Step 1 saves the names on a quiet listing, and gives the sequence that a resumed watch has to pass. The names decide
+without it when the watch delivered nothing, and when the server refuses the consumer because the consumer count is
+exhausted; what a resumed watch can then do is in the risks. The watch has to report deletions. It and the consumer
+are headers-only: no value is requested or sent to the listing.
 
 Leave the temporary consumer's inactivity threshold unset so it inherits the stream limit or server default. Request
 deletion immediately. If deletion is denied, server inactivity cleanup applies: 5 to 6 s by default (5.5 s measured), or
@@ -49,7 +57,11 @@ the stream's limit and up to 1 s.
 This needs only what opening and watching a bucket already use: `STREAM.INFO` for the names and `CONSUMER.CREATE` with
 the same filter. A user who may not delete consumers is served as today.
 
-- *Recommended.* 0 short in every run, and never more than 5 entries read on with five writers on five keys.
+- *Recommended.* 0 short in every run. With five writers the sequence to pass lay at most 36 past the last one
+  delivered for five keys, and 482 for 66,000. After 60 dropped connections, 0 lists were wrong; without the sequence
+  and the newest entry all 60 were (`inventory.md` § 7).
+- *Fail a listing whose watch was resumed.* nats.go does not say that it resumed one. The connection's reconnect count
+  shows only one of the causes, and would fail listings of one-version buckets, which a drop does not harm.
 - *Read the last matching entry and each missing key directly*, as first built. About 10 ms cheaper on a quiet broad
   listing. But it needs `DIRECT.GET`, which a limited user may lack, it is sent the whole value, and the server gives
   "no message" for a store it cannot read as well.
@@ -60,7 +72,7 @@ the same filter. A user who may not delete consumers is served as today.
 - *List again, or fail, when something changed.* Under steady writes it never ends or always fails.
 - *Names only, no watch.* The names include deleted keys, and nothing in the reply tells them apart.
 - *Read on until nothing is left.* It has to outrun the writers: under five it hit the 5 s limit. A fixed set of names
-  ends it.
+  and a fixed sequence end it.
 
 **D2. The buckets natsclient hands out carry the check, and `keysByFilter` uses it when its reader has it.**
 `CreateKeyValueBucket` and `GetKeyValueBucket` return nats.go's bucket with one method added, which answers steps 1
@@ -168,7 +180,7 @@ not lead the stream (`inventory.md` § 6). A cluster can be supported later by a
 | Setup | Today's listing | The check | To support it later |
 | --- | --- | --- | --- |
 | Cluster, bucket with one replica | 797 of 5,095 short | 0 short, no error | Nothing: the promise holds |
-| Cluster, bucket with three replicas | 437 of 5,155 short | 0 short, no error | Skip step 1, below |
+| Cluster, bucket with three replicas | 437 of 5,155 short | 0 short, no error | Names first, then step 1 on their server, below |
 | Cluster, 66,000 keys listed from another node | complete | complete | Nothing: `max_payload` is not applied between nodes (`server/route.go:1980`) |
 
 - *One replica.* The server puts the check's consumer where the stream is (`server/jetstream_cluster.go:12912-12955`),
@@ -176,15 +188,21 @@ not lead the stream (`inventory.md` § 6). A cluster can be supported later by a
 - *Three replicas.* The consumer may sit on a server that is behind: 12 of 18,485 starts lay below an acknowledged
   entry, by up to 16 entries. A key could be left out that way, though none was, so the promise stays with one
   replica. The names come from the stream's leader (`server/jetstream_api.go`, stream info). A replicated bucket
-  therefore needs **one condition: skip step 1 and always ask for the names.** That was run beside the check: 0 short,
-  and with a server 20 ms behind 1.1 ms instead of 42 ms. Steps 2 and 3 and the method stay. Before the promise is
-  made, two things need an answer: whether a new leader can name keys before it has applied every acknowledged write,
-  and asking again when the leader changes. In 1 of 4,043 listings of a bucket whose leader kept changing, nobody
+  therefore needs **two additions to the check: always ask for the names, and first; then take step 1's sequence from
+  the server that answered for them.** Skipping step 1 is not enough, because a resumed watch then has no sequence to
+  pass: 20 of 20 dropped connections gave a wrong list. With both additions 20 of 20 were right (`inventory.md` § 7).
+  Both replies already name their server (`cluster.leader`; `server/jetstream_cluster.go:14593-14606`), so the sequence
+  is as recent as the names. But the server places the consumer at random (`:12936`), so it has to be asked for again
+  until it is there: 3 times on average, 28 at most in 9,671. **This adds to the check and replaces nothing:** steps 2
+  and 3, the method and its answer stay, and no permission is added. Before the promise is made, two things still need
+  an answer: whether a new leader can name keys before it has applied every acknowledged write, and asking again when
+  the leader changes. In 1 of 4,043 listings of a bucket whose leader kept changing, nobody
   answered and the listing failed after 5 s. Today's never failed there, and left a key out in 81.
 - *The cluster's own leader changes.* 1,924 listings failed with the check, and 1,929 without it: opening the watch
   needs that leader already.
 - *The two rules that were cut* can be added later: the first is a condition before step 1, the second a second answer
-  from the method in D2. Neither changes the promise, a signature or a stored state.
+  from the method in D2. Neither changes the promise, a signature or a stored state. The first would leave a resumed
+  watch without a sequence to pass, as an exhausted consumer count does (risks).
 
 Not run: several clusters joined by gateways, and a real network between the nodes.
 
@@ -193,11 +211,19 @@ Not run: several clusters joined by gateways, and a real network between the nod
 - **Cost** (`inventory.md` § 4): a listing of 66,000 keys takes 77 ms when quiet, 13 ms of it the check, and 145 ms
   while keys are overwritten, 78 ms of it the check. #1017 removes it from every page but the first.
 - **The time limit.** For each reply of 100,000 names the server lists them all again, so the cost grows faster than the
-  store. With keys being written: 0.4 s at 150,000 keys, 3.3 to 3.5 s at 600,000, of the 5 s a `KVStore` listing has. A
+  store. With keys being written: 0.4 s at 150,000 keys, 3.3 to 3.7 s at 600,000, of the 5 s a `KVStore` listing has. A
   store that grew from 150,000 keys by 14,500 a second took up to 3.7 s. A larger store or a slower machine can get an
   error; a quiet store asks for no names.
 - **Reading on has no proven end.** A key overwritten again and again could stay ahead of the watch. It never did so in
   the runs, and the listing's context ends it with an error (D5: a caller with no deadline has no such end).
+- **A resumed watch when step 1 gives no sequence.** The names then decide alone, and an old version that the resumed
+  watch delivers can still stand for a key: a deleted key is named, or an existing one left out, without an error. It
+  takes a bucket with several versions, an interruption while it is listed, and a consumer count that has room for the
+  resumed watch but, a moment later, not for the check; or an interruption after a snapshot that held nothing. With
+  one consumer allowed, 30 of 30 dropped connections ended in an error and no keys, because the watch could not resume.
+- **A last entry that is purged.** When the last matching entry is purged without a deletion marker between step 1 and
+  its delivery, and no matching key is written after it, the listing waits until its context ends and fails, as for a
+  name in D5.
 - **The watch waits while the names are fetched.** The server holds back at 32 MB unread (`consumer.go:608`), below
   nats.go's limit of 64 MB for a subscription, and headers are small.
 - **One more consumer for a moment.** It lasts 1 to 13 ms, or 5 to 6 s for a user who may not delete consumers. Such a

@@ -642,8 +642,8 @@ func (kv *KVStore) KeysByFilter(ctx context.Context, pattern string) ([]string, 
 // bucket that mirrors another of the same account is listed as empty.
 //
 // A call whose context has no deadline can wait without end, until it is
-// cancelled: when the server does not answer the check, or a key it named was
-// purged from the stream without a deletion marker.
+// cancelled: when the server does not answer the check, or when a key it named, or
+// the last matching entry, was purged from the stream without a deletion marker.
 func FilteredKeys(ctx context.Context, kv interface {
 	WatchFiltered(ctx context.Context, keys []string, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error)
 }, pattern string) ([]string, error) {

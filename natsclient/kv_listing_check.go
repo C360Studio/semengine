@@ -32,9 +32,10 @@ type listingChecker interface {
 // checkedBucket is a bucket whose key listings are checked against the server's own names.
 //
 // shortcut: the check is complete for a stream with one replica. With more, the consumer of
-// lastMatchStart can sit on a server that is behind, and the check then finds nothing missing. Asking
-// for the names every time is needed there, but does not prove a listing complete: first establish
-// which server answers for the names during an election, whether it has every acknowledged write, and
+// lastMatchStart can sit on a server that is behind, and the check then finds nothing missing. There
+// the names have to be asked for every time, and first, and the consumer made again until it is on the
+// server that answered for them. That alone does not prove a listing complete: first establish which
+// server answers for the names during an election, whether it has every acknowledged write, and
 // what a listing does when none answers.
 //
 // shortcut: a mirror's keys carry its origin's bucket name, so its listings are not checked; build

@@ -8,6 +8,8 @@ One pull request, #1219 (`Closes #821`). Premises are at base `f82f950e`. No tas
   `Judged-by:`.
 - [x] 1.2 The owner approves the revised check (D1, D2, D5, D7 to D9) after review round 1, or a judge writes a new
   `Judged-by:`.
+- [ ] 1.3 The owner approves the changes after review round 2 (D1 step 3, D9 and two risks), or a judge writes a new
+  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
 
 ## 2. The first version
 
@@ -71,6 +73,12 @@ Built at `d988c108`. Section 3 replaces its direct reads: where the two differ, 
   ledger row and the comments on `NewKVStore` and `FilteredKeys` say which buckets the promise covers. The PR body
   gives the release notes the same four limits and no longer asks for a permission. #1017 gets the new cost figures.
   Check: `task docs:check`, `task ledger:diff`.
+- [x] 3.7 A watch that is resumed while it is listed (D1 step 3): `KeysMissedByWatch` also returns step 1's sequence,
+  and `keysByFilter` lets the newest entry of a key decide and reads until that sequence is passed. Tests, seen to fail
+  before it: `TestIntegration_ListingSurvivesADroppedConnection` drops a real connection, checks a live and a deleted
+  key, and has a run without a drop; `TestListingTakesTheNewestOfReplayedVersions` replays old versions before, across
+  and after the marker. Check: both fail when the first entry decides, and when the sequence is not waited for; the
+  cost of a listing without a drop does not change.
 
 ## 4. Close
 

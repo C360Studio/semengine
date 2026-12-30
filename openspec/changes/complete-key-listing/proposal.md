@@ -26,9 +26,11 @@ key counts. The issue's explanation holds: all 3,622 missed keys lay past the la
 ## What changes
 
 - At the end of a listing, natsclient asks the server whether a key that matches its filter was written since the last
-  entry it received. If so, it asks for the names of the matching keys and reads on until each has arrived.
+  entry it received. If so, it asks for the names of the matching keys and reads on until each has arrived and that last
+  write is passed. The newest entry of a key decides, so a connection that drops meanwhile brings back no old version.
 - The promise becomes: a listing names every key that exists from its start to its end, or it returns an error. It
-  covers buckets with one replica that mirror no other, as all of SemEngine's catalog is.
+  covers buckets with one replica that mirror no other, as all of SemEngine's catalog is. One case stays open: a drop
+  while a bucket with several versions is listed and no consumer can be added for the check (design, Risks).
 - The check needs no permission that opening and listing a bucket do not already use. No value is requested or sent.
 - Past 100,000 names the server answers in parts. A listing fails if a key could have slipped between two.
 - For pages: an entity that exists from the first page's request to the last page's reply is on exactly one page.
@@ -56,12 +58,12 @@ Approving accepts the recommended option of each decision unless you name anothe
   cheaper, but under five writers it still left keys out, 20 times in 10,000.
 - **Only the setups known consumers run are covered** (the owner's ruling, 2026-12-29: "known setups only but only if we
   are not creating debt for clusters"). A three-node cluster was tried: nothing was left out, and supporting replicated
-  buckets later adds one condition and replaces nothing (design D9).
+  buckets later adds two steps to the check and replaces nothing (design D9).
 - **The check covers buckets opened through natsclient** (recommended), which is every bucket SemEngine lists. One
   opened with nats.go itself keeps today's behaviour; semteams does this once, for records it never overwrites. The
   other option is a new function that every consumer would have to move to.
 - **A page of a large store that is being written costs about twice as much until #1017** (recommended): 145 ms instead
-  of 67 ms for 66,000 keys, the largest store we know. At 600,000 keys it took 3.5 s of the 5 s limit, so a larger store
-  or a slower machine can get an error where today it gets a list that may have keys missing.
+  of 67 ms for 66,000 keys, the largest store we know. At 600,000 keys it took up to 3.7 s of the 5 s limit, so a larger
+  store or a slower machine can get an error where today it gets a list that may have keys missing.
 - **#1017 stays its own pull request, after this one** (recommended). It keeps one listing across pages, which needs
   rules for memory and for lost listings, in graph-ingest only. The page promise above is written so that it can.

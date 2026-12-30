@@ -313,3 +313,41 @@ with the check and 0 of 9,837 today. With room for three, four and six, and with
 time: none.
 
 **Not measured:** clusters joined by gateways, nodes on separate machines, and a server that stops during a listing.
+
+## 7. A watch that is resumed, after review round 2
+
+2026-12-29, nats-server 2.15.4. Source and output are on PR #1219.
+
+**One server, 40,000 keys, five versions kept, the connection dropped while the watch delivers.** Before the listing
+one key was deleted and written again, another written and deleted.
+
+| 60 drops each | Wrong lists | Failed |
+| --- | --- | --- |
+| The check before 3.7 | 60 | 0 |
+| The check with the newest entry and the sequence | 0 | 0 |
+
+With room for one consumer on the stream, 30 of 30 drops ended in an error and no keys: the resumed watch was refused.
+nats.go sometimes sees the gap only at a heartbeat, seconds later. A `KVStore` listing then ends at its 5 s limit with
+an error. The check before 3.7 waited like that too.
+
+**How far there is to read**, one version kept, five writers, 15 s each, load 6: with 5 keys 9,936 listings, 6
+sequences on average and 36 at most; with 66,000 keys 84 listings, 248 and 482. None was short.
+
+**How long the configuration bucket is open to a drop**, five versions of each key, 200 listings each: median 0.9 ms
+for 20 keys, 1.2 ms for 100, 4.5 ms for 1,000 and 17 ms for 10,000; slowest 67 ms. How many keys consumers' buckets
+hold is not known.
+
+**Three nodes in one process, as in § 6, load 3 to 8.** The start of a "last" consumer under three writers:
+
+| Replicas | Starts each | Below an acknowledged entry, on any server | On the server that answered for the names | Consumers made for one |
+| --- | --- | --- | --- | --- |
+| 1 | 17,948 | 0 | 0 | 1 |
+| 3 | 9,671 | 1 | 0 | 3.0 on average, 28 at most |
+
+One in 9,671 is too few for the last column but one to prove much. The reason is in the source: the names and the start
+are read from the same server's store, the names first.
+
+| Three replicas, five versions, 20 drops each | Right | Wrong |
+| --- | --- | --- |
+| Names always, no sequence | 0 | 20 |
+| Names first, then the sequence from their server | 20 | 0 |

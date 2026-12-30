@@ -222,7 +222,7 @@ func TestGetSourceText_EmptyBodyIdentityOnly(t *testing.T) {
 //   - an offloaded entity with neither identity nor body → NEITHER (never embeds);
 //   - an inline entity → NEITHER (offloaded-only observable).
 func TestOffloadedIdentityMetric_CountsStoredVectorsOnly(t *testing.T) {
-	// runOne seeds one record via seed, drives the real Run→Watch→handleKVEntry
+	// runOne seeds one record via seed, drives the real Run→Watch→handleWaiting
 	// wire to a terminal outcome, and returns the metric snapshot.
 	runOne := func(t *testing.T, body string, gen func([]string) ([][]float32, error), seed func(ctx context.Context, s *Storage) error) metricsSnapshot {
 		t.Helper()

@@ -112,3 +112,75 @@ func TestIntegration_OpenCatalogReader_DelegatesOnlyReadCapabilities(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, graph.BucketEntityStates, status.Bucket())
 }
+
+// overwrittenReader overwrites key the moment its watcher delivers it, leaves that delivery out, and
+// delivers the newer entry after the end-of-snapshot marker: a listing that stops there misses the key.
+type overwrittenReader struct {
+	CatalogReader
+	key       string
+	overwrite func() error
+}
+
+type overwrittenWatcher struct {
+	jetstream.KeyWatcher
+	updates chan jetstream.KeyValueEntry
+}
+
+func (w overwrittenWatcher) Updates() <-chan jetstream.KeyValueEntry { return w.updates }
+
+func (r overwrittenReader) WatchFiltered(ctx context.Context, keys []string, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error) {
+	native, err := r.CatalogReader.WatchFiltered(ctx, keys, opts...)
+	if err != nil {
+		return nil, err
+	}
+	watcher := overwrittenWatcher{native, make(chan jetstream.KeyValueEntry)}
+	go func() { // ends when the listing, having stopped the watcher, has drained Updates
+		defer close(watcher.updates)
+		overwritten, marked := false, false
+		var newer jetstream.KeyValueEntry
+		for entry := range native.Updates() {
+			switch {
+			case entry == nil:
+				marked = true
+				watcher.updates <- nil
+			case entry.Key() != r.key:
+				watcher.updates <- entry
+			case !overwritten:
+				overwritten = true
+				if r.overwrite() != nil {
+					return // the listing fails: its watcher closed early
+				}
+			default:
+				newer = entry
+			}
+			if marked && newer != nil {
+				watcher.updates <- newer
+				newer = nil
+			}
+		}
+	}()
+	return watcher, nil
+}
+
+// spec: transport-client / Every key listing over a client's bucket makes that promise
+func TestIntegration_CatalogReaderListingIsChecked(t *testing.T) {
+	client := fixtureClient(t)
+	bucket, err := EnsureCatalogBucket(t.Context(), client, graph.BucketEntityStates)
+	require.NoError(t, err)
+	keys := []string{"acme.ops.robotics.gcs.drone.001", "acme.ops.robotics.gcs.drone.002"}
+	for _, key := range keys {
+		_, err := bucket.Put(t.Context(), key, []byte("value"))
+		require.NoError(t, err)
+	}
+	reader, err := OpenCatalogReader(t.Context(), client, graph.BucketEntityStates)
+	require.NoError(t, err)
+	opened := reader.(*catalogReader)
+	opened.CatalogReader = overwrittenReader{opened.CatalogReader, keys[1], func() error {
+		_, err := bucket.Put(t.Context(), keys[1], []byte("newer"))
+		return err
+	}}
+
+	got, err := natsclient.FilteredKeys(t.Context(), reader, "acme.ops.>")
+	require.NoError(t, err)
+	require.ElementsMatch(t, keys, got)
+}

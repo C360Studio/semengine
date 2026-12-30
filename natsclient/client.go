@@ -1603,7 +1603,7 @@ func (m *Client) CreateKeyValueBucket(ctx context.Context, cfg jetstream.KeyValu
 	if err == nil {
 		// Bucket already exists, use it
 		m.logger.Info("Using existing KV bucket", slog.String("bucket", cfg.Bucket))
-		return bucket, nil
+		return withListingCheck(js, bucket), nil
 	}
 
 	// Bucket doesn't exist, try to create it
@@ -1623,7 +1623,7 @@ func (m *Client) CreateKeyValueBucket(ctx context.Context, cfg jetstream.KeyValu
 					fmt.Sprintf("access existing bucket %s", cfg.Bucket))
 			}
 			m.logger.Info("Successfully accessed existing KV bucket", slog.String("bucket", cfg.Bucket))
-			return bucket, nil
+			return withListingCheck(js, bucket), nil
 		}
 		// Real error, record failure
 		return nil, err
@@ -1631,7 +1631,7 @@ func (m *Client) CreateKeyValueBucket(ctx context.Context, cfg jetstream.KeyValu
 
 	// Successfully created new bucket
 	m.logger.Info("Created new KV bucket", slog.String("bucket", cfg.Bucket))
-	return bucket, nil
+	return withListingCheck(js, bucket), nil
 }
 
 // GetKeyValueBucket gets an existing KV bucket
@@ -1654,7 +1654,7 @@ func (m *Client) GetKeyValueBucket(ctx context.Context, name string) (jetstream.
 		return nil, err
 	}
 
-	return bucket, nil
+	return withListingCheck(js, bucket), nil
 }
 
 // bucketLookupInterval is the pause between two of WaitForBucket's lookups.
@@ -1907,6 +1907,33 @@ func (m *Client) handleClosed(nc *nats.Conn) {
 	}
 }
 
+// droppingConsumerAttrs names the stream and the consumer behind sub, for a line whose subject is
+// only an inbox. nats.go keeps both names to itself, so the server is asked for them, only while nc
+// is connected. consumer_available false says the names could not be had, also while nats.go is
+// making an ordered consumer again. A subscription that is not JetStream's has neither, and nothing
+// is sent for it.
+//
+// The question is one request on nats.go's callback goroutine, which reports a reconnect too. The
+// server's answer is waited for at most the JetStream request wait, 5 s by default, but that is no
+// bound on this call: IsConnected and the request both need nats.go's connection lock, and a write
+// the server is not reading holds it until the connection's write timeout (ADR-112).
+func droppingConsumerAttrs(nc *nats.Conn, sub *nats.Subscription) []any {
+	// InitialConsumerPending answers from memory and succeeds only when the consumer has a name, so
+	// only then would ConsumerInfo send a request. Without one it answers from memory as well.
+	if _, err := sub.InitialConsumerPending(); err == nil && (nc == nil || !nc.IsConnected()) {
+		return []any{slog.Bool("consumer_available", false)}
+	}
+	info, err := sub.ConsumerInfo()
+	switch {
+	case err == nil:
+		return []any{slog.String("stream", info.Stream), slog.String("consumer", info.Name)}
+	case stderrors.Is(err, nats.ErrTypeSubscription): // not JetStream's
+		return nil
+	default:
+		return []any{slog.Bool("consumer_available", false)}
+	}
+}
+
 func (m *Client) handleError(nc *nats.Conn, sub *nats.Subscription, err error) {
 	if nc != nil && stderrors.Is(err, nats.ErrDrainTimeout) {
 		// nats.go gave up the drain Close started (nats.go:6374-6375); Close
@@ -1930,6 +1957,7 @@ func (m *Client) handleError(nc *nats.Conn, sub *nats.Subscription, err error) {
 			} else {
 				attrs = append(attrs, slog.Bool("dropped_available", false))
 			}
+			attrs = append(attrs, droppingConsumerAttrs(nc, sub)...)
 		}
 	}
 

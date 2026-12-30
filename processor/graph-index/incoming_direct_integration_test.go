@@ -53,12 +53,12 @@ func TestIntegration_IncomingListsOnlyLargeEntities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The server announces every consumer it creates, and a listing creates one. The test's own, made
-	// after each reply, ends the count.
+	// The server announces every consumer it creates, and a listing creates two: one to watch and one to
+	// check. The test's own, made after each reply, ends the count.
 	for _, tc := range []struct {
-		target   string
-		listings int
-	}{{small, 0}, {large, 1}} {
+		target    string
+		consumers int
+	}{{small, 0}, {large, 2}} {
 		in := answer[graph.IncomingRelationshipsData](t, h.client, "incoming", map[string]string{"entity_id": tc.target}, 0)
 		if !slices.Equal(in.Relationships, want[tc.target]) {
 			t.Errorf("incoming of %s holds %d edges, want its %d in order", tc.target, len(in.Relationships), len(want[tc.target]))
@@ -67,8 +67,8 @@ func TestIntegration_IncomingListsOnlyLargeEntities(t *testing.T) {
 		if _, err := js.CreateConsumer(t.Context(), "KV_"+graph.BucketIncomingIndex, jetstream.ConsumerConfig{Name: last}); err != nil {
 			t.Fatal(err)
 		}
-		listings := 0
-		for ; ; listings++ {
+		consumers := 0
+		for ; ; consumers++ {
 			msg, err := created.NextMsgWithContext(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -83,8 +83,8 @@ func TestIntegration_IncomingListsOnlyLargeEntities(t *testing.T) {
 				break
 			}
 		}
-		if listings != tc.listings {
-			t.Errorf("incoming of %s made %d listings, want %d", tc.target, listings, tc.listings)
+		if consumers != tc.consumers {
+			t.Errorf("incoming of %s created %d consumers, want %d", tc.target, consumers, tc.consumers)
 		}
 	}
 }

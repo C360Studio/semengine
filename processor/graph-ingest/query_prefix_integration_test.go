@@ -5,13 +5,16 @@ package graphingest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/harness/probe"
@@ -92,6 +95,82 @@ func TestIntegration_PrefixQuery_PaginationCoverage(t *testing.T) {
 		assert.False(t, seen[e.ID], "duplicate entity across pages: %s", e.ID)
 		seen[e.ID] = true
 	}
+}
+
+// spec: graph-transport-boundary / Prefix pages hold every entity that exists throughout
+func TestIntegration_PrefixPagesHoldEveryEntityThroughout(t *testing.T) {
+	ctx, cancelOperation := probe.WithoutDefaultTimeout(t.Context())
+	defer cancelOperation()
+	c, nc, owner := startPrefixTestComponent(ctx, t, withAuthority("pagtest", "ops"))
+	defer owner.finish(ctx, t)
+	var ids []string
+	done := make(chan struct{})
+	writers, writing := errgroup.WithContext(ctx)
+	for i := range 5 {
+		id := fmt.Sprintf("pagtest.ops.dom.sys.type.entity-%03d", i)
+		seedPrefixEntity(t, ctx, c, id)
+		entry, err := c.entityBucket.Get(ctx, id)
+		require.NoError(t, err)
+		ids = append(ids, id)
+		writers.Go(func() error {
+			for {
+				select {
+				case <-done:
+					return nil
+				default:
+				}
+				if _, err := c.entityBucket.Put(writing, id, entry.Value); err != nil {
+					return err
+				}
+			}
+		})
+	}
+
+	// walk returns every ID on the pages of one verb, two to a page, in the order served.
+	walk := func(verb string) (served []string, err error) {
+		cursor := ""
+		for {
+			request, err := json.Marshal(graph.PrefixQueryRequest{Prefix: "pagtest", Limit: 2, Cursor: cursor})
+			if err != nil {
+				return nil, err
+			}
+			reply, err := nc.RequestClassified(ctx, "graph.ingest.query."+verb, request, wireRequestTimeout)
+			if err != nil {
+				return nil, err
+			}
+			var page struct {
+				Entities   []struct{ ID string } `json:"entities"`
+				IDs        []string              `json:"ids"`
+				NextCursor string                `json:"next_cursor"`
+			}
+			if err := json.Unmarshal(reply, &page); err != nil {
+				return nil, err
+			}
+			for _, entity := range page.Entities {
+				served = append(served, entity.ID)
+			}
+			served = append(served, page.IDs...)
+			if cursor = page.NextCursor; cursor == "" {
+				return served, nil
+			}
+		}
+	}
+	// Relying on the watcher alone, about one listing in five misses an entity, and a walk makes three.
+	wrong := map[string]int{}
+	var walkErr error
+	for range 100 {
+		for _, verb := range []string{"prefix", "prefixIDs"} {
+			served, err := walk(verb)
+			walkErr = errors.Join(walkErr, err)
+			if !slices.Equal(ids, served) {
+				wrong[verb]++
+			}
+		}
+	}
+	close(done)
+	require.NoError(t, writers.Wait())
+	require.NoError(t, walkErr)
+	require.Empty(t, wrong, "walks of 100 whose pages do not hold each entity once")
 }
 
 // TestIntegration_PrefixQuery_ErrorClassification verifies that an invalid

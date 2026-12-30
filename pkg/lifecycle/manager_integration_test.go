@@ -29,6 +29,7 @@ import (
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 )
 
 // shared is this package's NATS server. It starts at the first reset; TestMain removes it after the tests.
@@ -532,6 +533,53 @@ func TestListLeavesNoListerAfterAReadError(t *testing.T) {
 	if err := natsfixture.AwaitNoStacks(t.Context(), listingStacks); err != nil {
 		t.Fatalf("nats.go's key lister or watch delivery is still running after List returned: %v", err)
 	}
+}
+
+// spec: transport-client / Every key listing over a client's bucket makes that promise
+func TestIntegration_ListHoldsEveryOverwrittenParticipant(t *testing.T) {
+	client := fixtureClient(t)
+	kv := startKVBackedResponders(t, client)
+	mgr := NewManager(client, nil)
+	require.NoError(t, mgr.Register(lifecycle{}.fixtureWorkflow()))
+
+	done := make(chan struct{})
+	writers, writing := errgroup.WithContext(t.Context())
+	want := 0
+	for n := range 5 {
+		id := fmt.Sprintf("c360.platform1.gcs.lifecycle.mission.overwritten-%d", n)
+		require.NoError(t, mgr.Create(t.Context(), &fixtureMission{ID: id, PhaseF: "planning"}))
+		entry, err := kv.Get(t.Context(), id)
+		require.NoError(t, err)
+		want++
+		writers.Go(func() error {
+			for {
+				select {
+				case <-done:
+					return nil
+				default:
+				}
+				if _, err := kv.Put(writing, id, entry.Value()); err != nil {
+					return err
+				}
+			}
+		})
+	}
+	// Relying on the watcher alone, about one listing in five misses a participant.
+	short := 0
+	var listErr error
+	for range 200 {
+		var got []Participant
+		if got, listErr = mgr.List(t.Context(), "fixture", ListOptions{}); listErr != nil {
+			break
+		}
+		if len(got) != want {
+			short++
+		}
+	}
+	close(done)
+	require.NoError(t, writers.Wait())
+	require.NoError(t, listErr)
+	require.Zero(t, short, "lists of 200 that miss a participant")
 }
 
 // TestIntegration_CreateFromOperator_BirthLane drives the create lane against

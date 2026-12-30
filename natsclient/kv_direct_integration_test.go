@@ -38,9 +38,9 @@ func putKeys(t *testing.T, kv jetstream.KeyValue, format string, n int) (keys []
 	return keys
 }
 
-// listingsDuring counts the consumers the server creates on bucket while read runs. A listing
-// creates one and a direct read none.
-func listingsDuring(t *testing.T, client *Client, bucket string, read func()) int {
+// consumersDuring counts the consumers the server creates on bucket while read runs. A listing
+// creates two, one to watch and one to check, and a direct read none.
+func consumersDuring(t *testing.T, client *Client, bucket string, read func()) int {
 	t.Helper()
 	conn := client.GetConnection()
 	created, err := conn.SubscribeSync("$JS.EVENT.ADVISORY.CONSUMER.CREATED.KV_" + bucket + ".>")
@@ -76,19 +76,25 @@ func TestIntegration_KeysByPrefixDirectAtServerLimit(t *testing.T) {
 	for _, key := range churned[25:] {
 		require.NoError(t, kv.Delete(t.Context(), key))
 	}
+	for _, key := range putKeys(t, kv, "removed.%d", 1025) {
+		require.NoError(t, kv.Delete(t.Context(), key))
+	}
 	for _, tc := range []struct {
-		prefix   string
-		want     []string
-		listings int
-	}{{"at.", atLimit, 0}, {"over.", over, 1}, {"churned.", churned[:25], 1}} {
+		prefix    string
+		want      []string
+		consumers int
+	}{{"at.", atLimit, 0}, {"over.", over, 2}, {"churned.", churned[:25], 2}, {"removed.", nil, 2}} {
 		var got []string
-		listings := listingsDuring(t, client, "LIMIT", func() {
+		consumers := consumersDuring(t, client, "LIMIT", func() {
 			var err error
 			got, err = client.KeysByPrefixDirect(t.Context(), "LIMIT", tc.prefix)
 			require.NoError(t, err)
 		})
 		require.ElementsMatch(t, tc.want, got, tc.prefix)
-		require.Equal(t, tc.listings, listings, "listings made for %s", tc.prefix)
+		if tc.want == nil {
+			require.Nil(t, got, tc.prefix) // ElementsMatch takes an empty slice for nil
+		}
+		require.Equal(t, tc.consumers, consumers, "consumers created for %s", tc.prefix)
 	}
 }
 

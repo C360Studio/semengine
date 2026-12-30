@@ -382,6 +382,16 @@ func TestIntegration_Settlement_NewerInputAppliedFirstAfterRestart(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, syscall.SIGKILL, status.Signal, "the first helper must have ended by the kill")
 
+	// The server can still hold the killed helper's connection. It would then send N+1 there, and N, delivered before
+	// it, would come back first.
+	awaitSettlement(ctx, t, nil, "the server dropping the killed helper's pull requests",
+		func(ctx context.Context) (int, error) {
+			consumer, err := js.Consumer(ctx, entityStream.name, restartConsumer)
+			if err != nil {
+				return 0, err
+			}
+			return consumer.CachedInfo().NumWaiting, nil
+		}, func(waiting int) bool { return waiting == 0 })
 	seqN1 := publishTriples(ctx, t, publisher, entityID, message.Triple{
 		Subject: entityID, Predicate: newerPred, Object: newerObject, Timestamp: fixtureTime.Add(time.Second),
 		Confidence: 1.0,

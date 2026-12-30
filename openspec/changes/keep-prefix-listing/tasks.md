@@ -30,11 +30,11 @@ file.
 - [x] 2.5 The page promise with a kept listing. #821's `TestIntegration_PrefixPagesHoldEveryEntityThroughout` still
   passes, and `TestIntegration_WalkGoesOnAfterRestart` walks across a restart of graph-ingest. Deletes after the first
   page: `TestIntegration_PageAfterDeletes`, for both verbs, the empty page included.
-- [ ] 2.6 Cost on the built code, with the load average: the walks of the proposal's table, quiet and with every
+- [x] 2.6 Cost on the built code, with the load average: the walks of the proposal's table, quiet and with every
   entity being overwritten, the number of listings, and the memory of the kept listing. Check: the table in
   `notes/2.6.md`; one listing for each walk under a minute, and a later page's median at most a quarter of `main`'s in
   the same run.
-- [ ] 2.7 The sentences this makes false or leaves out: `graph/query_prefix_types.go:27-36`, `:64-70` and `:86-93`,
+- [x] 2.7 The sentences this makes false or leaves out: `graph/query_prefix_types.go:27-36`, `:64-70` and `:86-93`,
   `query.go:243-247`, `processor/graph-ingest/README.md:252-260` (with the age, the budget and what happens past
   them), and graph-ingest's admission-ledger row. Check: `task docs:check`, `task ledger:diff`.
 

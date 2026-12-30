@@ -30,6 +30,8 @@ func countListings(t *testing.T, client *natsclient.Client) listingCount {
 	t.Helper()
 	created, err := client.GetConnection().SubscribeSync("$JS.API.CONSUMER.CREATE.KV_" + graph.BucketEntityStates + ".>")
 	require.NoError(t, err)
+	// The client's Close drains its subscriptions, and would wait for what this one was sent and nobody read.
+	t.Cleanup(func() { _ = created.Unsubscribe() })
 	return listingCount{client: client, created: created}
 }
 

@@ -51,7 +51,17 @@ type KVStore struct {
 	logger  *slog.Logger
 }
 
-// NewKVStore creates a new KV store with the given bucket
+// NewKVStore creates a new KV store with the given bucket. The store's key
+// listings name every key that exists throughout, or return no keys and an error,
+// when bucket was opened through a Client, has one replica and mirrors no other.
+// One opened with nats.go itself, or wrapped in another type, is listed without
+// that check, and a key overwritten meanwhile can be left out. A bucket that
+// mirrors another of the same account is listed as empty, without an error.
+//
+// The promise leaves out a bucket that keeps several versions of a key when its
+// watch is interrupted during the listing, as by a dropped connection, and
+// resumed: the list can then miss a key that exists, or name a deleted one,
+// without an error.
 func (c *Client) NewKVStore(bucket jetstream.KeyValue, opts ...func(*KVOptions)) *KVStore {
 	options := DefaultKVOptions()
 	for _, opt := range opts {
@@ -571,7 +581,7 @@ func (kv *KVStore) DeleteAtRevision(ctx context.Context, key string, revision ui
 // Keys returns every key in the bucket, sorted, each once, or no keys and an
 // error. It applies the store's operation timeout, then lists the filter ">"
 // as keysByFilter does, so a listing cut short is an error, never a partial
-// list. An empty bucket gives nil and no error.
+// list. NewKVStore says what a listing promises under concurrent writes. An empty bucket gives nil and no error.
 func (kv *KVStore) Keys(ctx context.Context) ([]string, error) {
 	if ctx == nil {
 		return nil, nilContextErrorOf("KVStore", "Keys")
@@ -614,6 +624,7 @@ var (
 // KeysByPrefix, this supports fixed-position wildcards such as
 // "*.org.platform.system.domain.type.instance" (ADR-102 canonical order).
 // It applies the store's operation timeout, then lists as keysByFilter does.
+// NewKVStore says what a listing promises under concurrent writes.
 func (kv *KVStore) KeysByFilter(ctx context.Context, pattern string) ([]string, error) {
 	if ctx == nil {
 		return nil, nilContextErrorOf("KVStore", "KeysByFilter")
@@ -628,6 +639,19 @@ func (kv *KVStore) KeysByFilter(ctx context.Context, pattern string) ([]string, 
 // filter (e.g., "0.>" for level-0 community keys). It completes the same way
 // as KVStore.KeysByFilter, bounded by the caller's context alone. It returns
 // nil and no error when no key matches (TestIntegration_FilteredKeyListingsNoMatch).
+//
+// When the reader is a bucket opened through a Client, or a reader from
+// kvcatalog.OpenCatalogReader, and the bucket has one replica and mirrors no
+// other, the keys include every one that exists from the call's start to its end,
+// unless the bucket keeps several versions of a key and its watch is interrupted
+// meanwhile, as by a dropped connection, and resumed: the list can then miss such
+// a key, or name a deleted one, without an error. Any other reader is listed
+// without that check, and a key overwritten meanwhile can be left out. A bucket
+// that mirrors another of the same account is listed as empty.
+//
+// A call whose context has no deadline can wait without end, until it is
+// cancelled: when the server does not answer the check, or when a key it named, or
+// the last matching entry, was purged from the stream without a deletion marker.
 func FilteredKeys(ctx context.Context, kv interface {
 	WatchFiltered(ctx context.Context, keys []string, opts ...jetstream.WatchOpt) (jetstream.KeyWatcher, error)
 }, pattern string) ([]string, error) {
@@ -644,7 +668,15 @@ type filteredWatchReader interface {
 
 // keysByFilter is the one key listing behind Keys, KeysByFilter and
 // FilteredKeys. It returns the watcher's initial snapshot, ended by its nil
-// marker, or no keys and an error. A returned native watcher owns delivery
+// marker, or no keys and an error. The marker can come before a key that was
+// overwritten meanwhile, so a reader that is a listingChecker is then asked for
+// the keys still to come, and the same watcher is read on until each of them has
+// arrived and the last entry written before the check has been passed; the
+// reader has to know the deleted keys the watcher delivered too. That does not
+// settle every key when the watcher was interrupted and resumed on a bucket that
+// keeps several versions: NewKVStore says what is then not promised.
+// A key that never arrives, such as one purged from the stream without a
+// marker, holds the listing until ctx ends. A returned native watcher owns delivery
 // until its Updates channel closes
 // (TestIntegration_KVStoreFilteredNativeDeliveryClosure); cancellation must not
 // turn a partial owner snapshot into successful keys. Once the snapshot is
@@ -653,7 +685,12 @@ type filteredWatchReader interface {
 // empty arrives as the marker alone, so it needs no error mapping
 // (TestIntegration_FilteredKeyListingsNoMatch).
 func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern string) ([]string, error) {
-	watcher, constructErr := reader.WatchFiltered(ctx, []string{pattern}, jetstream.IgnoreDeletes(), jetstream.MetaOnly())
+	checker, checked := reader.(listingChecker)
+	options := []jetstream.WatchOpt{jetstream.MetaOnly()}
+	if !checked {
+		options = append(options, jetstream.IgnoreDeletes())
+	}
+	watcher, constructErr := reader.WatchFiltered(ctx, []string{pattern}, options...)
 	if watcher == nil {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("kv keys by filter %q: %w", pattern, err)
@@ -664,7 +701,13 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 		return nil, fmt.Errorf("kv keys by filter %q: missing watcher", pattern)
 	}
 
-	var keys []string
+	var (
+		keys   []string
+		live   = map[string]bool{} // of each delivered key, whether its newest entry is a value
+		last   uint64
+		missed map[string]struct{} // from the marker on: the keys still to come
+		until  uint64              // from the marker on: the revision the watcher has to reach
+	)
 	primaryErr := constructErr
 	if primaryErr == nil {
 	collect:
@@ -688,10 +731,40 @@ func keysByFilter(ctx context.Context, reader filteredWatchReader, pattern strin
 					break collect
 				}
 				if entry == nil {
-					primaryErr = ctx.Err()
+					if !checked {
+						primaryErr = ctx.Err()
+						break collect
+					}
+					// The check runs before Stop, which can outlast ctx for a user who may not delete
+					// consumers. That listing would otherwise have no time left for it.
+					names, through, err := checker.KeysMissedByWatch(ctx, pattern, keys, last)
+					if err != nil {
+						primaryErr = err
+						break collect
+					}
+					until = through
+					missed = make(map[string]struct{}, len(names))
+					for _, name := range names {
+						missed[name] = struct{}{}
+					}
+				} else if !checked {
+					keys = append(keys, entry.Key())
+				} else {
+					// nats.go resumes an interrupted watch by sequence, and the server then sends every
+					// version kept from there on, old ones first. So the newest entry of a key decides,
+					// and the listing reads to the last one written before the check. An old version can
+					// still decide when overwrites remove the one that would have corrected it.
+					last = max(last, entry.Revision())
+					if _, seen := live[entry.Key()]; !seen {
+						keys = append(keys, entry.Key())
+					}
+					live[entry.Key()] = !IsKVTombstone(entry.Operation())
+					delete(missed, entry.Key())
+				}
+				if missed != nil && len(missed) == 0 && last >= until {
+					primaryErr = ctx.Err() // ctx can have ended while the check or the last key came
 					break collect
 				}
-				keys = append(keys, entry.Key())
 			}
 		}
 	}
@@ -723,6 +796,12 @@ drain:
 	}
 	if err := errors.Join(primaryErr, cleanupErr); err != nil {
 		return nil, fmt.Errorf("kv keys by filter %q: %w", pattern, err)
+	}
+	if checked {
+		keys = slices.DeleteFunc(keys, func(key string) bool { return !live[key] })
+		if len(keys) == 0 {
+			return nil, nil // DeleteFunc leaves an empty slice, which a caller can tell from nil
+		}
 	}
 	return keys, nil
 }

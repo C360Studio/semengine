@@ -1105,3 +1105,28 @@ func (c *Client) PublishToStreamWithAck(
 	}
 	return ack, nil
 }
+
+// lastMatchStart returns the sequence of the last entry of stream that matches subject, as the place
+// where a consumer that starts at that entry starts. No entry is delivered, and none is asked for.
+// When nothing matches, the result is not past the stream's first sequence.
+//
+// The consumer keeps the server's own inactivity threshold: one that is set is refused on a stream
+// that allows only a shorter one.
+func lastMatchStart(ctx context.Context, js jetstream.JetStream, stream, subject string) (uint64, error) {
+	consumer, err := js.CreateConsumer(ctx, stream, jetstream.ConsumerConfig{
+		FilterSubject: subject,
+		DeliverPolicy: jetstream.DeliverLastPolicy,
+		AckPolicy:     jetstream.AckNonePolicy,
+		HeadersOnly:   true,
+		MemoryStorage: true,
+		Replicas:      1,
+	})
+	if err != nil {
+		return 0, err
+	}
+	info := consumer.CachedInfo()
+	// Without waiting for an answer, which a user who may not delete consumers never gets. The server
+	// removes a consumer that is left behind once it has been inactive for its threshold.
+	_ = js.Conn().Publish(jetstream.DefaultAPIPrefix+"CONSUMER.DELETE."+stream+"."+info.Name, nil)
+	return info.Delivered.Stream + 1, nil // the last sequence it counts as delivered is the one before
+}

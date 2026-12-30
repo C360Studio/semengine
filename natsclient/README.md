@@ -267,6 +267,51 @@ with `permissions violation`, which the client writes for each refusal.
 
 Creates a KVStore instance for high-level KV operations.
 
+`Keys`, `KeysByPrefix` and `KeysByFilter`, and the function `FilteredKeys`, name every matching key that exists from the
+call's start to its end, whatever is written meanwhile, or return no keys and an error, with the exceptions below. A key
+created or deleted during the call may be named or not. nats.go's own listings can leave out a key that is overwritten
+while they run, so each listing here ends with a check. It asks the server where the newest matching entry is, by
+creating and deleting one consumer. When that entry was written after the last one the listing received, it asks for all
+matching key names and reads on until each key it lacks has arrived and that entry is passed. The newest entry received
+of a key decides. The check asks for no value, and uses only the permissions that opening and watching the bucket
+already need.
+
+- **A connection that drops while a bucket that keeps several versions of a key is listed** is not covered, nor is
+  another interruption after which nats.go resumes the watch, such as missed heartbeats. Old versions then arrive again.
+  The check corrects them when nothing is written meanwhile and it found the newest entry, but the list can still leave
+  out a key that exists, or name a deleted one, without an error. That can happen when keys are overwritten at that
+  moment. It can also happen with no writes, when the check's consumer finds no place or nothing had arrived before the
+  check. A bucket with `History: 1` is not affected. In SemEngine it can meet the configuration bucket, which is listed
+  at boot and by `config.KeyFamily.Names`, and the storage report.
+- The bucket must be opened through the client (`CreateKeyValueBucket`, `GetKeyValueBucket`, `WaitForBucket`) or through
+  `kvcatalog.OpenCatalogReader`. One opened with nats.go itself, or wrapped in a type of your own, is listed without the
+  check.
+- A bucket that mirrors another is not covered. One that mirrors a bucket of the same account is listed as empty,
+  without an error, though it holds the other's entries.
+- The check has the listing's own time limit, 5 s for a `KVStore`. While its keys are being written, a listing of
+  150,000 keys took up to 0.5 s and one of 600,000 up to 3.7 s on one machine. Near that size, or on a slower machine, it
+  can fail with an error. More than 100,000 names come in several replies, and 1,000 or more names removed between two
+  of them also fail it.
+- `FilteredKeys` has only its caller's context. **With no deadline it can wait without end**, until it is cancelled: when
+  the server does not answer the check, or when a key it named, or the last matching entry, was purged from the stream
+  without a deletion marker.
+
+In four setups a listing can fail that would succeed without the check:
+
+- **A limit on consumers with no place to spare**, set for the stream, for the account, or as the server's default. The
+  check's consumer can take the place that another listing's watch needs, and that listing fails with `maximum consumers
+  limit reached`. Leave one place more for each listing that runs at the same time. For a user who may not delete
+  consumers, leave one for each listing made in 6 s, because the server keeps the check's consumer that long.
+- **A leaf node between the client and the bucket's server.** The key names come in one message, 7.9 MB for 66,000 long
+  keys. A leaf node closes its link when a message is larger than its `max_payload`, 1 MB by default. A listing of a
+  large bucket that is being written therefore **cuts the link for every client behind that leaf node**, whether they
+  list anything or not, and fails when its time is up. Raise `max_payload` on the leaf node above the size of the names.
+- **A `max_pending` smaller than the names.** The server then disconnects the client as a slow consumer. The default,
+  64 MiB, is enough for 100,000 entity IDs, and [docs/boot.md](../docs/boot.md) asks for more.
+- **A bucket with more than one replica.** The promise is not made for it: a server that is behind can answer the check,
+  and a key is then left out. When the bucket's leader changes during the check, the listing can fail when its time is
+  up.
+
 #### `KeysByPrefixDirect`
 
 `(c *Client) KeysByPrefixDirect(ctx context.Context, bucket, prefix string) ([]string, error)`

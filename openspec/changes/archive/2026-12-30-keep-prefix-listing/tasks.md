@@ -41,4 +41,8 @@ file.
 ## 3. Close
 
 - [x] 3.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
-- [ ] 3.2 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.
+- [x] 3.2 Corrections of review round 1, at `5953dcae`: the integration tests' listing counter waits under the test's own
+  context; the 21 wrong changes of 2.2 were run again on that commit and are listed one by one on #1222; the README says
+  that each first page costs one listing, and when a later page lists again; the loop that drops listings for room has a
+  `shortcut` comment. Check: the review record's round 2, and `task verify` on a clean tree at that commit.
+- [x] 3.3 Archive the change and sync the specs, after the approving review record. Check: `task spec:check`.

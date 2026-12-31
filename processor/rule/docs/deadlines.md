@@ -64,12 +64,68 @@ counted three attempts of it ([the firing cap](state-tracking.md#the-firing-cap)
 deadline fires and counts as fired, but the entity stays in the waiting phase with no deadline pending. `0` removes the
 cap; the check then has to decide when to give up, for example from a count it keeps on the entity.
 
+**Keep the check's message if the check can be down.** With only the rule above, `checks.stall` goes out as a core NATS
+message, which reaches only the programs subscribed when it is sent. If the product's check is not subscribed then,
+during a redeploy for example, the publish still succeeds and the message is gone. The entity stays in the checking
+phase with no deadline pending, so no further check runs, and no failure is logged or counted.
+
+To keep the message, store it in a stream. Give the rule processor a `jetstream` output port for the subject
+([Outputs](configuration.md#outputs)), and declare the stream's limits under `streams`; the port alone is refused at
+boot ([Streams](../../../config/README.md#streams)). The rule itself goes in `inline_rules` or `rules_files`:
+
+```json
+{
+  "components": {
+    "rules": {
+      "type": "processor",
+      "name": "rule-processor",
+      "enabled": true,
+      "config": {
+        "pack_id": "agent-checks",
+        "ports": {
+          "inputs": [
+            {"name": "entities", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}
+          ],
+          "outputs": [
+            {"name": "checks", "config": {"kind": "jetstream", "stream_name": "CHECKS", "subjects": ["checks.stall"]}}
+          ]
+        }
+      }
+    }
+  },
+  "streams": {
+    "CHECKS": {"subjects": ["checks.stall"], "max_age": "7d", "max_bytes": 67108864, "discard": "old"}
+  }
+}
+```
+
+Read the stream through a durable consumer with `deliver_policy` `all`: with `new`, a consumer first created after the
+message was stored never gets it. Acknowledge the message only once the check is done, so that a check that dies partway
+can get it again. The stream drops messages past `max_age`, and the oldest ones once it reaches `max_bytes`, so size
+both for the longest time the check can be down.
+
+A message can be delivered again, and by then it can belong to an earlier round. Moving the entity back for it can come
+before the rule has evaluated the current exit, which stops the pattern as described above. So the check should act only
+on a message it can tie to the entity's current move to the checking phase. The example alone does not do this: its
+message does not say which move it is for, and the phase alone does not show that the rule has evaluated the exit.
+
 `deadline` is the delay from the entry the rule recorded until the next check is due, not a fixed interval between
 checks. The timer is rounded up to a whole second, and delivery, a rule that is behind, and the check itself add to it.
 
-No test in this repository covers the pattern. It was run for five checks, with and without folding. The first four
-checks moved the entity back at once and the fifth completed it. It was not run with a slow check, a restart between two
-checks, or a failed action or save; an action that fails is not run again for that firing, so the chain can stop there.
+No test in this repository covers the pattern. It was run by hand, with the deadline shortened to a few seconds:
+
+- Five checks in a row, each taking three times the deadline, with and without folding: no second message arrived while
+  a check ran, and none after the fifth check completed the entity.
+- The rule processor stopped and started again while the entity waited (before and after the deadline was due), during
+  a check that moved the entity back meanwhile, and between the move to the checking phase and the exit's evaluation:
+  the next check started each time.
+- Nobody subscribed when the exit published: without a stream the check was lost and the pattern stopped; with the
+  configuration above the message was kept and the next round ran.
+- The entity moved back before the rule had evaluated the exit, in the first round and in the second: the pattern
+  stopped both times, with no failure logged or counted.
+
+It was not run with a failed action or save, or with an earlier round's message delivered again in a later round.
+An action that fails is not run again for that firing, so the pattern can stop there.
 
 ## How it works
 

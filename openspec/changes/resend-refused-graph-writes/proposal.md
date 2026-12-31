@@ -1,6 +1,7 @@
 # Proposal: resend-refused-graph-writes
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:61e42bc1ff39
 
 Track: `design`: it adds Requirements and touches three capabilities. Closes #1211. No gate file changes.
 

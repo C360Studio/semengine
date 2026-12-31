@@ -5755,7 +5755,8 @@
     append, and removes or updates with an exact read and a conditional replace under rule_engine: a remove clears the rules' statements and leaves another
     writer's, failing, classified invalid and naming predicate and sources, when only another writer's are there;
     an update leaves the one new rule statement beside other writers'. A revision mismatch re-reads and retries, at
-    most five attempts, the last returned (errs.ErrRevisionMismatch); a commit-unknown failure returns at once.
+    most five attempts, the last returned (errs.ErrRevisionMismatch); a request graph-ingest did not take waits and is
+    sent again (resend-refused-graph-writes), using up no attempt; any other failure returns at once.
     DenyVerdict and ErrDenyVerdict carried as at the pin. Added by rule-core-05-state-actions (the rule-actions spec,
     requirements in rule-definitions), with #294's adapt item: the generic KV write guard is one kvcatalog
     check, CheckGenericWrite. update_kv fills bucket, key and every string of payload at any depth with the one scan,
@@ -5773,7 +5774,8 @@
     is named, so the result does not depend on rule order, and a rule ID given twice is refused. A reconcile sends
     one reconcile through the projection client with source rule_engine and request ID
     rule:<rule>:<entity>:<iteration>:<cap key>, an empty object clearing the group's rule statements, and retries a
-    revision conflict known to have committed nothing, five attempts in all; anything else returns at once. The
+    revision conflict known to have committed nothing, five attempts in all; a call graph-ingest did not take waits and
+    is made again (resend-refused-graph-writes), using up no attempt; anything else returns at once. The
     executor needs a KV writer, a predicate reconciler exactly when the set holds contracts and a lifecycle manager
     exactly when HandlerConfig.LifecycleActions is on. lifecycle_transition, lifecycle_complete and lifecycle_fail
     act on the context's entity through the manager: workflow, phase, reason and each string of set fill with
@@ -6105,9 +6107,10 @@
     restart takes a fresh snapshot; removing messages from the configuration stream outside the key-value API is not
     detected. Rules stored for a pack with no manager stay in the bucket, unused and unlogged. The probe of the boot check (P13-P17) measured
     nats.go v1.55.0 and the pinned server image; a bump to either reruns it. The cover floor (80%) is unchanged.
-    Declared, not prevented, by rules-wait-for-graph-ingest: a rule's graph write is lost when graph-ingest answers
-    after the wait has ended, or restarts while the rules run, or when a running pack gets its first graph-writing rule
-    before graph-ingest answers; a request held by a write the server is not reading outlasts the limit; a pack that only publishes, with graph integration on
+    Declared, not prevented, by rules-wait-for-graph-ingest and resend-refused-graph-writes: a rule's graph write is lost
+    when graph-ingest answers only after the wait has ended, at Start or while the rules run, or when the processor
+    stops while graph-ingest is away; a write whose request got no reply, as when graph-ingest was killed or hung with it
+    in flight, may or may not have been made and is not sent again; a request held by a write the server is not reading outlasts the limit; a pack that only publishes, with graph integration on
     and capped actions, starts up to 15 s later in a program with no graph-ingest
   proving_tests: >-
     processor/rule definition_test.go (TestDecodeDefinition, FuzzDecodeDefinition), action_test.go

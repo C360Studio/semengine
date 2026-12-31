@@ -420,9 +420,9 @@ func (c *Component) bindJetStream(
 ) (jetstream.ConsumeContext, error) {
 	js, err := c.natsClient.JetStream()
 	if err != nil {
-		return nil, errs.WrapTransient(err, "objectstore", "bindJetStream", "get JetStream context")
+		return nil, errs.WrapTransient(err, "objectstore", "waitForStream", "get JetStream context")
 	}
-	if err := resource.WaitForStream(ctx, js, binding.stream); err != nil {
+	if err := resource.WaitForStream(ctx, js, "objectstore", binding.stream); err != nil {
 		return nil, err
 	}
 	declared, err := component.GetConsumerConfig(binding.port)

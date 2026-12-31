@@ -368,8 +368,8 @@
     check's context ends after 5 s, and a check that does not return then holds the wait; a nil
     context is refused without calling the check. In stream-wait-reason-1125 (#1125): WaitForStream, new,
     replaces the loops processor/rule and storage/objectstore each held, with their 30 lookups and pauses
-    (100 ms doubling to 2 s); its error carries the last lookup's, and, when ctx ended the wait, ctx's error
-    and the last lookup's that ctx did not cause
+    (100 ms doubling to 2 s); its error carries the caller's component name and the last lookup's error, and, when
+    ctx ended the wait, ctx's error and the last lookup's that ctx did not cause
   dependencies_and_side_effects: >-
     pkg/errs, pkg/retry and nats.go's jetstream package (WaitForStream); starts no goroutine
   known_risks: >-
@@ -4161,7 +4161,8 @@
     (TestWriteLaneStoresBodyAndEmitsReference, TestStartContextEndKeepsBothLanesWriting, TestWriteLaneRefusals,
     TestStoredEmitFailureNaksThenRedeliveryStores, TestFailedPublishStaysOwedAfterLaterSuccess);
     stop_join_integration_test.go (TestStopJoinsHandlerAfterConnectionLoss, TestJetStreamInputAckWaitReachesConsumer);
-    stream_wait_integration_test.go (TestStartSaysWhyItsStreamWaitFailed);
+    stream_wait_test.go (TestNoJetStreamNamesTheComponent), stream_wait_integration_test.go
+    (TestStartSaysWhyItsStreamWaitFailed);
     notes/2.1.md, 2.2.md, 4.1.md and 4.3.md record each shown failing first
   owner: >-
     setup-04a-04-graph-roots-objectstore-store developer; Component by setup-04a-04-graph-roots-objectstore-component
@@ -6186,7 +6187,8 @@
     TestStartWithoutGraphWritesAsksNothing, TestCapReachedBeforeRestartIsWritten, TestStartGoesOnWithoutGraphIngest,
     TestStartGivenUpWaitingForGraphIngest, TestStoredGraphWriterMakesStartWait) and internal/smoke's TestSmoke_RuleWritesForInputsWaitingAtStart and
     TestSmoke_NewRuleWritesForStoredEntities; its notes/1.md records failing-first output and mutation checks;
-    stream-wait-reason-1125: stream_wait_integration_test.go (TestStartSaysWhyItsStreamWaitFailed)
+    stream-wait-reason-1125: stream_wait_test.go (TestNoJetStreamNamesTheProcessor), stream_wait_integration_test.go
+    (TestStartSaysWhyItsStreamWaitFailed)
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;

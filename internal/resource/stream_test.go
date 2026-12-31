@@ -38,7 +38,7 @@ func (l *lookups) Stream(ctx context.Context, name string) (jetstream.Stream, er
 func waitForOrders(ctx context.Context, t *testing.T, answer func(ctx context.Context, n int) error) (*lookups, error) {
 	t.Helper()
 	l := &lookups{answer: answer, start: time.Now()}
-	err := WaitForStream(ctx, l, "ORDERS")
+	err := WaitForStream(ctx, l, "orders-reader", "ORDERS")
 	for n, got := range l.contexts {
 		if got != ctx {
 			t.Errorf("lookup %d got a context other than the caller's", n)
@@ -77,6 +77,9 @@ func TestWaitForStream_LookupsRunOut(t *testing.T) {
 		var classified *errs.ClassifiedError
 		if !errors.As(err, &classified) || classified.Class != errs.ErrorTransient {
 			t.Errorf("error %v is not classified transient", err)
+		} else if classified.Component != "orders-reader" || classified.Operation != "waitForStream" {
+			t.Errorf("error of %q, operation %q; want the caller's name, orders-reader, and waitForStream",
+				classified.Component, classified.Operation)
 		}
 		if err == nil || !strings.Contains(err.Error(), "ORDERS") || !strings.Contains(err.Error(), "answer 29") {
 			t.Errorf("error %v, want its text to give the stream and the last lookup's error", err)

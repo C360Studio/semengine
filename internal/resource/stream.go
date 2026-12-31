@@ -16,12 +16,13 @@ import (
 // creating, and returns nil, or returns why it did not. It makes up to 30 lookups, 100 ms apart at
 // first, the pause doubling up to 2 s. Each lookup gets ctx itself.
 //
-// When the lookups are used up the error names the stream, is transient, and matches
+// When the lookups are used up the error names the stream, is transient, carries component, the
+// caller's name, and the operation waitForStream in its fields, and matches
 // errs.ErrStorageUnavailable and the last lookup's error. When ctx ended the wait it matches ctx's
 // error, and the error of the last lookup that failed for a reason of its own, if one did.
 //
 // A nil context is refused without a lookup.
-func WaitForStream(ctx context.Context, js jetstream.JetStream, name string) error {
+func WaitForStream(ctx context.Context, js jetstream.JetStream, component, name string) error {
 	if ctx == nil {
 		return errors.New("nil context")
 	}
@@ -44,8 +45,8 @@ func WaitForStream(ctx context.Context, js jetstream.JetStream, name string) err
 		return nil
 	}
 	if ctxErr := ctx.Err(); ctxErr == nil || !errors.Is(err, ctxErr) {
-		return errs.Classified(errs.ErrorTransient,
-			fmt.Errorf("stream %s not available: %w: %w", name, errs.ErrStorageUnavailable, err))
+		return errs.WrapTransient(fmt.Errorf("%w: %w", errs.ErrStorageUnavailable, err),
+			component, "waitForStream", "wait for stream "+name)
 	}
 	if cause == nil {
 		return fmt.Errorf("wait for stream %s: %w", name, err)

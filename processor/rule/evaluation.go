@@ -180,7 +180,7 @@ func (e *actionExecutor) recordStep(ctx context.Context, r *Rule, saved *MatchSt
 func (e *actionExecutor) entityContext(ctx context.Context, r *Rule, key string, prev MatchState,
 	entity *gtypes.EntityState, attempted *bool,
 ) (*ExecutionContext, expression.StateFields, error) {
-	ec := &ExecutionContext{EntityID: key, Entity: entity, Lifecycle: e.deps.lifecycle, attempted: attempted}
+	ec := &ExecutionContext{EntityID: key, Entity: entity, Lifecycle: e.deps.lifecycle, attempted: attempted, retry: e.deps.retry}
 	fields := expression.StateFields{}
 	for field, value := range prev.FieldValues {
 		fields["$prev."+field] = value

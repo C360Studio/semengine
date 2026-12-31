@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -236,6 +238,60 @@ func TestTripleWriterRetries(t *testing.T) {
 			assert.Equal(t, 1, requester.reconciles, "never retried")
 		})
 	}
+
+	// Scenario "An outage between mismatches": four mismatches, then the fifth
+	// attempt's read or replace finds no responder. A sixth answered replace
+	// would succeed, and is not sent.
+	for _, write := range replaces {
+		for _, refused := range []string{"read", "replace"} {
+			t.Run(write.name+"/four mismatches, a refused "+refused+", a fifth mismatch", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					answered := 0
+					requester := &standInRequester{
+						read: func(n int) ([]byte, error) {
+							if refused == "read" && n == 5 {
+								return nil, nats.ErrNoResponders
+							}
+							return readAtRising(n)
+						},
+						reconcile: func(n int) ([]byte, error) {
+							if refused == "replace" && n == 5 {
+								return nil, nats.ErrNoResponders
+							}
+							if answered++; answered <= 5 {
+								return nil, revisionMismatch()
+							}
+							return appliedReply(t, id, 99), nil
+						},
+					}
+					writer := newStandInWriter(t, requester)
+					writer.retry = &graphRetry{packID: testPackID, limit: time.Minute}
+					err := write.write(writer, t.Context(), id, declaredPredicate)
+					require.ErrorIs(t, err, errs.ErrRevisionMismatch, "the last mismatch returns")
+					assert.Equal(t, 5, answered, "exactly five answered replaces")
+					assert.Equal(t, 6, requester.reads, "the refused attempt reads again")
+				})
+			})
+		}
+	}
+
+	t.Run("add/sends the same append until it is taken", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			requester := &standInRequester{append: func(n int) ([]byte, error) {
+				if n < 3 {
+					return nil, nats.ErrNoResponders
+				}
+				return json.Marshal(graph.AppendTriplesResponse{Results: []graph.AppendSubjectResult{{
+					EntityID: id, Outcome: graph.MutationApplied, KVRevision: 12,
+				}}})
+			}}
+			writer := newStandInWriter(t, requester)
+			writer.retry = &graphRetry{packID: testPackID, limit: time.Minute}
+			require.NoError(t, writer.add(t.Context(), "rule-1", id, declaredPredicate, "on"))
+			require.Len(t, requester.appended, 3)
+			assert.Equal(t, requester.appended[0], requester.appended[2])
+		})
+	})
 
 	t.Run("remove/desires nothing", func(t *testing.T) {
 		requester := &standInRequester{read: readAtRising, reconcile: func(int) ([]byte, error) {

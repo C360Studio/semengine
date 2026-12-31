@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -327,6 +329,27 @@ func TestReconcileRun(t *testing.T) {
 			atIteration(1, map[string]any{"value": "x"}))
 		requireInvalidNaming(t, err, "object", "$message.missing")
 		assert.Empty(t, reconciler.requests)
+	})
+
+	t.Run("a call graph-ingest did not take uses up no attempt", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			reconciler := &standInReconciler{answer: func(n int) error {
+				switch {
+				case n == 5:
+					return nats.ErrNoResponders
+				case n <= 6:
+					return revisionConflict()
+				}
+				return nil
+			}}
+			out := &ruleOutputs{reconciler: reconciler, retry: &graphRetry{packID: testPackID, limit: time.Minute}}
+			request := projection.ReconcileMutation{Contract: reconcileContract, Group: reconcileGroup, EntityID: id}
+			require.ErrorIs(t, out.reconcile(t.Context(), request), errs.ErrRevisionMismatch)
+			require.Len(t, reconciler.requests, 6, "five conflicts and the call that was not taken")
+			for _, sent := range reconciler.requests {
+				assert.Equal(t, request, sent)
+			}
+		})
 	})
 
 	t.Run("the reconciler's error reaches the caller", func(t *testing.T) {

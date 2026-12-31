@@ -34,7 +34,9 @@ type Outputs interface {
 	// is written and confidence 1. subject must be a literal six-part entity
 	// ID and predicate a declared predicate, or nothing is sent. An append
 	// that adds nothing succeeds; an entity that does not exist fails with
-	// code entity_not_found. With the handler set built with triple writes
+	// code entity_not_found. While graph-ingest is away, as during its
+	// restart, the call waits and sends the statement again, up to a limit
+	// that an outage's calls share. With the handler set built with triple writes
 	// off it fails, classified invalid, and sends nothing.
 	AddTriple(ctx context.Context, subject, predicate string, object any) error
 }
@@ -77,6 +79,7 @@ type ruleOutputs struct {
 	triples    graphWriter                    // nil with triple writes off
 	reconciler projection.PredicateReconciler // nil when the set holds no projection contracts
 	lifecycle  LifecycleManager               // nil with lifecycle actions off
+	retry      *graphRetry                    // sends again what graph-ingest did not take; nil sends once
 }
 
 func (o *ruleOutputs) Publish(ctx context.Context, subject string, data []byte) error {
@@ -120,8 +123,9 @@ func noTripleWrites() error {
 // reconcile sends request through the predicate reconciler. A revision
 // conflict known to have committed nothing sends the same request again, up to
 // replaceAttempts in all, and then returns the last conflict: the reconciler
-// reads the entity again for each, and the request is never filled again. Any
-// other failure, a commit that may have landed included, returns at once.
+// reads the entity again for each, and the request is never filled again. A call
+// graph-ingest did not take is made again (graphRetry) and uses up none of these.
+// Any other failure, a commit that may have landed included, returns at once.
 func (o *ruleOutputs) reconcile(ctx context.Context, request projection.ReconcileMutation) error {
 	if o.reconciler == nil {
 		return errs.Classified(errs.ErrorInvalid, errors.New("the rule processor has no predicate reconciler"))
@@ -130,7 +134,10 @@ func (o *ruleOutputs) reconcile(ctx context.Context, request projection.Reconcil
 		request.Group, request.Contract, request.EntityID)
 	var conflict error
 	for range replaceAttempts {
-		_, err := o.reconciler.Reconcile(ctx, request)
+		err := o.retry.do(ctx, func() error {
+			_, err := o.reconciler.Reconcile(ctx, request)
+			return err
+		})
 		if err == nil {
 			return nil
 		}

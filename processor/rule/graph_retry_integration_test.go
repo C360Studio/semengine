@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,6 +20,9 @@ import (
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/payloadregistry"
+	"github.com/c360studio/semengine/pkg/lifecycle"
+	"github.com/c360studio/semengine/pkg/projection"
+	"github.com/c360studio/semengine/vocabulary"
 )
 
 // droneInput is what a producer sends graph-ingest: an entity and its
@@ -186,4 +191,381 @@ func TestFirstGraphWriterAppliedLiveKeepsItsWrite(t *testing.T) {
 	assert.Len(t, s.statementsOf(t, id, declaredPredicate), 1)
 	require.NoError(t, s.client.GetConnection().Flush())
 	assert.Empty(t, sent, "the publish ran again")
+}
+
+// text is what has been logged so far.
+func (l *lockedLog) text() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// The lines the wait for a graph request logs.
+const (
+	waitBeganLine  = "they wait and are sent again"
+	waitPassedLine = "graph-ingest still does not take"
+)
+
+// awaitRefused waits until a rule's request has been refused: the wait's Warn,
+// or the action's Error line, follows the refusal.
+func awaitRefused(t *testing.T, log *lockedLog) {
+	t.Helper()
+	_, err := probe.Await(t.Context(), func(context.Context) (string, error) { return log.text(), nil },
+		func(text string) bool {
+			return strings.Contains(text, waitBeganLine) || strings.Contains(text, `"level":"ERROR"`)
+		})
+	require.NoError(t, err)
+}
+
+// failingMissionWorkflow is ruleMissionWorkflow with a failed phase, which
+// lifecycle_fail needs.
+func failingMissionWorkflow() lifecycle.Workflow {
+	w := ruleMissionWorkflow()
+	w.Phases = append(w.Phases, "failed")
+	w.Transitions = lifecycle.Transitions{
+		"planning": {"flying", "failed"}, "flying": {"completed"}, "completed": {}, "failed": {},
+	}
+	return w
+}
+
+// addTripleAction is a product action that writes the graph with
+// Outputs.AddTriple.
+type addTripleAction struct{}
+
+func (addTripleAction) Check(Action) error { return nil }
+
+func (addTripleAction) Run(ctx context.Context, _ Action, ec *ExecutionContext, out Outputs) error {
+	return out.AddTriple(ctx, ec.EntityID, declaredPredicate, "raised")
+}
+
+// streamOnly is a pack with graph integration on, contracts and only the
+// stream input for the messages of flagMessageRule.
+func streamOnly(contracts []projection.Contract) map[string]any {
+	return map[string]any{"enable_graph_integration": true, "projection_contracts": contracts,
+		"ports": inputs(streamPort("events", "rule.input.events", map[string]any{"deliver_policy": "all"}))}
+}
+
+// Requirement: rule-processor/"Which graph operations wait", scenario "Each
+// kind of graph write", and "A call the processor repeats is safe to repeat",
+// scenario "The write after a read is refused". A message fires a list of a
+// publish and one graph write while graph-ingest is down. Once it is back the
+// entity holds the write, made by one revision, and the publish ran once.
+func TestEachGraphWriteWaitsForGraphIngest(t *testing.T) {
+	declareTestPredicates()
+	mission := "c360.platform1.lifecycle.rule.mission.m-1"
+	raised := []any{"raised"}
+	for _, tc := range []struct {
+		name, action string
+		id           string // the entity, a drone when empty
+		phase        string // the mission's phase before the action
+		held         any    // the rules' statement of declaredPredicate before it
+		predicate    string // what the action writes
+		want         []any
+		// answersReads: the write's read is answered, and only the write is
+		// refused.
+		answersReads bool
+		// reachesCap: the list has run before, and its second action is at
+		// its cap.
+		reachesCap bool
+	}{
+		{name: "add_triple", action: `{"type": "add_triple", "predicate": "test.alert.active", "object": "raised"}`,
+			predicate: declaredPredicate, want: raised},
+		{name: "remove_triple", action: `{"type": "remove_triple", "predicate": "test.alert.active"}`,
+			held: "old", predicate: declaredPredicate},
+		{name: "update_triple", action: `{"type": "update_triple", "predicate": "test.alert.active", "object": "raised"}`,
+			held: "old", predicate: declaredPredicate, want: raised},
+		{name: "update_triple after an answered read", answersReads: true,
+			action: `{"type": "update_triple", "predicate": "test.alert.active", "object": "raised"}`,
+			held:   "old", predicate: declaredPredicate, want: raised},
+		{name: "reconcile_predicates", action: reconcileAction(reconcilePredicate, "raised"),
+			predicate: reconcilePredicate, want: raised},
+		{name: "lifecycle_transition", id: mission, phase: "planning",
+			action:    `{"type": "lifecycle_transition", "workflow": "rule-mission", "phase": "flying"}`,
+			predicate: missionPhasePredicate, want: []any{"flying"}},
+		{name: "lifecycle_transition naming no workflow", id: mission, phase: "planning",
+			action:    `{"type": "lifecycle_transition", "phase": "flying"}`,
+			predicate: missionPhasePredicate, want: []any{"flying"}},
+		{name: "lifecycle_transition after an answered read", id: mission, phase: "planning", answersReads: true,
+			action:    `{"type": "lifecycle_transition", "workflow": "rule-mission", "phase": "flying"}`,
+			predicate: missionPhasePredicate, want: []any{"flying"}},
+		{name: "lifecycle_complete", id: mission, phase: "flying",
+			action:    `{"type": "lifecycle_complete", "workflow": "rule-mission"}`,
+			predicate: missionPhasePredicate, want: []any{"completed"}},
+		{name: "lifecycle_fail", id: mission, phase: "planning",
+			action:    `{"type": "lifecycle_fail", "workflow": "rule-mission", "reason": "lost"}`,
+			predicate: missionPhasePredicate, want: []any{"failed"}},
+		{name: "a product action's AddTriple", action: `{"type": "product_add"}`, predicate: declaredPredicate, want: raised},
+		{name: "the statement about a reached cap", reachesCap: true,
+			action:    `{"type": "publish", "id": "once", "subject": "rule.out.once", "max_iterations": 1}`,
+			predicate: vocabulary.RuleActionCapped, want: []any{"flag:once"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := startGraphStack(t, lifecycle.RegisterPayloads)
+			log := captureLog(t)
+			js, err := s.client.JetStream()
+			require.NoError(t, err)
+			createInputStream(t, js)
+			manager := lifecycle.NewManager(s.client, nil)
+			require.NoError(t, manager.Register(failingMissionWorkflow()))
+			id := tc.id
+			if id == "" {
+				id = drone("001")
+				s.create(t, id)
+			} else {
+				require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: id, PhaseF: tc.phase}))
+			}
+			if tc.held != nil {
+				require.NoError(t, s.writer.add(t.Context(), "r1", id, declaredPredicate, tc.held))
+			}
+			sent, err := s.client.GetConnection().SubscribeSync(flagSubject)
+			require.NoError(t, err)
+			defer func() { _ = sent.Unsubscribe() }()
+
+			contracts := reconcileTestContracts()
+			p := buildEntityProcessor(t, s.client, Extensions{
+				LifecycleManager: manager, Handlers: map[string]ActionHandler{"product_add": addTripleAction{}},
+			}, streamOnly(contracts), flagMessageRule("flag", tc.action))
+			reconciler, err := projection.NewMutationClient(projection.MutationClientConfig{NATS: s.client, Contracts: contracts})
+			require.NoError(t, err)
+			require.NoError(t, p.SetPredicateReconciler(reconciler))
+			require.NoError(t, p.Start(t.Context()))
+			send := func(level int) {
+				t.Helper()
+				_, err := js.Publish(t.Context(), "rule.input.events", wireMessage(t, levelFor(id, level)))
+				require.NoError(t, err)
+			}
+			runs := 1
+			if tc.reachesCap {
+				runs = 2
+				send(5)
+				awaitListRun(t, s.client, "flag", id)
+				send(1)
+				awaitRecord(t, s.client, "flag", id, func(record MatchState) bool { return !record.IsMatching })
+			}
+			before := s.read(t, id).KVRevision
+
+			s.stopIngest()
+			stopReads := func() {}
+			if tc.answersReads {
+				stopReads = answerStoredReads(t, s.client)
+			}
+			send(5)
+			awaitRefused(t, log)
+			stopReads()
+			startGraphIngest(t, s.client, lifecycle.RegisterPayloads)
+			awaitListRun(t, s.client, "flag", id)
+			require.NoError(t, p.Stop(t.Context()))
+
+			var got []any
+			for _, statement := range s.statementsOf(t, id, tc.predicate) {
+				got = append(got, statement.Object)
+			}
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, before+1, s.read(t, id).KVRevision, "one write")
+			require.NoError(t, s.client.GetConnection().Flush())
+			published, _, err := sent.Pending()
+			require.NoError(t, err)
+			assert.Equal(t, runs, published, "the publish ran again")
+			assert.NotContains(t, log.text(), actionFailedMsg)
+		})
+	}
+}
+
+// awaitRecord waits until accept accepts rule's record for key.
+func awaitRecord(t *testing.T, client *natsclient.Client, rule, key string, accept func(MatchState) bool) {
+	t.Helper()
+	bucket, err := client.GetKeyValueBucket(t.Context(), graph.BucketRuleState)
+	require.NoError(t, err)
+	states := NewStateTracker(client.NewKVStore(bucket), testPackID)
+	_, err = probe.Await(t.Context(), func(ctx context.Context) (MatchState, error) { return states.Get(ctx, rule, key) }, accept)
+	require.NoError(t, err)
+}
+
+// answerStoredReads answers graph-ingest's entity reads from what it stored,
+// while nothing answers a mutation, until stop is called.
+func answerStoredReads(t *testing.T, client *natsclient.Client) (stop func()) {
+	t.Helper()
+	bucket, err := client.GetKeyValueBucket(t.Context(), graph.BucketEntityStates)
+	require.NoError(t, err)
+	sub, err := client.SubscribeForRequests(t.Context(), entityReadSubject(t), func(ctx context.Context, data []byte) ([]byte, error) {
+		var request graph.EntityRequest
+		if err := json.Unmarshal(data, &request); err != nil {
+			return nil, err
+		}
+		entry, err := bucket.Get(ctx, request.ID)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"entity": json.RawMessage(entry.Value()), "kv_revision": entry.Revision()})
+	})
+	require.NoError(t, err)
+	return func() { require.NoError(t, sub.Unsubscribe()) }
+}
+
+// Requirement: rule-processor/"Which graph operations wait", scenario "A lookup
+// for a rule's conditions": an entity rule that reads the lifecycle phase is
+// evaluated while graph-ingest is down, and fires once when it is back.
+func TestLifecycleLookupWaitsForGraphIngest(t *testing.T) {
+	declareTestPredicates()
+	s := startGraphStack(t, lifecycle.RegisterPayloads)
+	log := captureLog(t)
+	manager := lifecycle.NewManager(s.client, nil)
+	require.NoError(t, manager.Register(ruleMissionWorkflow()))
+	id := "c360.platform1.lifecycle.rule.mission.m-1"
+	require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: id, PhaseF: "planning"}))
+	sent, err := s.client.GetConnection().SubscribeSync(flagSubject)
+	require.NoError(t, err)
+	defer func() { _ = sent.Unsubscribe() }()
+
+	s.stopIngest()
+	// The rule cannot write the graph, so Start does not wait.
+	p := startEntityProcessor(t, s.client, Extensions{LifecycleManager: manager}, nil, fmt.Sprintf(`{"id": "flag", "type": "expression",
+	  "entity": {"pattern": "c360.platform1.lifecycle.rule.mission.*"},
+	  "conditions": [{"field": "$entity.lifecycle.phase", "operator": "eq", "value": "planning"}],
+	  "on_enter": [{"type": "publish", "subject": %q, "max_iterations": 0}]}`, flagSubject))
+	awaitRefused(t, log)
+	require.NotContains(t, log.text(), `"level":"ERROR"`, "the lookup was given up")
+	startGraphIngest(t, s.client, lifecycle.RegisterPayloads)
+	awaitListRun(t, s.client, "flag", id)
+	require.NoError(t, p.Stop(t.Context()))
+	assert.Equal(t, map[string]int{id: 1}, flagsSent(t, s.client, sent))
+}
+
+// managerAction is a product action that keeps the lifecycle manager it is
+// given.
+type managerAction struct{ got chan LifecycleManager }
+
+func (managerAction) Check(Action) error { return nil }
+
+func (a managerAction) Run(_ context.Context, _ Action, ec *ExecutionContext, _ Outputs) error {
+	a.got <- ec.Lifecycle
+	return nil
+}
+
+// Requirement: rule-processor/"Which graph operations wait", scenario "A
+// product action asks for its manager": a product that asserts its manager's
+// type finds it.
+func TestProductActionGetsItsOwnManager(t *testing.T) {
+	rig := newEntityRig(t)
+	manager := lifecycle.NewManager(rig.client, nil)
+	action := managerAction{got: make(chan LifecycleManager, 1)}
+	rig.lifecycle, rig.handlers = manager, map[string]ActionHandler{"product_manager": action}
+	rig.start(t, fmt.Sprintf(`{"id": "flag", "type": "expression", "entity": {"pattern": %q},
+	  "conditions": [{"field": %q, "operator": "gte", "value": 2}],
+	  "on_enter": [{"type": "product_manager", "max_iterations": 0}]}`, testEntityPattern, conditionPredicate))
+	rig.put(t, drone("001"), 3)
+	assert.Same(t, manager, <-action.got)
+}
+
+// twoWriteReconciler is a product's reconciler that writes the group and then
+// clears otherSource's statements of it, one request each, as the revision of
+// the write before allows. between runs after its first write, once.
+type twoWriteReconciler struct {
+	client  *projection.MutationClient
+	between chan func()
+}
+
+func (r *twoWriteReconciler) Reconcile(ctx context.Context, request projection.ReconcileMutation) (projection.MutationReceipt, error) {
+	receipt, err := r.client.Reconcile(ctx, request)
+	if err != nil {
+		return receipt, err
+	}
+	select {
+	case between := <-r.between:
+		between()
+	default:
+	}
+	request.ExpectedRevision, request.Desired, request.Metadata.Source = receipt.KVRevision, nil, otherSource
+	return r.client.Reconcile(ctx, request)
+}
+
+// Requirement: rule-processor/"A call the processor repeats is safe to repeat",
+// scenario "A product's reconciler that writes twice": graph-ingest goes away
+// between its two writes.
+func TestReconcilerOfTwoWritesIsRepeated(t *testing.T) {
+	declareTestPredicates()
+	s := startGraphStack(t)
+	log := captureLog(t)
+	js, err := s.client.JetStream()
+	require.NoError(t, err)
+	createInputStream(t, js)
+	contracts := reconcileTestContracts()
+	id := drone("001")
+	s.create(t, id, message.Triple{Predicate: reconcilePredicate, Object: "theirs"})
+	client, err := projection.NewMutationClient(projection.MutationClientConfig{NATS: s.client, Contracts: contracts})
+	require.NoError(t, err)
+	reconciler := &twoWriteReconciler{client: client, between: make(chan func(), 1)}
+	wrote, stopped := make(chan struct{}), make(chan struct{})
+	reconciler.between <- func() { close(wrote); <-stopped }
+
+	p := buildEntityProcessor(t, s.client, Extensions{}, streamOnly(contracts), flagMessageRule("flag", reconcileAction(reconcilePredicate, "ours")))
+	require.NoError(t, p.SetPredicateReconciler(reconciler))
+	require.NoError(t, p.Start(t.Context()))
+	_, err = js.Publish(t.Context(), "rule.input.events", wireMessage(t, levelFor(id, 5)))
+	require.NoError(t, err)
+	<-wrote
+	s.stopIngest()
+	close(stopped)
+	awaitRefused(t, log)
+	startGraphIngest(t, s.client)
+	awaitListRun(t, s.client, "flag", id)
+	require.NoError(t, p.Stop(t.Context()))
+
+	held := s.statementsOf(t, id, reconcilePredicate)
+	require.Len(t, held, 1)
+	assert.Equal(t, "ours", held[0].Object)
+	assert.Equal(t, graph.SourceRule, held[0].Source)
+	assert.NotContains(t, log.text(), actionFailedMsg)
+}
+
+// Requirement: rule-processor/"A graph request stops waiting when input stops",
+// scenario "Stopping during an outage". Stop returns with graph-ingest still
+// away: the waiting write fails, counted, and the record is saved.
+func TestStopEndsTheWaitForGraphIngest(t *testing.T) {
+	declareTestPredicates()
+	s := startGraphStack(t)
+	log := captureLog(t)
+	id := drone("001")
+	s.create(t, id)
+	p := startEntityProcessor(t, s.client, Extensions{}, graphWrites,
+		fmt.Sprintf(`{"id": "flag", "type": "expression", "entity": {"pattern": %q},
+		  "conditions": [{"field": %q, "operator": "eq", "value": "raise"}],
+		  "on_enter": [{"type": "add_triple", "predicate": %q, "object": "raised"}]}`,
+			testEntityPattern, conditionPredicate, declaredPredicate))
+	failures := p.executor.metrics.failures
+	s.stopIngest()
+	entities, err := s.client.GetKeyValueBucket(t.Context(), graph.BucketEntityStates)
+	require.NoError(t, err)
+	_, err = entities.Put(t.Context(), id, entityValue(t, id, "raise"))
+	require.NoError(t, err)
+	awaitRefused(t, log)
+	require.NoError(t, p.Stop(t.Context()))
+
+	text := log.text()
+	assert.NotContains(t, text, waitPassedLine, "Stop waited until the limit had passed")
+	assert.Contains(t, text, actionFailedMsg)
+	assert.InDelta(t, 1, testutil.ToFloat64(failures), 0)
+	awaitListRun(t, s.client, "flag", id)
+	startGraphIngest(t, s.client)
+	assert.Empty(t, s.statementsOf(t, id, declaredPredicate))
+}
+
+// Requirement: rule-processor/"The wait for a graph request is limited for each
+// outage", scenario "A start without graph-ingest": Start has waited its limit
+// in vain, so a rule's write does not wait again.
+func TestStartGivenUpSendsWritesOnce(t *testing.T) {
+	rig := newEntityRig(t)
+	p := rig.build(t, nil, map[string]any{"enable_graph_integration": true, "startup_attempts": 2, "startup_interval_ms": 50},
+		fmt.Sprintf(`{"id": "flag", "type": "expression", "entity": {"pattern": %q},
+		  "conditions": [{"field": %q, "operator": "gte", "value": 2}],
+		  "on_enter": [{"type": "add_triple", "predicate": %q, "object": "raised"}]}`,
+			testEntityPattern, conditionPredicate, declaredPredicate))
+	require.NoError(t, p.Start(t.Context()))
+	id := drone("001")
+	rig.put(t, id, 3)
+	awaitListRun(t, rig.client, "flag", id)
+	text := rig.log.text()
+	assert.Contains(t, text, actionFailedMsg)
+	assert.NotContains(t, text, waitBeganLine)
+	assert.NotContains(t, text, waitPassedLine)
 }

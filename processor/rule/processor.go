@@ -384,7 +384,8 @@ func (p *Processor) start(ctx context.Context) error {
 	if err != nil {
 		return errs.Wrap(err, processorName, "Start", "KV writer")
 	}
-	deps := executorDeps{publisher: publisher, kv: kv, registry: p.registry, packID: p.packID}
+	retry := &graphRetry{packID: p.packID, limit: graphIngestWait(p.startupAttempts, p.startupInterval)}
+	deps := executorDeps{publisher: publisher, kv: kv, registry: p.registry, packID: p.packID, retry: retry}
 	// Each optional writer is assigned only where it was built: an interface
 	// holding a nil pointer would pass the executor's checks and fail at the
 	// first write.
@@ -393,6 +394,7 @@ func (p *Processor) start(ctx context.Context) error {
 		if err != nil {
 			return errs.Wrap(err, processorName, "Start", "triple writer")
 		}
+		triples.retry = retry
 		deps.triples = triples
 	}
 	if len(p.contracts) > 0 {
@@ -416,7 +418,7 @@ func (p *Processor) start(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := p.awaitGraphIngest(ctx); err != nil {
+	if err := p.awaitGraphIngest(ctx, retry); err != nil {
 		return err
 	}
 	// The run context: Start's values without its cancellation, ended only
@@ -428,6 +430,7 @@ func (p *Processor) start(ctx context.Context) error {
 		cancel()
 		return errs.Wrap(err, processorName, "Start", "keyed pool")
 	}
+	retry.inputStopped = run.inputStopped
 	p.mu.Lock()
 	p.executor, p.states, p.run = executor, states, run
 	p.mu.Unlock()
@@ -506,7 +509,9 @@ func (p *Processor) PreflightProjectionMutations() error { return nil }
 // write through. It refuses, classified invalid and naming the pack, a nil
 // reconciler, a pack with no projection contracts, a second call, and a call
 // once Start has read the binding, so the executor keeps the reconciler it
-// was built with.
+// was built with. The processor can make one call of the reconciler again for the
+// same action, after a revision mismatch or while graph-ingest does not take
+// requests, so a call must be safe to repeat (projection.PredicateReconciler).
 func (p *Processor) SetPredicateReconciler(reconciler projection.PredicateReconciler) error {
 	refuse := func(cause string) error {
 		return errs.WrapInvalid(fmt.Errorf("rule pack %q: %s", p.packID, cause),

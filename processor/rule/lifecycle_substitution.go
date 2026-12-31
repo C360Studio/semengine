@@ -39,6 +39,12 @@ const (
 // find the workflow, check each field they set and move the participant. An
 // interface, so a context or an executor can be built without a running
 // manager.
+//
+// While graph-ingest does not take requests, as during its restart, the rule
+// processor makes a call again that failed for that reason, for the same action.
+// A call must be safe to repeat: it commits at most one graph write, or writes
+// that end in the same state when they are made again. *lifecycle.Manager's
+// commit at most one.
 type LifecycleManager interface {
 	// LookupByEntityID returns the participant entityID is, under the first
 	// workflow whose entity pattern it matches. Substitution, entity matching
@@ -107,7 +113,7 @@ func (ec *ExecutionContext) resolveLifecycle(ctx context.Context, s string) (str
 // same context return the kept participant or error.
 func (ec *ExecutionContext) lifecycleParticipant(ctx context.Context) (lifecycle.Participant, error) {
 	if ec.lifecycleLookup == nil {
-		p, err := ec.Lifecycle.LookupByEntityID(ctx, ec.EntityID)
+		p, err := retryingLifecycle{ec.Lifecycle, ec.retry}.LookupByEntityID(ctx, ec.EntityID)
 		ec.lifecycleLookup = &lifecycleLookupResult{participant: p, err: err}
 	}
 	return ec.lifecycleLookup.participant, ec.lifecycleLookup.err

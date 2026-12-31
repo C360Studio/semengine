@@ -212,7 +212,7 @@ func (p *Processor) bindJetStream(ctx, runCtx context.Context, run *runState, po
 		return refuse(err, "get JetStream context")
 	}
 	if err := resource.WaitForStream(ctx, js, cfg.StreamName); err != nil {
-		return refuse(err, "wait for its stream")
+		return refuse(err, "stream "+cfg.StreamName)
 	}
 	input := &streamInput{
 		p: p, run: run, port: port.Name, consumer: cfg, heartbeat: heartbeat, retry: retry,

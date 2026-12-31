@@ -32,7 +32,7 @@ One pull request, #1230. Line numbers are at `main` `643b2c52`. No task changes 
 - [x] 1.5 Each new assertion shown able to fail with `task mutate:check`, among them a wait that lets an interrupted
   lookup replace the earlier cause, and one that drops the cause. Check: the verdicts in `notes/1.md`.
 - [x] 1.6 The pull request body carries the release note: the new error text, and nothing else.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `d72a5233`.
 
 ## 2. Review and archive
 

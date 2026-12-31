@@ -2331,6 +2331,9 @@
     TemporalRangeRequest asks for the entities whose indexed time lies in the range; BucketTemporalIndex,
     BucketTemporalIndexReverse and their kvcatalog rows removed, since graph-index-temporal keeps its index in
     memory (design D1)
+    Changed by resend-refused-graph-writes (#1211): ReadExactEntity returns a transient refusal with no code, graph-ingest's
+    one refusal before its start has completed, as an error that also matches errs.ErrNotStarted
+    (TestExactEntityReaderNamesANotStartedRefusal)
   dependencies_and_side_effects: >-
     message, pkg/errs, pkg/types, vocabulary (in-set); stdlib; no NATS import in graph root;
     graph/kvcatalog imports natsclient and nats.go/jetstream
@@ -2440,7 +2443,8 @@
     one reading of an append's per-subject result, shared by pkg/projection and processor/rule: nil for applied and
     unchanged, an entity graph-ingest does not hold is invalid with code entity_not_found, a failed subject keeps
     its reply's class and code (an unknown class read as fatal), and a result with no known outcome, or a failure
-    with no error, is commit unknown, never success
+    with no error, is commit unknown, never success. Added by resend-refused-graph-writes (#1211): a transient refusal
+    with no code, graph-ingest's one refusal before its start has completed, matches errs.ErrNotStarted
   dependencies_and_side_effects: >-
     component, graph, natsclient, pkg/errs (in-set); stdlib; NATS requests on graph.mutation.>; no goroutine
   known_risks: >-
@@ -2452,7 +2456,7 @@
     TestAppendResultErrorRefusesAnUnreadableResult),
     internal/graphmutation/client_test.go
     (TestClientReportsRefusalBeforeSendingAsUnavailable, TestClientRefusesNilContext,
-    TestClientRefusesUnencodableAndEntitylessRequests, and pin client tests)
+    TestClientRefusesUnencodableAndEntitylessRequests, TestClientNamesANotStartedRefusal, and pin client tests)
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -2557,7 +2561,10 @@
     commit state: a failing method returns a zero receipt, and the commit state is on the
     *MutationError; (6) every ReadAuthoritative failure, Reconcile's own read included, is not
     committed with operation read-authoritative (#267). Changed by rule-core-04-graph-actions: Append reads its
-    per-subject result through graphmutation.AppendResultError, the reading processor/rule shares
+    per-subject result through graphmutation.AppendResultError, the reading processor/rule shares. resend-refused-graph-writes
+    (#1211): a write graph-ingest refuses because its start has not completed stays commit-unknown and fatal, and matches
+    errs.ErrNotStarted (TestNotStartedWriteStaysCommitUnknown); PredicateReconciler's comment says a call can be made
+    again and must be safe to repeat
   dependencies_and_side_effects: >-
     graph, internal/graphmutation, message, natsclient, pkg/errs, pkg/projection/contract, pkg/types
     (in-set); NATS requests on graph.mutation.> and exact-entity reads; no goroutine
@@ -2737,6 +2744,8 @@
     for all, each key counted as its length plus 48 bytes, where the pin listed the keys for every page; a first page
     always lists, a listing that is gone is made again from the same cursor, and the cursor's format is unchanged (spec
     graph-transport-boundary; keep-prefix-listing, #1017)
+    Changed by resend-refused-graph-writes (#1211): a mutation refusal of class transient without a code, once Start has
+    completed, leaves with code internal, so a transient refusal without one says that nothing was done
   dependencies_and_side_effects: >-
     component, graph, graph/inference, graph/kvcatalog, graph/readiness, internal/cache,
     internal/damage, internal/dispatch, internal/graphmutation, message, metric, natsclient,
@@ -2786,6 +2795,8 @@
     input binding is stuck until the process restarts"; TestIntegration_HealthClearsAfterConnectionInterruption,
     proving the scenario "The observation succeeds again"; the scenario "Stop ends the loop" of "A process
     restart recovers a lost input binding" has no proving test, #216)
+    resend-refused-graph-writes (#1211): mutation_rejection_metric_test.go
+    (TestTransientMutationRefusalAlwaysCarriesACode)
   owner: setup-04a-02-ingest-kernel developer
   disposition: repair-before-port
 
@@ -5676,7 +5687,8 @@
     RULE_STATE, with the cron sections of docs/configuration.md and docs/operations.md; apply.go, config_manager.go
     and docs/examples.md from PR 12, rewritten from kv_config_integration.go, runtime_config.go, config_validation.go
     and processor.go's LoadedRuleDefinitions, with the hot-reload sections of docs/configuration.md and
-    docs/operations.md; graph_wait.go from change rules-wait-for-graph-ingest, new). PRs 5-12 add state and lifecycle
+    docs/operations.md; graph_wait.go from change rules-wait-for-graph-ingest, new; graph_retry.go from
+    change resend-refused-graph-writes, new). PRs 5-12 add state and lifecycle
     actions (5), the expression rule and its matching (6), the stateful evaluator and firing caps (7), the
     processor, its registration and file loader (8), the message input (9), the entity watch (10), cron (11) and
     hot reload (12)
@@ -6192,7 +6204,13 @@
     TestStartGivenUpWaitingForGraphIngest, TestStoredGraphWriterMakesStartWait) and internal/smoke's TestSmoke_RuleWritesForInputsWaitingAtStart and
     TestSmoke_NewRuleWritesForStoredEntities; its notes/1.md records failing-first output and mutation checks;
     stream-wait-reason-1125: stream_wait_test.go (TestNoJetStreamNamesTheProcessor), stream_wait_integration_test.go
-    (TestStartSaysWhyItsStreamWaitFailed)
+    (TestStartSaysWhyItsStreamWaitFailed);
+    resend-refused-graph-writes (#1211), a graph request graph-ingest did not take waits and is sent again:
+    graph_retry_test.go (TestGraphRetry), graph_retry_integration_test.go (TestGraphIngestRestartedAloneLosesNoWrite,
+    TestFirstGraphWriterAppliedLiveKeepsItsWrite, TestEachGraphWriteWaitsForGraphIngest,
+    TestLifecycleLookupWaitsForGraphIngest, TestProductActionGetsItsOwnManager, TestReconcilerOfTwoWritesIsRepeated,
+    TestStopEndsTheWaitForGraphIngest, TestStartGivenUpSendsWritesOnce); its notes/1.md records failing-first output and
+    mutation checks
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;

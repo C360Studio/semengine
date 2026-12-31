@@ -182,8 +182,12 @@ func TestGraphRetry(t *testing.T) {
 				assert.Equal(t, 1, sends)
 				assert.Zero(t, time.Since(began))
 				if name == "input stops" {
-					require.ErrorIs(t, retry.do(ctx, refuse(&sends)), nats.ErrNoResponders)
+					logs := captureLogs(t)
+					later := newRetry()
+					later.inputStopped = stopped
+					require.ErrorIs(t, later.do(ctx, refuse(&sends)), nats.ErrNoResponders)
 					assert.Equal(t, 2, sends, "a later request does not begin to wait")
+					assert.Empty(t, logs.String(), "and nothing says that it does")
 				}
 			})
 		})

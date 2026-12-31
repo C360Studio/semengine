@@ -54,7 +54,8 @@
 // pack's projection contracts, and a set NewHandlers builds holds none, so
 // Load refuses every reconcile action in it; the rule processor builds the
 // set with its pack's contracts. A reconcile retries a conflict that
-// committed nothing, five attempts in all. The three `lifecycle_*` actions
+// committed nothing, five attempts in all. A graph write graph-ingest did not
+// take, as during its restart, waits and is sent again for a limited time. The three `lifecycle_*` actions
 // move the firing entity through the lifecycle manager, and need
 // HandlerConfig.LifecycleActions: Load refuses them with it off. A handler's
 // error comes back wrapped, naming the rule and the type, so errors.As still

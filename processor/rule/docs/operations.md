@@ -27,7 +27,7 @@ port the processor cannot read stops the boot there. See "What stops the boot" i
    `startup_interval_ms` (30 × 500 ms by default). A bucket that never appears fails `Start`, classified transient,
    and the processor holds nothing.
 5. When an enabled rule can write the graph, waits until graph-ingest answers a request. An action whose write fails is
-   not run again, so a rule that fired earlier would lose its write. After `startup_attempts` × `startup_interval_ms`
+   not run again, so a rule that fired earlier could lose its write. After `startup_attempts` × `startup_interval_ms`
    more (15 s by default, and always 15 s without an entity input), `Start` stops asking, logs a warning, counts the
    start in `semengine_rule_starts_without_graph_ingest_total` and goes on, and graph writes fail until graph-ingest
    answers. If the context given to `Start` ends first, `Start` fails, classified transient, and the processor holds
@@ -65,17 +65,40 @@ due then does not run; `Start` reports it as missed when the rule has a saved ch
 The time is a limit on asking. When the NATS server stops reading the program's connection, a request already on its way
 can hold `Start` longer, until the NATS client's write timeout ends it (one minute by default).
 
+### When graph-ingest goes away while the rules run
+
+A graph write that graph-ingest did not take **waits** where it stands in its action list and is sent again every
+100 ms. The actions before it do not run again; those after it run once it is done. So a restart of graph-ingest costs
+time and not writes. The same holds when a running pack gets its first rule that can write the graph (`ApplyRules`, or
+a stored rule) before graph-ingest answers.
+
+- **What waits:** the triple, `reconcile_predicates` and `lifecycle_*` actions, a product action's `Outputs.AddTriple`,
+  the `rule.action.capped` statement, and the read of an entity's lifecycle state for a rule's conditions. A request a
+  product action makes over its own connection, or by calling the lifecycle manager it is given, does not.
+- **What is sent again:** only a request that certainly did nothing, because the client was not connected, nothing was
+  subscribed to take it, or graph-ingest answered that it has not started. One that got no reply may have been carried
+  out, and is sent once.
+- **For how long:** `startup_attempts` × `startup_interval_ms`, 15 s by default and always without an entity input. It
+  counts from the first refused request, for all requests of the pack together. After it, each request is sent once
+  until graph-ingest replies to one. A pack whose `Start` gave up waiting begins there.
+- **What it holds up:** the action keeps its place in the queue of its message or entity, and other keys can share that
+  queue, so rules that only publish wait too. A `jetstream` message stays in progress and is not delivered again. A
+  cron tick that comes due while the rule's last one waits is skipped.
+
+Two things to know when the wait is long or often reached:
+
+- A `nats` input's messages wait in the NATS client, which holds 500,000 messages or 64 MiB for each subscription and
+  drops what comes after, with a `slow consumer` line in the log. The processor counts nothing for them. Over 15 s that
+  is about 33,000 messages or 4.3 MiB a second. Use a `jetstream` input when more can arrive.
+- Rules that write the same named `subject` for different entities can land their waiting writes in any order.
+
 ### When a graph write is still lost
 
 `semengine_rule_action_failures_total` and an Error line report each one. Nothing runs it again.
 
-- graph-ingest answers only after `Start` has stopped asking.
-- graph-ingest runs as a program of its own and restarts while the rules keep running: a rule that fires meanwhile loses
-  its write.
-- A pack that had no rule that can write the graph when it started gets its first one while it runs (`ApplyRules`, or a
-  stored rule) before graph-ingest answers. `Start` looks at the rules once and does not wait for one added later.
-  Rules already stored when the program starts are not affected: they are applied before `Start` looks. Make such a
-  change only once graph-ingest has started.
+- graph-ingest stays away longer than the wait, or answers only after `Start` has stopped asking.
+- graph-ingest was killed or hung with the request in flight: the write may or may not have been made.
+- The processor stops: a write that waits then fails, and none begins to wait, so `Stop` does not wait for graph-ingest.
 
 ### After the start
 
@@ -283,6 +306,8 @@ The processor logs through `slog`, on the default logger:
 | `rule action skipped at its firing cap` | Warn | An action's count reached its cap |
 | `rule could not write that an action is capped` | Error | The `rule.action.capped` statement could not be written |
 | `rule processor: graph-ingest does not answer; the rules start without it ...` | Warn | `Start` waited for graph-ingest in vain; the line gives `pack_id`, how long it `waited`, the `limit` and the last `error`. Graph writes fail, and are not run again, until graph-ingest answers |
+| `rule processor: graph-ingest does not take the rules' requests; they wait and are sent again` | Warn | Once for each outage, at the first refused request; the line gives `pack_id`, the `limit` and the `error`. See [When graph-ingest goes away while the rules run](#when-graph-ingest-goes-away-while-the-rules-run) |
+| `rule processor: graph-ingest still does not take the rules' requests ...` | Warn | Once for each outage that lasts longer than the `limit`. Until graph-ingest answers, each graph write is sent once, and is lost when it fails |
 | `rule processor: message terminated (<reason>) ...` | Error | A `jetstream` message was terminated, by a reason in "Settling a message" |
 | `rule processor: message failed transiently before any action ...` | Error | A `jetstream` message will be delivered again after the retry delay |
 | `rule processor: core NATS message not fully handled ...` | Error | A core NATS message's rules failed; it is not delivered again |
@@ -354,8 +379,8 @@ the full rules of a change. What to know when running it:
   keeps its place; one whose schedule changed gets a new next tick. A tick that finds the rule's previous tick still
   queued or running is skipped and counted `inflight_skipped`, across an edit or a removal and re-add too.
 - Once `Stop` has begun, a new rule set is refused.
-- A pack's first rule that can write the graph, added before graph-ingest answers, can lose its write: see
-  [When a graph write is still lost](#when-a-graph-write-is-still-lost).
+- When a pack's first rule that can write the graph is added before graph-ingest answers, its writes wait: see
+  [When graph-ingest goes away while the rules run](#when-graph-ingest-goes-away-while-the-rules-run).
 
 **Telling whether a change took effect.** `semengine_rule_reloads_total{pack_id,outcome}` goes up by one for each
 attempt: every `ApplyRules` call, and every set the `ConfigManager` builds, including one refused before the processor

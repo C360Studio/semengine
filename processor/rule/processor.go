@@ -336,9 +336,10 @@ func (p *Processor) Initialize() error { return p.lifecycle.Initialize() }
 // an answer it stops asking, counts the start, logs a Warn and goes on. ctx
 // ending during the wait fails Start, classified transient, holding nothing.
 // Neither ends a request held by a write the server is not reading, which can
-// make the wait longer (ADR-112). The live set is read once for this: a first
-// graph-writing rule applied later, before graph-ingest answers, can lose its
-// write. It then creates the run context, the keyed pool on it,
+// make the wait longer (ADR-112). The live set is read once for this. When
+// graph-ingest does not take a request later, a restart of it or a first
+// graph-writing rule applied before it answers, the request waits as long and is
+// sent again (graphRetry). It then creates the run context, the keyed pool on it,
 // and binds every message input: a core subscription for each nats input,
 // the pack's durable consumer for each jetstream input, whose stream must
 // exist. A failure there fails Start, and the cleanup stops and joins what

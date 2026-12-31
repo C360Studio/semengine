@@ -297,7 +297,9 @@ with `composition.AnalyzeConfigured` and seals the registry (ADR-100). It return
 
 `Start(ctx)` refuses a `nil` or ended `ctx`, a second `Start`, and a `Start` after any `Stop`
 (`errs.ErrAlreadyStarted`). The start order is fixed when the manager is built: components that provide stores
-(`component.StoreProvider`) by instance name, then the rest by instance name. `Start` runs in two phases, providers
+(`component.StoreProvider`), then graph-ingest, then the rest, each group by instance name. graph-ingest is known by its
+factory, whatever its instance is called. Because `Stop` goes through the same order backwards, graph-ingest answers
+graph writes until every component after it has stopped. `Start` runs in two phases, providers
 first. Each phase starts its components concurrently, and the next phase begins only after every `Start` in the
 current one returned, so a provider's stores are in the shared store registry before any consumer starts. A failure in
 the first phase starts nothing of the second. A component that does not implement `component.LifecycleComponent` is

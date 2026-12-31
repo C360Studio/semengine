@@ -4,8 +4,8 @@ One pull request, #1233. Line numbers are at `main` `14d55d9c`. No task changes 
 
 ## 0. Approval
 
-- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`.
+- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+  `Judged-by:`. Judged: <https://github.com/C360Studio/semengine/pull/1233#issuecomment-8264879041>.
 
 ## 1. The change
 

@@ -38,7 +38,7 @@ One pull request, #1230. Line numbers are at `main` `643b2c52`. No task changes 
   fail first: `TestWaitForStream_LookupsRunOut`, `TestNoJetStreamNamesTheProcessor`,
   `TestNoJetStreamNamesTheComponent`. The two documents say "up to 30", tell the context's end from lookups running out,
   and give causes as possibilities. `notes/1.md` names the commit its evidence was taken at, and how.
-- [ ] 1.9 Check: `task verify` passes on a clean tree after round 1.
+- [x] 1.9 Check: `task verify` passes on a clean tree after round 1. Passed at `bb06c8cc`, `main` merged in.
 
 ## 2. Review and archive
 

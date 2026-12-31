@@ -59,8 +59,9 @@ statement an edge between two entities.
 An add appends: if the entity already holds a different value of the predicate, it now holds both. Adding a
 statement the entity already holds changes nothing and succeeds. To keep one value at a time, use `update_triple`.
 
-An add is sent once. If the request fails in a way that leaves unknown whether it landed, the action fails and is
-not sent again.
+An add whose request fails in a way that leaves unknown whether it landed is not sent again: the action fails. While
+graph-ingest takes no requests, as during its restart, this and every other graph write waits and is sent again
+([operations.md](operations.md#when-graph-ingest-goes-away-while-the-rules-run)).
 
 ### remove_triple
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -163,7 +164,12 @@ func (c *Client) request(ctx context.Context, operation Operation, request any, 
 	if err != nil {
 		var classified *errs.ClassifiedError
 		if errors.As(err, &classified) {
-			return fmt.Errorf("graph mutation %s rejected: %w", operation, err)
+			// graph-ingest's one transient refusal with no code: its start has
+			// not completed, and it did nothing for the request.
+			if classified.Class == errs.ErrorTransient && classified.Code == "" {
+				return fmt.Errorf("graph mutation %s rejected: %w: %w", operation, errs.ErrNotStarted, err)
+			}
+			return fmt.Errorf("graph mutation %s rejected: %w", operation, graphreply.Mark(err, time.Now()))
 		}
 		// natsclient returns ErrNotConnected only before its one send
 		// (RequestWithHeaders), so nothing reached graph-ingest.
@@ -182,8 +188,9 @@ func invalidRequest(err error) error {
 	return errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeInvalidRequest, err)
 }
 
+// unknownReply is the error of a reply that is not a valid one.
 func unknownReply(operation Operation, err error) error {
-	return &TransportError{Operation: operation, Outcome: TransportCommitUnknown, Err: err}
+	return &TransportError{Operation: operation, Outcome: TransportCommitUnknown, Err: graphreply.Mark(err, time.Now())}
 }
 
 func validateAppendResponse(request graph.AppendTriplesRequest, response graph.AppendTriplesResponse) error {

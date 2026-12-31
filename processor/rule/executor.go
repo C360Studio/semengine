@@ -25,6 +25,9 @@ type executorDeps struct {
 	lifecycle  LifecycleManager
 	registry   *metric.MetricsRegistry
 	packID     string
+	// retry sends again the reconciles and lifecycle calls graph-ingest did
+	// not take; the triple writer holds it too. nil sends once.
+	retry *graphRetry
 	// deadlines publishes the timer of each entry of a rule with a
 	// deadline; nil for a processor with no entity input, whose rules have
 	// no entries to time.
@@ -110,7 +113,10 @@ func (e *actionExecutor) run(ctx context.Context, ruleID string, a loadedAction,
 	out := &ruleOutputs{
 		ruleID: ruleID, capKey: a.key,
 		publisher: e.deps.publisher, kv: e.deps.kv, triples: e.deps.triples, reconciler: e.deps.reconciler,
-		lifecycle: e.deps.lifecycle,
+		retry: e.deps.retry,
+	}
+	if e.deps.lifecycle != nil {
+		out.lifecycle = retryingLifecycle{e.deps.lifecycle, e.deps.retry}
 	}
 	if err := handler.Run(ctx, a.Action, ec, out); err != nil {
 		return fmt.Errorf("rule %q: %s action: %w", ruleID, a.Type, err)

@@ -64,6 +64,10 @@ type ExecutionContext struct {
 	// it outlives a panic out of the handler, which a returned result does
 	// not.
 	attempted *bool
+
+	// retry repeats the one lifecycle lookup while graph-ingest does not take
+	// it; nil makes it once.
+	retry *graphRetry
 }
 
 // scheduleTick is the cron rule a tick runs for and the time of its last tick

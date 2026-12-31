@@ -158,6 +158,13 @@ func (e *MutationError) Unwrap() error {
 // PredicateReconciler reconciles one declared predicate group. It is the one type both ends of
 // the rule-pack binding name: service.ProjectionBinder receives it and the rule processor that
 // binds the pack calls it, so neither names *MutationClient.
+//
+// The rule processor can make a call again with the same request, for one action: after a revision
+// conflict that committed nothing, and while graph-ingest does not take requests, as during its
+// restart. So a call must be safe to repeat: it commits at most one graph write, or writes that end
+// in the same state when they are made again. *MutationClient's commits at most one. A reply from
+// graph-ingest ends an outage; the processor finds it in the error of the engine's client, so a
+// reconciler that calls one returns its error, or an error that wraps it.
 type PredicateReconciler interface {
 	Reconcile(context.Context, ReconcileMutation) (MutationReceipt, error)
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -38,6 +39,8 @@ type classifiedRequester interface {
 type tripleWriter struct {
 	mutations *graphmutation.Client
 	reader    *graph.ExactEntityReader
+	// retry sends again what graph-ingest did not take; nil sends once.
+	retry *graphRetry
 }
 
 var _ graphWriter = (*tripleWriter)(nil)
@@ -54,20 +57,23 @@ func newTripleWriter(requester classifiedRequester) (*tripleWriter, error) {
 	return &tripleWriter{mutations: mutations, reader: reader}, nil
 }
 
-// add appends one rule statement to the existing entity subject, sending one
-// request whatever it meets: an append that failed may still have landed. An
-// append that adds nothing succeeds.
+// add appends one rule statement to the existing entity subject, sending its
+// request once unless graph-ingest did not take it (graphRetry): an append that
+// failed in any other way may still have landed. An append that adds nothing
+// succeeds.
 func (w *tripleWriter) add(ctx context.Context, _, subject, predicate string, object any) error {
 	if err := checkTripleTarget(subject, predicate); err != nil {
 		return fmt.Errorf("add %s to %s: %w", predicate, subject, err)
 	}
-	response, err := w.mutations.Append(ctx, graph.AppendTriplesRequest{
-		Triples: []message.Triple{ruleStatement(subject, predicate, object)},
-	})
-	if err == nil {
+	request := graph.AppendTriplesRequest{Triples: []message.Triple{ruleStatement(subject, predicate, object)}}
+	err := w.retry.do(ctx, func() error {
+		response, err := w.mutations.Append(ctx, request)
+		if err != nil {
+			return err
+		}
 		// Append has checked that the reply holds exactly one result, for subject.
-		err = graphmutation.AppendResultError(subject, response.Results[0])
-	}
+		return graphmutation.AppendResultError(subject, response.Results[0])
+	})
 	if err != nil {
 		return fmt.Errorf("add %s to %s: %w", predicate, subject, err)
 	}
@@ -105,7 +111,9 @@ func (w *tripleWriter) replace(ctx context.Context, _, subject, predicate string
 // statements of predicate with what desired returns for the entity read, or
 // sends nothing when desired says so. A revision mismatch reads again and
 // retries, up to replaceAttempts in all, and then returns the last mismatch.
-// Any other failure, a commit that may have landed included, returns at once.
+// A read or a replace graph-ingest did not take repeats its attempt (graphRetry)
+// and uses up none. Any other failure, a commit that may have landed included,
+// returns at once.
 func (w *tripleWriter) reconcile(
 	ctx context.Context,
 	verb, subject, predicate string,
@@ -116,20 +124,21 @@ func (w *tripleWriter) reconcile(
 	}
 	var mismatch error
 	for range replaceAttempts {
-		exact, err := w.reader.ReadExactEntity(ctx, subject)
-		if err != nil {
-			return fmt.Errorf("%s %s on %s: read: %w", verb, predicate, subject, err)
-		}
-		statements, send, err := desired(exact.Entity)
-		if err != nil {
-			return fmt.Errorf("%s %s on %s: %w", verb, predicate, subject, err)
-		}
-		if !send {
-			return nil
-		}
-		_, err = w.mutations.Reconcile(ctx, graph.ReconcilePredicatesRequest{
-			EntityID: subject, ExpectedRevision: exact.KVRevision, Source: graph.SourceRule,
-			Predicates: []string{predicate}, Desired: statements,
+		err := w.retry.do(ctx, func() error {
+			exact, err := w.reader.ReadExactEntity(ctx, subject)
+			if err != nil {
+				return fmt.Errorf("read: %w", err)
+			}
+			read := time.Now()
+			statements, send, err := desired(exact.Entity)
+			if err != nil || !send {
+				return graphreply.Mark(err, read)
+			}
+			_, err = w.mutations.Reconcile(ctx, graph.ReconcilePredicatesRequest{
+				EntityID: subject, ExpectedRevision: exact.KVRevision, Source: graph.SourceRule,
+				Predicates: []string{predicate}, Desired: statements,
+			})
+			return graphreply.Mark(err, read)
 		})
 		if err == nil {
 			return nil

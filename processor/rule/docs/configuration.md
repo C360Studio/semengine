@@ -58,7 +58,7 @@ The `config` object holds the keys below. `name` is the name the processor is re
 | `projection_contracts` | array | derived from the rules | The pack's projection contracts |
 | `max_live_deliveries` | whole number | twice the input's `max_ack_pending` | Most messages each `jetstream` input holds at once |
 | `debounce_delay_ms` | whole number | 0 | Entity input only: folds an entity's live writes within this many milliseconds into one evaluation |
-| `startup_attempts` | whole number | 30 | Entity input only: how many times `Start` looks for `ENTITY_STATES`; with the interval, also how long it then asks graph-ingest for an answer |
+| `startup_attempts` | whole number | 30 | Entity input only: how many times `Start` looks for `ENTITY_STATES`; with the interval, also how long it then asks graph-ingest for an answer, and how long a graph write waits when graph-ingest goes away later |
 | `startup_interval_ms` | whole number | 500 | Entity input only: milliseconds between those looks |
 
 Any other key is refused, naming the key; `entity_watch_buckets`, which older configurations carried, is one of them.
@@ -200,6 +200,8 @@ operation.
 
 A message that arrives with every place taken is not worked on: the processor leaves it for the server to deliver
 again and stops taking input, as described in [operations.md](operations.md#when-the-processor-stops-taking-input).
+Messages also hold their places while graph-ingest is away, for up to 15 s by default, so a value below
+`max_ack_pending` can be reached during its restart.
 
 ### projection_contracts
 
@@ -365,6 +367,8 @@ action types and a lifecycle manager:
 - `RegisterWith` copies `Handlers`, so changing the map afterwards changes nothing registered.
 - It refuses, with nothing registered and the cause named: a nil handler, an empty type name, a name a built-in type
   already uses, and a lifecycle manager that is a nil pointer.
+- A lifecycle manager of the product's own must be safe to call again for one action: the processor repeats a call that
+  failed because graph-ingest did not take its request. `lifecycle.Manager` is.
 - A registered manager turns the three `lifecycle_*` actions on. With none, `Load` refuses a rule holding one.
 - Create the manager before registering: the processor checks its rules against it when it is built, and has no
   setter to hand it one later.

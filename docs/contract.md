@@ -169,9 +169,10 @@ it on, what it costs, and what to do after a cut without it.
   - At a start, a pack that can write the graph waits until graph-ingest answers before any rule runs, so that no graph
     write is lost to the start order. It stops asking after 15 s by default, logs a warning, counts the start in
     `semengine_rule_starts_without_graph_ingest_total` and goes on. A graph write is lost when graph-ingest answers later.
-  - A graph write is also lost in two other cases. One is graph-ingest running as a program of its own and restarting while
-    the rules keep running. The other is a running pack that could not write the graph getting its first rule that can,
-    before graph-ingest answers. Rules already stored when the program starts are waited for.
+  - When graph-ingest goes away while the rules run, a graph write it did not take waits for as long, 15 s by default for
+    each outage, and is sent again; the actions before it do not run again. The rules queued behind it wait too. A write
+    is lost when graph-ingest stays away longer, when it was killed with the write in flight, or when the rules' own
+    program stops while graph-ingest is away ([the full account](../processor/rule/docs/operations.md#when-graph-ingest-goes-away-while-the-rules-run)).
 - **Changing rules while running:** `Processor.ApplyRules` replaces the live rules, and a `rule.ConfigManager` applies
   one pack's rules, stored in the configuration bucket under `rules.<pack_id>.<id>`, as they change. Work already
   accepted finishes under the rules it started with.

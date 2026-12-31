@@ -58,7 +58,9 @@ Three keys apply to the entity input only, and are refused without one:
 | `startup_attempts` | 30 | How many times `Start` looks for `ENTITY_STATES` before it fails |
 | `startup_interval_ms` | 500 | Milliseconds between those looks |
 
-The two `startup_*` keys multiplied are also how long `Start` then asks graph-ingest for an answer.
+The two `startup_*` keys multiplied are also how long `Start` then asks graph-ingest for an answer, and how long a rule's
+graph write waits when graph-ingest goes away later
+([operations.md](operations.md#when-graph-ingest-goes-away-while-the-rules-run)).
 
 `entity_watch_buckets`, a list of patterns older configurations carried, is refused, naming the key: delete it. The
 boot also stops for an enabled entity rule with no entity input, an entity input when no rule has a pattern, a
@@ -104,10 +106,14 @@ Nothing redelivers an entity update, so the processor retries what can still suc
   lookup during a server restart, for example), is evaluated again on its own, over the same value. The other rules
   are not run again.
 
+A lifecycle lookup that graph-ingest does not take first waits for it, as a graph write does
+([operations.md](operations.md#when-graph-ingest-goes-away-while-the-rules-run)), inside its attempt.
+
 Each gets at most three attempts, one second and then two seconds apart. A rule that attempted an action is never
 evaluated again for that update, even when saving its record failed, because actions are not undone. A failure that is
 not transient (a value that cannot be decoded, an invalid rule, a record another writer changed) is not retried. A retry
-holds the entity's queue for up to about three seconds, and the messages and entities queued behind it wait.
+holds the entity's queue for up to about three seconds, not counting a wait for graph-ingest, and the messages and
+entities queued behind it wait.
 
 When the three attempts all fail, the update **waits**: it is not marked done, it frees the entity's queue, and it is
 logged at Error and counted `exhausted` once. Every five seconds each waiting update is queued again on its entity's

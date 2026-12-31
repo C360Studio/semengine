@@ -3,8 +3,10 @@ package graphmutation
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -19,13 +21,13 @@ func AppendResultError(entityID string, result graph.AppendSubjectResult) error 
 	case graph.MutationApplied, graph.MutationUnchanged:
 		return nil
 	case graph.MutationEntityNotFound:
-		return errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeEntityNotFound,
-			fmt.Errorf("entity not found: %s", entityID))
+		return graphreply.Mark(errs.ClassifiedCode(errs.ErrorInvalid, graph.ErrorCodeEntityNotFound,
+			fmt.Errorf("entity not found: %s", entityID)), time.Now())
 	case graph.MutationFailed:
 		if result.Error == nil {
 			return unknownReply(AppendTriples, fmt.Errorf("append failure for subject %q has no error", entityID))
 		}
-		return classifiedAppendFailure(result.Error)
+		return graphreply.Mark(classifiedAppendFailure(result.Error), time.Now())
 	}
 	return unknownReply(AppendTriples, errors.New("invalid append outcome "+string(result.Outcome)))
 }

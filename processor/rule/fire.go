@@ -273,7 +273,7 @@ func guardHolds(ctx context.Context, a loadedAction, ec *ExecutionContext) (bool
 
 // reportFailure logs a failed action, or a guard that could not be evaluated,
 // at Error and counts it under its type and the error's class. The list goes
-// on: the failure is reported, not retried.
+// on: the failure is reported, and the action is not run again.
 func (e *actionExecutor) reportFailure(ctx context.Context, r *Rule, a loadedAction, ec *ExecutionContext, err error) {
 	class := errs.Classify(err).String()
 	e.metrics.failures.WithLabelValues(e.deps.packID, a.Type, class).Inc()

@@ -493,8 +493,10 @@ func (c *Component) start(ctx context.Context) error {
 // errs.ErrNotStarted. natsclient can run a handler during a registration that then fails
 // and returns no subscription, which a failed Start's rollback cannot drain; the check
 // keeps that handler off what the rollback clears. The requester receives
-// the refusal as a transient error with no code (SemStreams ADR-060's code set is closed). The check
-// wraps the metering wrappers, so a refused mutation records no outcome or rejection.
+// the refusal as a transient error with no code (SemStreams ADR-060's code set is closed), the only
+// such refusal graph-ingest sends: by it a caller knows that nothing was done and may send the
+// request again. The check wraps the metering wrappers, so a refused mutation records no outcome or
+// rejection.
 func (c *Component) subscribeForRequests(
 	ctx context.Context,
 	subject string,

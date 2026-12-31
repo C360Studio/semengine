@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	semerrs "github.com/c360studio/semengine/pkg/errs"
@@ -549,5 +550,81 @@ func assertCommitUnknown(t *testing.T, noResponse bool, err error, operation Ope
 		transport.Outcome != TransportCommitUnknown {
 		t.Fatalf("response returned = %t, error = %#v; want no response and a %s commit_unknown",
 			!noResponse, err, operation)
+	}
+}
+
+// graph-ingest sends one transient refusal with no code: that its start has not completed. Every
+// write names it, so a caller can tell it from a refusal that may follow a write.
+func TestClientNamesANotStartedRefusal(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		reply      error
+		transient  bool
+		notStarted bool
+	}{
+		{"transient, no code", semerrs.ClassifiedCode(semerrs.ErrorTransient, "", errors.New("refused")), true, true},
+		{"transient, internal", semerrs.ClassifiedCode(semerrs.ErrorTransient, "internal", errors.New("refused")), true, false},
+		{"fatal, no code", semerrs.ClassifiedCode(semerrs.ErrorFatal, "", errors.New("refused")), false, false},
+	} {
+		for _, write := range clientWrites() {
+			t.Run(tt.name+"/"+write.name, func(t *testing.T) {
+				client, err := NewClient(&fakeRequester{err: tt.reply}, time.Second)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = write.call(t.Context(), client)
+				if !errors.Is(err, tt.reply) {
+					t.Errorf("error %v does not reach the reply %v", err, tt.reply)
+				}
+				if got := errors.Is(err, semerrs.ErrNotStarted); got != tt.notStarted {
+					t.Errorf("matches ErrNotStarted = %t, want %t: %v", got, tt.notStarted, err)
+				}
+				if got := semerrs.IsTransient(err); got != tt.transient {
+					t.Errorf("IsTransient = %t, want %t: %v", got, tt.transient, err)
+				}
+			})
+		}
+	}
+}
+
+// The error of a write graph-ingest replied to carries when, whatever the reply was. A write that
+// got no reply, and the refusal before graph-ingest's start has completed, carry no time.
+func TestClientErrorCarriesTheReply(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		reply   string
+		err     error
+		replied bool
+	}{
+		{"a refusal", "", semerrs.ClassifiedCode(semerrs.ErrorInvalid, "revision_mismatch", errors.New("refused")), true},
+		{"a refusal natsclient makes for the responder", "",
+			semerrs.ClassifiedCode(semerrs.ErrorInvalid, "response_too_large", errors.New("refused")), true},
+		{"a reply that is no JSON", "x", nil, true},
+		{"a reply that lacks its fields", "{}", nil, true},
+		{"not started", "", semerrs.ClassifiedCode(semerrs.ErrorTransient, "", errors.New("refused")), false},
+		{"no reply in time", "", context.DeadlineExceeded, false},
+		{"no responder", "", nats.ErrNoResponders, false},
+		{"a lost connection", "", nats.ErrDisconnected, false},
+	} {
+		for _, write := range clientWrites() {
+			t.Run(tt.name+"/"+write.name, func(t *testing.T) {
+				client, err := NewClient(&fakeRequester{reply: []byte(tt.reply), err: tt.err}, time.Second)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before := time.Now()
+				err = write.call(t.Context(), client)
+				if err == nil {
+					t.Fatal("the write succeeded")
+				}
+				at, replied := graphreply.At(err)
+				if replied != tt.replied {
+					t.Fatalf("carries a reply = %t, want %t: %v", replied, tt.replied, err)
+				}
+				if replied && (at.Before(before) || at.After(time.Now())) {
+					t.Errorf("replied at %v, want a time within the call", at)
+				}
+			})
+		}
 	}
 }

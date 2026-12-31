@@ -9,6 +9,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -180,8 +181,9 @@ func (c *MutationClient) Reconcile(ctx context.Context, request ReconcileMutatio
 	if err != nil {
 		return MutationReceipt{}, err
 	}
+	read := time.Now()
 	if err := validateEntity(binding.contract, exact.Entity); err != nil {
-		return MutationReceipt{}, invalidMutationError(MutationOperationReconcile, err)
+		return MutationReceipt{}, invalidMutationError(MutationOperationReconcile, graphreply.Mark(err, read))
 	}
 	expected := request.ExpectedRevision
 	if expected == 0 {
@@ -193,7 +195,7 @@ func (c *MutationClient) Reconcile(ctx context.Context, request ReconcileMutatio
 		TraceID: request.Metadata.TraceID, RequestID: request.Metadata.RequestID,
 	})
 	if err != nil {
-		return mutationFailure(MutationOperationReconcile, err)
+		return mutationFailure(MutationOperationReconcile, graphreply.Mark(err, read))
 	}
 	return MutationReceipt{Entity: response.Entity.Clone(), KVRevision: response.KVRevision}, nil
 }
@@ -412,7 +414,9 @@ func mutationFailure(operation MutationOperation, err error) (MutationReceipt, e
 // before it was sent: Kind MutationUnavailable, class transient.
 //
 // Every other error, a classified reply with any other code included, is commit-unknown and fatal,
-// so it is never retried: a write that may have committed could apply twice.
+// because a write that may have committed could apply twice if sent again. One such error proves
+// more than the mapping says: when it matches errs.ErrNotStarted, graph-ingest refused the request
+// before its start had completed and did nothing for it, so sending it again is safe.
 func ClassifyMutationError(operation MutationOperation, err error) *MutationError {
 	if err == nil {
 		return nil

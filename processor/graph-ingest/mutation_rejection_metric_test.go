@@ -1,9 +1,12 @@
 package graphingest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -140,4 +143,53 @@ func TestMeteredCanonicalMutation_PredicateReasonsCountOncePerCandidate(t *testi
 	assert.InDelta(t, beforeArity+1, testutil.ToFloat64(ary), 0.0001,
 		"two predicates with one reason count as one rejected reason")
 	assert.InDelta(t, beforeStart+1, testutil.ToFloat64(start), 0.0001)
+}
+
+// A transient refusal with no code tells the caller that graph-ingest has not started and did
+// nothing, so it may send the write again. A handler's transient error can follow a write, so the
+// one wrapper every mutation passes gives it a code. Errors of the other classes, and codes a
+// handler gave, stay as they are.
+func TestTransientMutationRefusalAlwaysCarriesACode(t *testing.T) {
+	detail := map[string]any{"entity_id": "one"}
+	for _, tt := range []struct {
+		name  string
+		err   error
+		class errs.ErrorClass
+		code  string
+	}{
+		{"an ended context", context.Canceled, errs.ErrorTransient, "internal"},
+		{"wrapped, no code", errs.WrapTransient(errors.New("lost"), "test", "write", "store"), errs.ErrorTransient, "internal"},
+		{"no code, with detail", errs.ClassifiedCodeDetail(errs.ErrorTransient, "", detail, errors.New("lost")),
+			errs.ErrorTransient, "internal"},
+		{"its own code", errs.ClassifiedCode(errs.ErrorTransient, "busy", errors.New("lost")), errs.ErrorTransient, "busy"},
+		{"invalid, no code", errs.ClassifiedCode(errs.ErrorInvalid, "", errors.New("bad")), errs.ErrorInvalid, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			comp := createTestComponentWithMockKV(t)
+			var logs bytes.Buffer
+			comp.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			const subject = "test.mutation.metric.transient"
+			wrapped := comp.meteredCanonicalMutation(canonicalMutationRoute{
+				operation: graphmutation.AppendTriples, subject: subject,
+				handler: func(context.Context, []byte) ([]byte, error) { return nil, tt.err },
+			})
+			_, err := wrapped(t.Context(), nil)
+
+			require.ErrorIs(t, err, tt.err)
+			assert.Equal(t, tt.class, errs.Classify(err))
+			var refusal *errs.ClassifiedError
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, tt.code, refusal.Code)
+			if tt.name == "no code, with detail" {
+				assert.Equal(t, detail, refusal.Detail)
+			}
+			reason := tt.code
+			if reason == "" {
+				reason = "internal"
+			}
+			assert.InDelta(t, 1, testutil.ToFloat64(comp.mutationRejections.WithLabelValues(subject, reason)), 0.0001)
+			assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"), logs.String())
+			assert.Contains(t, logs.String(), "reason="+reason)
+		})
+	}
 }

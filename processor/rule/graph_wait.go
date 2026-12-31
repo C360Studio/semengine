@@ -29,19 +29,21 @@ const (
 
 // awaitGraphIngest returns once graph-ingest answers requests, when an enabled
 // rule of the live set can write the graph; otherwise it sends nothing. An
-// action whose write fails counts as done and is not run again, so a rule that
-// fired before graph-ingest answers would lose its write.
+// action whose write fails counts as done and is not run again, and a write waits
+// only as long as retry allows, so a rule that fired before graph-ingest answers
+// could lose its write.
 //
-// It stops asking after graphIngestWait without an answer, and then counts the
+// It stops asking after retry's limit without an answer, and then counts the
 // start (processorMetrics.unansweredStarts), logs one Warn and returns nil: a
-// program without graph-ingest still starts. A ctx that ends first is returned,
+// program without graph-ingest still starts, and retry does not wait again until
+// graph-ingest has replied to a request. A ctx that ends first is returned,
 // classified transient. Neither ends a request that waits behind a write the
 // server is not reading, so the wait can last longer (ADR-112).
 //
-// The live set is read once, here: a rule that first makes the pack write the
-// graph, applied after this while graph-ingest does not answer, is not waited
-// for, and its write can be lost.
-func (p *Processor) awaitGraphIngest(ctx context.Context) error {
+// The live set is read once, here: for a rule that first makes the pack write the
+// graph, applied after this while graph-ingest does not answer, retry waits when
+// the rule writes.
+func (p *Processor) awaitGraphIngest(ctx context.Context, retry *graphRetry) error {
 	if !p.set.Load().canWriteGraph(p.handlers.tripleWrites) {
 		return nil
 	}
@@ -49,7 +51,7 @@ func (p *Processor) awaitGraphIngest(ctx context.Context) error {
 	if err != nil {
 		return errs.Wrap(err, processorName, "Start", "graph-ingest reader")
 	}
-	limit := graphIngestWait(p.startupAttempts, p.startupInterval)
+	limit := retry.limit
 	began := time.Now()
 	waitCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -68,6 +70,7 @@ func (p *Processor) awaitGraphIngest(ctx context.Context) error {
 	case ctx.Err() != nil:
 		return errs.WrapTransient(err, processorName, "Start", "wait for graph-ingest to answer")
 	}
+	retry.giveUp()
 	p.metrics.unansweredStarts.WithLabelValues(p.packID).Inc()
 	slog.Default().WarnContext(ctx, "rule processor: graph-ingest does not answer; the rules start without it, and "+
 		"until it answers each graph write of a rule fails and is not run again",

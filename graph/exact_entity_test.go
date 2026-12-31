@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -132,5 +133,77 @@ func TestNewExactEntityReaderRefusesNegativeTimeoutAndPassesZeroThrough(t *testi
 	}
 	if len(timeouts) != 1 || timeouts[0] != 0 {
 		t.Fatalf("requester saw timeouts %v, want [0]: a zero timeout is passed through", timeouts)
+	}
+}
+
+// graph-ingest sends one transient refusal with no code: that its start has not completed. The
+// reader names it, so a caller can tell it from every other transient failure.
+func TestExactEntityReaderNamesANotStartedRefusal(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		reply      error
+		transient  bool
+		notStarted bool
+	}{
+		{"transient, no code", errs.ClassifiedCode(errs.ErrorTransient, "", errors.New("refused")), true, true},
+		{"transient, internal", errs.ClassifiedCode(errs.ErrorTransient, "internal", errors.New("refused")), true, false},
+		{"invalid, no code", errs.ClassifiedCode(errs.ErrorInvalid, "", errors.New("refused")), false, false},
+		{"no reply", context.DeadlineExceeded, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			requester := exactEntityRequesterFunc(func(context.Context, string, []byte, time.Duration) ([]byte, error) {
+				return nil, tt.reply
+			})
+			_, err := newTestExactEntityReader(t, requester).ReadExactEntity(t.Context(), "acme.ops.robotics.gcs.drone.001")
+			if !errors.Is(err, tt.reply) {
+				t.Errorf("error %v does not reach the reply %v", err, tt.reply)
+			}
+			if got := errors.Is(err, errs.ErrNotStarted); got != tt.notStarted {
+				t.Errorf("matches ErrNotStarted = %t, want %t: %v", got, tt.notStarted, err)
+			}
+			if got := errs.IsTransient(err); got != tt.transient {
+				t.Errorf("IsTransient = %t, want %t: %v", got, tt.transient, err)
+			}
+		})
+	}
+}
+
+// The error of a read graph-ingest replied to carries when, whatever the reply was. A read that got
+// no reply, and the refusal before graph-ingest's start has completed, carry no time.
+func TestExactEntityReaderErrorCarriesTheReply(t *testing.T) {
+	const entityID = "acme.ops.robotics.gcs.drone.001"
+	for _, tt := range []struct {
+		name    string
+		id      string
+		body    string
+		err     error
+		replied bool
+	}{
+		{"not found", entityID, "", errs.ClassifiedCode(errs.ErrorInvalid, ErrorCodeEntityNotFound, errors.New("refused")), true},
+		{"a refusal natsclient makes for the responder", entityID, "",
+			errs.ClassifiedCode(errs.ErrorInvalid, "response_too_large", errors.New("refused")), true},
+		{"a reply that is no JSON", entityID, "x", nil, true},
+		{"a stored value the reader refuses", entityID,
+			`{"entity":{"id":"acme.ops.robotics.gcs.drone.002","triples":[]},"kv_revision":2}`, nil, true},
+		{"not started", entityID, "", errs.ClassifiedCode(errs.ErrorTransient, "", errors.New("refused")), false},
+		{"no reply in time", entityID, "", context.DeadlineExceeded, false},
+		{"an ID refused before sending", "not-six-parts", "", nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			before := time.Now()
+			_, err := newTestExactEntityReader(t, exactEntityRequesterFunc(
+				func(context.Context, string, []byte, time.Duration) ([]byte, error) { return []byte(tt.body), tt.err },
+			)).ReadExactEntity(t.Context(), tt.id)
+			if err == nil {
+				t.Fatal("the read succeeded")
+			}
+			at, replied := graphreply.At(err)
+			if replied != tt.replied {
+				t.Fatalf("carries a reply = %t, want %t: %v", replied, tt.replied, err)
+			}
+			if replied && (at.Before(before) || at.After(time.Now())) {
+				t.Errorf("replied at %v, want a time within the call", at)
+			}
+		})
 	}
 }

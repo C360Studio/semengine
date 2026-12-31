@@ -101,11 +101,14 @@ boot ([Streams](../../../config/README.md#streams)). The rule itself goes in `in
 
 Read the stream through a durable consumer with `deliver_policy` `all`: with `new`, a consumer first created after the
 message was stored never gets it. Acknowledge the message only once the check is done, so that a check that dies partway
-gets it again, and set `ack_wait` longer than the check takes, or it arrives again while the check runs. The stream
-drops a message older than `max_age`, so choose one longer than the check can be down.
+can get it again. The stream drops messages past `max_age`, and the oldest ones once it reaches `max_bytes`, so size both
+for the longest time the check can be down.
 
-Without a stream, the check can instead look for entities already in the checking phase each time it starts or
-reconnects, after it has subscribed.
+A message can be delivered more than once: one not acknowledged within `ack_wait` can be delivered again. Acknowledge and
+ignore a message whose `timestamp` is before the entity's latest move to the checking phase. It belongs to an earlier
+check, and moving the entity back for it can come before the rule has evaluated the new exit, which stops the pattern as
+described above. For the same reason, do not have the check look for entities in the checking phase when it starts: the
+phase alone does not show that the rule has evaluated the exit.
 
 `deadline` is the delay from the entry the rule recorded until the next check is due, not a fixed interval between
 checks. The timer is rounded up to a whole second, and delivery, a rule that is behind, and the check itself add to it.
@@ -119,6 +122,8 @@ No test in this repository covers the pattern. It was run by hand, with the dead
   the next check started each time.
 - Nobody subscribed when the exit published: without a stream the check was lost and the pattern stopped; with the
   configuration above the message was kept and the next checks ran.
+- The entity moved back before the rule had evaluated the exit, in the first round and in a later one: the
+  pattern stopped both times, with nothing logged or counted.
 
 It was not run with a failed action or save. An action that fails is not run again for that firing, so the pattern can
 stop there.

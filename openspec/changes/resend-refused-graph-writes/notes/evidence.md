@@ -47,6 +47,12 @@ attempt loop (D3), `ExecutionContext.Lifecycle` left alone (D3a) and any reply e
 - The two cases passed in 5 of 5 runs.
 - The load probe lost 0 of 3,000 for `add_triple` and 0 of 3,000 for `update_triple`, one run.
 
+## The code after review round 1
+
+The load probe on 2026-12-31, three runs of each action: 0 of 3,000 entities without the statement each time, no failed
+action, and the `publish` ran once for each entity. The Warn that a wait has begun came 4 to 6 times in one restart,
+within 4 ms: a stopping graph-ingest still answers the requests it holds, and each reply ends the outage.
+
 ## Attempts across an outage
 
 A probe on a stand-in requester: four conditional writes meet a mismatch, the fifth read finds no responder, the next is

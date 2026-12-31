@@ -5,7 +5,6 @@ One pull request, #1234. Line numbers are at `main` `2d249375`. No task changes 
 ## 0. Approval
 
 - [ ] 0.1 The owner approves the proposal (`Approved-by:`), or with `hold_my_beer` on a judge writes `Judged-by:`.
-  Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

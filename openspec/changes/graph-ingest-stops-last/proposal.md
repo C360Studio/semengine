@@ -1,6 +1,7 @@
 # Proposal: graph-ingest-stops-last
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:a9eb611ae7bd
 
 Track: `quick`: it changes one Requirement of one capability and adds none. Closes #1210. Milestone `v0.1.0-beta.3`.
 No gate file changes.

@@ -87,9 +87,10 @@ a stored rule) before graph-ingest answers.
 
 Two things to know when the wait is long or often reached:
 
-- A `nats` input's messages wait in the NATS client, which holds 500,000 messages or 64 MiB for each subscription and
-  drops what comes after, with a `slow consumer` line in the log. The processor counts nothing for them. Over 15 s that
-  is about 33,000 messages or 4.3 MiB a second. Use a `jetstream` input when more can arrive.
+- A `nats` input's messages wait in the NATS client, which drops what comes after its buffer is full, with a
+  `slow consumer` line in the log. The processor counts nothing for them. The buffer is the client's default for each
+  subscription: 500,000 messages or 64 MiB, measured with nats.go v1.56.0, and another version can have another. Over
+  15 s that is about 33,000 messages or 4.3 MiB a second. Use a `jetstream` input when more can arrive.
 - Rules that write the same named `subject` for different entities can land their waiting writes in any order.
 
 ### When a graph write is still lost
@@ -308,7 +309,7 @@ The processor logs through `slog`, on the default logger:
 | `rule action skipped at its firing cap` | Warn | An action's count reached its cap |
 | `rule could not write that an action is capped` | Error | The `rule.action.capped` statement could not be written |
 | `rule processor: graph-ingest does not answer; the rules start without it ...` | Warn | `Start` waited for graph-ingest in vain; the line gives `pack_id`, how long it `waited`, the `limit` and the last `error`. Graph writes fail, and are not run again, until graph-ingest answers |
-| `rule processor: graph-ingest does not take the rules' requests; they wait and are sent again` | Warn | Once for each outage, at the first refused request; the line gives `pack_id`, the `limit` and the `error`. See [When graph-ingest goes away while the rules run](#when-graph-ingest-goes-away-while-the-rules-run) |
+| `rule processor: graph-ingest does not take the rules' requests; they wait and are sent again` | Warn | Once for each outage, at the first refused request; the line gives `pack_id`, the `limit` and the `error`. Any reply ends an outage, and a stopping graph-ingest still answers the requests it holds, so one restart under load can log a few of these lines within milliseconds. See [When graph-ingest goes away while the rules run](#when-graph-ingest-goes-away-while-the-rules-run) |
 | `rule processor: graph-ingest still does not take the rules' requests ...` | Warn | Once for each outage that lasts longer than the `limit`. Until graph-ingest answers, each graph write is sent once, and is lost when it fails |
 | `rule processor: message terminated (<reason>) ...` | Error | A `jetstream` message was terminated, by a reason in "Settling a message" |
 | `rule processor: message failed transiently before any action ...` | Error | A `jetstream` message will be delivered again after the retry delay |

@@ -170,7 +170,10 @@ func TestFirstGraphWriterAppliedLiveKeepsItsWrite(t *testing.T) {
 	js, err := s.client.JetStream()
 	require.NoError(t, err)
 	createInputStream(t, js)
-	sent := subscribeEvents(t, s.client, flagSubject)
+	log := captureLog(t)
+	sent, err := s.client.GetConnection().SubscribeSync(flagSubject)
+	require.NoError(t, err)
+	defer func() { _ = sent.Unsubscribe() }()
 	id := drone("001")
 	s.create(t, id)
 	s.stopIngest()
@@ -183,14 +186,13 @@ func TestFirstGraphWriterAppliedLiveKeepsItsWrite(t *testing.T) {
 		flagMessageRule("flag", fmt.Sprintf(`{"type": "add_triple", "predicate": %q, "object": "raised"}`, declaredPredicate)))...)))
 	_, err = js.Publish(t.Context(), "rule.input.events", wireMessage(t, levelFor(id, 5)))
 	require.NoError(t, err)
-	<-sent // the list has begun, and nothing answers its second action
+	awaitRefused(t, log)
 
 	startGraphIngest(t, s.client)
 	awaitListRun(t, s.client, "flag", id)
 	require.NoError(t, p.Stop(t.Context()))
 	assert.Len(t, s.statementsOf(t, id, declaredPredicate), 1)
-	require.NoError(t, s.client.GetConnection().Flush())
-	assert.Empty(t, sent, "the publish ran again")
+	assert.Equal(t, map[string]int{id: 1}, flagsSent(t, s.client, sent), "the publish runs once")
 }
 
 // text is what has been logged so far.
@@ -566,6 +568,149 @@ func TestStartGivenUpSendsWritesOnce(t *testing.T) {
 	awaitListRun(t, rig.client, "flag", id)
 	text := rig.log.text()
 	assert.Contains(t, text, actionFailedMsg)
+	assert.InDelta(t, 1, testutil.ToFloat64(p.executor.metrics.failures), 0)
 	assert.NotContains(t, text, waitBeganLine)
 	assert.NotContains(t, text, waitPassedLine)
+}
+
+// Requirement: rule-processor/"The wait for a graph request is limited for each
+// outage", scenario "A later outage", for each operation the engine sends with
+// a client that the composition or the writer holds. The operation is refused
+// past the limit: graph-ingest has replied to it, or nothing was sent. Only a
+// reply lets the request after it wait again.
+func TestEachOperationTellsTheWaitOfItsReply(t *testing.T) {
+	declareTestPredicates()
+	s := startGraphStack(t, lifecycle.RegisterPayloads)
+	manager := lifecycle.NewManager(s.client, nil)
+	require.NoError(t, manager.Register(failingMissionWorkflow()))
+	const missions = "c360.platform1.lifecycle.rule.mission."
+	planning, done, plain := missions+"m-1", missions+"m-2", missions+"m-3"
+	require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: planning, PhaseF: "planning"}))
+	require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: done, PhaseF: "completed"}))
+	s.create(t, plain) // an entity with no phase
+	id, absent := drone("001"), drone("002")
+	s.create(t, id, message.Triple{Predicate: declaredPredicate, Object: "theirs"})
+
+	contracts := reconcileTestContracts()
+	contracts[0].MessageType = message.Type{Domain: "test", Category: "tower", Version: "v1"}
+	reconciler, err := projection.NewMutationClient(projection.MutationClientConfig{NATS: s.client, Contracts: contracts})
+	require.NoError(t, err)
+	reconcile := func(entityID, group string) func(context.Context, *graphRetry) error {
+		return func(ctx context.Context, retry *graphRetry) error {
+			out := &ruleOutputs{reconciler: reconciler, retry: retry}
+			return out.reconcile(ctx, projection.ReconcileMutation{
+				Contract: reconcileContract, Group: group, EntityID: entityID,
+				Metadata: projection.MutationMetadata{Source: graph.SourceRule},
+			})
+		}
+	}
+	triples := func(op func(context.Context, *tripleWriter) error) func(context.Context, *graphRetry) error {
+		return func(ctx context.Context, retry *graphRetry) error {
+			writer := *s.writer
+			writer.retry = retry
+			return op(ctx, &writer)
+		}
+	}
+	workflow := func(op func(context.Context, LifecycleManager) error) func(context.Context, *graphRetry) error {
+		return func(ctx context.Context, retry *graphRetry) error { return op(ctx, retryingLifecycle{manager, retry}) }
+	}
+	lookup := func(entityID string) func(context.Context, *graphRetry) error {
+		return workflow(func(ctx context.Context, m LifecycleManager) error {
+			_, err := m.LookupByEntityID(ctx, entityID)
+			return err
+		})
+	}
+	transition := func(phase string) func(context.Context, *graphRetry) error {
+		return workflow(func(ctx context.Context, m LifecycleManager) error {
+			return m.TransitionWith(ctx, "rule-mission", planning, phase, lifecycle.TransitionSourceRule, "", nil)
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		run     func(context.Context, *graphRetry) error
+		says    string
+		replied bool
+	}{
+		{"an add to an entity that is not there", triples(func(ctx context.Context, w *tripleWriter) error {
+			return w.add(ctx, "r1", absent, declaredPredicate, "on")
+		}), "not found", true},
+		{"an update of an entity that is not there", triples(func(ctx context.Context, w *tripleWriter) error {
+			return w.replace(ctx, "r1", absent, declaredPredicate, "on")
+		}), "not found", true},
+		{"a remove of another source's statement", triples(func(ctx context.Context, w *tripleWriter) error {
+			return w.remove(ctx, "r1", id, declaredPredicate)
+		}), "holds no rule statement", true},
+		{"a remove of an undeclared predicate", triples(func(ctx context.Context, w *tripleWriter) error {
+			return w.remove(ctx, "r1", id, "not.declared.here")
+		}), "not.declared.here", false},
+		{"a reconcile of an entity outside its contract", reconcile(id, reconcileGroup), "does not match contract", true},
+		{"a reconcile of an unknown group", reconcile(id, "none"), "is not reconcile mode", false},
+		{"a lookup of an entity with no phase", lookup(plain), "not lifecycle-managed", true},
+		{"a lookup of an entity of no workflow", lookup(id), "no registered EntityIDPattern matches", false},
+		{"a transition the workflow does not have", transition("completed"), "not a declared edge", true},
+		{"a transition to an unknown phase", transition("lost"), "not declared in transitions table", false},
+		{"the completion of a finished mission", workflow(func(ctx context.Context, m LifecycleManager) error {
+			return m.Complete(ctx, "rule-mission", done)
+		}), "terminal", true},
+		{"the failure of a finished mission", workflow(func(ctx context.Context, m LifecycleManager) error {
+			return m.Fail(ctx, "rule-mission", done, "lost")
+		}), "terminal", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			retry := &graphRetry{packID: testPackID, limit: 2 * graphProbeInterval}
+			retry.giveUp()
+			require.ErrorContains(t, tc.run(t.Context(), retry), tc.says)
+
+			sends := 0
+			require.ErrorIs(t, retry.do(t.Context(), func() error { sends++; return nats.ErrNoResponders }), nats.ErrNoResponders)
+			assert.Equal(t, tc.replied, sends > 1, "sent %d times", sends)
+		})
+	}
+}
+
+// Requirement: rule-processor/"The wait for a graph request is limited for each
+// outage", scenario "A later outage", when an operation's read is answered and
+// its write then finds no responder: the reply ended the outage before, so the
+// write waits, though every request was sent once until then.
+func TestWriteNotTakenAfterAnAnsweredReadWaits(t *testing.T) {
+	declareTestPredicates()
+	s := startGraphStack(t, lifecycle.RegisterPayloads)
+	manager := lifecycle.NewManager(s.client, nil)
+	require.NoError(t, manager.Register(failingMissionWorkflow()))
+	const missions = "c360.platform1.lifecycle.rule.mission."
+	planning, flying := missions+"m-1", missions+"m-2"
+	require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: planning, PhaseF: "planning"}))
+	require.NoError(t, manager.Create(t.Context(), &ruleMission{ID: flying, PhaseF: "flying"}))
+	id := drone("001")
+	s.create(t, id)
+	reconciler, err := projection.NewMutationClient(projection.MutationClientConfig{NATS: s.client, Contracts: reconcileTestContracts()})
+	require.NoError(t, err)
+	s.stopIngest()
+	defer answerStoredReads(t, s.client)()
+
+	for name, run := range map[string]func(context.Context, *graphRetry) error{
+		"reconcile": func(ctx context.Context, retry *graphRetry) error {
+			out := &ruleOutputs{reconciler: reconciler, retry: retry}
+			return out.reconcile(ctx, projection.ReconcileMutation{
+				Contract: reconcileContract, Group: reconcileGroup, EntityID: id,
+				Metadata: projection.MutationMetadata{Source: graph.SourceRule},
+			})
+		},
+		"transition": func(ctx context.Context, retry *graphRetry) error {
+			return retryingLifecycle{manager, retry}.TransitionWith(ctx, "rule-mission", planning, "flying",
+				lifecycle.TransitionSourceRule, "", nil)
+		},
+		"complete": func(ctx context.Context, retry *graphRetry) error {
+			return retryingLifecycle{manager, retry}.Complete(ctx, "rule-mission", flying)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := captureLog(t)
+			retry := &graphRetry{packID: testPackID, limit: 2 * graphProbeInterval}
+			retry.giveUp()
+			require.ErrorIs(t, run(t.Context(), retry), nats.ErrNoResponders)
+			assert.Equal(t, 1, strings.Count(log.text(), waitBeganLine), "one outage: %s", log.text())
+		})
+	}
 }

@@ -78,7 +78,10 @@ again a write that may have arrived; a product action that writes the graph over
 - **D4. The limit** is `graphIngestWait`, the start's: 15 s, or `startup_attempts` × `startup_interval_ms`. It runs from
   the outage's first refusal, for all requests of the pack together. After it each request is sent once, until
   graph-ingest replies to one, with a refusal such as "entity not found" too: a pack that writes seldom would otherwise
-  stay past the limit and lose the next outage's writes at once. A refusal made in this process is no reply. A start
+  stay past the limit and lose the next outage's writes at once. A refusal made in this process is no reply, unless the
+  operation's read was answered before it. An operation's error does not show that, so the engine's clients put the
+  time of the reply on the error they return, and an operation that goes on after an answered read does the same
+  (`internal/graphreply`). A reply from before the outage's first refusal ends nothing. A start
   that waited in vain counts as an outage past its limit. A request is sent again every 100 ms, the start's own
   interval. The alternative, no limit, holds every lane for the whole outage.
 - **D5. Stop.** The wait ends once the processor stops taking input, so `Stop` never waits for graph-ingest, and once
@@ -93,7 +96,7 @@ again a write that may have arrived; a product action that writes the graph over
   keeps the order. Rules that write one named subject from different entities can land up to eight waiting writes in
   any order after an outage.
 - **A core NATS input.** Its messages wait in the client's buffer, 500,000 messages or 64 MiB for a subscription, and
-  nats.go drops what comes after (v1.56.0, `nats.go:6117-6119`, `:4143-4145`; read, not probed). `natsclient` logs the
+  nats.go drops what comes after (v1.56.0's defaults; probed, `notes/evidence.md`). `natsclient` logs the
   drop (`client.go:1956-1968`); the rule processor counts nothing. Today such a pack loses the graph writes and still
   evaluates every message.
 - **`max_live_deliveries` set low.** A held lane lets deliveries reach it, and the processor then stops taking input

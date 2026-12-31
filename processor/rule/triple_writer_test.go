@@ -361,3 +361,107 @@ func assertRuleStatement(t *testing.T, got message.Triple, subject string, objec
 	assert.Equal(t, 1.0, got.Confidence)
 	assert.False(t, got.Timestamp.Before(before), "timestamp %s is the write time", got.Timestamp)
 }
+
+// Requirement: rule-processor/"The wait for a graph request is limited for each
+// outage", scenario "A later outage", for the writer's operations that read
+// before they write: the read's reply counts, whatever comes after it.
+func TestTripleWriterSeesEachReply(t *testing.T) {
+	declareTestPredicates()
+	id := droneID(t)
+	const limit = 15 * time.Second
+	read := func(source string) func(int) ([]byte, error) {
+		return func(int) ([]byte, error) {
+			return entityReply(t, id, 4, message.Triple{Predicate: declaredPredicate, Object: "old", Source: source}), nil
+		}
+	}
+	appended := func(n int) ([]byte, error) {
+		if n == 1 {
+			return nil, nats.ErrNoResponders
+		}
+		return json.Marshal(graph.AppendTriplesResponse{Results: []graph.AppendSubjectResult{{
+			EntityID: id, Outcome: graph.MutationApplied, KVRevision: 12,
+		}}})
+	}
+	pastLimit := func(t *testing.T, requester *standInRequester) *tripleWriter {
+		writer := newStandInWriter(t, requester)
+		writer.retry = &graphRetry{packID: testPackID, limit: limit}
+		writer.retry.giveUp()
+		return writer
+	}
+
+	t.Run("a refusal made here after an answered read", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			requester := &standInRequester{read: read("sensor-feed"), append: appended}
+			writer := pastLimit(t, requester)
+			require.ErrorContains(t, writer.remove(t.Context(), "rule-1", id, declaredPredicate), "holds no rule statement")
+			require.NoError(t, writer.add(t.Context(), "rule-1", id, declaredPredicate, "on"), "the next outage is waited for")
+			assert.Equal(t, 2, requester.appends)
+		})
+	})
+
+	t.Run("a refusal made here before anything is sent", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			requester := &standInRequester{append: appended}
+			writer := pastLimit(t, requester)
+			require.Error(t, writer.remove(t.Context(), "rule-1", id, "not.declared.here"))
+			require.ErrorIs(t, writer.add(t.Context(), "rule-1", id, declaredPredicate, "on"), nats.ErrNoResponders)
+			assert.Equal(t, 1, requester.appends)
+		})
+	})
+
+	t.Run("a write not taken after an answered read", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			requester := &standInRequester{read: read("rule_engine"), reconcile: func(n int) ([]byte, error) {
+				if n == 1 {
+					return nil, nats.ErrNoResponders
+				}
+				return appliedReply(t, id, 12), nil
+			}}
+			require.NoError(t, pastLimit(t, requester).replace(t.Context(), "rule-1", id, declaredPredicate, "on"))
+			assert.Equal(t, 2, requester.reconciles)
+		})
+	})
+
+	// Reads are answered and writes never: that is one outage, or it would
+	// never end.
+	t.Run("a write never taken, each read answered", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			began := time.Now()
+			requester := &standInRequester{read: read("rule_engine"), reconcile: func(int) ([]byte, error) {
+				if time.Since(began) > 10*limit {
+					return appliedReply(t, id, 12), nil
+				}
+				return nil, nats.ErrNoResponders
+			}}
+			err := pastLimit(t, requester).replace(t.Context(), "rule-1", id, declaredPredicate, "on")
+			require.ErrorIs(t, err, nats.ErrNoResponders)
+			assert.Equal(t, limit, time.Since(began))
+		})
+	})
+
+	// graph-ingest comes back within the limit, answers one read and goes away
+	// again: the reply ended the first outage, so the second has its own limit.
+	t.Run("a second outage during the wait", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			began := time.Now()
+			back := limit - time.Second
+			requester := &standInRequester{
+				read: func(n int) ([]byte, error) {
+					if time.Since(began) < back {
+						return nil, nats.ErrNoResponders
+					}
+					return read("rule_engine")(n)
+				},
+				reconcile: func(int) ([]byte, error) {
+					if time.Since(began) < back+10*time.Second {
+						return nil, nats.ErrNoResponders
+					}
+					return appliedReply(t, id, 12), nil
+				},
+			}
+			writer := newStandInWriter(t, requester)
+			writer.retry = &graphRetry{packID: testPackID, limit: limit}
+			require.NoError(t, writer.replace(t.Context(), "rule-1", id, declaredPredicate, "on"))
+		})
+	})
+}

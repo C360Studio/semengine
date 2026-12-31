@@ -32,8 +32,8 @@ arrived included, SHALL NOT be made again for it.
 #### Scenario: A request that may have arrived
 
 - **WHEN** a write's request gets no reply before its timeout
-- **THEN** it is sent once and the action fails, logged and counted
-- **AND** the test that verifies this is `TestGraphRetry`
+- **THEN** it is sent once and fails, as `TestGraphRetry` verifies
+- **AND** the failed action is logged and counted, as `TestFailedActionContinues` verifies for every failed action
 
 ### Requirement: Which graph operations wait
 
@@ -86,21 +86,35 @@ manager or mutation client SHALL commit at most one graph write. It can send mor
 
 The wait SHALL end `startup_attempts` × `startup_interval_ms` after the outage's first refusal, or after 15 s for a pack
 with no entity input, for all requests of the pack together. From then on each request SHALL be sent once. A reply from
-graph-ingest, a refusal other than "not started" included, SHALL end the outage. A pack whose `Start` gave up its wait
-SHALL begin past the limit. One Warn SHALL be logged when an outage begins to hold requests and one when its limit has
-passed.
+graph-ingest, a refusal other than "not started" included, SHALL end the outage, and nothing else. A pack
+whose `Start` gave up SHALL begin past the limit. One Warn SHALL be logged when an outage begins to hold requests and
+one when its limit has passed.
 
 #### Scenario: graph-ingest stays away
 
 - **WHEN** two writes are refused for longer than the limit, and a third follows
-- **THEN** the first two fail once the limit has passed, the third fails after one request, and each is logged and counted
-- **AND** the test that verifies this is `TestGraphRetry`
+- **THEN** the first two fail when the limit passes, with nothing sent after it, and the third fails after one request,
+  as `TestGraphRetry` verifies
+- **AND** a write that fails past the limit is logged and counted, as `TestStartGivenUpSendsWritesOnce` verifies
 
 #### Scenario: A later outage
 
 - **WHEN** graph-ingest replies to a request after an outage that passed its limit, once with success and once with
   `entity_not_found`, and a later write is refused
 - **THEN** the later write waits again
+- **AND** the test that verifies this is `TestGraphRetry`
+
+#### Scenario: A reply the operation's error does not show
+
+- **WHEN** past the limit graph-ingest answers an operation's read, the operation is then refused in this process, as a
+  remove of another source's statement or a transition the workflow does not have, and a later write is refused
+- **THEN** the later write waits again; after an operation refused before anything was sent it does not
+- **AND** the test that verifies this is `TestEachOperationTellsTheWaitOfItsReply`
+
+#### Scenario: A failure without a reply
+
+- **WHEN** a waiting request is sent again and its connection is lost, and a later write is refused past the limit
+- **THEN** the later write is sent once
 - **AND** the test that verifies this is `TestGraphRetry`
 
 #### Scenario: A start without graph-ingest

@@ -44,7 +44,9 @@ const (
 // processor makes a call again that failed for that reason, for the same action.
 // A call must be safe to repeat: it commits at most one graph write, or writes
 // that end in the same state when they are made again. *lifecycle.Manager's
-// commit at most one.
+// commit at most one. A reply from graph-ingest ends an outage; the processor
+// finds it in *lifecycle.Manager's error, so a manager that calls one returns its
+// error, or an error that wraps it.
 type LifecycleManager interface {
 	// LookupByEntityID returns the participant entityID is, under the first
 	// workflow whose entity pattern it matches. Substitution, entity matching

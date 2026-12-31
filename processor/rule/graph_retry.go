@@ -7,13 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nats-io/nats.go"
-
-	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/lifecycle"
-	semtypes "github.com/c360studio/semengine/pkg/types"
 )
 
 // graphRetry sends a rule's request to graph-ingest again while graph-ingest
@@ -36,8 +33,9 @@ type graphRetry struct {
 	inputStopped <-chan struct{}
 
 	mu sync.Mutex
-	// since is when the outage's first refusal came, zero with no outage;
-	// gaveUp is set once limit has passed since then.
+	// since is when the outage's first refusal came, or when Start gave up
+	// waiting, and zero with no outage; gaveUp is set once limit has passed since
+	// the first refusal.
 	since  time.Time
 	gaveUp bool
 }
@@ -49,67 +47,104 @@ func (g *graphRetry) do(ctx context.Context, send func() error) error {
 	if g == nil {
 		return send()
 	}
-	for waited := false; ; waited = true {
+	for replied := false; ; {
 		err := send()
-		if !graphRequestNotTaken(err) {
-			if graphReplied(err, waited) {
-				g.endOutage()
-			}
-			return err
+		refused, before := graphRequestNotTaken(err), replied
+		var at time.Time
+		if at, replied = graphreply.At(err); err == nil {
+			at, replied = time.Now(), true
 		}
-		if !g.mayWait(err) || !g.pause(ctx) {
+		// A send whose read is answered and whose write is refused, time after
+		// time, is one outage: its answered reads do not start the limit again.
+		if replied && !(refused && before) {
+			g.endOutage(at)
+		}
+		if !refused || !g.waitToSend(ctx, err) {
 			return err
 		}
 	}
 }
 
-// mayWait reports whether the request refused with refusal may be sent again.
-// It begins the outage at its first refusal and gives up once limit has passed,
-// logging each once.
-func (g *graphRetry) mayWait(refusal error) bool {
+// waitToSend waits until the request refused with refusal may be sent again
+// and reports true. It reports false, and the request is given up, once the
+// outage's limit has passed, the processor has stopped taking input or ctx has
+// ended, also when that happened during the pause.
+func (g *graphRetry) waitToSend(ctx context.Context, refusal error) bool {
+	if g.stopped() {
+		return false
+	}
+	left := g.beginOutage(refusal)
+	if left <= 0 {
+		return false
+	}
+	timer := time.NewTimer(min(graphProbeInterval, left))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-g.inputStopped:
+	case <-ctx.Done():
+	}
+	return ctx.Err() == nil && !g.stopped() && g.remaining(refusal) > 0
+}
+
+func (g *graphRetry) stopped() bool {
 	select {
 	case <-g.inputStopped:
-		return false
+		return true
 	default:
+		return false
 	}
+}
+
+// beginOutage begins the outage at its first refusal, logging it once, and
+// returns what is left of its limit.
+func (g *graphRetry) beginOutage(refusal error) time.Duration {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	switch {
-	case g.gaveUp:
-		return false
-	case g.since.IsZero():
+	if g.since.IsZero() {
 		g.since = time.Now()
 		slog.Default().Warn("rule processor: graph-ingest does not take the rules' requests; they wait and are sent again",
 			slog.String("pack_id", g.packID), slog.Duration("limit", g.limit), slog.Any("error", refusal))
-	case time.Since(g.since) >= g.limit:
+	}
+	return g.remainingLocked(refusal)
+}
+
+// remaining returns what is left of the outage's limit: all of it when another
+// request's reply has ended the outage.
+func (g *graphRetry) remaining(refusal error) time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.remainingLocked(refusal)
+}
+
+// remainingLocked is remaining for a caller that holds mu. It gives up, logging
+// it once, when the limit has passed.
+func (g *graphRetry) remainingLocked(refusal error) time.Duration {
+	if g.gaveUp {
+		return 0
+	}
+	if g.since.IsZero() {
+		return g.limit
+	}
+	left := g.limit - time.Since(g.since)
+	if left <= 0 {
 		g.gaveUp = true
 		slog.Default().Warn("rule processor: graph-ingest still does not take the rules' requests; until it answers one, "+
 			"each graph write of a rule is sent once, and is lost when it fails",
 			slog.String("pack_id", g.packID), slog.Duration("limit", g.limit), slog.Any("error", refusal))
-		return false
 	}
-	return true
+	return left
 }
 
-// pause waits until the next send and reports true, or reports false as soon
-// as the processor has stopped taking input or ctx has ended.
-func (g *graphRetry) pause(ctx context.Context) bool {
-	timer := time.NewTimer(graphProbeInterval)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return true
-	case <-g.inputStopped:
-		return false
-	case <-ctx.Done():
-		return false
-	}
-}
-
-func (g *graphRetry) endOutage() {
+// endOutage ends the outage because graph-ingest replied at replied. A reply
+// from before the outage's first refusal ends nothing: its request can fail
+// long after it, when graph-ingest went away in between.
+func (g *graphRetry) endOutage(replied time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.since, g.gaveUp = time.Time{}, false
+	if !replied.Before(g.since) {
+		g.since, g.gaveUp = time.Time{}, false
+	}
 }
 
 // giveUp has every request sent once until graph-ingest replies to one: Start
@@ -117,7 +152,7 @@ func (g *graphRetry) endOutage() {
 func (g *graphRetry) giveUp() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.gaveUp = true
+	g.since, g.gaveUp = time.Now(), true
 }
 
 // graphRequestNotTaken reports whether err proves that graph-ingest did nothing
@@ -127,31 +162,6 @@ func (g *graphRetry) giveUp() {
 func graphRequestNotTaken(err error) bool {
 	return natsclient.IsNoResponders(err) || errors.Is(err, natsclient.ErrNotConnected) ||
 		errors.Is(err, errs.ErrNotStarted)
-}
-
-// graphReplied reports whether err, the outcome of a request that was not
-// refused as graphRequestNotTaken says, shows that graph-ingest replied. No
-// error does, and a refusal with a code only graph-ingest gives. Any other
-// refusal may have been made in this process, before anything was sent, unless
-// the request waited: then it was sent before, and only a missing reply is no
-// reply.
-func graphReplied(err error, waited bool) bool {
-	if err == nil {
-		return true
-	}
-	if waited {
-		return !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) && !errors.Is(err, nats.ErrTimeout)
-	}
-	var refusal *errs.ClassifiedError
-	if !errors.As(err, &refusal) {
-		return false
-	}
-	switch refusal.Code {
-	case graph.ErrorCodeEntityNotFound, graph.ErrorCodeRevisionMismatch, graph.ErrorCodeInternal,
-		graph.ErrorCodeGraphStateResetRequired, semtypes.ErrorCodeEntityIDAuthorityInvalid:
-		return true
-	}
-	return false
 }
 
 // retryingLifecycle makes the calls of a lifecycle manager that read or write

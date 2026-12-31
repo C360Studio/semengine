@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/projection"
@@ -84,21 +85,29 @@ func TestGraphRetry(t *testing.T) {
 			retry := newRetry()
 			began := time.Now()
 			var first, second int
-			ended := make(chan time.Duration, 2)
+			type times struct{ lastSend, end time.Duration }
+			ended := make(chan times, 2)
 			send := func(sends *int) {
-				assert.ErrorIs(t, retry.do(t.Context(), refuse(sends)), nats.ErrNoResponders)
-				ended <- time.Since(began)
+				var at times
+				assert.ErrorIs(t, retry.do(t.Context(), func() error {
+					at.lastSend = time.Since(began)
+					return refuse(sends)()
+				}), nats.ErrNoResponders)
+				at.end = time.Since(began)
+				ended <- at
 			}
 			go send(&first)
-			<-time.After(10 * time.Second) // the bubble's fake clock
+			// The bubble's fake clock. The second request comes between two
+			// sends of the first, so its next one falls due past the limit.
+			<-time.After(limit - 10*time.Millisecond)
 			go send(&second)
 			for range 2 {
 				at := <-ended
-				assert.GreaterOrEqual(t, at, limit)
-				assert.LessOrEqual(t, at, limit+graphProbeInterval, "the limit counts from the outage's first refusal")
+				assert.Equal(t, limit, at.end, "the limit counts from the outage's first refusal")
+				assert.Less(t, at.lastSend, limit, "nothing is sent again once the limit has passed")
 			}
-			assert.Greater(t, first, second)
-			assert.Greater(t, second, 1)
+			assert.Equal(t, int(limit/graphProbeInterval), first)
+			assert.Equal(t, 1, second)
 
 			third, from := 0, time.Now()
 			require.ErrorIs(t, retry.do(t.Context(), refuse(&third)), nats.ErrNoResponders)
@@ -111,24 +120,35 @@ func TestGraphRetry(t *testing.T) {
 		})
 	})
 
+	t.Run("a limit shorter than the pause between two sends", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			retry, sends, began := newRetry(), 0, time.Now()
+			retry.limit = graphProbeInterval / 2
+			require.ErrorIs(t, retry.do(t.Context(), refuse(&sends)), nats.ErrNoResponders)
+			assert.Equal(t, 1, sends)
+			assert.Equal(t, retry.limit, time.Since(began))
+		})
+	})
+
 	// What a request past the limit, or one that waited, meets, and whether the
 	// request after it waits its own limit.
-	refusal := func(class errs.ErrorClass, code string) error {
-		return errs.ClassifiedCode(class, code, errors.New("refused"))
-	}
+	refusal := errs.ClassifiedCode(errs.ErrorInvalid, "entity_not_found", errors.New("refused"))
 	for _, tc := range []struct {
 		name   string
 		waited bool
 		err    error
-		ends   bool
+		// replied: err says that graph-ingest replied, just now.
+		replied bool
+		ends    bool
 	}{
-		{"a success", false, nil, true},
-		{"entity not found", false, refusal(errs.ErrorInvalid, "entity_not_found"), true},
-		{"a transient refusal with a code", false, refusal(errs.ErrorTransient, "internal"), true},
-		{"a refusal made in this process", false, refusal(errs.ErrorInvalid, "invalid_request"), false},
-		{"no reply in time", false, context.DeadlineExceeded, false},
-		{"a refusal without a code, after a wait", true, errors.New("not a declared edge"), true},
-		{"no reply in time, after a wait", true, context.DeadlineExceeded, false},
+		{name: "a success", ends: true},
+		{name: "a refusal in a reply", err: refusal, replied: true, ends: true},
+		{name: "a refusal made in this process", err: refusal},
+		{name: "no reply in time", err: context.DeadlineExceeded},
+		{name: "a refusal in a reply, after a wait", waited: true, err: refusal, replied: true, ends: true},
+		{name: "a refusal made in this process, after a wait", waited: true, err: refusal},
+		{name: "no reply in time, after a wait", waited: true, err: context.DeadlineExceeded},
+		{name: "a lost connection, after a wait", waited: true, err: nats.ErrDisconnected},
 	} {
 		t.Run("the outage ends/"+tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -141,6 +161,9 @@ func TestGraphRetry(t *testing.T) {
 					if sends++; tc.waited && sends == 1 {
 						return nats.ErrNoResponders
 					}
+					if tc.replied {
+						return graphreply.Mark(tc.err, time.Now())
+					}
 					return tc.err
 				})
 				require.ErrorIs(t, err, tc.err)
@@ -152,6 +175,28 @@ func TestGraphRetry(t *testing.T) {
 			})
 		})
 	}
+
+	// A request can fail long after the reply it got, as when graph-ingest is
+	// killed between a read and the write after it. An outage that others met
+	// meanwhile goes on.
+	t.Run("a reply from before the outage", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			retry, began := newRetry(), time.Now()
+			late := make(chan error, 1)
+			go func() {
+				late <- retry.do(t.Context(), func() error {
+					replied := time.Now()
+					<-time.After(5 * time.Second) // the bubble's fake clock
+					return graphreply.Mark(context.DeadlineExceeded, replied)
+				})
+			}()
+			<-time.After(time.Second) // the bubble's fake clock
+			sends := 0
+			require.ErrorIs(t, retry.do(t.Context(), refuse(&sends)), nats.ErrNoResponders)
+			require.ErrorIs(t, <-late, context.DeadlineExceeded)
+			assert.Equal(t, time.Second+limit, time.Since(began))
+		})
+	})
 
 	t.Run("a start that gave up", func(t *testing.T) {
 		retry, sends := newRetry(), 0

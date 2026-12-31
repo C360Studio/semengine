@@ -9,6 +9,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -180,8 +181,9 @@ func (c *MutationClient) Reconcile(ctx context.Context, request ReconcileMutatio
 	if err != nil {
 		return MutationReceipt{}, err
 	}
+	read := time.Now()
 	if err := validateEntity(binding.contract, exact.Entity); err != nil {
-		return MutationReceipt{}, invalidMutationError(MutationOperationReconcile, err)
+		return MutationReceipt{}, invalidMutationError(MutationOperationReconcile, graphreply.Mark(err, read))
 	}
 	expected := request.ExpectedRevision
 	if expected == 0 {
@@ -193,7 +195,7 @@ func (c *MutationClient) Reconcile(ctx context.Context, request ReconcileMutatio
 		TraceID: request.Metadata.TraceID, RequestID: request.Metadata.RequestID,
 	})
 	if err != nil {
-		return mutationFailure(MutationOperationReconcile, err)
+		return mutationFailure(MutationOperationReconcile, graphreply.Mark(err, read))
 	}
 	return MutationReceipt{Entity: response.Entity.Clone(), KVRevision: response.KVRevision}, nil
 }

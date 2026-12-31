@@ -2333,7 +2333,8 @@
     memory (design D1)
     Changed by resend-refused-graph-writes (#1211): ReadExactEntity returns a transient refusal with no code, graph-ingest's
     one refusal before its start has completed, as an error that also matches errs.ErrNotStarted
-    (TestExactEntityReaderNamesANotStartedRefusal)
+    (TestExactEntityReaderNamesANotStartedRefusal), and the error of any other reply carries when it came
+    (internal/graphreply; TestExactEntityReaderErrorCarriesTheReply)
   dependencies_and_side_effects: >-
     message, pkg/errs, pkg/types, vocabulary (in-set); stdlib; no NATS import in graph root;
     graph/kvcatalog imports natsclient and nats.go/jetstream
@@ -2444,7 +2445,8 @@
     unchanged, an entity graph-ingest does not hold is invalid with code entity_not_found, a failed subject keeps
     its reply's class and code (an unknown class read as fatal), and a result with no known outcome, or a failure
     with no error, is commit unknown, never success. Added by resend-refused-graph-writes (#1211): a transient refusal
-    with no code, graph-ingest's one refusal before its start has completed, matches errs.ErrNotStarted
+    with no code, graph-ingest's one refusal before its start has completed, matches errs.ErrNotStarted, and the error
+    of any other reply carries when it came (internal/graphreply)
   dependencies_and_side_effects: >-
     component, graph, natsclient, pkg/errs (in-set); stdlib; NATS requests on graph.mutation.>; no goroutine
   known_risks: >-
@@ -2456,7 +2458,8 @@
     TestAppendResultErrorRefusesAnUnreadableResult),
     internal/graphmutation/client_test.go
     (TestClientReportsRefusalBeforeSendingAsUnavailable, TestClientRefusesNilContext,
-    TestClientRefusesUnencodableAndEntitylessRequests, TestClientNamesANotStartedRefusal, and pin client tests)
+    TestClientRefusesUnencodableAndEntitylessRequests, TestClientNamesANotStartedRefusal, TestClientErrorCarriesTheReply, and
+    pin client tests)
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -2564,7 +2567,8 @@
     per-subject result through graphmutation.AppendResultError, the reading processor/rule shares. resend-refused-graph-writes
     (#1211): a write graph-ingest refuses because its start has not completed stays commit-unknown and fatal, and matches
     errs.ErrNotStarted (TestNotStartedWriteStaysCommitUnknown); PredicateReconciler's comment says a call can be made
-    again and must be safe to repeat
+    again and must be safe to repeat; Reconcile's error after an answered read carries when graph-ingest replied
+    (internal/graphreply; processor/rule's TestEachOperationTellsTheWaitOfItsReply)
   dependencies_and_side_effects: >-
     graph, internal/graphmutation, message, natsclient, pkg/errs, pkg/projection/contract, pkg/types
     (in-set); NATS requests on graph.mutation.> and exact-entity reads; no goroutine
@@ -2608,9 +2612,10 @@
     the current phase's declared out-edges (#193); (10) Children pages kept children in link order,
     reading at most Offset + Limit + (children left out) links, leaves out only absent and
     non-lifecycle children, and fails on any other child read error, including an unregistered child
-    workflow (#193)
+    workflow (#193); (11) the error of a lookup, transition, Complete or Fail after an answered read carries when
+    graph-ingest replied (internal/graphreply; resend-refused-graph-writes, #1211)
   dependencies_and_side_effects: >-
-    graph, graph/kvcatalog, internal/graphmutation, message, natsclient, payloadregistry, pkg/errs,
+    graph, graph/kvcatalog, internal/graphmutation, internal/graphreply, message, natsclient, payloadregistry, pkg/errs,
     pkg/projection, pkg/types, vocabulary, internal/kvwatch (in-set; no exported signature names it);
     github.com/google/uuid, nats.go/jetstream. Watch and WatchEvents stop their watch through internal/kvwatch.Stop,
     which drains the watch's updates until nats.go closes the channel, for at most kvwatch.DrainBudget (5 s) counted
@@ -2620,7 +2625,8 @@
   proving_tests: >-
     pkg/lifecycle/source_test.go, transition_phase_integration_test.go, graph_emit_test.go,
     graph_emit_contract_test.go, watch_test.go, watch_atomic_bootstrap_test.go, manager_test.go,
-    manager_integration_test.go, harness_gate_integration_test.go, children_test.go
+    manager_integration_test.go, harness_gate_integration_test.go, children_test.go; processor/rule's
+    TestEachOperationTellsTheWaitOfItsReply for adaptation 11
   owner: setup-04a-02-ingest-kernel developer
   disposition: adapt
 
@@ -6207,7 +6213,8 @@
     stream-wait-reason-1125: stream_wait_test.go (TestNoJetStreamNamesTheProcessor), stream_wait_integration_test.go
     (TestStartSaysWhyItsStreamWaitFailed);
     resend-refused-graph-writes (#1211), a graph request graph-ingest did not take waits and is sent again:
-    graph_retry_test.go (TestGraphRetry), graph_retry_integration_test.go (TestGraphIngestRestartedAloneLosesNoWrite,
+    graph_retry_test.go (TestGraphRetry), triple_writer_test.go (TestTripleWriterSeesEachReply),
+    graph_retry_integration_test.go (TestGraphIngestRestartedAloneLosesNoWrite, TestEachOperationTellsTheWaitOfItsReply,
     TestFirstGraphWriterAppliedLiveKeepsItsWrite, TestEachGraphWriteWaitsForGraphIngest,
     TestLifecycleLookupWaitsForGraphIngest, TestProductActionGetsItsOwnManager, TestReconcilerOfTwoWritesIsRepeated,
     TestStopEndsTheWaitForGraphIngest, TestStartGivenUpSendsWritesOnce); its notes/1.md records failing-first output and

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/pkg/errs"
 	semtypes "github.com/c360studio/semengine/pkg/types"
 )
@@ -80,14 +81,23 @@ func (r *ExactEntityReader) ReadExactEntity(ctx context.Context, entityID string
 	}
 	response, err := r.requester.RequestClassified(ctx, entityVerb.Subject, request, r.timeout)
 	if err != nil {
+		var refusal *errs.ClassifiedError
+		if !errors.As(err, &refusal) {
+			return nil, err // no reply
+		}
 		// graph-ingest's one transient refusal with no code: its start has not
 		// completed.
-		var refusal *errs.ClassifiedError
-		if errors.As(err, &refusal) && refusal.Class == errs.ErrorTransient && refusal.Code == "" {
+		if refusal.Class == errs.ErrorTransient && refusal.Code == "" {
 			return nil, fmt.Errorf("%w: %w", errs.ErrNotStarted, err)
 		}
-		return nil, err
+		return nil, graphreply.Mark(err, time.Now())
 	}
+	exact, err := decodeExactEntity(entityID, response)
+	return exact, graphreply.Mark(err, time.Now())
+}
+
+// decodeExactEntity reads graph-ingest's reply to a read of entityID.
+func decodeExactEntity(entityID string, response []byte) (*ExactEntity, error) {
 	// The reply is an ExactEntity. Entity shadows the embedded field so the stored
 	// value is decoded once, by the stored-value rule; encoding/json takes the
 	// shallower entity and the embedded kv_revision.

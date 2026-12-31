@@ -92,9 +92,22 @@ All three run graph-ingest and the rules in one program.
 - semboids, `configs/flock.json`: the pack has a core NATS input, `boids.zone.events`, and runs beside graph-ingest in one
   program. Its message rate was not measured.
 
-## Not run
+## The NATS client's buffer
 
-- The core NATS buffer's limit: read in nats.go v1.56.0, not probed.
+A probe on 2026-12-31, nats.go v1.56.0 against the repository's pinned nats-server: `natsclient.Client.Subscribe` with
+no option, as a `nats` input of the rules subscribes, with its handler held. Another connection publishes, both
+connections are flushed, and `PendingLimits`, `Pending` and `Dropped` of the subscription are read.
+
+| Published | Limits reported | Held | Dropped |
+| --- | --- | --- | --- |
+| 600,000 of 16 bytes | 500,000 messages, 67,108,864 bytes | 500,000 messages, 8,000,000 bytes | 100,001 |
+| 80,000 of 1,024 bytes | the same | 65,536 messages, 67,108,864 bytes | 14,465 |
+
+So both default limits hold, and what comes after is dropped and logged as `slow consumer`. They are this version's
+defaults, which nats.go does not promise to keep. The probe is not committed, as it tests the library; the line logged
+for a drop is held by `TestIntegration_ClientHandleErrorLogsObservedSlowConsumerDropCount`, which sets a limit of its own.
+
+## Not run
 
 - graph-ingest killed with a request in flight, or hung: by reading, that request times out and is commit-unknown.
 - graph-ingest as a separate process: the tests stop and start it in the test process, on the rules' own connection.

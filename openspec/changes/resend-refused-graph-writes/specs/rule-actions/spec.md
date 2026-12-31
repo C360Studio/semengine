@@ -6,9 +6,9 @@
 
 A remove, update or reconcile whose write meets a revision mismatch SHALL retry, at most five attempts in all, and then
 SHALL return the last mismatch, classified: a remove or update reads the entity again; a reconcile re-sends its first
-request, its templates never filled again. A graph write whose commit is unknown SHALL return that failure at once and
-SHALL NOT be retried. An add SHALL be sent once. A request proven not taken (`rule-processor`) SHALL not use or
-reset attempts.
+request, its templates never filled again. A request proven not taken (`rule-processor`) SHALL be sent again and SHALL
+not use or reset attempts. Otherwise an add SHALL be sent once, and a write whose commit is unknown SHALL fail and
+SHALL NOT be retried.
 
 #### Scenario: A mismatch, then success
 
@@ -31,7 +31,7 @@ reset attempts.
 
 #### Scenario: Commit unknown
 
-- **WHEN** a remove's conditional replace fails with its commit unknown
+- **WHEN** a remove's conditional replace fails with its commit unknown and no proof that it was not taken
 - **THEN** the action fails with that classification after exactly one replace
 - **AND** the test that verifies this is `TestTripleWriterRetries`
 

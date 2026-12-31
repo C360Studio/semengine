@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/c360studio/semengine/graph"
+	"github.com/c360studio/semengine/internal/graphreply"
 	semerrs "github.com/c360studio/semengine/pkg/errs"
 )
 
@@ -56,6 +57,9 @@ func TestAppendResultError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := AppendResultError(clientTestEntity, tc.result)
 			var classified *semerrs.ClassifiedError
+			if _, replied := graphreply.At(err); !replied {
+				t.Errorf("%v does not carry that graph-ingest replied", err)
+			}
 			if !errors.As(err, &classified) {
 				t.Fatalf("AppendResultError = %v (%T), want a classified error", err, err)
 			}

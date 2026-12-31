@@ -10,6 +10,7 @@ import (
 
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -128,15 +129,16 @@ func (w *tripleWriter) reconcile(
 			if err != nil {
 				return fmt.Errorf("read: %w", err)
 			}
+			read := time.Now()
 			statements, send, err := desired(exact.Entity)
 			if err != nil || !send {
-				return err
+				return graphreply.Mark(err, read)
 			}
 			_, err = w.mutations.Reconcile(ctx, graph.ReconcilePredicatesRequest{
 				EntityID: subject, ExpectedRevision: exact.KVRevision, Source: graph.SourceRule,
 				Predicates: []string{predicate}, Desired: statements,
 			})
-			return err
+			return graphreply.Mark(err, read)
 		})
 		if err == nil {
 			return nil

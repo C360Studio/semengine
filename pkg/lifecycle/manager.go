@@ -15,6 +15,7 @@ import (
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/graph/kvcatalog"
 	"github.com/c360studio/semengine/internal/graphmutation"
+	"github.com/c360studio/semengine/internal/graphreply"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
@@ -254,7 +255,7 @@ func (m *Manager) GetWithRevision(ctx context.Context, workflow, entityID string
 	return m.getWithRevision(ctx, workflow, entityID)
 }
 
-func (m *Manager) getWithRevision(ctx context.Context, workflow, entityID string) (Participant, uint64, error) {
+func (m *Manager) getWithRevision(ctx context.Context, workflow, entityID string) (_ Participant, _ uint64, err error) {
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {
 		return nil, 0, err
@@ -263,6 +264,8 @@ func (m *Manager) getWithRevision(ctx context.Context, workflow, entityID string
 	if err != nil {
 		return nil, 0, err
 	}
+	read := time.Now()
+	defer func() { err = graphreply.Mark(err, read) }()
 	if !hasTriple(state.Triples, entityID, reg.workflow.PhasePredicate) {
 		return nil, 0, fmt.Errorf("%w: workflow=%q entity_id=%q (no %s triple)",
 			ErrEntityNotLifecycleManaged, reg.workflow.Name, entityID, reg.workflow.PhasePredicate)
@@ -545,7 +548,11 @@ func (m *Manager) transitionWithOutcome(
 	source TransitionSource,
 	note string,
 	mutator func(Participant) error,
-) (uint64, error) {
+) (_ uint64, err error) {
+	// read is when graph-ingest last answered a read, for whatever error the
+	// call then ends with.
+	var read time.Time
+	defer func() { err = graphreply.Mark(err, read) }()
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {
 		return 0, err
@@ -564,6 +571,7 @@ func (m *Manager) transitionWithOutcome(
 		if err != nil {
 			return 0, err
 		}
+		read = time.Now()
 		currentPhase := extractTripleScalar(state.Triples, entityID, reg.workflow.PhasePredicate)
 		if currentPhase == "" {
 			return 0, fmt.Errorf("%w: workflow=%q entity_id=%q (no %s triple)",
@@ -776,7 +784,7 @@ func (m *Manager) UpdateFromOperator(ctx context.Context, workflow, entityID str
 // listing it first. When more than one terminal is reachable it logs a Warn
 // naming the pick. Errors with ErrTerminalPhase if the entity is already
 // terminal, or ErrInvalidTransition if no terminal phase is reachable.
-func (m *Manager) Complete(ctx context.Context, workflow, entityID string) error {
+func (m *Manager) Complete(ctx context.Context, workflow, entityID string) (err error) {
 	reg, err := m.lookupByWorkflow(workflow)
 	if err != nil {
 		return err
@@ -785,6 +793,8 @@ func (m *Manager) Complete(ctx context.Context, workflow, entityID string) error
 	if err != nil {
 		return err
 	}
+	read := time.Now()
+	defer func() { err = graphreply.Mark(err, read) }()
 	from := extractTripleScalar(state.Triples, entityID, reg.workflow.PhasePredicate)
 	if from == "" {
 		return fmt.Errorf("%w: workflow=%q entity_id=%q (no %s triple)",

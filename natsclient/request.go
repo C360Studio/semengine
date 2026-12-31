@@ -233,6 +233,14 @@ func (c *Client) ReplyWithHeaders(ctx context.Context, replyTo string, data []by
 // from the request's headers when it has one, and no value of ctx. Unsubscribe
 // stops delivery but does not wait for a running handler; Subscription.Drain
 // returning nil is what proves every handler has returned.
+//
+// A panic in handler is recovered: it is logged at error level with the subject
+// and the stack, and counted as handler_panic, and the subscription goes on with
+// its next request. The requester gets an error of class fatal without a code,
+// which says that the handler panicked and nothing of the panic; the handler may
+// have done part of its work. A lock the handler held stays held unless a defer
+// releases it, and a panic in a goroutine the handler started still ends the
+// process.
 func (c *Client) SubscribeForRequests(
 	ctx context.Context,
 	subject string,
@@ -248,6 +256,10 @@ func (c *Client) SubscribeForRequests(
 	})
 }
 
+// errRequestHandlerPanicked is all a requester learns of a panic. It has no class, so the reply is
+// fatal: the same request would probably panic again, and the handler may already have written.
+var errRequestHandlerPanicked = errors.New("request handler panicked")
+
 // requestCallback is SubscribeForRequests' native callback for a subscription
 // made on conn. ctx is the parent of every invocation's context: the context the
 // client owns for the subscription.
@@ -258,6 +270,8 @@ func (c *Client) requestCallback(
 	handler func(ctx context.Context, data []byte) ([]byte, error),
 ) nats.MsgHandler {
 	return func(msg *nats.Msg) {
+		defer c.recoverCoreHandler(msg, errRequestHandlerPanicked)
+
 		// Extract trace from incoming request
 		msgCtx := ctx
 		if tc := ExtractTrace(msg); tc != nil {

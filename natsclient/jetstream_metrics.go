@@ -30,8 +30,9 @@ type jetstreamMetrics struct {
 	policyEffective     *prometheus.GaugeVec
 	policyAvailable     *prometheus.GaugeVec
 
-	// Operation errors
-	errors *prometheus.CounterVec // JetStream operation errors
+	// JetStream operation errors. handler_panic and late_delivery_refused also count core
+	// subscriptions.
+	errors *prometheus.CounterVec
 
 	// Refusals the server reports on the connection, by reason. They are not JetStream
 	// operation errors: a refused SUB or PUB on a core connection is neither.

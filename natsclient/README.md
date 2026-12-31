@@ -63,10 +63,22 @@ handler's context also carries the trace from the message's headers (none from t
 seconds. `Subscription.Drain(ctx)` returning nil proves every running handler has returned; `Unsubscribe` stops
 delivery but does not wait for a running handler.
 
-A panic in a message handler is recovered: it is logged at error level with the message's subject, counted on the
-JetStream error metric as operation `handler_panic`, and the message is Nak'd
-(`TestSafeHandleMessageRecoversPanicNaksLogsAndCounts`). A Nak that fails is logged with the panic. The server
-redelivers a Nak'd message (`TestIntegration_ConsumeStreamWithConfig_Nak`).
+A panic in a message handler is recovered, logged at error level with the message's subject, and counted on the
+JetStream error metric as operation `handler_panic`. What happens to the message depends on the call:
+
+- **A JetStream consumer's handler:** the message is Nak'd (`TestSafeHandleMessageRecoversPanicNaksLogsAndCounts`). A Nak
+  that fails is logged with the panic. The server redelivers a Nak'd message
+  (`TestIntegration_ConsumeStreamWithConfig_Nak`).
+- **A `Subscribe` handler:** the message is lost, because core NATS keeps no copy. The log line holds the stack, and the
+  subscription goes on with its next message (`TestIntegration_SubscribeHandlerPanicIsRecovered`). No reply is sent, so
+  a requester waits until its own timeout unless the handler had already replied.
+- **A `SubscribeForRequests` handler:** as for `Subscribe`, and the requester gets an error of class `fatal` without a
+  code (`TestIntegration_RequestHandlerPanicIsAnswered`). It says that the handler panicked and nothing of the panic. Do
+  not send the request again blindly: the handler may have done part of its work.
+
+A handler that panics stops where it is. Release locks with `defer`: one that is still held after a panic blocks every
+later call that needs it. Two things still end the process: a panic in a goroutine that the handler started, and an error
+the Go runtime does not let a program recover, such as concurrent map writes.
 
 A handler that returns without settling its message is not Nak'd for it. The server redelivers such a message when
 its ack wait ends, as `TestIntegrationConsumeDeliveryWithHeartbeatStoppedRenewalUsesBackOff` shows for a consumer with

@@ -42,5 +42,6 @@ One pull request, #1230. Line numbers are at `main` `643b2c52`. No task changes 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive stream-wait-reason-1125` in one documents-only commit. Check: `task spec:check`.
+- [x] 2.1 Another agent's review approves the head, `c5d06009`. Check: the record,
+  <https://github.com/C360Studio/semengine/pull/1230#issuecomment-8261362312>.
+- [x] 2.2 Archive: `openspec archive stream-wait-reason-1125` in one documents-only commit. Check: `task spec:check`.

@@ -1,6 +1,7 @@
 # Proposal: core-handler-panic-838
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:20138eb7f22e
 
 Track: `design`: requirements are added to `transport-client`. Package: `natsclient`. Closes #838. Design: `design.md`.
 No gate file changes.

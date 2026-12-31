@@ -35,7 +35,7 @@ again a write that may have arrived; a product action that writes the graph over
 
   | | Repeats an earlier action | Rule kinds covered | Size |
   | --- | --- | --- | --- |
-  | **a. The request waits in place** (recommended) | no | all | one new file, three wrappers |
+  | **a. The request waits in place** (recommended) | no | all | one new file, a call at each request |
   | b. The failure does not count as an attempt, so the existing retries evaluate the rule again | yes, unless the write is first in its list | entity and message rules; a cron tick is lost | small |
   | c. Save which actions of a list are done and resume it later | no | all | a new stored record and a driver |
 
@@ -51,19 +51,28 @@ again a write that may have arrived; a product action that writes the graph over
   "not started" check sits outside it (`component.go:503-507`), so only that refusal can leave without a code.
 - **D2a. The typed client's reading stays.** `projection.ClassifyMutationError` calls a refusal with no known code
   commit-unknown (`pkg/projection/mutation_client.go:496-508`). That stays, as changing it would change what an exported
-  function returns. It is cautious, not false: the client says what it can prove, and the mark proves more. The specs
-  state the exception: a commit-unknown error that carries the mark is sent again. It can be met only when graph-ingest
-  stops and starts between an operation's read and its write. The alternative, reporting it as not committed, is
-  cleaner and is a later, owner-ruled change.
-- **D3. Where.** Around the triple writer, the reconciler, the engine's own lifecycle actions and its lifecycle lookup.
-  The whole operation is repeated, its read included, so the revision it writes at is always fresh. The engine's three
-  make at most one graph write in a call (`triple_writer.go:107-137`, `pkg/projection/mutation_client.go:168-196`,
-  `pkg/lifecycle/manager.go:542-660`). A product can supply the other two, so `rule.LifecycleManager`,
+  function returns. The specs state the exception: a commit-unknown error that carries the mark is sent again. It can
+  be met only when graph-ingest stops and starts between an operation's read and its write.
+- **D3. Where.** One shared wait for the pack, used at each place that sends:
+
+  | Operation | What is sent again |
+  | --- | --- |
+  | add | the one append |
+  | remove, update | one read and its conditional write, inside the existing five-attempt loop (`triple_writer.go:107-141`) |
+  | reconcile | one call of the reconciler with the same filled request, inside the existing loop (`outputs.go:132-143`) |
+  | lifecycle actions, lifecycle lookup | one call of the manager |
+
+  A request proven untaken neither uses an attempt nor gives earlier ones back; a wait around the whole triple writer
+  would start the five again (`notes/evidence.md`). The read is repeated with its write, so the revision is fresh.
+- **D3a. Calls a product can supply.** One call of the engine's mutation client or lifecycle manager commits at most one
+  write (`pkg/projection/mutation_client.go:168-196`, `pkg/lifecycle/manager.go:542-660`, `:779-868`). It can send more
+  than one: the manager tries again after a mismatch, five times in a call. That limit is the call's own, so a repeated
+  call has five again; the writes before it committed nothing. A product can supply both, so `rule.LifecycleManager`,
   `projection.PredicateReconciler` and `SetPredicateReconciler` say that a call can be made again and that repeating it
-  must be safe: one write, or writes that end in the same state when made again. "At most one write" would be too
-  narrow: semmachina's reconciler writes the group and then clears other sources' statements of it, one request each.
-  Repeating it is safe, as it gets no revision from the engine, reads again, writes the same statement and clears what
-  is left. The engine already repeats this call after a revision mismatch (`outputs.go:120-145`).
+  must be safe: at most one committed write, or writes that end in the same state when made again. The first alone would
+  be too narrow: semmachina's reconciler writes the group and then clears other sources' statements of it, one request
+  each. Repeating it is safe, as it gets no revision from the engine, reads again, writes the same statement and clears
+  what is left. The engine already repeats this call after a revision mismatch.
   `ExecutionContext.Lifecycle` stays the product's own manager (`evaluation.go:183`), so a product action that asks for
   its type still finds it, and a call it makes there does not wait.
 - **D4. The limit** is `graphIngestWait`, the start's: 15 s, or `startup_attempts` × `startup_interval_ms`. It runs from
@@ -71,8 +80,7 @@ again a write that may have arrived; a product action that writes the graph over
   graph-ingest replies to one, with a refusal such as "entity not found" too: a pack that writes seldom would otherwise
   stay past the limit and lose the next outage's writes at once. A refusal made in this process is no reply. A start
   that waited in vain counts as an outage past its limit. A request is sent again every 100 ms, the start's own
-  interval. Alternative: no limit. It loses nothing while the rules run, and holds every lane, so also
-  rules that only publish, for the whole outage.
+  interval. The alternative, no limit, holds every lane for the whole outage.
 - **D5. Stop.** The wait ends once the processor stops taking input, so `Stop` never waits for graph-ingest, and once
   the context of the work ends, as when a delivery's heartbeat fails. The write then fails as today. Work that was
   already accepted and runs during a stop does not wait either.
@@ -81,11 +89,9 @@ again a write that may have arrived; a product action that writes the graph over
 
 ### What could go wrong
 
-- **A write applied twice.** Only a request that was certainly not carried out is sent again.
 - **A stale value.** The value is fixed when the rule fires; only the revision is read again. For one entity the lane
   keeps the order. Rules that write one named subject from different entities can land up to eight waiting writes in
   any order after an outage.
-- **A held lane.** At most the limit for each outage.
 - **A core NATS input.** Its messages wait in the client's buffer, 500,000 messages or 64 MiB for a subscription, and
   nats.go drops what comes after (v1.56.0, `nats.go:6117-6119`, `:4143-4145`; read, not probed). `natsclient` logs the
   drop (`client.go:1956-1968`); the rule processor counts nothing. Today such a pack loses the graph writes and still
@@ -106,7 +112,8 @@ again a write that may have arrived; a product action that writes the graph over
 
 ## Migration Plan
 
-None. The release note names the wait and what is still lost.
+None. The release note names the wait, what is still lost, and that a transient mutation refusal after graph-ingest's
+start, which could lack a code, now carries `internal`.
 
 ## Open Questions
 

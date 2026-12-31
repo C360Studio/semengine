@@ -7,8 +7,8 @@
 A remove, update or reconcile whose write meets a revision mismatch SHALL retry, at most five attempts in all, and then
 SHALL return the last mismatch, classified: a remove or update reads the entity again; a reconcile re-sends its first
 request, its templates never filled again. A graph write whose commit is unknown SHALL return that failure at once and
-SHALL NOT be retried. An add SHALL be sent once. A request proven not taken (`rule-processor`), whatever its commit
-state, SHALL count as none.
+SHALL NOT be retried. An add SHALL be sent once. A request proven not taken (`rule-processor`) SHALL not use or
+reset attempts.
 
 #### Scenario: A mismatch, then success
 
@@ -20,6 +20,13 @@ state, SHALL count as none.
 
 - **WHEN** every conditional replace of a remove meets a revision mismatch
 - **THEN** the action fails after exactly five replaces and `errors.Is(err, errs.ErrRevisionMismatch)` holds
+- **AND** the test that verifies this is `TestTripleWriterRetries`
+
+#### Scenario: An outage between mismatches
+
+- **WHEN** four conditional replaces of a remove or update meet a revision mismatch, the next read finds no responder,
+  graph-ingest then answers, and the next replace meets a mismatch
+- **THEN** the action fails with that mismatch after exactly five replaces, though a sixth would succeed
 - **AND** the test that verifies this is `TestTripleWriterRetries`
 
 #### Scenario: Commit unknown

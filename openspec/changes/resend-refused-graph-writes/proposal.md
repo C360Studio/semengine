@@ -18,8 +18,8 @@ Running the whole list again is no answer: it can hold an action that already ra
 
 ## What changes
 
-The write itself waits and is sent again, from where it stands in its list. No action before it runs again, and those
-after it run once it is done. With a prototype, both cases and the load run lost nothing.
+The refused write waits where it stands in its list and is sent again. No action before it runs again, and those after
+it run once it is done. With a prototype, both cases and the load run lost nothing.
 
 - **Only a write that graph-ingest certainly did nothing for is sent again.** That is proven in three cases: the client
   was not connected, nothing was subscribed to take the request, or graph-ingest replied that it has not started yet.
@@ -28,7 +28,8 @@ after it run once it is done. With a prototype, both cases and the load run lost
 
 ## Who notices
 
-- Configuration, stored records, wire format, exported Go API and metrics stay the same. Nothing is added to them.
+- Configuration, stored records, wire format, exported Go API and metrics stay the same. One reply says more: a
+  transient refusal of a write that carried no code after graph-ingest's start now carries the existing `internal`.
 - Start is unchanged. A message whose rule waits stays in progress, not acknowledged. Whatever is queued behind it
   waits too, rules that only publish included. A cron rule skips a tick that comes due while its last one waits.
 - **A pack with a core NATS input can lose messages it evaluates today**, if more arrive during a wait than the NATS
@@ -36,7 +37,6 @@ after it run once it is done. With a prototype, both cases and the load run lost
   semboids has such an input, and it runs graph-ingest in the same program, so graph-ingest does not restart alone.
 - A product's own lifecycle manager or reconciler can be called again for one action, so a repeated call must be safe.
   semmachina's reconciler, which can make several writes in one call, is.
-- A program without graph-ingest waits again only when a pack gets its first graph-writing rule live, once.
 
 ## Still lost, each with an Error line and a count, as today
 

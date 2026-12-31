@@ -36,14 +36,26 @@ manager's own "retries exhausted", return such errors as well, so the package's 
 15 s each. All integration tests of `processor/rule` passed, in 311 s. With the refusal marked where the reply is read
 (D2) they pass in 217 s; PR #1209 measured 217 to 223 s before this change.
 
-## The prototype of the revised design
+## The prototype of this design
 
-After the Fable read the prototype was changed: the code given in graph-ingest's wrapper (D2), `ExecutionContext.Lifecycle`
-left alone (D3), and any reply ending the outage (D4). At `db9c8ab5` with that prototype, on 2026-12-31: the two cases
-passed, the load probe lost 0 of 3,000 for each action, and so did every other integration test of `processor/rule`
-whose name holds `Lifecycle`, `Reconcile`, `ProductAction`, `Exhausted`, `GraphIngest`, `TripleActions` or `CapReached`,
-and the unit tests of `graph`, `internal/graphmutation`, `pkg/lifecycle`, `pkg/projection`, `processor/graph-ingest` and
-`processor/rule`. The whole integration package was not run again.
+The numbers above are from the first prototype, which waited around the whole triple writer. The prototype was then
+changed to what the design now says: the code given in graph-ingest's wrapper (D2), the wait inside the triple writer's
+attempt loop (D3), `ExecutionContext.Lifecycle` left alone (D3a) and any reply ending the outage (D4). With it, at
+`8eabacbf` on 2026-12-31:
+
+- The whole integration package of `processor/rule` passed in 234 s, the two cases and the load probe among it.
+- The two cases passed in 5 of 5 runs.
+- The load probe lost 0 of 3,000 for `add_triple` and 0 of 3,000 for `update_triple`, one run.
+
+## Attempts across an outage
+
+A probe on a stand-in requester: four conditional writes meet a mismatch, the fifth read finds no responder, the next is
+answered, the fifth write meets a mismatch, and a sixth would succeed. Remove and update gave the same:
+
+| Where the wait is | Reads | Conditional writes | Result |
+| --- | --- | --- | --- |
+| inside the attempt loop (D3) | 6 | 5 | the last mismatch |
+| around the whole triple writer | 7 | 6 | success, past the limit of five |
 
 ## How long graph-ingest is away
 

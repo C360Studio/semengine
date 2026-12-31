@@ -65,14 +65,14 @@ product registered.
 ### Requirement: A call the processor repeats is safe to repeat
 
 The doc comments of `rule.LifecycleManager`, `projection.PredicateReconciler` and `SetPredicateReconciler` SHALL say
-that the processor can make a call again for one action, and that a repeated call must be safe: it makes one graph
-write, or writes that end in the same state when they are made again. The engine's own lifecycle manager and mutation
-client SHALL make at most one graph write in a call.
+that the processor can make a call again for one action, and that a repeated call must be safe: it commits at most one
+graph write, or writes that end in the same state when they are made again. One call of the engine's own lifecycle
+manager or mutation client SHALL commit at most one graph write. It can send more than one, after a mismatch.
 
 #### Scenario: The write after a read is refused
 
 - **WHEN** a workflow action's read is answered, its write finds no responder, and graph-ingest then answers
-- **THEN** the entity moves once, by one write
+- **THEN** the entity moves once, by one committed write
 - **AND** the test that verifies this is `TestEachGraphWriteWaitsForGraphIngest`
 
 #### Scenario: A product's reconciler that writes twice

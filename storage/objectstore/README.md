@@ -107,11 +107,16 @@ Two keys, both optional. Any other key is refused when the Component is built, n
 - An input is core NATS or JetStream, one subject each. A Component with an input must have the `stored` output, and
   `stored` is the only output name allowed, because a body stored with no reference published reaches nobody. A
   Component with no inputs only offers its Store and needs no output.
-- A JetStream input's stream must already exist. Start waits for it and fails if it does not appear; it does not create
-  it. The durable consumer is created with a name derived from the subject, so an input that declares `consumer_name` is
-  refused. So is one whose `ack_policy` is `all` or `none`, naming the port and the policy: the Component finishes each
-  message on its own, and under either setting the server could count a message as finished before it is. Give
-  `explicit` or leave it out, which means the same; see [Upgrading from `ack_policy` `all` or
+- A JetStream input's stream must already exist; Start does not create it. Start looks for it up to 30 times, about 51
+  seconds when each lookup is answered. When every lookup failed, the error ends with what the last one got. When the
+  context given to Start ends first, the error matches that context's error, and `last lookup:` follows when an earlier
+  lookup had failed by itself. `errors.Is` matches both. `stream not found` means the stream does not exist. A lookup's
+  `context deadline exceeded` means it got no answer: the connection may be down, or the user may lack permission to
+  look up the stream, which a `NATS error` log line saying `Permissions Violation` shows.
+- The durable consumer is created with a name derived from the subject, so an input
+  that declares `consumer_name` is refused. So is one whose `ack_policy` is `all` or `none`, naming the port and the
+  policy: the Component finishes each message on its own, and under either setting the server could count a message as
+  finished before it is. Give `explicit` or leave it out, which means the same; see [Upgrading from `ack_policy` `all` or
   `none`](#upgrading-from-ack_policy-all-or-none). The other consumer settings, `ack_wait` included, reach the consumer
   (`TestJetStreamInputAckWaitReachesConsumer`), and delivery starts at the beginning of the stream unless the port says
   otherwise.

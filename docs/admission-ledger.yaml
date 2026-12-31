@@ -1072,7 +1072,11 @@
     counted as handler_panic on the JetStream error metric; a failed Nak is logged with the panic
     (stream.go safeHandleMessage; the pin discarded the Nak error, counted nothing, and its doc
     comment promised a default Nak for an unsettled message that the code never sent; that promise is
-    removed) (TestSafeHandleMessageRecoversPanicNaksLogsAndCounts); (11) a consumer whose Info fails
+    removed) (TestSafeHandleMessageRecoversPanicNaksLogsAndCounts); a panic in a Subscribe or
+    SubscribeForRequests handler, which ended the process at the pin, is recovered, logged with its
+    stack and counted the same way, and a requester gets a fatal error without a code
+    (owned_delivery.go recoverCoreHandler) (TestIntegration_SubscribeHandlerPanicIsRecovered,
+    TestIntegration_RequestHandlerPanicIsAnswered, TestRequestHandlerPanicWithoutADeliveredReply); (11) a consumer whose Info fails
     on a metrics poll has its four consumer gauges deleted, the JetStream error metric's
     consumer_info counted, and one Warn logged per change from answering to failing, until Info
     answers again (task 3.7d sets these gauges from server state, so a value the server did not

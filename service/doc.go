@@ -231,8 +231,11 @@
 //
 // Start(ctx) refuses a nil or ended ctx, a second Start, and a Start after any
 // Stop (errs.ErrAlreadyStarted). The start order is fixed at construction:
-// components that provide stores (component.StoreProvider) by instance name,
-// then the rest by instance name. Start runs two phases, providers first; each
+// components that provide stores (component.StoreProvider), then graph-ingest
+// (known by its factory, whatever its instance is called), then the rest, each
+// group by instance name. Stop goes through it backwards, so graph-ingest
+// answers graph writes until every component after it has stopped. Start runs
+// two phases, providers first; each
 // phase starts its components concurrently and the next begins only after every
 // Start in the current one returned. A failure in the first phase starts
 // nothing of the second. A component that is not a component.LifecycleComponent

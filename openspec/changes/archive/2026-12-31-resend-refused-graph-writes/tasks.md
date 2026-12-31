@@ -38,8 +38,9 @@ One pull request, #1233. Line numbers are at `main` `14d55d9c`. No task changes 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive resend-refused-graph-writes` in one documents-only commit, syncing the spec deltas.
+- [x] 2.1 Another agent's review approves the head:
+  <https://github.com/C360Studio/semengine/pull/1233#issuecomment-8265342099>.
+- [x] 2.2 Archive: `openspec archive resend-refused-graph-writes` in one documents-only commit, syncing the spec deltas.
   Check: `task spec:check`.
 
 ## Tests the tasks name

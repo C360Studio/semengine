@@ -34,7 +34,7 @@ One pull request, #1233. Line numbers are at `main` `14d55d9c`. No task changes 
   `docs/contract.md:166-174`, the doc comments of `Processor.Start` and `awaitGraphIngest`, and the ledger rows. Check:
   `task docs:check`, `task ledger:diff`.
 - [x] 1.6 The pull request body carries the release note, the reply that gains code `internal` included. Check: the body.
-- [ ] 1.7 Check: `task verify` passes on a clean tree.
+- [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `3ceb0bb3`; after it only documents changed.
 
 ## 2. Review and archive
 

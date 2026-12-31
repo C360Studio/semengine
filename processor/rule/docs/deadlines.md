@@ -64,12 +64,64 @@ counted three attempts of it ([the firing cap](state-tracking.md#the-firing-cap)
 deadline fires and counts as fired, but the entity stays in the waiting phase with no deadline pending. `0` removes the
 cap; the check then has to decide when to give up, for example from a count it keeps on the entity.
 
+**Keep the check's message if the check can be down.** With only the rule above, `checks.stall` goes out as a core NATS
+message, which reaches only the programs subscribed when it is sent. If the product's check is not subscribed then,
+during a redeploy for example, the publish still succeeds and the message is gone. The entity stays in the checking
+phase with no deadline pending, so no further check runs, and nothing is logged or counted as a failure.
+
+To keep the message, store it in a stream. Give the rule processor a `jetstream` output port for the subject
+([Outputs](configuration.md#outputs)), and declare the stream's limits under `streams`; the port alone is refused at
+boot ([Streams](../../../config/README.md#streams)). The rule itself goes in `inline_rules` or `rules_files`:
+
+```json
+{
+  "components": {
+    "rules": {
+      "type": "processor",
+      "name": "rule-processor",
+      "enabled": true,
+      "config": {
+        "pack_id": "agent-checks",
+        "ports": {
+          "inputs": [
+            {"name": "entities", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}
+          ],
+          "outputs": [
+            {"name": "checks", "config": {"kind": "jetstream", "stream_name": "CHECKS", "subjects": ["checks.stall"]}}
+          ]
+        }
+      }
+    }
+  },
+  "streams": {
+    "CHECKS": {"subjects": ["checks.stall"], "max_age": "7d", "max_bytes": 67108864, "discard": "old"}
+  }
+}
+```
+
+Read the stream through a durable consumer with `deliver_policy` `all`: with `new`, a consumer first created after the
+message was stored never gets it. Acknowledge the message only once the check is done, so that a check that dies partway
+gets it again, and set `ack_wait` longer than the check takes, or it arrives again while the check runs. The stream
+drops a message older than `max_age`, so choose one longer than the check can be down.
+
+Without a stream, the check can instead look for entities already in the checking phase each time it starts or
+reconnects, after it has subscribed.
+
 `deadline` is the delay from the entry the rule recorded until the next check is due, not a fixed interval between
 checks. The timer is rounded up to a whole second, and delivery, a rule that is behind, and the check itself add to it.
 
-No test in this repository covers the pattern. It was run for five checks, with and without folding. The first four
-checks moved the entity back at once and the fifth completed it. It was not run with a slow check, a restart between two
-checks, or a failed action or save; an action that fails is not run again for that firing, so the chain can stop there.
+No test in this repository covers the pattern. It was run by hand, with the deadline shortened to a few seconds:
+
+- Five checks in a row, each taking three times the deadline, with and without folding: no second message arrived while
+  a check ran, and none after the fifth check completed the entity.
+- The rule processor stopped and started again while the entity waited (before and after the deadline was due), during
+  a check that moved the entity back meanwhile, and between the move to the checking phase and the exit's evaluation:
+  the next check started each time.
+- Nobody subscribed when the exit published: without a stream the check was lost and the pattern stopped; with the
+  configuration above the message was kept and the next checks ran.
+
+It was not run with a failed action or save. An action that fails is not run again for that firing, so the pattern can
+stop there.
 
 ## How it works
 

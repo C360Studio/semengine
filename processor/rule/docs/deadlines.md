@@ -67,7 +67,7 @@ cap; the check then has to decide when to give up, for example from a count it k
 **Keep the check's message if the check can be down.** With only the rule above, `checks.stall` goes out as a core NATS
 message, which reaches only the programs subscribed when it is sent. If the product's check is not subscribed then,
 during a redeploy for example, the publish still succeeds and the message is gone. The entity stays in the checking
-phase with no deadline pending, so no further check runs, and nothing is logged or counted as a failure.
+phase with no deadline pending, so no further check runs, and no failure is logged or counted.
 
 To keep the message, store it in a stream. Give the rule processor a `jetstream` output port for the subject
 ([Outputs](configuration.md#outputs)), and declare the stream's limits under `streams`; the port alone is refused at
@@ -101,14 +101,13 @@ boot ([Streams](../../../config/README.md#streams)). The rule itself goes in `in
 
 Read the stream through a durable consumer with `deliver_policy` `all`: with `new`, a consumer first created after the
 message was stored never gets it. Acknowledge the message only once the check is done, so that a check that dies partway
-can get it again. The stream drops messages past `max_age`, and the oldest ones once it reaches `max_bytes`, so size both
-for the longest time the check can be down.
+can get it again. The stream drops messages past `max_age`, and the oldest ones once it reaches `max_bytes`, so size
+both for the longest time the check can be down.
 
-A message can be delivered more than once: one not acknowledged within `ack_wait` can be delivered again. Acknowledge and
-ignore a message whose `timestamp` is before the entity's latest move to the checking phase. It belongs to an earlier
-check, and moving the entity back for it can come before the rule has evaluated the new exit, which stops the pattern as
-described above. For the same reason, do not have the check look for entities in the checking phase when it starts: the
-phase alone does not show that the rule has evaluated the exit.
+A message can be delivered again, and by then it can belong to an earlier round. Moving the entity back for it can come
+before the rule has evaluated the current exit, which stops the pattern as described above. So the check should act only
+on a message it can tie to the entity's current move to the checking phase. The example alone does not do this: its
+message does not say which move it is for, and the phase alone does not show that the rule has evaluated the exit.
 
 `deadline` is the delay from the entry the rule recorded until the next check is due, not a fixed interval between
 checks. The timer is rounded up to a whole second, and delivery, a rule that is behind, and the check itself add to it.
@@ -121,12 +120,12 @@ No test in this repository covers the pattern. It was run by hand, with the dead
   a check that moved the entity back meanwhile, and between the move to the checking phase and the exit's evaluation:
   the next check started each time.
 - Nobody subscribed when the exit published: without a stream the check was lost and the pattern stopped; with the
-  configuration above the message was kept and the next checks ran.
-- The entity moved back before the rule had evaluated the exit, in the first round and in a later one: the
-  pattern stopped both times, with nothing logged or counted.
+  configuration above the message was kept and the next round ran.
+- The entity moved back before the rule had evaluated the exit, in the first round and in the second: the pattern
+  stopped both times, with no failure logged or counted.
 
-It was not run with a failed action or save. An action that fails is not run again for that firing, so the pattern can
-stop there.
+It was not run with a failed action or save, or with an earlier round's message delivered again in a later round.
+An action that fails is not run again for that firing, so the pattern can stop there.
 
 ## How it works
 

@@ -1,7 +1,7 @@
 # Proposal: stream-wait-reason-1125
 
 Approved-by:
-Judged-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:b811e96f01ff
 
 Track: `quick`. It adds or changes no spec Requirement: no spec states what these two waits report. Closes #1125.
 Milestone `v0.1.0-beta.3`. No build, configuration or stored data breaks. No gate file changes.

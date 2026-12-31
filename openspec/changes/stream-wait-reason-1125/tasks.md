@@ -33,7 +33,7 @@ One pull request, #1230. Line numbers are at `main` `643b2c52`. No task changes 
   lookup replace the earlier cause, and one that drops the cause. Check: the verdicts in `notes/1.md`.
 - [x] 1.6 The pull request body carries the release note: the new error text, and nothing else.
 - [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `d72a5233`.
-- [ ] 1.8 Review round 1, <https://github.com/C360Studio/semengine/pull/1230#issuecomment-8260622830>: the error names
+- [x] 1.8 Review round 1, <https://github.com/C360Studio/semengine/pull/1230#issuecomment-8260622830>: the error names
   its component and operation again, when the lookups run out and when there is no JetStream context. Check, seen to
   fail first: `TestWaitForStream_LookupsRunOut`, `TestNoJetStreamNamesTheProcessor`,
   `TestNoJetStreamNamesTheComponent`. The two documents say "up to 30", tell the context's end from lookups running out,

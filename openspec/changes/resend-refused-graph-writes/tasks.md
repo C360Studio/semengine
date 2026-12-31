@@ -1,6 +1,6 @@
 # Tasks: resend-refused-graph-writes
 
-One pull request, #1233. Line numbers are at `main` `2d249375`. No task changes a gate file.
+One pull request, #1233. Line numbers are at `main` `14d55d9c`. No task changes a gate file.
 
 ## 0. Approval
 

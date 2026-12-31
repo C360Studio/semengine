@@ -48,7 +48,7 @@ after it run once it is done. With a prototype, both cases and the load run lost
 ## Decisions you are making by approving
 
 The owner chose the recommended option of both on 2026-12-31:
-https://github.com/C360Studio/semengine/pull/1233#issuecomment-8262090153
+<https://github.com/C360Studio/semengine/pull/1233#issuecomment-8262090153>
 
 - **When graph-ingest stays away, rules stop waiting for it after 15 seconds** (recommended). This is the time a start
   already waits, set by the same two settings; graph-ingest answered 0.5 s after a restart over 22,000 entities, and

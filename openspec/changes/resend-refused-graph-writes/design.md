@@ -1,6 +1,6 @@
 # Design: resend-refused-graph-writes
 
-Issue #1211. Base `2d249375`; every `file:line` is at that commit. Measurements: `notes/evidence.md`.
+Issue #1211. Base `14d55d9c`; every `file:line` is at that commit. Measurements: `notes/evidence.md`.
 
 ## Context
 
@@ -21,8 +21,8 @@ Issue #1211. Base `2d249375`; every `file:line` is at that commit. Measurements:
 - **Lanes.** A pack runs its work on 8 lanes of 64 places (`delivery.go:25-28`). A message waits under its heartbeat,
   so a slow action neither gets it delivered again nor acknowledged early
   (`input.go:295-323`, `natsclient/delivery_settlement.go:368-382`).
-- **Open pull requests.** #1229 changes `natsclient` and the ledger, #1234 the stop order (#1210) and `internal/smoke`.
-  Only the ledger is shared; any merge order works.
+- **Open pull requests.** #1234 changes the stop order (#1210) in `service`, `internal/smoke` and the ledger. Only the
+  ledger is shared; either merge order works.
 
 ## Goals / Non-Goals
 
@@ -88,7 +88,7 @@ again a write that may have arrived; a product action that writes the graph over
 - **A held lane.** At most the limit for each outage.
 - **A core NATS input.** Its messages wait in the client's buffer, 500,000 messages or 64 MiB for a subscription, and
   nats.go drops what comes after (v1.56.0, `nats.go:6117-6119`, `:4143-4145`; read, not probed). `natsclient` logs the
-  drop (`client.go:1950-1955`); the rule processor counts nothing. Today such a pack loses the graph writes and still
+  drop (`client.go:1956-1968`); the rule processor counts nothing. Today such a pack loses the graph writes and still
   evaluates every message.
 - **`max_live_deliveries` set low.** A held lane lets deliveries reach it, and the processor then stops taking input
   until it is restarted (`input.go:259-292`). The default, twice `max_ack_pending`, cannot be reached.

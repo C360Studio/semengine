@@ -7,8 +7,8 @@
 A remove, update or reconcile whose write meets a revision mismatch SHALL retry, at most five attempts in all, and then
 SHALL return the last mismatch, classified: a remove or update reads the entity again; a reconcile re-sends its first
 request, its templates never filled again. A graph write whose commit is unknown SHALL return that failure at once and
-SHALL NOT be retried. An add SHALL be sent once. A request graph-ingest did not take (`rule-processor`) SHALL count as
-none.
+SHALL NOT be retried. An add SHALL be sent once. A request proven not taken (`rule-processor`), whatever its commit
+state, SHALL count as none.
 
 #### Scenario: A mismatch, then success
 

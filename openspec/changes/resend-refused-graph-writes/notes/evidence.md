@@ -36,7 +36,53 @@ manager's own "retries exhausted", return such errors as well, so the package's 
 15 s each. All integration tests of `processor/rule` passed, in 311 s. With the refusal marked where the reply is read
 (D2) they pass in 217 s; PR #1209 measured 217 to 223 s before this change.
 
+## The prototype of the revised design
+
+After the Fable read the prototype was changed: the code given in graph-ingest's wrapper (D2), `ExecutionContext.Lifecycle`
+left alone (D3), and any reply ending the outage (D4). At `db9c8ab5` with that prototype, on 2026-12-31: the two cases
+passed, the load probe lost 0 of 3,000 for each action, and so did every other integration test of `processor/rule`
+whose name holds `Lifecycle`, `Reconcile`, `ProductAction`, `Exhausted`, `GraphIngest`, `TripleActions` or `CapReached`,
+and the unit tests of `graph`, `internal/graphmutation`, `pkg/lifecycle`, `pkg/projection`, `processor/graph-ingest` and
+`processor/rule`. The whole integration package was not run again.
+
+## How long graph-ingest is away
+
+A probe on unchanged code at `db9c8ab5`: a store is filled, graph-ingest is stopped and started in the test process, and
+an entity read is repeated every 10 ms until it is answered. Three rounds each; nats-server in Docker on the Mac's SSD.
+
+| Entities stored | Statements each | Store | Inputs waiting | From the end of the stop to the first answer |
+| --- | --- | --- | --- | --- |
+| 22,002 | 5 | 26 MB | 0 | 141 to 149 ms |
+| 22,002 | 20 | 90 MB | 0 | 453 to 470 ms |
+| 22,002 | 5 | 26 MB | 20,000 | 157 to 212 ms |
+| 100,000 | 5 | 121 MB | 0 | 630 to 638 ms |
+| 300,000 | 5 | 361 MB | 0 | 1.82 to 1.87 s |
+
+The stop itself took 1 to 3 ms, and 114 to 390 ms with inputs waiting. That is about 5 ms for each MB stored, so 15 s
+would be reached near 3 GB; nothing above 361 MB was run. PR #1209 measured 137 ms for 20,000, 622 ms for 100,000 and
+1.928 s for 300,000 entities of five statements. Not in these numbers: the start of an operating-system process, a
+container or its image, and a slower disk.
+
+## Consumers
+
+Read on GitHub on 2026-12-31, default branches; none was run.
+
+All three run graph-ingest and the rules in one program.
+
+- semteams, `configs/flow-bootstrap.json`: the pack's only input is `ENTITY_STATES`; no `max_live_deliveries`.
+  `cmd/semteams/main.go:259` builds the engine's `lifecycle.Manager`.
+- semmachina, `internal/boot/components.go:55` and `:122`: the engine's `lifecycle.Manager`. Its pack's only input is
+  `ENTITY_STATES` (`internal/rulepack/config.go`). It gives the pack a reconciler of its own,
+  `crossSourceRuleReconciler` (`components.go:352-428`): one call reads the entity, writes the wanted statement, then
+  clears each other source's statements of the group, one request each, at the revision of the write before. The engine
+  sends it no revision (`processor/rule/builtin_reconcile.go:102-109`), so a call made again reads a fresh one, writes
+  the same statement with the same request ID, and clears what is left. By reading, not run.
+- semboids, `configs/flock.json`: the pack has a core NATS input, `boids.zone.events`, and runs beside graph-ingest in one
+  program. Its message rate was not measured.
+
 ## Not run
+
+- The core NATS buffer's limit: read in nats.go v1.56.0, not probed.
 
 - graph-ingest killed with a request in flight, or hung: by reading, that request times out and is commit-unknown.
 - graph-ingest as a separate process: the tests stop and start it in the test process, on the rules' own connection.

@@ -4,8 +4,9 @@ One pull request, #1233. Line numbers are at `main` `14d55d9c`. No task changes 
 
 ## 0. Approval
 
-- [x] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`. Judged: <https://github.com/C360Studio/semengine/pull/1233#issuecomment-8262936137>.
+  The deltas and the design were corrected after review round 1, so the approval is needed again.
 
 ## 1. The change
 
@@ -34,7 +35,8 @@ One pull request, #1233. Line numbers are at `main` `14d55d9c`. No task changes 
   `docs/contract.md:166-174`, the doc comments of `Processor.Start` and `awaitGraphIngest`, and the ledger rows. Check:
   `task docs:check`, `task ledger:diff`.
 - [x] 1.6 The pull request body carries the release note, the reply that gains code `internal` included. Check: the body.
-- [x] 1.7 Check: `task verify` passes on a clean tree. Passed at `3ceb0bb3`; after it only documents changed.
+- [ ] 1.7 Check: `task verify` passes on a clean tree. At `523ca55c`, after the fixes of review round 1, every gate but
+  `spec:check` passed; that one fails until 0.1 is ticked again.
 
 ## 2. Review and archive
 

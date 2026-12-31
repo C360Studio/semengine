@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/internal/resource"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 )
@@ -206,7 +207,12 @@ func (p *Processor) bindJetStream(ctx, runCtx context.Context, run *runState, po
 		return refuse(errs.WrapInvalid(err, processorName, "Start", "delivery timing"),
 			fmt.Sprintf("ack_wait %s and heartbeat_interval %s", ackWait, heartbeat))
 	}
-	if err := waitForStream(ctx, p.client, cfg.StreamName); err != nil {
+	js, err := p.client.JetStream()
+	if err != nil {
+		return refuse(errs.WrapTransient(err, processorName, "waitForStream", "get JetStream context"),
+			"stream "+cfg.StreamName)
+	}
+	if err := resource.WaitForStream(ctx, js, processorName, cfg.StreamName); err != nil {
 		return refuse(err, "stream "+cfg.StreamName)
 	}
 	input := &streamInput{
@@ -221,34 +227,6 @@ func (p *Processor) bindJetStream(ctx, runCtx context.Context, run *runState, po
 	}
 	run.addConsumer(input, handle)
 	return nil
-}
-
-// waitForStream waits for a stream to exist, retrying with a backoff until
-// ctx ends or 30 lookups have failed: a stream another component creates at
-// boot may not exist yet when the processor starts.
-func waitForStream(ctx context.Context, client *natsclient.Client, streamName string) error {
-	js, err := client.JetStream()
-	if err != nil {
-		return errs.WrapTransient(err, processorName, "waitForStream", "get JetStream context")
-	}
-	const maxRetries = 30
-	retryInterval := 100 * time.Millisecond
-	for i := range maxRetries {
-		if _, err := js.Stream(ctx, streamName); err == nil {
-			return nil
-		}
-		if i == maxRetries-1 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(retryInterval):
-			retryInterval = min(retryInterval*2, 2*time.Second)
-		}
-	}
-	return errs.WrapTransient(errs.ErrStorageUnavailable, processorName, "waitForStream",
-		fmt.Sprintf("stream %s not available after %d lookups", streamName, maxRetries))
 }
 
 // streamInput is one jetstream input as its consumer callback needs it:

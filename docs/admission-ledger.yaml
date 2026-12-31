@@ -3484,7 +3484,8 @@
     reads every component and names each failed one, where the pin answered healthy before Start completed (#360);
     a component whose Stop failed (including one cut short by Stop's context) is stopped again by the next Stop after every remaining started component has had its stores deregistered and Stop initiated (#604), and one whose Stop returned nil is not called
     again; a nil component registry is refused, where the pin built a private one; the start order is fixed (store
-    providers by instance name, then the rest) and Stop is its reverse; the config route encodes the fixed boot
+    providers, then graph-ingest, then the rest, each by instance name) and Stop is its reverse, so a component
+    writes the graph until it has stopped, whatever its name (#1210); the config route encodes the fixed boot
     configuration holding nothing; a route's component name is the whole parameter after the route word, read from
     the escaped path and decoded once with path semantics (so + stays +), an encoded separator is refused with 400,
     and a missing name (status/) answers 400 instead of reading as the name status (#365); the component manager's OpenAPI spec is registered by RegisterAll, not on import,

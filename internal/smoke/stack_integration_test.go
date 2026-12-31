@@ -301,7 +301,7 @@ func runStack(ctx context.Context) (result error) {
 	rules := os.Getenv(envRules)
 	if rules != "" {
 		raw = strings.Replace(raw, `"components": {`, `"components": {
-    "rule": {"type": "processor", "name": "rule-processor", "enabled": true, "config": {
+    "`+ruleInstance+`": {"type": "processor", "name": "rule-processor", "enabled": true, "config": {
       "pack_id": "`+rulePack+`", "enable_graph_integration": true,
       "ports": {"inputs": [{"name": "entities", "config": {"kind": "kv-watch", "bucket": "ENTITY_STATES"}}]},
       "inline_rules": `+rules+`}},`, 1)

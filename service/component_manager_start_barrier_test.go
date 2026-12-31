@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/storage"
+	"github.com/c360studio/semengine/types"
 )
 
 // The phase tests. Every manager comes from NewComponentManager (newTestComponentManager), and the
@@ -367,4 +369,48 @@ func TestComponentManagerStopsInReverseStartOrderByPhaseThenName(t *testing.T) {
 	require.NoError(t, cm.Start(t.Context()))
 	require.NoError(t, cm.Stop(t.Context()))
 	assert.Equal(t, []string{"reader-c", "reader-b", "reader-a", "store-beta", "store-alpha"}, log.recorded())
+}
+
+// TestComponentManagerStopsGraphIngestAfterTheComponentsThatWriteThroughIt: graph-ingest answers
+// every other component's graph writes, so Stop reaches it only after them, whatever its instance
+// name and theirs, and before the store providers. It is known by its factory, so an instance of
+// another factory that carries the name keeps its place by name.
+func TestComponentManagerStopsGraphIngestAfterTheComponentsThatWriteThroughIt(t *testing.T) {
+	for _, tc := range []struct {
+		name, ingest string
+		others       []string
+		want         []string
+	}{
+		{"its usual name", "graph-ingest", []string{"alerts", "rule"}, []string{"rule", "alerts", "graph-ingest", "store"}},
+		{"a name after the others", "writer", []string{"alerts", "rule"}, []string{"rule", "alerts", "writer", "store"}},
+		{"another component has the name", "writer", []string{"alerts", "graph-ingest", "rule"},
+			[]string{"rule", "graph-ingest", "alerts", "writer", "store"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := &stopOrderLog{}
+			registry := component.NewRegistry()
+			admitTestRegistryComponent(t, registry, "graph-ingest", &stopOrderComponent{name: tc.ingest, log: log})
+			admitTestRegistryComponent(t, registry, "store", &stopOrderProvider{
+				stopOrderComponent: &stopOrderComponent{name: "store", log: log},
+			})
+			deps := testComponentDependencies(t, registry, "store")
+			deps.BootConfig = deps.Manager.GetConfig().Get()
+			configured := deps.BootConfig.Components
+			configured[tc.ingest] = types.ComponentConfig{Name: "graph-ingest", Type: types.ComponentTypeProcessor,
+				Enabled: true, Config: json.RawMessage(`{}`)}
+			for _, name := range tc.others {
+				factory := "other-" + name
+				admitTestRegistryComponent(t, registry, factory, &stopOrderComponent{name: name, log: log})
+				configured[name] = types.ComponentConfig{Name: factory, Type: types.ComponentTypeProcessor,
+					Enabled: true, Config: json.RawMessage(`{}`)}
+			}
+			built, err := NewComponentManager(nil, deps)
+			require.NoError(t, err)
+			cm := built.(*ComponentManager)
+
+			require.NoError(t, cm.Start(t.Context()))
+			require.NoError(t, cm.Stop(t.Context()))
+			assert.Equal(t, tc.want, log.recorded())
+		})
+	}
 }

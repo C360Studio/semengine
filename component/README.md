@@ -28,7 +28,8 @@ The terms this README uses:
 - **Sealing**: closing boot admission. After `SealComposition`, the `Registry` refuses to create or admit another
   component until the process starts again with a new `Registry`.
 - **Component manager**: `service.ComponentManager`, which owns every live component and its lifecycle: it builds each
-  configured instance once, starts the set (store providers first) and stops it in reverse start order.
+  configured instance once, starts the set (store providers first) and stops it in reverse start order: graph-ingest after
+  every component but the store providers, so the others can write the graph until they have stopped.
 
 ## Registration
 

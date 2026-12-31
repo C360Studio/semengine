@@ -15,6 +15,7 @@ import (
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/composition"
 	"github.com/c360studio/semengine/config"
+	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/internal/lifecycleguard"
 	"github.com/c360studio/semengine/model"
 	"github.com/c360studio/semengine/natsclient"
@@ -32,7 +33,8 @@ import (
 // boot configuration: it builds every enabled component, analyses the
 // composition, and seals the component registry. The set is fixed from then on.
 // Start starts it once, store providers first; Stop is the only stop, and stops
-// the components in reverse start order (ADR-113).
+// the components in reverse start order (ADR-113), graph-ingest after everything
+// but the store providers.
 type ComponentManager struct {
 	*BaseService
 
@@ -56,8 +58,8 @@ type ComponentManager struct {
 	// counted. Nothing writes it after construction, so it is read without a lock.
 	bootFindings *composition.Result
 
-	// components is the admitted set in the fixed start order (providers by name,
-	// then the rest by name), and componentsByName the same records by instance
+	// components is the admitted set in the fixed start order (providers, then
+	// graph-ingest, then the rest, each by name), and componentsByName the same records by instance
 	// name. Both are built by the constructor and never written again, so they
 	// are read without a lock.
 	components       []*componentRecord
@@ -115,6 +117,19 @@ type componentRecord struct {
 	startOrder int
 
 	state atomic.Pointer[componentState]
+}
+
+// startRank is the record's group in the start order: 0 for a store provider, 1 for graph-ingest,
+// known by its factory whatever the instance is called, and 2 for the rest.
+func (r *componentRecord) startRank() int {
+	switch {
+	case r.provider:
+		return 0
+	case r.config.Name == graph.ResponderGraphIngest:
+		return 1
+	default:
+		return 2
+	}
 }
 
 // componentState is the part of a component's record that changes after
@@ -369,15 +384,11 @@ func (cm *ComponentManager) initialize() error {
 		return err
 	}
 
-	// The fixed start order: store providers by name, then the rest by name.
+	// The fixed start order: store providers, then graph-ingest, then the rest, each by name. Stop
+	// is its reverse, so graph-ingest answers until every component that writes the graph through it
+	// has stopped.
 	slices.SortFunc(records, func(a, b *componentRecord) int {
-		if a.provider != b.provider {
-			if a.provider {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(a.name, b.name)
+		return cmp.Or(cmp.Compare(a.startRank(), b.startRank()), cmp.Compare(a.name, b.name))
 	})
 	cm.components = records
 	cm.componentsByName = make(map[string]*componentRecord, len(records))

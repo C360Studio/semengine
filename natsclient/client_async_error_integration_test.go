@@ -143,7 +143,9 @@ func orderedConsumer(t *testing.T, ctx context.Context, bucket string, release c
 		defer closeCancel()
 		require.NoError(t, client.Close(closeCtx))
 	})
-	_, err = client.CreateKeyValueBucket(ctx, jetstream.KeyValueConfig{Bucket: bucket})
+	// With the default of one value per key, the server never sends a value that is overwritten
+	// before it reaches the consumer, and a test that counts messages waits for it forever.
+	_, err = client.CreateKeyValueBucket(ctx, jetstream.KeyValueConfig{Bucket: bucket, History: jetstream.KeyValueMaxHistory})
 	require.NoError(t, err)
 	js, err := client.GetConnection().JetStream(opts...)
 	require.NoError(t, err)

@@ -1119,6 +1119,12 @@ func (s *Subscription) Drain(ctx context.Context) error {
 // from the message's headers when it has one, and no value of ctx. Unsubscribe
 // stops delivery but does not wait for a running handler; Subscription.Drain
 // returning nil is what proves every handler has returned.
+//
+// A panic in handler is recovered: it is logged at error level with the subject
+// and the stack, and counted as handler_panic, and the subscription goes on with
+// its next message. The message is lost, and no reply is sent for it. A lock the
+// handler held stays held unless a defer releases it, and a panic in a goroutine
+// the handler started still ends the process.
 func (m *Client) Subscribe(ctx context.Context, subject string, handler func(context.Context, *nats.Msg)) (*Subscription, error) {
 	// Refused here: subscribeOwned reads ctx for the setup.
 	if ctx == nil {
@@ -1127,6 +1133,8 @@ func (m *Client) Subscribe(ctx context.Context, subject string, handler func(con
 	handlerCtx, cancelHandlers := clientOwnedHandlerContext()
 	return m.subscribeOwned(ctx, "Subscribe", subject, cancelHandlers, func(*nats.Conn) nats.MsgHandler {
 		return func(msg *nats.Msg) {
+			defer m.recoverCoreHandler(msg, nil)
+
 			// Create per-message context with timeout
 			msgCtx, cancel := context.WithTimeout(handlerCtx, 30*time.Second)
 			defer cancel()

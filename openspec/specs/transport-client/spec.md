@@ -3,11 +3,11 @@
 ## Purpose
 The transport client is `natsclient`, the package that connects to NATS and wraps subscriptions, JetStream consumers
 and requests. This capability states what a caller can rely on: what a publish acknowledgement does and does not
-promise, when a consumed message is settled, that a nil context is refused before a call acts, that a handler panic
-is recovered, that `Subscribe` and `SubscribeForRequests` return a subscription only after the server has read its
-SUB, and what the callback of a retried `KVStore` update is given and when it
-runs again. `Close` stays within the caller's deadline on a connection it dialled, refuses new work once it begins,
-and returns nil only after every handler and background goroutine the client owns has returned.
+promise, when a consumed message is settled, that a nil context is refused before a call acts, that a handler panic is
+recovered in a consumer and in a core subscription alike, that `Subscribe` and `SubscribeForRequests` return a
+subscription only after the server has read its SUB, and what the callback of a retried `KVStore` update is given and
+when it runs again. `Close` stays within the caller's deadline on a connection it dialled, refuses new work once it
+begins, and returns nil only after every handler and background goroutine the client owns has returned.
 
 ## Requirements
 
@@ -1269,3 +1269,29 @@ count is exhausted, the listing SHALL check the names even when it is quiet.
 - **WHEN** a bucket is listed with a filter that does not match its last
   written key, and nothing writes a matching key
 - **THEN** the listing creates one consumer to check it and asks for no names (`TestQuietListingAsksForNoNames`)
+
+### Requirement: A core subscription handler's panic is recovered
+
+A panic in a handler passed to `Subscribe` or `SubscribeForRequests` SHALL be recovered by the client, which SHALL log
+it at error level with the message's subject, the panic and its stack, and count it as `handler_panic` on the
+JetStream error metric when the client has JetStream metrics configured. The subscription SHALL go on with its next
+message. A panic in a goroutine that the handler started is not covered.
+
+#### Scenario: A Subscribe handler panics
+
+- **WHEN** a `Subscribe` handler panics on one message and another message follows
+- **THEN** the process goes on, one error record names the subject, the panic and its stack, the `handler_panic` count
+  rises by one, and the handler receives the second message (`TestIntegration_SubscribeHandlerPanicIsRecovered`)
+
+### Requirement: A request whose handler panicked is answered with a fatal error
+
+When a `SubscribeForRequests` handler panics on a request that has a reply subject, the client SHALL send an error
+reply of class `fatal`, without a code, whose message says that the handler panicked and holds nothing of the panic. A
+reply that cannot be sent SHALL be logged at error level. The client SHALL send no reply for a `Subscribe` handler
+that panics.
+
+#### Scenario: A request handler panics
+
+- **WHEN** a `SubscribeForRequests` handler panics on a request sent with `RequestClassified`
+- **THEN** the caller receives an error for which `errs.IsFatal` reports true, with no code and without the panic's
+  text, and the next request is answered (`TestIntegration_RequestHandlerPanicIsAnswered`)

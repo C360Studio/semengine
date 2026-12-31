@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"runtime/debug"
 	"sync"
 
 	"github.com/nats-io/nats.go"
@@ -94,13 +95,30 @@ func (d *ownedDelivery) complete() {
 // safe to drop: with an explicit or all ack policy the message stays unacknowledged and the server
 // redelivers it after its ack wait. With AckNone, and on a core subscription, it is lost, as the
 // buffered messages the native library discards at the same moment are (nats.go:3801-3803,
-// :3817-3828; jetstream/pull.go:58-61). That AckNone loss is accepted. The late_delivery_refused
-// label of the JetStream error metric also counts core subscriptions.
+// :3817-3828; jetstream/pull.go:58-61). That AckNone loss is accepted.
 func (d *ownedDelivery) refuse(subject string) {
 	attrs := append([]any{slog.String("subject", subject)}, d.attrs...)
 	d.m.logger.Warn("NATS client refused a delivery after its subscription ended", attrs...)
 	if d.m.jsMetrics != nil {
 		d.m.jsMetrics.recordError("late_delivery_refused")
+	}
+}
+
+// recoverCoreHandler, deferred around a core subscription's handler, recovers its panic (only a root
+// process lets a panic end it), logs it with its stack and counts it on the JetStream error metric,
+// and then answers msg with replyErr. A nil replyErr sends nothing: a Subscribe handler answers for
+// itself and may already have. The message is lost, as core NATS keeps no copy to redeliver.
+func (c *Client) recoverCoreHandler(msg *nats.Msg, replyErr error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	c.jsMetrics.recordError("handler_panic")
+	c.logger.Error("panic in core NATS message handler; the message is lost",
+		slog.Any("panic", r), slog.String("subject", msg.Subject), slog.String("stack", string(debug.Stack())))
+	if err := RespondError(msg, replyErr); err != nil && !errors.Is(err, errMissingReplySubject) {
+		c.logger.Error("natsclient: failed to publish handler-panic reply",
+			slog.String("subject", msg.Subject), slog.String("publish_err", err.Error()))
 	}
 }
 

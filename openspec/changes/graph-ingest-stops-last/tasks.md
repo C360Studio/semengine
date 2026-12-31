@@ -20,7 +20,8 @@ One pull request, #1234. Line numbers are at `main` `2d249375`. No task changes 
   `component/README.md:31`, the comments at `service/component_manager.go:34`, `:59` and `:114`, and the `service`
   ledger row (`docs/admission-ledger.yaml:3471`). Check: `task docs:check`, `task ledger:diff`.
 - [x] 1.5 The pull request body carries the release note. Check: the body.
-- [x] 1.6 Check: `task verify` passes on a clean tree. Passed at `ad9101f9`.
+- [x] 1.6 Check: `task verify` passes on a clean tree. Passed at `ad9101f9`, and at `3d0cea38` with `main`
+  merged in.
 
 ## 2. Review and archive
 

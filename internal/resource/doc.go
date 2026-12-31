@@ -16,7 +16,9 @@
 //	    return fmt.Errorf("wait for %s: %w", watcher.Name(), err)
 //	}
 //
-// The error says why the last check failed and, when ctx ended the wait, matches ctx's error too.
+// The Watcher's error says why the last check failed and, when ctx ended the wait, matches ctx's error too.
 // WaitForStartup sees ctx end between checks and passes it to the check, and refuses a nil ctx
 // without calling the check.
+//
+// WaitForStream is the wait for a JetStream stream, with pauses that grow.
 package resource

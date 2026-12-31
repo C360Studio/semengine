@@ -107,11 +107,14 @@ Two keys, both optional. Any other key is refused when the Component is built, n
 - An input is core NATS or JetStream, one subject each. A Component with an input must have the `stored` output, and
   `stored` is the only output name allowed, because a body stored with no reference published reaches nobody. A
   Component with no inputs only offers its Store and needs no output.
-- A JetStream input's stream must already exist. Start waits for it and fails if it does not appear; it does not create
-  it. The durable consumer is created with a name derived from the subject, so an input that declares `consumer_name` is
-  refused. So is one whose `ack_policy` is `all` or `none`, naming the port and the policy: the Component finishes each
-  message on its own, and under either setting the server could count a message as finished before it is. Give
-  `explicit` or leave it out, which means the same; see [Upgrading from `ack_policy` `all` or
+- A JetStream input's stream must already exist. Start looks for it 30 times, about 51 seconds when each lookup is
+  answered, and then fails; it does not create it. The error ends with what the last lookup got (`errors.Is` matches it
+  too). `stream not found` means nobody created the stream. `context deadline exceeded` means the server did not answer:
+  the connection is down, or the user may not look up the stream, and then the client has logged a `NATS error` line
+  that says `Permissions Violation`. The durable consumer is created with a name derived from the subject, so an input
+  that declares `consumer_name` is refused. So is one whose `ack_policy` is `all` or `none`, naming the port and the
+  policy: the Component finishes each message on its own, and under either setting the server could count a message as
+  finished before it is. Give `explicit` or leave it out, which means the same; see [Upgrading from `ack_policy` `all` or
   `none`](#upgrading-from-ack_policy-all-or-none). The other consumer settings, `ack_wait` included, reach the consumer
   (`TestJetStreamInputAckWaitReachesConsumer`), and delivery starts at the beginning of the stream unless the port says
   otherwise.

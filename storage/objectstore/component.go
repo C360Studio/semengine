@@ -9,12 +9,12 @@ import (
 	"reflect"
 	"slices"
 	"sync/atomic"
-	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/c360studio/semengine/component"
+	"github.com/c360studio/semengine/internal/resource"
 	"github.com/c360studio/semengine/message"
 	"github.com/c360studio/semengine/metric"
 	"github.com/c360studio/semengine/natsclient"
@@ -418,8 +418,12 @@ func (c *Component) start(ctx context.Context) error {
 func (c *Component) bindJetStream(
 	ctx context.Context, binding inputBinding, store *Store,
 ) (jetstream.ConsumeContext, error) {
-	if err := c.waitForStream(ctx, binding.stream); err != nil {
-		return nil, fmt.Errorf("stream %s not available: %w", binding.stream, err)
+	js, err := c.natsClient.JetStream()
+	if err != nil {
+		return nil, errs.WrapTransient(err, "objectstore", "bindJetStream", "get JetStream context")
+	}
+	if err := resource.WaitForStream(ctx, js, binding.stream); err != nil {
+		return nil, err
 	}
 	declared, err := component.GetConsumerConfig(binding.port)
 	if err != nil {
@@ -452,33 +456,6 @@ func (c *Component) bindJetStream(
 		return nil, errs.WrapTransient(err, "objectstore", "bindJetStream", "consume stream "+binding.stream)
 	}
 	return handle, nil
-}
-
-// waitForStream waits for a JetStream stream to be available, retrying with a backoff until ctx
-// ends or 30 lookups have failed.
-func (c *Component) waitForStream(ctx context.Context, streamName string) error {
-	js, err := c.natsClient.JetStream()
-	if err != nil {
-		return errs.WrapTransient(err, "objectstore", "waitForStream", "get JetStream context")
-	}
-	const maxRetries = 30
-	retryInterval := 100 * time.Millisecond
-	for i := range maxRetries {
-		if _, err := js.Stream(ctx, streamName); err == nil {
-			return nil
-		}
-		if i == maxRetries-1 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(retryInterval):
-			retryInterval = min(retryInterval*2, 2*time.Second)
-		}
-	}
-	return errs.WrapTransient(errs.ErrStorageUnavailable, "objectstore", "waitForStream",
-		fmt.Sprintf("stream %s not available after %d retries", streamName, maxRetries))
 }
 
 // Stop stops the Component through the shell, which runs release: Stop before Start releases

@@ -90,7 +90,7 @@ func TestGraphRetry(t *testing.T) {
 				ended <- time.Since(began)
 			}
 			go send(&first)
-			time.Sleep(10 * time.Second)
+			<-time.After(10 * time.Second) // the bubble's fake clock
 			go send(&second)
 			for range 2 {
 				at := <-ended
@@ -144,7 +144,7 @@ func TestGraphRetry(t *testing.T) {
 					return tc.err
 				})
 				require.ErrorIs(t, err, tc.err)
-				time.Sleep(time.Hour)
+				<-time.After(time.Hour) // the bubble's fake clock
 
 				sends = 0
 				require.Error(t, retry.do(t.Context(), refuse(&sends)))

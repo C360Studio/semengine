@@ -98,7 +98,9 @@ Two things to know when the wait is long or often reached:
 
 - graph-ingest stays away longer than the wait, or answers only after `Start` has stopped asking.
 - graph-ingest was killed or hung with the request in flight: the write may or may not have been made.
-- The processor stops: a write that waits then fails, and none begins to wait, so `Stop` does not wait for graph-ingest.
+- The processor stops while graph-ingest is away: a write that waits then fails, and none begins to wait, so `Stop` does
+  not wait for graph-ingest. In a program that runs both, graph-ingest stops after the rules, so the writes of the work
+  they finish while stopping are taken.
 
 ### After the start
 

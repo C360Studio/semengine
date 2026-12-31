@@ -1,7 +1,6 @@
 # Proposal: resend-refused-graph-writes
 
 Approved-by:
-Judged-by: codex (gpt-6.3-astra, high) sha256:692c91258dad
 
 Track: `design`: it adds Requirements and touches three capabilities. Closes #1211. No gate file changes.
 
@@ -34,8 +33,8 @@ it run once it is done. With a prototype, both cases and the load run lost nothi
 - Start is unchanged. A message whose rule waits stays in progress, not acknowledged. Whatever is queued behind it
   waits too, rules that only publish included. A cron rule skips a tick that comes due while its last one waits.
 - **A pack with a core NATS input can lose messages it evaluates today**, if more arrive during a wait than the NATS
-  client holds: 500,000 messages or 64 MiB, so 33,000 messages or 4.3 MiB a second for 15 s. Of the consumers only
-  semboids has such an input, and it runs graph-ingest in the same program, so graph-ingest does not restart alone.
+  client buffers: by default 500,000 messages or 64 MiB, measured in nats.go v1.56.0 and not promised for another. Over
+  15 s that is 33,000 messages or 4.3 MiB a second. Only semboids has such an input, in one program with graph-ingest.
 - A product's own lifecycle manager or reconciler can be called again for one action, so a repeated call must be safe.
   semmachina's reconciler, which can make several writes in one call, is.
 
@@ -43,8 +42,7 @@ it run once it is done. With a prototype, both cases and the load run lost nothi
 
 - A write in an outage that lasts longer than the limit (first decision).
 - A write that may have arrived: graph-ingest was killed or hung with the request in flight (second decision).
-- A write still waiting when the rules' own program stops, and those of the work it finishes while stopping, which no
-  longer wait. Writes lost at a stop are #1210.
+- A write that graph-ingest does not take while the rules' own program stops: from then on no write waits.
 
 ## Decisions you are making by approving
 

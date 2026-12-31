@@ -5,8 +5,7 @@ One pull request, #1233. Line numbers are at `main` `14d55d9c`. No task changes 
 ## 0. Approval
 
 - [ ] 0.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Judged: <https://github.com/C360Studio/semengine/pull/1233#issuecomment-8262936137>.
-  The deltas and the design were corrected after review round 1, so the approval is needed again.
+  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
 
 ## 1. The change
 

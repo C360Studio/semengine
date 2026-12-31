@@ -21,8 +21,7 @@ Issue #1211. Base `14d55d9c`; every `file:line` is at that commit. Measurements:
 - **Lanes.** A pack runs its work on 8 lanes of 64 places (`delivery.go:25-28`). A message waits under its heartbeat,
   so a slow action neither gets it delivered again nor acknowledged early
   (`input.go:295-323`, `natsclient/delivery_settlement.go:368-382`).
-- **Open pull requests.** #1234 changes the stop order (#1210) in `service`, `internal/smoke` and the ledger. Only the
-  ledger is shared; either merge order works.
+- **Open pull requests.** None overlaps; #1234, the stop order (#1210), has merged.
 
 ## Goals / Non-Goals
 
@@ -78,11 +77,10 @@ again a write that may have arrived; a product action that writes the graph over
 - **D4. The limit** is `graphIngestWait`, the start's: 15 s, or `startup_attempts` × `startup_interval_ms`. It runs from
   the outage's first refusal, for all requests of the pack together. After it each request is sent once, until
   graph-ingest replies to one, with a refusal such as "entity not found" too: a pack that writes seldom would otherwise
-  stay past the limit and lose the next outage's writes at once. A refusal made in this process is no reply, unless the
-  operation's read was answered before it. An operation's error does not show that, so the engine's clients put the
-  time of the reply on the error they return, and an operation that goes on after an answered read does the same
-  (`internal/graphreply`). A reply from before the outage's first refusal ends nothing. A start
-  that waited in vain counts as an outage past its limit. A request is sent again every 100 ms, the start's own
+  stay past the limit and lose the next outage's writes at once. A refusal made in this process is no reply. The
+  wait learns of a reply from the error: the engine's clients put the reply's time on it, and so does an operation that
+  fails after an answered read (`internal/graphreply`). A reply from before the outage's first refusal ends nothing. A
+  start that waited in vain counts as an outage past its limit. A request is sent again every 100 ms, the start's own
   interval. The alternative, no limit, holds every lane for the whole outage.
 - **D5. Stop.** The wait ends once the processor stops taking input, so `Stop` never waits for graph-ingest, and once
   the context of the work ends, as when a delivery's heartbeat fails. The write then fails as today. Work that was
@@ -96,9 +94,8 @@ again a write that may have arrived; a product action that writes the graph over
   keeps the order. Rules that write one named subject from different entities can land up to eight waiting writes in
   any order after an outage.
 - **A core NATS input.** Its messages wait in the client's buffer, 500,000 messages or 64 MiB for a subscription, and
-  nats.go drops what comes after (v1.56.0's defaults; probed, `notes/evidence.md`). `natsclient` logs the
-  drop (`client.go:1956-1968`); the rule processor counts nothing. Today such a pack loses the graph writes and still
-  evaluates every message.
+  nats.go drops what comes after (v1.56.0's defaults, probed: `notes/evidence.md`). `natsclient` logs the drop; the rule
+  processor counts nothing. Today such a pack loses the graph writes and still evaluates every message.
 - **`max_live_deliveries` set low.** A held lane lets deliveries reach it, and the processor then stops taking input
   until it is restarted (`input.go:259-292`). The default, twice `max_ack_pending`, cannot be reached.
 - **Restart loops.** A graph-ingest that takes one write and goes away again starts a new limit.

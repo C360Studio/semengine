@@ -25,6 +25,7 @@ One pull request, #1234. Line numbers are at `main` `2d249375`. No task changes 
 
 ## 2. Review and archive
 
-- [ ] 2.1 Another agent's review approves the head. Check: the record's URL.
-- [ ] 2.2 Archive: `openspec archive graph-ingest-stops-last` in one documents-only commit, syncing the spec delta.
+- [x] 2.1 Another agent's review approves the head, `7ea7a6e0`. Check: the record,
+  <https://github.com/C360Studio/semengine/pull/1234#issuecomment-8263080697>.
+- [x] 2.2 Archive: `openspec archive graph-ingest-stops-last` in one documents-only commit, syncing the spec delta.
   Check: `task spec:check`.

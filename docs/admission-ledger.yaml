@@ -357,8 +357,8 @@
 - source_path: pkg/resource
   source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
   consumer_purpose: >-
-    resource.Watcher, bounded startup wait for KV buckets and streams; imported by natsclient and
-    graph/follower; no consumer imports it (design P21)
+    resource.Watcher, bounded startup wait for KV buckets, and WaitForStream for streams; imported by
+    natsclient, graph/follower, processor/rule and storage/objectstore; no consumer imports it (design P21)
   destination: internal/resource
   contract: >-
     WaitForStartup retries up to StartupAttempts at StartupInterval and stops on ctx; Name, and
@@ -366,8 +366,12 @@
     WaitForStartup returns an error, where the pin returned a bool: the last check's error once the
     attempts are used up, or ctx's error joined with the last check's own; the log line carries it; each
     check's context ends after 5 s, and a check that does not return then holds the wait; a nil
-    context is refused without calling the check
-  dependencies_and_side_effects: stdlib only; starts no goroutine
+    context is refused without calling the check. In stream-wait-reason-1125 (#1125): WaitForStream, new,
+    replaces the loops processor/rule and storage/objectstore each held, with their 30 lookups and pauses
+    (100 ms doubling to 2 s); its error carries the caller's component name and the last lookup's error, and, when
+    ctx ended the wait, ctx's error and the last lookup's that ctx did not cause
+  dependencies_and_side_effects: >-
+    pkg/errs, pkg/retry and nats.go's jetstream package (WaitForStream); starts no goroutine
   known_risks: >-
     no context roots; StartBackgroundCheck and Stop removed along with their cancel/wg fields (no
     caller outside their own tests at the pin). Dead surface removed (remove-unread-exports-930,
@@ -376,7 +380,9 @@
     production caller here or in a consumer
   proving_tests: >-
     internal/resource/watcher_test.go (synctest-based unit tests of WaitForStartup, including
-    TestWatcher_WaitForStartup_NilContextRefused and TestWatcher_WaitForStartup_UnansweredCheck)
+    TestWatcher_WaitForStartup_NilContextRefused and TestWatcher_WaitForStartup_UnansweredCheck);
+    stream_test.go (TestWaitForStream_LookupsRunOut, TestWaitForStream_Appears, TestWaitForStream_ContextEnds,
+    TestWaitForStream_NilContextRefused, on the same fake clock)
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -4110,10 +4116,11 @@
     later Stop; (15) a JetStream input whose consume loop ended while running, or whose durable consumer cannot be
     found by name, makes Health report the Component not healthy until a process restart (#216's ruling,
     mirroring graph-ingest); (16) the pin's events port and Event, the api input, Config.Ports, IsStarted and
-    buildStoredMessage are not carried (no reader)
+    buildStoredMessage are not carried (no reader); (17) a Start whose JetStream input's stream does not appear
+    reports the last lookup's error, where the pin dropped it (stream-wait-reason-1125, #1125)
   dependencies_and_side_effects: >-
-    component, graph, graph/readiness (the check interval only), message, metric, natsclient, payloadregistry,
-    pkg/errs, pkg/types, types, storage (in-set); nats.go and nats.go/jetstream; google/uuid; pgregory.net/rapid in tests only. One NATS
+    component, graph, graph/readiness (the check interval only), internal/resource (the wait for an input's stream),
+    message, metric, natsclient, payloadregistry, pkg/errs, pkg/types, types, storage (in-set); nats.go and nats.go/jetstream; google/uuid; pgregory.net/rapid in tests only. One NATS
     ObjectStore bucket, created if missing. The Component starts one goroutine, the input check, only when a
     JetStream input is configured; Stop ends it. Its handlers run under contexts natsclient owns
   known_risks: >-
@@ -4154,6 +4161,8 @@
     (TestWriteLaneStoresBodyAndEmitsReference, TestStartContextEndKeepsBothLanesWriting, TestWriteLaneRefusals,
     TestStoredEmitFailureNaksThenRedeliveryStores, TestFailedPublishStaysOwedAfterLaterSuccess);
     stop_join_integration_test.go (TestStopJoinsHandlerAfterConnectionLoss, TestJetStreamInputAckWaitReachesConsumer);
+    stream_wait_test.go (TestNoJetStreamNamesTheComponent), stream_wait_integration_test.go
+    (TestStartSaysWhyItsStreamWaitFailed);
     notes/2.1.md, 2.2.md, 4.1.md and 4.3.md record each shown failing first
   owner: >-
     setup-04a-04-graph-roots-objectstore-store developer; Component by setup-04a-04-graph-roots-objectstore-component
@@ -5882,7 +5891,9 @@
     ID order, nothing written at boot) before the processor starts, and refuses an initial set the processor refuses,
     naming the member; its worker applies each later change from the delivered values, with no read of the bucket,
     logs a refused candidate and keeps the last accepted set, and runs on a context only Stop ends. SaveRule loads
-    the rule with the processor's handler set before writing and refuses an id other than def.ID
+    the rule with the processor's handler set before writing and refuses an id other than def.ID. Changed by
+    stream-wait-reason-1125 (#1125): a Start whose jetstream input's stream does not appear reports the last
+    lookup's error, where the pin dropped it
   dependencies_and_side_effects: >-
     natsclient (key validators; KVStore for StateTracker; the KV writer), metric (the firing counters), graph/kvcatalog (CheckGenericWrite),
     pkg/projection (contracts and the reconciler), pkg/errs, pkg/types (pattern validator and matcher),
@@ -5915,7 +5926,7 @@
     joined by Stop; ApplyRules does no I/O; one more collector on the component's registry. From change
     rules-wait-for-graph-ingest: internal/resource for the wait; Start sends graph-ingest one exact read, repeated every
     100 ms until it is answered or the wait ends, when an enabled rule can write the graph; one more collector on the
-    component's registry
+    component's registry. From change stream-wait-reason-1125: internal/resource for the wait for an input's stream
   known_risks: >-
     not carried, by ruling: Factory, Dependencies, Schema and the registry functions, interfaces.go,
     test_rule_factory.go, docs/custom-rules.md, the map round trip, the agentic action types and fields, deny and
@@ -6175,7 +6186,9 @@
     TestCanWriteGraph), graph_wait_integration_test.go (TestStartWaitsForGraphIngest,
     TestStartWithoutGraphWritesAsksNothing, TestCapReachedBeforeRestartIsWritten, TestStartGoesOnWithoutGraphIngest,
     TestStartGivenUpWaitingForGraphIngest, TestStoredGraphWriterMakesStartWait) and internal/smoke's TestSmoke_RuleWritesForInputsWaitingAtStart and
-    TestSmoke_NewRuleWritesForStoredEntities; its notes/1.md records failing-first output and mutation checks
+    TestSmoke_NewRuleWritesForStoredEntities; its notes/1.md records failing-first output and mutation checks;
+    stream-wait-reason-1125: stream_wait_test.go (TestNoJetStreamNamesTheProcessor), stream_wait_integration_test.go
+    (TestStartSaysWhyItsStreamWaitFailed)
   owner: >-
     rule-core-02-definitions developer; rule-core-03-context developer; rule-core-06-expression-rules developer;
     rule-core-04-graph-actions developer; rule-core-05-state-actions developer; rule-core-07-evaluator developer;

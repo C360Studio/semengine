@@ -61,8 +61,8 @@ func TestWatchOrderAcrossKeys(t *testing.T) {
 		t.Fatalf("replay = %v; want one entry per key, %d", replay, len(keys))
 	}
 
-	// Interleaved live writes, a delete among them.
-	var wrote int
+	// Interleaved live writes, a delete among them. last holds each key's last live write.
+	last := make(map[string]uint64, len(keys))
 	for round := range rounds {
 		for i, key := range keys {
 			if round%2 == 1 {
@@ -73,14 +73,20 @@ func TestWatchOrderAcrossKeys(t *testing.T) {
 					t.Fatalf("delete %s: %v", key, err)
 				}
 			} else {
-				put(t, states, key, editedEntity(key, rounds+round))
+				last[key] = put(t, states, key, editedEntity(key, rounds+round))
 			}
-			wrote++
 		}
 	}
-	for range wrote {
+	// ENTITY_STATES keeps one revision per key, so a write overwritten before the server sends it is
+	// never delivered, and the number of deliveries is not known. Each key's last write is always
+	// delivered. Waiting for all of them, not only the newest revision, keeps one delivered late in
+	// view of the check below.
+	for len(last) > 0 {
 		entry := <-watcher.Updates()
 		record(&live, entry.Key(), entry.Revision())
+		if entry.Revision() == last[entry.Key()] {
+			delete(last, entry.Key())
+		}
 	}
 
 	t.Logf("replay order: %s", strings.Join(replay, " "))

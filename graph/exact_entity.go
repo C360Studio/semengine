@@ -60,7 +60,9 @@ func NewExactEntityReader(requester classifiedRequester, timeout time.Duration) 
 }
 
 // ReadExactEntity reads entityID and the KV revision of its stored value. A
-// stored value the stored-value rule refuses is returned as that refusal.
+// stored value the stored-value rule refuses is returned as that refusal. A
+// read graph-ingest refuses because its start has not completed matches
+// errs.ErrNotStarted and is transient.
 func (r *ExactEntityReader) ReadExactEntity(ctx context.Context, entityID string) (*ExactEntity, error) {
 	if r == nil || r.requester == nil {
 		return nil, errors.New("exact entity reader is unavailable")
@@ -78,6 +80,12 @@ func (r *ExactEntityReader) ReadExactEntity(ctx context.Context, entityID string
 	}
 	response, err := r.requester.RequestClassified(ctx, entityVerb.Subject, request, r.timeout)
 	if err != nil {
+		// graph-ingest's one transient refusal with no code: its start has not
+		// completed.
+		var refusal *errs.ClassifiedError
+		if errors.As(err, &refusal) && refusal.Class == errs.ErrorTransient && refusal.Code == "" {
+			return nil, fmt.Errorf("%w: %w", errs.ErrNotStarted, err)
+		}
 		return nil, err
 	}
 	// The reply is an ExactEntity. Entity shadows the embedded field so the stored

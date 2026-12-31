@@ -163,6 +163,11 @@ func (c *Client) request(ctx context.Context, operation Operation, request any, 
 	if err != nil {
 		var classified *errs.ClassifiedError
 		if errors.As(err, &classified) {
+			// graph-ingest's one transient refusal with no code: its start has
+			// not completed, and it did nothing for the request.
+			if classified.Class == errs.ErrorTransient && classified.Code == "" {
+				return fmt.Errorf("graph mutation %s rejected: %w: %w", operation, errs.ErrNotStarted, err)
+			}
 			return fmt.Errorf("graph mutation %s rejected: %w", operation, err)
 		}
 		// natsclient returns ErrNotConnected only before its one send

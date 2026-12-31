@@ -30,7 +30,10 @@ type canonicalMutationRoute struct {
 // through. A refused request counts once on graph_mutation_outcomes_total and
 // once on mutation_rejections_total, under its classified code or internal when
 // it carries none, and logs one WARN line
-// that carries the error's detail. An authority refusal counts under its own
+// that carries the error's detail. A transient refusal without a code leaves with
+// code internal: without one it would tell the caller that graph-ingest has not
+// started and did nothing (subscribeForRequests), and the caller may then send
+// the write again. An authority refusal counts under its own
 // reason and logs without the identity (recordAuthorityRejection). A successful
 // request is counted by its handler once the reply is built. Every request that
 // reaches the handler is one input message on DataFlow.
@@ -49,6 +52,9 @@ func (c *Component) meteredCanonicalMutation(route canonicalMutationRoute) mutat
 				code = classified.Code
 			}
 			detail = classified.Detail
+		}
+		if errs.IsTransient(err) && (classified == nil || classified.Code == "") {
+			err = errs.ClassifiedCodeDetail(errs.ErrorTransient, code, detail, err)
 		}
 		c.recordCanonicalOutcome(route.operation, code)
 		c.recordPredicateContractRejections(route.subject, err)

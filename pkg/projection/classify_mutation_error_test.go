@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 
@@ -130,4 +131,31 @@ func TestClassifyMutationErrorCopiesTheReplysDetail(t *testing.T) {
 	if classified.Detail["expected_revision"] != 3 {
 		t.Errorf("the reply's detail changed to %v; the error must hold a copy", classified.Detail)
 	}
+}
+
+// A write graph-ingest refuses because its start has not completed keeps the typed client's
+// cautious reading, commit-unknown and fatal, and matches errs.ErrNotStarted, by which a caller can
+// tell that nothing was done.
+func TestNotStartedWriteStaysCommitUnknown(t *testing.T) {
+	client, err := graphmutation.NewClient(notStartedRequester{}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, refusal := client.Delete(t.Context(), graph.DeleteEntityRequest{
+		EntityID: "c360.platform.test.system.widget.one", ExpectedRevision: 3,
+	})
+	got := projection.ClassifyMutationError(projection.MutationOperationDelete, refusal)
+	if got == nil || got.Commit != projection.CommitUnknown || got.Class != errs.ErrorFatal || errs.IsTransient(got) {
+		t.Errorf("got %#v, want commit-unknown and fatal", got)
+	}
+	if !errors.Is(got, errs.ErrNotStarted) {
+		t.Errorf("%v does not match ErrNotStarted", got)
+	}
+}
+
+// notStartedRequester answers as graph-ingest does before its start has completed.
+type notStartedRequester struct{}
+
+func (notStartedRequester) RequestClassified(context.Context, string, []byte, time.Duration) ([]byte, error) {
+	return nil, errs.ClassifiedCode(errs.ErrorTransient, "", errors.New("component not started"))
 }

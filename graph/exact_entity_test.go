@@ -134,3 +134,35 @@ func TestNewExactEntityReaderRefusesNegativeTimeoutAndPassesZeroThrough(t *testi
 		t.Fatalf("requester saw timeouts %v, want [0]: a zero timeout is passed through", timeouts)
 	}
 }
+
+// graph-ingest sends one transient refusal with no code: that its start has not completed. The
+// reader names it, so a caller can tell it from every other transient failure.
+func TestExactEntityReaderNamesANotStartedRefusal(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		reply      error
+		transient  bool
+		notStarted bool
+	}{
+		{"transient, no code", errs.ClassifiedCode(errs.ErrorTransient, "", errors.New("refused")), true, true},
+		{"transient, internal", errs.ClassifiedCode(errs.ErrorTransient, "internal", errors.New("refused")), true, false},
+		{"invalid, no code", errs.ClassifiedCode(errs.ErrorInvalid, "", errors.New("refused")), false, false},
+		{"no reply", context.DeadlineExceeded, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			requester := exactEntityRequesterFunc(func(context.Context, string, []byte, time.Duration) ([]byte, error) {
+				return nil, tt.reply
+			})
+			_, err := newTestExactEntityReader(t, requester).ReadExactEntity(t.Context(), "acme.ops.robotics.gcs.drone.001")
+			if !errors.Is(err, tt.reply) {
+				t.Errorf("error %v does not reach the reply %v", err, tt.reply)
+			}
+			if got := errors.Is(err, errs.ErrNotStarted); got != tt.notStarted {
+				t.Errorf("matches ErrNotStarted = %t, want %t: %v", got, tt.notStarted, err)
+			}
+			if got := errs.IsTransient(err); got != tt.transient {
+				t.Errorf("IsTransient = %t, want %t: %v", got, tt.transient, err)
+			}
+		})
+	}
+}

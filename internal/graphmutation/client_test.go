@@ -551,3 +551,37 @@ func assertCommitUnknown(t *testing.T, noResponse bool, err error, operation Ope
 			!noResponse, err, operation)
 	}
 }
+
+// graph-ingest sends one transient refusal with no code: that its start has not completed. Every
+// write names it, so a caller can tell it from a refusal that may follow a write.
+func TestClientNamesANotStartedRefusal(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		reply      error
+		transient  bool
+		notStarted bool
+	}{
+		{"transient, no code", semerrs.ClassifiedCode(semerrs.ErrorTransient, "", errors.New("refused")), true, true},
+		{"transient, internal", semerrs.ClassifiedCode(semerrs.ErrorTransient, "internal", errors.New("refused")), true, false},
+		{"fatal, no code", semerrs.ClassifiedCode(semerrs.ErrorFatal, "", errors.New("refused")), false, false},
+	} {
+		for _, write := range clientWrites() {
+			t.Run(tt.name+"/"+write.name, func(t *testing.T) {
+				client, err := NewClient(&fakeRequester{err: tt.reply}, time.Second)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = write.call(t.Context(), client)
+				if !errors.Is(err, tt.reply) {
+					t.Errorf("error %v does not reach the reply %v", err, tt.reply)
+				}
+				if got := errors.Is(err, semerrs.ErrNotStarted); got != tt.notStarted {
+					t.Errorf("matches ErrNotStarted = %t, want %t: %v", got, tt.notStarted, err)
+				}
+				if got := semerrs.IsTransient(err); got != tt.transient {
+					t.Errorf("IsTransient = %t, want %t: %v", got, tt.transient, err)
+				}
+			})
+		}
+	}
+}

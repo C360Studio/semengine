@@ -916,7 +916,8 @@ func hasKeyFolded(maps []map[string]any, name string) bool {
 	return false
 }
 
-// CompareVersions compares two semver version strings
+// CompareVersions compares two version strings of the form "1.2.3" or "v1.2.3",
+// each part a whole number with no sign and no leading zero.
 // Returns:
 //
 //	-1 if v1 < v2
@@ -981,22 +982,37 @@ func parseSemVer(version string) (int, int, int, error) {
 	}
 
 	// Parse major
-	major, err := strconv.Atoi(parts[0])
+	major, err := parseVersionNumber(parts[0])
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("invalid major version '%s': %w", parts[0], err)
 	}
 
 	// Parse minor
-	minor, err := strconv.Atoi(parts[1])
+	minor, err := parseVersionNumber(parts[1])
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("invalid minor version '%s': %w", parts[1], err)
 	}
 
 	// Parse patch
-	patch, err := strconv.Atoi(parts[2])
+	patch, err := parseVersionNumber(parts[2])
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("invalid patch version '%s': %w", parts[2], err)
 	}
 
 	return major, minor, patch, nil
+}
+
+// parseVersionNumber parses one part of a version. It refuses the forms
+// strconv.Atoi accepts and a semantic version does not, such as "-1" and "01":
+// Start removes stored entries when the file's version is newer, so a mistyped
+// version must not compare as one.
+func parseVersionNumber(part string) (int, error) {
+	n, err := strconv.Atoi(part)
+	if err != nil {
+		return 0, err
+	}
+	if n < 0 || strconv.Itoa(n) != part {
+		return 0, errors.New("want a whole number with no sign and no leading zero")
+	}
+	return n, nil
 }

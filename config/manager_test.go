@@ -142,7 +142,7 @@ func TestConfigManager_KVUpdates(t *testing.T) {
 	// before Start acquires it explicitly — the same production path Start uses.
 	acquireAndPublish(t, ctx, cm)
 	// Push initial config to KV before starting watcher
-	err = cm.pushToKV(ctx, mustStore(t, cm))
+	err = cm.pushToKV(ctx, mustStore(t, cm), nil, "")
 	require.NoError(t, err)
 	// A bucket that already holds configuration must also hold its identity
 	// record, or Start refuses it as predating identity minting (ADR-104).
@@ -235,7 +235,7 @@ func TestConfigManager_PushToKVWritesEverySection(t *testing.T) {
 	acquireAndPublish(t, ctx, cm)
 
 	// Push config to KV (PushToKV is dropped; Start pushes through pushToKV)
-	err = cm.pushToKV(ctx, mustStore(t, cm))
+	err = cm.pushToKV(ctx, mustStore(t, cm), nil, "")
 	require.NoError(t, err)
 
 	// Verify services were pushed
@@ -338,7 +338,7 @@ func TestConfigManager_ModelRegistryKVUpdate(t *testing.T) {
 	// the context hard-rule fix), so a test that writes through the manager
 	// before Start acquires it explicitly — the same production path Start uses.
 	acquireAndPublish(t, ctx, cm)
-	err = cm.pushToKV(ctx, mustStore(t, cm))
+	err = cm.pushToKV(ctx, mustStore(t, cm), nil, "")
 	require.NoError(t, err)
 	// A bucket that already holds configuration must also hold its identity
 	// record, or Start refuses it as predating identity minting (ADR-104).
@@ -427,7 +427,7 @@ func TestConfigManager_WatchModelRegistry(t *testing.T) {
 	// the context hard-rule fix), so a test that writes through the manager
 	// before Start acquires it explicitly — the same production path Start uses.
 	acquireAndPublish(t, ctx, cm)
-	require.NoError(t, cm.pushToKV(ctx, mustStore(t, cm)))
+	require.NoError(t, cm.pushToKV(ctx, mustStore(t, cm), nil, ""))
 	// A bucket that already holds configuration must also hold its identity
 	// record, or Start refuses it as predating identity minting (ADR-104).
 	seedDeclaredIdentity(t, ctx, cm)

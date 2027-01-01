@@ -410,13 +410,13 @@ func (cm *Manager) start(ctx context.Context) error {
 
 	// Establish this deployment's platform identity BEFORE arbitration,
 	// watchers, or writes (ADR-104). The same single read of the bucket's keys
-	// answers first-boot detection, so there is no second probe to disagree
-	// with it.
-	hasConfig, err := cm.establishPlatformIdentity(ctx, kvStore)
+	// answers first-boot detection, and names what a push may have to remove, so
+	// there is no second probe to disagree with it.
+	stored, err := cm.establishPlatformIdentity(ctx, kvStore)
 	if err != nil {
 		return err
 	}
-	if err := cm.arbitrate(ctx, kvStore, hasConfig); err != nil {
+	if err := cm.arbitrate(ctx, kvStore, stored); err != nil {
 		return err
 	}
 
@@ -459,12 +459,13 @@ func (cm *Manager) start(ctx context.Context) error {
 
 // arbitrate selects the source of the effective configuration: the file, which
 // it pushes to the bucket, or the bucket, whose services and components then
-// replace the file's. Every failure fails Start.
-func (cm *Manager) arbitrate(ctx context.Context, kvStore *natsclient.KVStore, hasConfig bool) error {
-	if !hasConfig {
+// replace the file's. stored are the configuration keys Start listed, none on a
+// first boot. Every failure fails Start.
+func (cm *Manager) arbitrate(ctx context.Context, kvStore *natsclient.KVStore, stored []string) error {
+	if len(stored) == 0 {
 		// First boot: push file config to KV for UI
 		cm.logger.Info("First boot detected, pushing config to KV")
-		if err := cm.pushToKV(ctx, kvStore); err != nil {
+		if err := cm.pushToKV(ctx, kvStore, nil, ""); err != nil {
 			return fmt.Errorf("first boot: push the file configuration to config bucket %q: %w", cm.bucketName, err)
 		}
 		return nil
@@ -490,7 +491,7 @@ func (cm *Manager) arbitrate(ctx context.Context, kvStore *natsclient.KVStore, h
 		cm.logger.Info("File version is newer than KV, updating KV",
 			"file_version", fileVersion,
 			"kv_version", kvVersion)
-		if err := cm.pushToKV(ctx, kvStore); err != nil {
+		if err := cm.pushToKV(ctx, kvStore, stored, kvVersion); err != nil {
 			return fmt.Errorf("push the newer file configuration to config bucket %q: %w", cm.bucketName, err)
 		}
 		return nil
@@ -1012,8 +1013,8 @@ func sectionKey(section, name string) (string, error) {
 }
 
 // DeleteComponentFromKV removes a component from durable next-boot desired
-// state. A push only puts keys that exist in memory; it does not delete keys
-// that are absent.
+// state. Start does the same for every stored component a newer file does not
+// have.
 //
 // The removal is also applied synchronously to the Manager's current
 // desired-state view. It does not tear down or otherwise change the running
@@ -1113,6 +1114,10 @@ func (cm *Manager) recordRevision(key string, revision uint64) {
 // the check to the in-memory apply. A second Manager on the same bucket, or a
 // program that writes to the bucket directly, does not take part: two such
 // writers can still store components that conflict, and the next Start fails.
+//
+// The component stays stored until DeleteComponentFromKV, or until a Start with
+// a newer file that does not have it. To keep it, add it to the file before
+// raising the file's version.
 func (cm *Manager) PutComponentToKV(ctx context.Context, name string, compConfig types.ComponentConfig) error {
 	key, err := sectionKey("components", name)
 	if err != nil {
@@ -1290,7 +1295,12 @@ func encodePush(cfg *Config) ([]kvWrite, error) {
 // pushToKV writes the current configuration to the bucket over an explicit
 // handle, so Start can push while the handles are still private. It encodes
 // every value before its first write.
-func (cm *Manager) pushToKV(ctx context.Context, kvStore *natsclient.KVStore) error {
+//
+// stored are the keys the bucket held and storedVersion its version. The push
+// deletes those of them that the next boot would read and that it did not write,
+// after its other writes and before version: cut short before it writes version,
+// it leaves the old one, and the next boot with the same file repeats it.
+func (cm *Manager) pushToKV(ctx context.Context, kvStore *natsclient.KVStore, stored []string, storedVersion string) error {
 	cfg := cm.config.Get()
 	if cfg.Version == "" {
 		cm.logger.Warn("Config version is empty, not pushing it to KV")
@@ -1300,6 +1310,13 @@ func (cm *Manager) pushToKV(ctx context.Context, kvStore *natsclient.KVStore) er
 		return err
 	}
 	for _, write := range writes {
+		// A configuration with no version is pushed on a first boot only, which has
+		// nothing to delete.
+		if write.key == "version" {
+			if err := cm.deleteStale(ctx, kvStore, staleKeys(stored, writes), cfg.Version, storedVersion); err != nil {
+				return err
+			}
+		}
 		rev, err := kvStore.Put(ctx, write.key, write.value)
 		if err != nil {
 			return fmt.Errorf("push %s: %w", write.key, err)
@@ -1312,6 +1329,44 @@ func (cm *Manager) pushToKV(ctx context.Context, kvStore *natsclient.KVStore) er
 	// channel (buffer=1) is full during rapid successive puts.
 	cm.notifySubscribers("components.*")
 
+	return nil
+}
+
+// staleKeys returns the stored keys a boot applies that writes does not hold. Any
+// other key, such as a key family's, belongs to whoever wrote it.
+func staleKeys(stored []string, writes []kvWrite) []string {
+	written := make(map[string]bool, len(writes))
+	for _, write := range writes {
+		written[write.key] = true
+	}
+	var stale []string
+	for _, key := range stored {
+		section, name, _ := strings.Cut(key, ".")
+		entry := (section == "services" || section == "components") && name != "" && !strings.Contains(name, ".")
+		if (entry || key == "model_registry") && !written[key] {
+			stale = append(stale, key)
+		}
+	}
+	return stale
+}
+
+// deleteStale deletes keys, after one warning that names them all. It logs no
+// value: one can hold a secret.
+func (cm *Manager) deleteStale(ctx context.Context, kvStore *natsclient.KVStore, keys []string, fileVersion, storedVersion string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	cm.logger.Warn("Removing the stored entries the newer configuration file does not have",
+		"keys", keys,
+		"bucket", cm.bucketName,
+		"file_version", fileVersion,
+		"kv_version", storedVersion,
+		"hint", "to keep an entry, add it to the file and raise the file's version")
+	for _, key := range keys {
+		if err := kvStore.Delete(ctx, key); err != nil {
+			return fmt.Errorf("remove %s, which the file does not have: %w", key, err)
+		}
+	}
 	return nil
 }
 
@@ -1358,37 +1413,37 @@ func (cm *Manager) notifySubscribers(path string) {
 //	record absent, others    the bucket predates identity minting: refuse,
 //	                         minting nothing and creating nothing
 //
-// It returns whether the bucket already holds CONFIGURATION — every key except
-// the identity record. Counting the record would make a boot that has just
+// It returns the keys of the CONFIGURATION the bucket already holds — every key
+// except the identity record. Counting the record would make a boot that has just
 // created it look like a subsequent boot: it would skip the initial pushToKV,
 // and syncFromKV would then reset the in-memory service map from a bucket that
 // holds nothing to repopulate it with.
-func (cm *Manager) establishPlatformIdentity(ctx context.Context, kvStore *natsclient.KVStore) (bool, error) {
+func (cm *Manager) establishPlatformIdentity(ctx context.Context, kvStore *natsclient.KVStore) ([]string, error) {
 	keys, err := kvStore.Keys(ctx)
 	if err != nil {
 		// Fail closed: a bucket that cannot be read is a bucket that must not
 		// be minted into. Guessing "first boot" here would Create a second
 		// authority for a deployment that already has one.
-		return false, fmt.Errorf("read config bucket %q to establish platform identity: %w", cm.bucketName, err)
+		return nil, fmt.Errorf("read config bucket %q to establish platform identity: %w", cm.bucketName, err)
 	}
 
 	recordPresent := false
-	configKeys := 0
+	var configKeys []string
 	for _, key := range keys {
 		switch key {
 		case platformIdentityKVKey:
 			recordPresent = true
 		default:
-			configKeys++
+			configKeys = append(configKeys, key)
 		}
 	}
 
 	switch {
 	case recordPresent:
-		return configKeys > 0, cm.adoptPlatformIdentity(ctx, kvStore)
-	case configKeys > 0:
+		return configKeys, cm.adoptPlatformIdentity(ctx, kvStore)
+	case len(configKeys) > 0:
 		declared := cm.config.Get().Platform
-		return false, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"config bucket %q holds %d configuration key(s) (%s) but no %q record, so nothing was minted and nothing was written. "+
 				"This package is the bucket's only writer until its first Start succeeds — rules.<pack_id>.* arrive only through the "+
 				"key families it serves — so the keys were written some other way: the bucket predates framework-minted "+
@@ -1396,11 +1451,11 @@ func (cm *Manager) establishPlatformIdentity(ctx context.Context, kvStore *natsc
 				"Provision fresh NATS storage for this deployment — ADR-102 decision 7 forbids rewriting a minted "+
 				"authority — or, to adopt the pair this configuration declares, pre-create %q as "+
 				"{\"org\":%q,\"stem\":%q,\"id\":%q}",
-			cm.bucketName, configKeys, summarizeKeys(keys), platformIdentityKVKey,
+			cm.bucketName, len(configKeys), summarizeKeys(keys), platformIdentityKVKey,
 			platformIdentityKVKey, declared.Org, declared.ID, declared.ID,
 		)
 	default:
-		return false, cm.mintPlatformIdentity(ctx, kvStore)
+		return nil, cm.mintPlatformIdentity(ctx, kvStore)
 	}
 }
 
@@ -1718,9 +1773,9 @@ func (cm *Manager) syncFromKV(ctx context.Context, kvStore *natsclient.KVStore) 
 		if !repairable {
 			return err
 		}
-		return fmt.Errorf("%w; correct the stored value or, if the file has this entry too and both versions are "+
-			"semantic versions, set the file's \"version\" higher than the bucket's to push the file's settings, "+
-			"which can overwrite other stored settings too", err)
+		return fmt.Errorf("%w; correct the stored value or, if both versions are semantic versions, "+
+			"set the file's \"version\" higher than the bucket's: that replaces the stored settings with the file's "+
+			"and removes the stored services, components and model registry the file does not have", err)
 	}
 
 	cm.logger.Info("Synced configuration from KV", "keys", len(keys))

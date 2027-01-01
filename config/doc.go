@@ -127,7 +127,8 @@
 // Which copy wins at Start: on a first boot, and when the file's version is
 // newer than the bucket's version key (CompareVersions), Start writes the
 // file to the bucket. Otherwise (equal versions, an older file, or either
-// version not a semantic version, a file with no version among them) the
+// version not a semantic version, such as 2026.01.05 with its leading zeros,
+// a file with no version among them) the
 // bucket wins: its services and components replace the file's, so one deleted
 // at run time stays deleted. A missing version key, and a stored version that
 // fails to decode into a string, such as a number (logged as a warning),
@@ -144,6 +145,11 @@
 // boot writes again only when the file's version is newer than that. A file
 // with no version, or 0.0.0, is not, and selects the partly written bucket.
 //
+// Writing a newer file also removes the stored services, components and model
+// registry it does not have, after one warning that names them, and before the
+// version key. To keep one, such as a component PutComponentToKV added, copy it
+// into the file before raising its version. Any other key stays.
+//
 // Each service and component name must be one NATS KV key token once its
 // spaces are written as '_': no '.', '*' or '>'. A name with a space is kept
 // under its key's name from Start on, so GetConfig reports a file component
@@ -153,8 +159,8 @@
 // when a name or value cannot be written, the bucket cannot be listed or
 // read, a stored services, components, nats or model_registry entry does not
 // decode or makes the configuration invalid, a stored services, components,
-// nats or model_registry entry sets a key loading refuses, the write to the
-// bucket fails, or a watch does not open. The error names the key or, for an
+// nats or model_registry entry sets a key loading refuses, a write to the
+// bucket or a removal from it fails, or a watch does not open. The error names the key or, for an
 // invalid configuration, the setting. A refused name or value is found before
 // the bucket is touched, so nothing is written, not even the identity record.
 // A failed Start rolls back what it acquired before returning; if that
@@ -168,7 +174,8 @@
 // store components that conflict. They update GetConfig before they return; a put whose key the
 // watcher has already applied at a newer revision keeps that newer value, and
 // no watcher event is applied between a delete reaching the bucket and its
-// removal from GetConfig, so a delete never erases a later put. They
+// removal from GetConfig, so a delete never erases a later put. A component
+// put this way is removed by the next newer file that does not have it. They
 // never start, stop or restart a running component. WatchModelRegistry delivers the model
 // registry each time its key changes.
 //

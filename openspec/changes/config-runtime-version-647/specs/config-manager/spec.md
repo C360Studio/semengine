@@ -5,9 +5,8 @@
 ### Requirement: A program can advance the stored version
 
 `AdvanceVersion` SHALL raise the stored `version` by one patch and change no other key. It SHALL write only if the
-stored version is still the one it read, reading again after a conflict. When the stored version is missing, does not
-decode as a string or is not a semantic version, it SHALL return an error and write nothing. Before a successful Start
-it SHALL return the error every bucket write returns then. Component writes SHALL NOT change the stored version.
+stored version is still the one it read, reading again after a conflict. Before a successful Start it SHALL return the
+error every bucket write returns then. Component writes SHALL NOT change the stored version.
 
 #### Scenario: The unchanged file is older after an advance
 
@@ -30,15 +29,21 @@ it SHALL return the error every bucket write returns then. Component writes SHAL
 - **WHEN** two Managers on one bucket advance the version repeatedly at the same time
 - **THEN** the patch number has risen by the number of calls that succeeded
 
-#### Scenario: A version that cannot be raised
-
-- **WHEN** the stored version is missing, `42`, `null`, `"latest"` or `"1.0"`
-- **THEN** the call returns an error and the bucket's stream has no new message
-
 #### Scenario: A component write alone
 
 - **WHEN** a component is put and another deleted, and `AdvanceVersion` is not called
 - **THEN** the `version` key keeps its value and its revision
+
+### Requirement: A stored version that cannot be raised is refused
+
+When the stored version is missing, does not decode as a string or is not a semantic version, `AdvanceVersion` SHALL
+write nothing and SHALL return an error that names which of the three it found and the bucket.
+
+#### Scenario: A version that cannot be raised
+
+- **WHEN** the stored version is missing, `42`, `null`, `"latest"` or `"1.0"`
+- **THEN** the call returns an error naming the bucket and the fault, which is missing for the first, not a string for
+  `42` and not a semantic version for the other three, and the bucket's stream has no new message
 
 ### Requirement: The older-file warning says what raising the file removes
 

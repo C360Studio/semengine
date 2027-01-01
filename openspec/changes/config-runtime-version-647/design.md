@@ -1,7 +1,8 @@
 # Design: config-runtime-version-647
 
 Premises are at `4b5876cd`. Consumers were read only through `gh`, at the commits named below. "Advance" means raising
-the stored version by one patch.
+the stored version by one patch. An independent design read took place:
+[comment](https://github.com/C360Studio/semengine/pull/1247#issuecomment-8289934256).
 
 ## Context
 
@@ -50,7 +51,7 @@ merge first, in that order. No other open pull request changes `config`.
 ## Goals / Non-Goals
 
 **Goals:** a program can record that the stored copy is ahead of its file; no start of a program that does not call this
-changes; two writers never move the version backwards.
+changes; an advance never writes over a version it did not read, and two advances at once that succeed both count.
 **Non-Goals:** keeping runtime changes when a newer file is pushed; naming stored values a push overwrites; the debug
 level of the equal case; any change to component writes.
 
@@ -77,15 +78,21 @@ level of the equal case; any change to component writes.
 - *A separate marker key.* It would leave one-patch edits working, but the comparison would not see it, and the ruling
   on semsource#266 is "one config, one version".
 
-**D3. Refuse a version that is missing, does not decode as a string, or is not a semantic version**, writing nothing and
-naming the stored value's fault. Starting from `0.0.0` would store `0.0.1`, which any normal file still beats. A running
-program meets this when its file has no comparable version or another writer changed the key.
+**D3. Refuse a version that is missing, not a string, or not `major.minor.patch`**, writing nothing. The error names which
+of the three it found, and the bucket. Starting from `0.0.0` would store `0.0.1`, which any normal file still beats. A
+running program meets this when its file has no comparable version or another writer changed the key. A retry cannot help:
+
+- *Missing or not a string:* until a file above `0.0.0` is pushed. The next start with one pushes it and, after #646,
+  removes the stored services, components and model registry it lacks.
+- *Not `major.minor.patch`* (`"latest"`, `"1.0"`, `null`): until the stored value is corrected. Here this differs from the
+  design read, which expects a push to end every refusal: the table shows that the bucket wins, so no file is pushed.
 
 **D4. The older-file warning's hint (`:500`)** becomes: raise the file's version above the stored one to apply it, and
 first copy in stored entries to keep, since a newer file removes those it lacks. Advancing makes this warning routine.
 
-**Adopter seam.** Do nothing and nothing changes. To use it: store the change, then call once; on an error call again,
-which at worst advances twice; raise the file's minor or major number, never only its patch.
+**Adopter seam.** Do nothing and nothing changes. To use it: store the change, then call once. Call again on an error, at
+worst advancing twice, but not on D3's refusal: copy runtime additions into the file, since the next start can remove
+them. Raise the file's minor or major number, never only its patch.
 
 ## How #1119, #646 and #647 fit
 
@@ -99,8 +106,9 @@ which at worst advances twice; raise the file's minor or major number, never onl
 
 ## Risks / Trade-offs
 
-- A program can forget the call, or call it first. Both leave a start that behaves as the proposal describes.
 - A write that times out may still be stored (`natsclient/kv.go:333`), so a repeated call can advance twice.
+- A push writes `version` with a plain put (`:1263`), so a program starting on a shared bucket can store its file's version
+  over a later advance. The outcome is today's.
 - A stored `v1.2.3` is written back as `1.2.4`; the comparison ignores the `v`.
 
 ## Migration Plan

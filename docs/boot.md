@@ -243,8 +243,8 @@ default 8080 (`service/service_manager.go:169-170`), and metrics is on at 9090 u
 manager has no way to ask for a free port, so set the ports in the configuration.
 
 To bind the main listener to one address, set `http_host` in the `service-manager` config to an IP address, such as
-`127.0.0.1`. The metrics listener and the health listener (step 9) have no such setting and always bind every
-interface.
+`127.0.0.1`. To bind the metrics listener to one, set `host` in the `metrics` config, beside `port`. The health
+listener (step 9) has no such setting and always binds every interface.
 
 With `security.tls.server` enabled, the main listener answers over `https` only, and only clients with a certificate
 where the block requires one. `StartAll` (step 10) loads the block and fails when it cannot be applied. The health

@@ -3410,7 +3410,8 @@
     interface, always plain HTTP, which also answers /readyz (the pin's main listener was always plain and its health
     port had no /readyz),
     serves until StopAll, publishes each service's health on health.service.<name> every 5 s, and starts the metrics
-    server it claims (default :9090); WireGraphRuntime may rewrite the retention of inactive catalog buckets; the
+    server it claims (default port 9090) on the IP address in the metrics config's host, or on every interface when
+    host is empty; WireGraphRuntime may rewrite the retention of inactive catalog buckets; the
     OpenAPI registry is process-global; the component manager builds, starts and stops every enabled component
     (each binds what it binds), fills and clears storage/storeregistry, publishes each component's health on
     health.component.<name> every 5 s, and nothing else on a timer; the message

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"sync"
 
 	"github.com/c360studio/semengine/internal/lifecycleguard"
@@ -55,12 +56,19 @@ type Metrics struct {
 type MetricsConfig struct {
 	Port int    `json:"port"`
 	Path string `json:"path"`
+
+	// Host is the IP address, IPv4 or IPv6 without a zone, the metrics listener
+	// binds. Empty binds every interface.
+	Host string `json:"host,omitempty"`
 }
 
 // Validate checks if the configuration is valid
 func (c MetricsConfig) Validate() error {
 	if c.Port < 0 || c.Port > 65535 {
 		return fmt.Errorf("invalid port: %d", c.Port)
+	}
+	if err := validateBindHost("host", c.Host); err != nil {
+		return err
 	}
 	if c.Path == "" {
 		return fmt.Errorf("metrics path cannot be empty")
@@ -69,13 +77,17 @@ func (c MetricsConfig) Validate() error {
 }
 
 // NewMetrics creates the metrics service from its JSON configuration: port
-// (default 9090) and path (default "/metrics"). A key the configuration does not
-// define, or one in another letter case, is refused. The server uses the
+// (default 9090), path (default "/metrics") and host (default every interface). A
+// key the configuration does not define, one in another letter case, and a host
+// that is not an IP address are refused. The server uses the
 // platform TLS settings from deps.BootConfig when that is set, from deps.Manager
 // otherwise, and logs through deps.Logger.
 func NewMetrics(rawConfig json.RawMessage, deps *Dependencies) (Service, error) {
 	var cfg MetricsConfig
 	if err := decodeStrictServiceJSON(rawConfig, &cfg); err != nil {
+		return nil, fmt.Errorf("parse metrics config: %w", err)
+	}
+	if err := refuseNullBindHost(rawConfig, "host"); err != nil {
 		return nil, fmt.Errorf("parse metrics config: %w", err)
 	}
 
@@ -220,13 +232,22 @@ func (m *Metrics) claimManagerServer() (*metric.Server, error) {
 	return metric.NewServer(m.config.Port, m.config.Path, m.registry, m.security), nil
 }
 
-// startServer starts server on the configured port, or on testListener when a
-// test set one; the standalone and manager-owned servers start the same way.
+// startServer binds the configured host and port, or takes testListener when a
+// test set one, and starts server on it; the standalone and manager-owned servers
+// start the same way. A listener the server refuses is closed.
 func (m *Metrics) startServer(ctx context.Context, server *metric.Server) error {
-	if m.testListener != nil {
-		return server.StartWithListener(ctx, m.testListener)
+	listener := m.testListener
+	if listener == nil {
+		address := net.JoinHostPort(m.config.Host, strconv.Itoa(m.config.Port))
+		var err error
+		if listener, err = net.Listen("tcp", address); err != nil {
+			return errs.WrapFatal(err, "Metrics", "startServer", "bind metrics listener on "+address)
+		}
 	}
-	return server.Start(ctx)
+	if err := server.StartWithListener(ctx, listener); err != nil {
+		return errors.Join(err, listener.Close())
+	}
+	return nil
 }
 
 // setManagerServerHealthy records whether the server the manager claimed serves,

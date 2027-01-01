@@ -1,6 +1,7 @@
 # Proposal: refused-component-1119
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:3d0e093a9697
 
 Track: `design`: it adds a requirement to `config-manager`. Package: `config`. Closes #1119. Design: `design.md`. No
 gate file changes.

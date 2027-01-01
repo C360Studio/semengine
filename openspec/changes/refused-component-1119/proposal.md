@@ -27,8 +27,9 @@ as they were. A write that fails still leaves memory untouched, as today.
 
 ## What is refused now that was stored before
 
-Every call refused before the write is one that returns an error today, after the write. What differs is that the
-component is no longer stored behind that error. In three cases it was a usable one:
+Every call refused before the write is one that returns an error today, after the write, apart from one rare case where
+the component was wrong and already replaced (design, D1). What differs is that the component is no longer stored behind
+that error. In three cases it was a usable one:
 
 - **The fault is elsewhere**, such as a TLS certificate file that is missing for the moment. Today the component is
   stored and runs once the file is back. After this change the caller has to add it again.

@@ -117,8 +117,10 @@ nowhere else should turn it on; [When the NATS host loses power](power-loss.md) 
 named from the declared `platform.org` and stem, and decides which copy wins:
 
 - First boot: the file is written to the bucket, and the stem gets its suffix.
-- Later boots: a file whose `version` is newer than the bucket's is written. A file with an older version loses and
-  is logged as a warning. A file with an equal version also loses, logged only at debug level: if
+- Later boots: a file whose `version` is newer than the bucket's is written, and the stored services, components and
+  model registry it does not have are removed, with one warning that names them. Before you raise `version`, copy into
+  the file any component that was added while the program ran. A file with an older version loses and is logged as a
+  warning. A file with an equal version also loses, logged only at debug level: if
   you edit the file and never raise `version`, the edits are ignored without a warning. That includes a correction a new
   release asks for in a `components` or `model_registry` entry: correct the file and raise its `version`. Otherwise
   the stored entry still applies, and a stored value the new release refuses stops the boot; in a disabled component
@@ -416,6 +418,7 @@ calls them `stop`.
 | Step 8, `deps.BootConfig` from the file, where its platform ID is not the stored one | `ConfigureFromServices` fails, naming both pairs | boot error |
 | Step 8, `deps.BootConfig` from the file, where the IDs are equal | the file's components and TLS settings run | nowhere |
 | Step 3, file edited, `version` not raised | the stored configuration keeps winning | debug log |
+| Step 3, `version` raised, a component added at run time not copied into the file | it is removed from the stored configuration | warning that names it |
 | Step 3, rule key family not registered | step 9's `rules.Start` waits for the rules until its context ends | boot error |
 | Step 9, a write to the pack's stored rules during their first read | `rules.Start` fails, naming two sequences | boot error |
 | Step 9, the bucket holds rules stored with no pack ID | `rules.Start` fails, listing each key and its key in this pack | boot error |

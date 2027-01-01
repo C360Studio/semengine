@@ -4,7 +4,7 @@ One pull request, #1245 (`Closes #646`). Line numbers are at `4b5876cd`; #1119 m
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
 
 ## 2. The push
@@ -16,14 +16,14 @@ One pull request, #1245 (`Closes #646`). Line numbers are at `4b5876cd`; #1119 m
   to that one key, on the test's own server; #1119 adds the helper `deniedPublishClient` for that. Check: each fails on
   the unchanged code for the reason its scenario gives, except the two that state what stays ("Keys a boot does not read
   stay", "An equal or older file").
-- [ ] 2.3 `establishPlatformIdentity` (`config/manager.go:1327`) returns the configuration keys it listed; `arbitrate`
+- [x] 2.3 `establishPlatformIdentity` (`config/manager.go:1327`) returns the configuration keys it listed; `arbitrate`
   (`:461`) passes them to `pushToKV` (`:1254`), which deletes the stale ones before `version`. Check: 2.2 passes under
   `-race`, and the package's other tests pass, edited only where 2.5 says.
 - [ ] 2.4 `task mutate:check` on `config/manager.go`, each caught: the deletes after `version`; `model_registry` left
   out; the one-token limit dropped; the warning removed; a failed delete ignored.
-- [ ] 2.5 Change `syncFromKV`'s repair text (`:1682`), and in `TestStoredUndeclaredKeyFailsStart` turn the case "a newer
+- [x] 2.5 Change `syncFromKV`'s repair text (`:1682`), and in `TestStoredUndeclaredKeyFailsStart` turn the case "a newer
   file without" from a second failure into two starts that succeed. Check: that test passes.
-- [ ] 2.6 Record in `notes/2.md` why examples are enough here: the input is a set difference over three kinds of key,
+- [x] 2.6 Record in `notes/2.md` why examples are enough here: the input is a set difference over three kinds of key,
   and the order has one rule, which its own test reads from the stream.
 
 ## 3. Documents

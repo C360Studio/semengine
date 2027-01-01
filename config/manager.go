@@ -1011,8 +1011,8 @@ func sectionKey(section, name string) (string, error) {
 }
 
 // DeleteComponentFromKV removes a component from durable next-boot desired
-// state. A push only puts keys that exist in memory; it does not delete keys
-// that are absent.
+// state. Start does the same for every stored component a newer file does not
+// have.
 //
 // The removal is also applied synchronously to the Manager's current
 // desired-state view. It does not tear down or otherwise change the running

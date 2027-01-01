@@ -302,7 +302,13 @@ no record (ADR-104).
 | The versions are equal, or the file's is older | The bucket wins |
 | Either version is not a semantic version, including a file with no `version` | The bucket wins |
 
-Versions are compared with `CompareVersions`. The bucket's `version` is stored as a JSON string. A bucket with no
+Versions are compared with `CompareVersions`. A version is three whole numbers, such as `1.10.0`, each with no sign and no
+leading zero; a `v` in front is allowed. Write a date as `2026.1.5`: `2026.01.05` is not a semantic version, so the
+bucket wins and the file's edits are not applied. `Start` then logs the warning `Failed to compare versions`, which gives
+both versions and what is wrong. When the malformed one is in the bucket, raising the file's `version` does not help: store a
+correct one there, for example with `nats kv put semengine_config_<org>_<stem> version '"2026.1.5"'`.
+
+The bucket's `version` is stored as a JSON string. A bucket with no
 `version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number (with
 a warning in the log), so a file at `1.0.0` wins over either. A stored JSON string that is not a semantic version, such
 as `"latest"`, cannot be compared, and the bucket wins. A stored `null` decodes as an empty string, which is not a
@@ -366,8 +372,8 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
   stored entries applied is not valid (that error names the setting);
 - the value stored under `nats`, `model_registry`, `services.<name>` or `components.<name>` sets a key loading refuses
   in that section of a document (see "What loading refuses");
-- writing the file to the bucket fails, or removing an entry the file does not have; the bucket then keeps its old
-  `version`, so the next boot with the same newer file does both again;
+- writing the file to the bucket fails, or removing an entry the file does not have. If that happened before `version`
+  was written, the bucket keeps its old one, and the next boot with the same newer file does both again;
 - any watch does not open.
 
 To repair a stored entry `Start` cannot apply, correct the stored value. If both versions are semantic versions, you can
@@ -393,8 +399,8 @@ the bucket and its removal from `GetConfig`. They record what the next boot runs
 component in the running process. `WatchModelRegistry()` returns a channel that receives the model registry each time
 its key changes, and closes when `Stop` runs.
 
-A component stored this way runs at every boot until it is deleted, or until a newer file without it is written (see
-"Which copy wins").
+A component stored this way stays in the configuration later boots use, enabled or disabled as it was stored, until it is
+replaced or deleted, or until a newer file without it is written (see "Which copy wins").
 
 `PutComponentToKV` checks the whole configuration with the new component in it before it writes, as the next `Start`
 does. When the check fails, the error says `refused, nothing stored`, and the bucket and `GetConfig` keep what they had.
@@ -610,4 +616,4 @@ place.
 ## Comparing versions
 
 `CompareVersions("1.2.0", "1.10.0")` compares two semantic version strings, such as `Config.Version`, and returns -1,
-0 or 1.
+0 or 1. It returns an error when either is not three whole numbers with no sign and no leading zero.

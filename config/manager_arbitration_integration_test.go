@@ -373,6 +373,66 @@ func TestFileThatIsNotNewerRemovesNothing(t *testing.T) {
 	}
 }
 
+// TestMalformedVersionRemovesNothing: a version that is not three plain numbers, in the file or in the
+// bucket, cannot make the file newer. The boot runs the stored entries, writes and removes none of them,
+// and logs the version it cannot compare.
+//
+// spec: config-manager / Versions compare as semantic versions
+// spec: config-manager / A newer file removes the stored entries it lacks
+func TestMalformedVersionRemovesNothing(t *testing.T) {
+	for _, tt := range []struct{ stored, file, malformed string }{
+		{"1.0.0", "2.0.-1", "2.0.-1"},
+		{"1.0.0", "2.+1.0", "2.+1.0"},
+		{"1.0.0", "2.01.0", "2.01.0"},
+		{"1.0.0", "2026.01.05", "2026.01.05"},
+		{"1.0.0", "latest", "latest"},
+		{"1.0.-1", "1.0.0", "1.0.-1"},
+		{"1.00.0", "1.1.0", "1.00.0"},
+		{"latest", "1.0.0", "latest"},
+	} {
+		t.Run(tt.stored+" to "+tt.file, func(t *testing.T) {
+			tc := fixtureClient(t)
+			ctx := testContext(t)
+			log := &bytes.Buffer{}
+			manager, err := NewConfigManager(arbitrationConfig(tt.file, nil, []string{"a"}), tc, slog.New(slog.NewTextHandler(log, nil)))
+			require.NoError(t, err)
+			seedDeclaredIdentity(t, ctx, manager)
+			putConfigValue(t, ctx, manager, "version", tt.stored)
+			putConfigValue(t, ctx, manager, "services.s", types.ServiceConfig{Enabled: true, Config: json.RawMessage(`{}`)})
+			putConfigValue(t, ctx, manager, "components.runtime", types.ComponentConfig{Type: "input", Name: "udp", Enabled: true})
+			putConfigValue(t, ctx, manager, "model_registry", storedRegistry())
+			before := bucketRevisions(t, ctx, manager)
+
+			require.NoError(t, manager.Start(ctx))
+			// Stop joins the watches, which share the log.
+			require.NoError(t, manager.Stop(ctx))
+
+			require.Equal(t, before, bucketRevisions(t, ctx, manager), "no stored key may be written or removed")
+			got := manager.GetConfig().Get()
+			require.Equal(t, []string{"runtime"}, mapNames(got.Components))
+			require.Equal(t, []string{"s"}, mapNames(got.Services))
+			require.NotNil(t, got.ModelRegistry)
+			require.NotContains(t, log.String(), "Removing")
+			require.Regexp(t, `level=WARN .*Failed to compare versions.*`+regexp.QuoteMeta(tt.malformed), log.String())
+		})
+	}
+}
+
+// bucketRevisions returns the revision of every key in the manager's bucket.
+func bucketRevisions(t *testing.T, ctx context.Context, manager *Manager) map[string]uint64 {
+	t.Helper()
+	store := directKVStore(t, ctx, manager)
+	keys, err := store.Keys(ctx)
+	require.NoError(t, err)
+	revisions := make(map[string]uint64, len(keys))
+	for _, key := range keys {
+		entry, err := store.Get(ctx, key)
+		require.NoError(t, err)
+		revisions[key] = entry.Revision
+	}
+	return revisions
+}
+
 // TestNewerFileNamesWhatItRemoves: the boot that removes entries logs one warning naming all of them,
 // the bucket and both versions, and none of their values, which can hold a secret. A boot that removes
 // nothing logs no such warning, whether it pushes or not.
@@ -431,8 +491,8 @@ func TestFailedRemovalStopsStart(t *testing.T) {
 }
 
 // TestNewerFileRemovesBeforeItWritesTheVersion: in the bucket's stream a removal comes after every
-// other write of the push and before version, so a push cut short at any point leaves the old version
-// and the next boot repeats it.
+// other write of the push and before version, so a push cut short before it writes version leaves the
+// old one, and the next boot with the same file repeats it.
 //
 // spec: config-manager / A push writes the version last
 func TestNewerFileRemovesBeforeItWritesTheVersion(t *testing.T) {

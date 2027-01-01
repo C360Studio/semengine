@@ -1298,8 +1298,8 @@ func encodePush(cfg *Config) ([]kvWrite, error) {
 //
 // stored are the keys the bucket held and storedVersion its version. The push
 // deletes those of them that the next boot would read and that it did not write,
-// after its other writes and before version: cut short at any point, it leaves
-// the old version, and the next boot with the same file repeats it.
+// after its other writes and before version: cut short before it writes version,
+// it leaves the old one, and the next boot with the same file repeats it.
 func (cm *Manager) pushToKV(ctx context.Context, kvStore *natsclient.KVStore, stored []string, storedVersion string) error {
 	cfg := cm.config.Get()
 	if cfg.Version == "" {

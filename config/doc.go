@@ -127,7 +127,8 @@
 // Which copy wins at Start: on a first boot, and when the file's version is
 // newer than the bucket's version key (CompareVersions), Start writes the
 // file to the bucket. Otherwise (equal versions, an older file, or either
-// version not a semantic version, a file with no version among them) the
+// version not a semantic version, such as 2026.01.05 with its leading zeros,
+// a file with no version among them) the
 // bucket wins: its services and components replace the file's, so one deleted
 // at run time stays deleted. A missing version key, and a stored version that
 // fails to decode into a string, such as a number (logged as a warning),

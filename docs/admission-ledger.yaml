@@ -3268,7 +3268,9 @@
     component map also when the configuration does not survive JSON, where the pin shared it with the copy. Changed by
     config-push-deletes-646 (#646): a push of a newer file deletes the stored services, components and model registry the
     file does not have, after one warning that names them and before version, and a failed delete fails Start, where the
-    pin left them in the bucket and the next boot at that version ran them again
+    pin left them in the bucket and the next boot at that version ran them again. CompareVersions refuses a part with a
+    sign or a leading zero, such as 2.0.-1 or 2026.01.05, where the pin read it as a number, so such a version selects
+    the bucket and cannot remove anything
   proving_tests: >-
     config/*_test.go, config/*_integration_test.go; PR 12: key_family_wait_test.go (TestKeyFamilyWaitInitialWatchLost,
     TestKeyFamilyWaitInitialHonoursItsContext) and key_family_wait_integration_test.go
@@ -3279,7 +3281,7 @@
     TestRefusedReplacementKeepsTheComponentInMemory; #646: TestNewerFileRemovesEntriesItLacks,
     TestNewerFileRemovesARuntimeComponent, TestNewerFileKeepsKeysABootDoesNotRead,
     TestFileThatIsNotNewerRemovesNothing, TestNewerFileNamesWhatItRemoves, TestFailedRemovalStopsStart,
-    TestNewerFileRemovesBeforeItWritesTheVersion
+    TestNewerFileRemovesBeforeItWritesTheVersion, TestMalformedVersionRemovesNothing, TestCompareVersions
   owner: "setup-04a-03-boot-config-manager developer"
   disposition: adapt
 - source_path: config/stream_bounds.go

@@ -2,8 +2,8 @@
 
 Approved-by:
 
-Track: `design`: it adds one requirement to one capability, `output-websocket`. Package: `output/websocket`.
-Closes #822. Addresses #84 in part only. Design: `design.md`. No gate file changes.
+Track: `design`: it adds one requirement to one capability, `output-websocket`, and changes another. Package:
+`output/websocket`. Closes #822. Addresses #84 in part only. Design: `design.md`. No gate file changes.
 
 ## Why
 
@@ -15,7 +15,10 @@ check it, and its live clients get no updates.
 ## What changes
 
 - A product can give the websocket output a function that looks at each request to connect and answers yes or no.
-- On no, the client is refused before it receives anything.
+- If the check returns false, answer 403 and return before attaching to the view or calling Upgrade. Send no frame and
+  emit no log or metric for the refusal.
+- A client whose check passes is then treated as any client is today: while the output has not caught up with the
+  graph, it is told to try later (503).
 - The product gives the function in its Go code, when it registers the output. It covers every websocket output that
   the product's configuration runs, on either kind of input.
 
@@ -38,7 +41,8 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **The function only answers yes or no** (recommended). The other option lets the product wrap the whole connection,
   as it can on the main port. SemSource could then reuse its wrapper as it is, with its own refusal answer. But a
   wrapper runs for as long as the client stays connected, and one made for short requests can break the stream.
-- **A refused client gets HTTP 403, and a metric counts it** (recommended). The other option is 401, which must also
+- **A refused client gets HTTP 403, before it learns whether the output is ready** (recommended). Nothing is logged or
+  counted: a refusal is the product's decision, and its function can count it. The other option is 401, which must also
   tell the client how to log in, and the output does not know that.
 - **The check runs once, when a client connects** (recommended). A client stays connected if its credential is revoked
   later, until it disconnects or the output stops. The other option checks again while the client is connected; nobody

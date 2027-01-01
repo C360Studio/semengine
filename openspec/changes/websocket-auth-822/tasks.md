@@ -11,19 +11,22 @@ One pull request, #1242 (`Closes #822`). Line numbers are at `1873a7ff`. No task
 
 - [ ] 2.1 `RegisterWithCredentialCheck`, sharing one registration with `Register` (`websocket.go:98`, `:125`). Check,
   seen to fail first: `TestRegisterRefusesNilCredentialCheck`; `Register`'s declaration tests pass unedited.
-- [ ] 2.2 The check as the first step of `serveUpgrade` (`client.go:110`), and the `refused` error type
-  (`metrics.go:27`). Check, seen to fail first, each output registered and built through a registry as a product does:
-  `TestCredentialCheckGuardsUpgrade` on both inputs and `TestCredentialCheckComesBeforeReadiness`. `TestSubjectFanOut`,
-  which connects with a foreign `Origin` and no credential (`websocket_integration_test.go:451`), passes unedited.
-  `task mutate:check` with the check's answer ignored, and with the check moved after the view is attached.
+- [ ] 2.2 The check as the first step of `serveUpgrade` (`client.go:110`). Check, seen to fail first, each output
+  registered and built through a registry as a product does: `TestCredentialCheckGuardsUpgrade` on both inputs;
+  `TestCredentialCheckComesBeforeReadiness`, with the bucket absent, gets 403 for a failed check and 503 for a passed
+  one. `task mutate:check` with the check's answer ignored, and with the check moved after the view is attached.
+- [ ] 2.3 Build the default output through Register and verify that a foreign Origin with no credential still receives
+  frames. The helper `newOutputWith` calls `create` directly today (`websocket_integration_test.go:133`); it builds
+  through `Register` instead, which covers `TestSubjectFanOut` and its foreign `Origin` (`:451`). Check: that test
+  passes, and `task mutate:check` with `Register` given a check that refuses makes it fail.
 
 ## 3. Documents
 
-- [ ] 3.1 The README's "Origins and authentication", "One stream for every client", metrics table and "Known limits",
-  `doc.go`, `docs/repository-map.md:103`, `docs/contract.md:200` and the `output/websocket` ledger row (contract line,
-  known risk, tests). Check: `task docs:check`, `task ledger:diff`.
-- [ ] 3.2 The pull request body carries the release note: the new function, the new metric label value, and that the
-  default is unchanged.
+- [ ] 3.1 The README's "Origins and authentication", "Readiness and closing" (403 for a failed check, 503 for a passed
+  one), "One stream for every client" and "Known limits", `doc.go`, `docs/repository-map.md:103`,
+  `docs/contract.md:200` and the `output/websocket` ledger row (contract line with the same readiness rule, known
+  risk, tests). Check: `task docs:check`, `task ledger:diff`.
+- [ ] 3.2 The pull request body carries the release note: the new function, and that the default is unchanged.
 
 ## 4. Close
 

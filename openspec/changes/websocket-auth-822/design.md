@@ -1,6 +1,7 @@
 # Design: websocket-auth-822
 
-Premises are at `1873a7ff`, and SemSource at its `main`, `0dc57b41`, read through `gh api`.
+Premises are at `1873a7ff`, and SemSource at its `main`, `0dc57b41`, read through `gh api`. The design follows the
+[judge's first ruling](https://github.com/C360Studio/semengine/pull/1242#issuecomment-8281825011) on every point.
 
 ## Context
 
@@ -9,7 +10,9 @@ Premises are at `1873a7ff`, and SemSource at its `main`, `0dc57b41`, read throug
   (`:219`).
 - `serveUpgrade` (`client.go:110`) is the only handler. For applied state it first attaches to the view, answering 503
   while the view is not ready (`:113-123`), then upgrades (`:124`). A failed upgrade counts as
-  `errors_total{type="upgrade"}` (`:127`).
+  `errors_total{type="upgrade"}` (`:127`), which counts failures of the upgrader.
+- The spec's "No stream before the view is caught up" says every upgrade gets 503 until then. With a check, a client
+  without the credential would match that rule and the new one, so the change edits both.
 - `Register` (`websocket.go:125`) is the only exported name of the package.
 - `Manager.UseHTTPMiddleware` wraps the main listener only (`service/service_manager_http.go:46`, `:90`).
 - **Two component packages already take product code at registration:** `rule.RegisterWith`
@@ -61,11 +64,11 @@ authentication section name the other function.
 The function is called from many requests at once, so it must be safe for that, and it must return promptly, since
 `Stop` waits for it. Both go in its doc comment.
 
-**D3. The check comes first, and a refusal is 403 and counted.** It is the first step of `serveUpgrade`, before the view
-is attached, so a refused client learns nothing about readiness and costs no snapshot. It runs for every request to the
-path, an upgrade or not. Once `Stop` has begun, the 503 comes before it, as today. A refusal adds one to
-`errors_total{type="refused"}`, a new value of an existing label, and writes no log line, since anyone who can reach the
-port could fill the log.
+**D3. The check comes first, and a refusal is 403.** If the check returns false, answer 403 and return before attaching
+to the view or calling Upgrade. Send no frame and emit no log or metric for the refusal. It runs for every request
+admitted to `serveUpgrade`, an upgrade or not. Once `Stop` has begun, a request is not admitted and gets the 503 it gets
+today. While the view is not ready, a failed check gives 403 and a passed one gives 503. A refusal is the product's
+decision, not a failure of the output, so a product that wants a count keeps it in its function.
 
 - *Recommended: 403.* The output knows only that the answer was no.
 - *401.* HTTP requires a `WWW-Authenticate` header with it (RFC 9110, 15.5.2), and the scheme is the product's.
@@ -84,6 +87,8 @@ port could fill the log.
   or any web page can connect as the user. The README says so.
 - **Without TLS a credential crosses the network in clear.** The README points to the TLS section.
 - **A check that always says yes** is the product's error; SemEngine cannot see it.
+- **Refusals do not show in SemEngine's logs or metrics.** A wrong token shows only as a 403 at the client, unless the
+  product's function reports it. The README says so.
 - **Merge order.** #1240 and #1241 also edit `docs/admission-ledger.yaml`, in other rows, and no file of
   `output/websocket`. The order is free.
 - Nothing here sets a pattern for other packages: the metrics and health listeners have no such seam either, and

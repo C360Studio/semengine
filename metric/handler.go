@@ -14,9 +14,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/c360studio/semengine/internal/httpadmission"
-	"github.com/c360studio/semengine/internal/tlsutil"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/security"
+	"github.com/c360studio/semengine/pkg/tlsutil"
 )
 
 // Server represents the metrics HTTP server

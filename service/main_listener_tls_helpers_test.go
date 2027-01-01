@@ -26,7 +26,7 @@ import (
 )
 
 // tlsTestCA is a certificate authority a test owns, with the files a server TLS block names. The
-// tests connect with crypto/tls clients of their own, never with internal/tlsutil's.
+// tests connect with crypto/tls clients of their own, never with pkg/tlsutil's.
 type tlsTestCA struct {
 	cert     *x509.Certificate
 	key      *ecdsa.PrivateKey

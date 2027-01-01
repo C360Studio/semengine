@@ -419,7 +419,7 @@
     ServerTLSConfig, ClientTLSConfig, ServerMTLSConfig, ClientMTLSConfig, ACMEConfig) and their JSON
     keys as at the pin, except ServerMTLSConfig.ClientCertOptional (JSON client_cert_optional,
     default false) replaces RequireClientCert so the zero value requires a client certificate when
-    mTLS is enabled; internal/tlsutil validates configurations when building a tls.Config
+    mTLS is enabled; pkg/tlsutil validates configurations when building a tls.Config
   dependencies_and_side_effects: no imports; no goroutine, no I/O
   known_risks: >-
     no context roots. Dead surface removed (#9 surface audit §3): 11 unused Default* and Validate
@@ -431,7 +431,7 @@
     pkg/security/config_test.go (TestConfigDecodesEveryKey, TestConfigDocumentCoversEveryField),
     pkg/security/product_test.go (TestProductServesTLSFromDependenciesSecurity),
     service/main_listener_tls_test.go (TestComponentFactoryReceivesBootSecurity: the component manager fills
-    component.Dependencies.Security), and internal/tlsutil's, metric's and service's TLS tests
+    component.Dependencies.Security), and pkg/tlsutil's, metric's and service's TLS tests
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -734,12 +734,17 @@
   source_sha: 8b99efe9c66a4faa4fa509f9f62cc6bad8392128
   consumer_purpose: >-
     builds tls.Config for servers and clients, with mTLS, from pkg/security types; imported by metric
-    (handler.go), output/websocket (websocket.go, server TLS at Start) and service (service_manager_http.go, the main
-    listener at StartAll); no consumer imports it and no public
-    signature names its types (design D5, P21, P22)
-  destination: internal/tlsutil
+    (handler.go), output/websocket (websocket.go, server TLS at Start), service (service_manager_http.go, the main
+    listener at StartAll) and config (nats_options.go, the client TLS of the NATS connection). Framework API for a
+    product's own server or client (#190): at the pin input/websocket/websocket_input.go:821,836,1088,1103 and
+    output/httppost/httppost.go:230,307 call the loaders' mTLS and ACME variants. No consumer imports it yet
+  destination: pkg/tlsutil
   contract: >-
-    LoadServerTLSConfig and LoadClientTLSConfig apply the MTLS block as at the pin, except: the two
+    Framework API, openspec/specs/security-config/spec.md. LoadServerTLSConfig builds a *tls.Config from a
+    security.ServerTLSConfig by the rules the engine's own servers use, and returns nil with no error, meaning plain
+    HTTP, when server TLS and server mTLS are both off. LoadClientTLSConfig builds a *tls.Config from a
+    security.ClientTLSConfig, adding ca_files to the system's CAs and loading the mtls key pair when client mTLS is on.
+    Both apply the MTLS block as at the pin, except: the two
     WithMTLS loaders are dropped (#221); (1) a client certificate is required under
     server mTLS unless ServerMTLSConfig.ClientCertOptional is set; (2) LoadServerTLSConfig
     refuses mTLS when server TLS is disabled (ErrInvalidConfig); (3) MinVersion values other than
@@ -752,16 +757,18 @@
   dependencies_and_side_effects: >-
     pkg/errs, pkg/security (in-set); stdlib; reads certificate and key files; no goroutine
   known_risks: >-
-    no context roots; moved from pkg/tlsutil to internal/tlsutil (design D5). ACME loaders
+    no context roots. ACME loaders
     (LoadServerTLSConfigWithACME, LoadClientTLSConfigWithACME, initACMEClient) and pkg/acme
     dependency dropped until a consumer needs ACME (#9 comment 6797029453; pkg/acme row). When a change ports
     LoadClientTLSConfigWithACME, its ACME
     branch (pin tlsutil.go:286) passes a copy with MTLS cleared, so the fallback key pair is not
     loaded first
   proving_tests: >-
-    internal/tlsutil/tlsutil_test.go, internal/tlsutil/minversion_test.go,
-    internal/tlsutil/mtls_default_test.go, internal/tlsutil/mtls_integration_test.go,
-    internal/tlsutil/notapplied_test.go, internal/tlsutil/mtls_no_ca_test.go
+    pkg/tlsutil/tlsutil_test.go, pkg/tlsutil/minversion_test.go,
+    pkg/tlsutil/mtls_default_test.go, pkg/tlsutil/mtls_integration_test.go,
+    pkg/tlsutil/notapplied_test.go, pkg/tlsutil/mtls_no_ca_test.go,
+    pkg/tlsutil/mtls_without_tls_test.go, pkg/tlsutil/product_test.go
+    (TestProductAppliesSecuritySettingsToItsOwnServerAndClient)
   owner: setup-04a-01-floor developer
   disposition: adapt
 
@@ -781,7 +788,7 @@
     closes admission first (refusing new requests with 503), joins the serve goroutine without a
     fixed timer, waits for admitted requests within ctx, and reports ctx.Err() whenever ctx ended
   dependencies_and_side_effects: >-
-    pkg/errs, pkg/security, internal/tlsutil (in-set); prometheus/client_golang v1.23.2;
+    pkg/errs, pkg/security, pkg/tlsutil (in-set); prometheus/client_golang v1.23.2;
     prometheus/client_model v0.6.2; binds a TCP listener and runs one serve goroutine per started
     Server, joined by Stop
   known_risks: >-
@@ -3204,7 +3211,7 @@
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),
-    internal/tlsutil (in-set; the client TLS loader, for nats.tls), nats.go jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
+    pkg/tlsutil (in-set; the client TLS loader, for nats.tls), nats.go jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
     writes the configuration bucket semengine_config_<org>_<stem> and watches it, with watch goroutines joined in
     Stop; Manager stops each watch through internal/kvwatch.Stop, which drains the watch's updates until nats.go closes the channel, for at most kvwatch.DrainBudget (5 s) counted from when the watcher's own Stop returns
   known_risks: >-
@@ -3410,13 +3417,13 @@
     RegisterAll, with no OpenAPI spec because it serves no route), LogForwarderConfig and LogForwarder
   dependencies_and_side_effects: >-
     component, config, graph, graph/kvcatalog, health, internal/httpadmission, internal/keycase,
-    internal/lifecycleguard, internal/kvwatch and internal/tlsutil (in-set; no exported signature names them), message, metric, natsclient,
+    internal/lifecycleguard, internal/kvwatch and pkg/tlsutil (in-set; no exported signature names them), message, metric, natsclient,
     payloadregistry, pkg/errs, pkg/lifecyclecleanup,
     pkg/projection, pkg/rulepack, pkg/security, pkg/types, storage/storeregistry, types, vocabulary, composition,
     model (all in tree); BaseService runs one health goroutine, joined in Stop; MaybeStartPProf binds :port on every interface and serves http.DefaultServeMux on a goroutine
     joined in Shutdown; the Manager binds http_port (default 8080) on the IP address in http_host, or on every
     interface when http_host is empty, over TLS only when security.tls.server is enabled (loaded through
-    internal/tlsutil before the bind; one that cannot be applied fails StartAll), and an optional health port on every
+    pkg/tlsutil before the bind; one that cannot be applied fails StartAll), and an optional health port on every
     interface, always plain HTTP, which also answers /readyz (the pin's main listener was always plain and its health
     port had no /readyz),
     serves until StopAll, publishes each service's health on health.service.<name> every 5 s, and starts the metrics
@@ -5457,12 +5464,12 @@
     counted (messages_dropped_total, changes_coalesced_total) and logged. A pong extends the read deadline to twice
     ping_interval; a client that answers no ping is closed. Lifecycle on component.Lifecycle, upgrades admitted through
     internal/httpadmission, one run context ended in Stop (ADR-113); Stop sends 1001 and returns nil once every client
-    handler and the server have returned; a cleanup error or an ended ctx keeps the rest for a later Stop. TLS through internal/tlsutil.LoadServerTLSConfig, an acme mode refused at
+    handler and the server have returned; a cleanup error or an ended ctx keeps the rest for a later Stop. TLS through pkg/tlsutil.LoadServerTLSConfig, an acme mode refused at
     Start. Metrics semengine_websocket_* through metric.RegisterOrGet, labelled listener. Strict configuration: ports,
     path (default /ws) and ping_interval (default 30s); delivery_mode, ack_timeout, passthrough, a jetstream input and
     any other key or port refused naming it; a nil NATS client refused
   dependencies_and_side_effects: >-
-    production: component, graph, graph/kvcatalog, internal/httpadmission, internal/kvwatch, internal/tlsutil, metric,
+    production: component, graph, graph/kvcatalog, internal/httpadmission, internal/kvwatch, pkg/tlsutil, metric,
     natsclient, pkg/errs, pkg/graphview, pkg/security (in-set); github.com/gorilla/websocket
     v1.5.4-0.20240701034025-d67f41855da4 (BSD-2-Clause, new module); nats.go; prometheus/client_golang. Binds its own
     TCP listener; one core subscription or one ENTITY_STATES watch per instance; one writer and one reader goroutine per client, joined by Stop; no bucket write
@@ -5502,7 +5509,7 @@
     543 non-test lines at the pin (client.go 402, doc.go 141) and github.com/go-acme/lego/v4 v4.20.4. Whoever ports it
     takes on: renew_before silently falling back to 8h (#285); a stop that can block inside lego's Certificate.Renew,
     which takes no context, needing Shutdown(ctx) under the background-work rule (#9 comment 5950752741); the
-    Certificates race (#9 comment 5950822861). internal/tlsutil refuses an acme mode until then
+    Certificates race (#9 comment 5950822861). pkg/tlsutil refuses an acme mode until then
   proving_tests: n/a
   owner: alpha4-output-websocket developer
   disposition: defer-exclude

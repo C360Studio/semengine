@@ -20,14 +20,15 @@ file's URLs and nothing else, so a key SemEngine merely accepted would be ignore
 
 - A program can connect with a credentials file, a token, an NKey seed file, or TLS with its own CA and certificate.
 - "Reachable from configuration" means: the file names a credentials file, a token file, an NKey seed file, or a TLS
-  block; the program says it applies them; and one call turns them into the options for the connection.
+  block; and a program that loads the file with a new call gets the connection options back beside the configuration.
 - Two ways to log in at once are refused before connecting, naming both. TLS goes with any of them.
-- No secret is written in the configuration file, logged, put in an error, or stored in the configuration bucket.
+- The new settings put no secret in the configuration file. They are never logged, put in an error, or stored. A
+  server URL can still hold a password or a token, as today.
 
 ## Who notices
 
-- Nobody who changes nothing. Every file and program that works today works the same.
-- To use this, a product changes two lines of its `main`. Until it does, the new keys are refused, naming the key.
+- Nobody who changes nothing. Every file and program that works today works the same, and today's refusals stay.
+- To use this, a product changes its load call and its connect call. Until it does, the new keys are refused by name.
 
 ## Decisions you are making by approving
 
@@ -35,15 +36,18 @@ Approving accepts the recommended option of each decision unless you name anothe
 
 - **The file names where a secret is, never the secret** (recommended). The file is copied and shared, and a secret
   file can have its own permissions. So a user name, password or token typed into the file, and the three environment
-  variables, stay refused; the message now says what to use. The other option accepts them as typed.
-- **A program must say it applies these settings; otherwise a file that has them is refused** (recommended). An operator
-  who asks for TLS can then never get an open connection because the program was not updated. The other option accepts
-  the keys everywhere, and today's programs would ignore them.
-- **The TLS block is written like the client TLS block SemEngine already has** (recommended), so operators learn one
-  form. It trusts the machine's own CAs as well as yours. The other option is a new, shorter block.
-- **A login in the server URL together with one of the new ways is refused** (recommended). NATS would otherwise quietly
-  use the one in the URL. A URL login with today's user name and password option still works, because it does today.
-- **The login settings are not stored in the configuration bucket** (recommended). The file supplies them at each start,
-  as it does server URLs. The other option stores file paths that may not exist on the next machine.
-- **The offline `validate` command accepts the new keys and prints a reminder** (recommended). It cannot tell whether the
-  program applies them. The other option refuses them, and then no product could check such a file.
+  variables, stay refused. The other option accepts them as typed.
+- **A program gets these settings from a new load call, which returns the configuration and the connection options
+  together** (recommended). A program that switches to it does not compile until it does something with the options, and
+  one that does not switch refuses the file. The other option, a switch on today's load call, lets a program accept the
+  settings and then connect without them.
+- **The TLS block is the client TLS block SemEngine already has, but checking the server cannot be turned off**
+  (recommended). Operators learn one form, and it trusts the machine's own CAs as well as yours. The other option also
+  allows the setting that skips the check, which nobody has asked for here.
+- **A login in any server URL together with one of the new ways is refused** (recommended). Which one NATS would use
+  depends on the kind of login. A URL login with today's user name and password option still works, because it does now.
+- **The new settings are used at start only** (recommended). They are not in the configuration a program reads later,
+  nor in the configuration bucket. The other option stores file paths that may not exist on the next machine.
+- **The offline `validate` and `graph` commands accept such a file and print one reminder** to pass the options on
+  (recommended). They read no secret file and connect to nothing. The other option refuses the file, and then no product
+  could check it.

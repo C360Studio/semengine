@@ -27,9 +27,9 @@ SHALL NOT connect to a server that does not offer TLS. A client given none of th
 ### Requirement: Conflicting authentication is refused at construction
 
 `NewClient` SHALL return an invalid-class error that names both ways when it is given two of: a credentials file, an NKey
-seed file, a token, a user name and password, and user information in a server URL. A TLS
+seed file, a token, a user name and password, and user information in the URL of any server in its list. A TLS
 configuration conflicts with none of them. User information in a server URL with a user name and password SHALL NOT be
-refused; the client connects with the URL's.
+refused.
 
 #### Scenario: A token and a credentials file
 
@@ -41,10 +41,15 @@ refused; the client connects with the URL's.
 - **WHEN** `NewClient` is given `nats://user:password@host:4222` and a token
 - **THEN** it returns an invalid-class error naming the server URL's login and the token
 
+#### Scenario: A login on a later server
+
+- **WHEN** `NewClient` is given `nats://a:4222,nats://user:password@b:4222` and a credentials file
+- **THEN** it returns an invalid-class error naming the server URL's login and the credentials file
+
 #### Scenario: A login in the URL and a user name and password
 
-- **WHEN** a client is created with `nats://user:password@host:4222` and another user name and password
-- **THEN** it connects as the URL's user
+- **WHEN** a client is created with a user name and password and a URL whose own login the server accepts
+- **THEN** it connects, as it did before
 
 #### Scenario: A client certificate and a token
 

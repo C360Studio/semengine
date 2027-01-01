@@ -59,6 +59,16 @@
 // within the document's size and nesting limits, returned as Config.Product,
 // which SemEngine never reads. It is empty when the key is absent or null.
 //
+// # Logging in to NATS and TLS
+//
+// LoadFileWithNATSOptions and LoadFromBytesWithNATSOptions load a document as
+// LoadFile and LoadFromBytes do, and also accept nats.credentials_file,
+// nats.nkey_seed_file, nats.token_file and nats.tls. They return the natsclient
+// options that apply those settings, which the caller passes to
+// natsclient.NewClient; the Config does not hold them. LoadFile and
+// LoadFromBytes refuse all four, so a program that would ignore them does not
+// start.
+//
 // # Environment overrides
 //
 // When set and not empty, SEMENGINE_PLATFORM_ID, SEMENGINE_PLATFORM_TYPE,

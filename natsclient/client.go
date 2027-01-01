@@ -3,12 +3,15 @@ package natsclient
 
 import (
 	"context"
+	"crypto/tls"
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -111,6 +114,10 @@ type Client struct {
 	// Authentication - sensitive fields cleared on close
 	username string
 	password string // WARNING: Consider using JWT/NKey authentication instead
+	// logins holds the other ways to log in, by the name an error gives them.
+	// NewClient allows one.
+	logins    map[string]nats.Option
+	tlsConfig *tls.Config // nil leaves TLS to the server URL and the server
 
 	// Client identification
 	clientName string
@@ -330,6 +337,9 @@ func NewClient(urls string, opts ...ClientOption) (*Client, error) {
 			return nil, errs.WrapInvalid(err, "Client", "NewClient", "apply option")
 		}
 	}
+	if err := c.checkOneLogin(); err != nil {
+		return nil, errs.WrapInvalid(err, "Client", "NewClient", "check authentication")
+	}
 
 	c.setStatus(StatusDisconnected)
 
@@ -337,6 +347,35 @@ func NewClient(urls string, opts ...ClientOption) (*Client, error) {
 	c.logger.Debug("Created NATS client", slog.String("urls", names))
 
 	return c, nil
+}
+
+// setLogin records a way to log in under the name checkOneLogin's error gives it.
+func (m *Client) setLogin(name string, login nats.Option) {
+	if m.logins == nil {
+		m.logins = make(map[string]nats.Option)
+	}
+	m.logins[name] = login
+}
+
+// checkOneLogin refuses a second way to log in, because which one nats.go and
+// the server would then use depends on the two. Any "@" in the server list
+// counts as a login: in a URL its login breaks, the two cannot be told apart.
+// A login in a URL with WithCredentials alone is let through: it connects.
+func (m *Client) checkOneLogin() error {
+	if len(m.logins) == 0 {
+		return nil
+	}
+	ways := slices.Sorted(maps.Keys(m.logins))
+	if m.username != "" || m.password != "" {
+		ways = append(ways, "a user name and password")
+	}
+	if strings.Contains(m.urls, "@") {
+		ways = append(ways, "a login in a server URL")
+	}
+	if len(ways) > 1 {
+		return fmt.Errorf("more than one way to log in to NATS is set, keep one: %s", strings.Join(ways, " and "))
+	}
+	return nil
 }
 
 // URLs returns the NATS server URLs (comma-separated for clustering) as given
@@ -478,6 +517,12 @@ func (m *Client) buildConnectionOptions() []nats.Option {
 	// Add authentication if configured
 	if m.username != "" && m.password != "" {
 		opts = append(opts, nats.UserInfo(m.username, m.password))
+	}
+	for _, login := range m.logins {
+		opts = append(opts, login)
+	}
+	if m.tlsConfig != nil {
+		opts = append(opts, nats.Secure(m.tlsConfig))
 	}
 
 	// Add client name if configured
@@ -822,6 +867,8 @@ func (m *Client) cleanup(
 	// Clear sensitive credentials from memory
 	m.username = ""
 	m.password = ""
+	m.logins = nil
+	m.tlsConfig = nil
 
 	m.setStatus(StatusDisconnected)
 	m.mu.Unlock()

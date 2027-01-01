@@ -1,6 +1,7 @@
 # Proposal: nats-auth-933
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:784f1c2baf4e
 
 Track: `design`: it adds requirements to four capabilities. Packages: `natsclient`, `config`, `composition/cli`.
 Closes #933. Addresses #84 in part only. Design: `design.md`. No gate file changes.

@@ -26,9 +26,11 @@ One PR. Gate: `task verify` on a clean tree.
   leaves the port free.
   Evidence: `go test -race ./service` passes for the metrics, main listener, TLS and startup tests. Choices:
   [notes/1.2.md](notes/1.2.md).
-- [ ] 1.3 `service/README.md`, `service/doc.go`, the comment of `StartHealthListener`, `metric/README.md`,
+- [x] 1.3 `service/README.md`, `service/doc.go`, the comment of `StartHealthListener`, `metric/README.md`,
   `docs/boot.md` and the `service` row of `docs/admission-ledger.yaml` give the setting and its default, and still say
   that the health listener binds every address. Check: `task docs:check`; `task verify`.
+  Evidence: `task verify` passed on a clean tree at `5a5db624`; the integration tests it selected include `service` and
+  `internal/smoke`.
 
 ## 2. Review and archive
 

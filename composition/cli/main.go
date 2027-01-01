@@ -111,10 +111,14 @@ func validateFile(args []string, registry *component.Registry, stderr io.Writer)
 		usage(stderr)
 		return nil, ExitUsage
 	}
-	cfg, err := config.NewLoader().LoadFile(args[0])
+	cfg, natsOptions, err := config.NewLoader().LoadFileWithNATSOptions(args[0])
 	if err != nil {
 		fmt.Fprintf(stderr, "composition: load %s: %v\n", args[0], err)
 		return nil, ExitUsage
+	}
+	if len(natsOptions) > 0 {
+		fmt.Fprintln(stderr, "composition: the file sets how to log in to NATS or to use TLS: the program must load it with "+
+			"LoadFileWithNATSOptions or LoadFromBytesWithNATSOptions and pass the options to natsclient.NewClient")
 	}
 	result, err := composition.Validate(registry, cfg)
 	if err != nil {

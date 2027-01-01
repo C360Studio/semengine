@@ -93,7 +93,8 @@ func LoadClientTLSConfig(cfg security.ClientTLSConfig) (*tls.Config, error) {
 	if cfg.MTLS.Enabled {
 		clientCert, err := tls.LoadX509KeyPair(cfg.MTLS.CertFile, cfg.MTLS.KeyFile)
 		if err != nil {
-			return nil, errs.WrapFatal(err, "tlsutil", "LoadClientTLSConfig", "load client certificate")
+			return nil, errs.WrapFatal(err, "tlsutil", "LoadClientTLSConfig",
+				fmt.Sprintf("load client certificate %s with key %s", cfg.MTLS.CertFile, cfg.MTLS.KeyFile))
 		}
 		tlsConfig.Certificates = []tls.Certificate{clientCert}
 	}

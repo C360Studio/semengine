@@ -342,6 +342,39 @@ func TestCLIExitCodes(t *testing.T) {
 	}
 }
 
+// Neither file the settings name exists, so a verb that opened one would fail.
+func TestCLIAcceptsNATSSettingsWithOneReminder(t *testing.T) {
+	registry := testRegistry(t)
+	without := writeConfig(t, "without.json", configWithEdges)
+	var document map[string]any
+	if err := json.Unmarshal([]byte(configWithEdges), &document); err != nil {
+		t.Fatal(err)
+	}
+	document["nats"] = map[string]any{"token_file": "/no/such.token", "tls": map[string]any{"ca_files": []string{"/no/ca.pem"}}}
+	data, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := writeConfig(t, "with.json", string(data))
+
+	for _, args := range [][]string{{"validate"}, {"graph"}, {"graph", "--mermaid"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var wantOut, wantErr, stdout, stderr bytes.Buffer
+			wantCode := cli.Main(append(slices.Clone(args), without), registry, &wantOut, &wantErr)
+			code := cli.Main(append(slices.Clone(args), with), registry, &stdout, &stderr)
+			if code != wantCode || stdout.String() != wantOut.String() {
+				t.Errorf("exit %d and stdout %q, want those without the settings: %d and %q", code, stdout.String(), wantCode, wantOut.String())
+			}
+			if wantErr.Len() != 0 {
+				t.Errorf("stderr without the settings = %q, want nothing", wantErr.String())
+			}
+			if strings.Count(stderr.String(), "natsclient.NewClient") != 1 || strings.Count(stderr.String(), "\n") != 1 {
+				t.Errorf("stderr = %q, want one line that says to pass the options to natsclient.NewClient", stderr.String())
+			}
+		})
+	}
+}
+
 func TestIsVerb(t *testing.T) {
 	for word, want := range map[string]bool{
 		"catalog": true, "validate": true, "graph": true,

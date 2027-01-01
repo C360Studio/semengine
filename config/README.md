@@ -126,11 +126,13 @@ Loading fails, and returns no `Config`, when:
 - A value does not fit its field: for example `"urls": "nats://a:4222"` (a string where a list is expected), a
   fraction in `max_memory`, or an unknown key inside a `services` entry. The error carries the decoder's message.
 - The document sets a NATS setting that nothing in SemEngine applies yet. These keys are refused when present,
-  whatever their value and in any letter case: `nats.username`, `nats.password`, `nats.token`, `nats.tls`,
+  whatever their value and in any letter case: `nats.username`, `nats.password`, `nats.token`,
   `nats.max_reconnects`, `nats.reconnect_wait`, `nats.jetstream.domain`, `nats.jetstream.retention_policy` and
   `nats.jetstream.replication_factor`. Each comes back when the code that connects to NATS uses it.
 - `SEMENGINE_NATS_USERNAME`, `SEMENGINE_NATS_PASSWORD` or `SEMENGINE_NATS_TOKEN` is set to a value that is not empty,
-  for the same reason.
+  for the same reason. To log in to NATS, see "Logging in to NATS and TLS" below.
+- The document sets `nats.credentials_file`, `nats.nkey_seed_file`, `nats.token_file` or `nats.tls`, and the program
+  loads it with `LoadFile` or `LoadFromBytes`. The two loads in that section accept them.
 - The document sets `platform.instance_id`, in any letter case.
 - A key differs from the key `Config` declares only in letter case, such as `"NATS"` or `"Enabled"` inside a
   `services` entry (above). When the document also sets one of the refused keys above, the error names that key
@@ -147,6 +149,53 @@ When one object repeats a key, only the last value counts: the earlier ones are 
 
 Loading does not check the keys inside a component's `config` or a model endpoint's `options`: they belong to the
 component and to the model provider. A component's own constructor may still refuse one.
+
+### Logging in to NATS and TLS
+
+Your program connects to NATS, not this package. So a setting that says how to connect is accepted only by the two loads
+that hand it back to you:
+
+```go
+cfg, natsOptions, err := config.NewLoader().LoadFileWithNATSOptions("config.json")
+if err != nil {
+    return err
+}
+client, err := natsclient.NewClient(strings.Join(cfg.NATS.URLs, ","),
+    append(natsOptions, natsclient.WithLogger(logger))...)
+```
+
+`LoadFromBytesWithNATSOptions(data)` does the same for a document in memory. Both accept and refuse what `LoadFile` and
+`LoadFromBytes` do, and accept these keys as well:
+
+| Key | Value |
+| --- | --- |
+| `nats.credentials_file` | path of a credentials file (`.creds`) |
+| `nats.nkey_seed_file` | path of a file that holds an NKey's seed |
+| `nats.token_file` | path of a file that holds a token; white space around the token is ignored |
+| `nats.tls` | the same block as `security.tls.client`; the connection must then use TLS |
+
+```json
+"nats": {
+  "urls": ["nats://nats.example.com:4222"],
+  "credentials_file": "/etc/app/user.creds",
+  "tls": {
+    "ca_files": ["/etc/app/ca.pem"],
+    "mtls": {"enabled": true, "cert_file": "/etc/app/client.pem", "key_file": "/etc/app/client.key"}
+  }
+}
+```
+
+- **The file names where a secret is, never the secret.** `nats.username`, `nats.password` and `nats.token` stay refused.
+  A user name and password go inside a server URL.
+- **One way to log in.** `NewClient` refuses two of the three file keys, and one of them with a login in any server URL,
+  `SEMENGINE_NATS_URLS` included. TLS goes with each of them.
+- **TLS always checks the server.** `"tls": {}` trusts the machine's own CAs, and `ca_files` adds to them.
+  `insecure_skip_verify: true` is refused. The client certificate under `mtls` is used only with `enabled: true`.
+- **An empty value is refused**, `null` included, anywhere inside these keys, and so is `mtls.enabled: true` without
+  both files. A template that filled in nothing then does not turn a login off, and `validate` reports it.
+- **Loading opens none of these files.** `NewClient` does, and its error names the key and the path.
+- **The settings are not in the `Config`**, in `GetConfig` or in the configuration bucket. A `nats` value in the bucket
+  that sets one is refused.
 
 ### Which files LoadFile reads
 

@@ -35,11 +35,14 @@
 //     carries the decoder's message);
 //   - sets platform.instance_id, which was removed (ADR-102);
 //   - sets a NATS setting nothing in SemEngine applies yet: nats.username,
-//     nats.password, nats.token, nats.tls, nats.max_reconnects,
+//     nats.password, nats.token, nats.max_reconnects,
 //     nats.reconnect_wait, nats.jetstream.domain,
 //     nats.jetstream.retention_policy or nats.jetstream.replication_factor.
 //     These are refused when present, whatever their value and in any letter
 //     case, so a setting an operator wrote is never silently ignored;
+//   - sets nats.credentials_file, nats.nkey_seed_file, nats.token_file or
+//     nats.tls, unless the load is one that returns the options for them (see
+//     "Logging in to NATS and TLS");
 //   - has a key that differs from a declared key only in letter case, such as
 //     "NATS" or nats "URLs": the error names the key as written and as
 //     declared, for example "config key nats.URLs must be written nats.urls".
@@ -58,6 +61,16 @@
 // A product's own data goes under the top-level key product: any JSON value
 // within the document's size and nesting limits, returned as Config.Product,
 // which SemEngine never reads. It is empty when the key is absent or null.
+//
+// # Logging in to NATS and TLS
+//
+// LoadFileWithNATSOptions and LoadFromBytesWithNATSOptions load a document as
+// LoadFile and LoadFromBytes do, and also accept nats.credentials_file,
+// nats.nkey_seed_file, nats.token_file and nats.tls. They return the natsclient
+// options that apply those settings, which the caller passes to
+// natsclient.NewClient; the Config does not hold them. LoadFile and
+// LoadFromBytes refuse all four, so a program that would ignore them does not
+// start.
 //
 // # Environment overrides
 //

@@ -1,6 +1,7 @@
 # Proposal: metrics-host-861
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:9a53d150974b
 
 Track: `quick`: changes one existing requirement of one capability (`service-lifecycle`) and adds none.
 Closes #861. Milestone `v0.1.0-beta.4`.

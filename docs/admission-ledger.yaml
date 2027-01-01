@@ -747,7 +747,8 @@
     (deferred until a consumer needs ACME, #9 comment 6797029453); until then both loaders refuse a mode other than empty or "manual" and
     acme.enabled true with an invalid error naming the key, LoadServerTLSConfig only when server TLS
     is enabled (owner question 1, #274); (5) LoadServerTLSConfig refuses, with an invalid error naming client_ca_files,
-    mTLS with no client CA unless client certificates are optional and no AllowedClientCNs is set
+    mTLS with no client CA unless client certificates are optional and no AllowedClientCNs is set; (6) LoadClientTLSConfig names
+    both files when the client certificate and key do not load
   dependencies_and_side_effects: >-
     pkg/errs, pkg/security (in-set); stdlib; reads certificate and key files; no goroutine
   known_risks: >-
@@ -1231,6 +1232,11 @@
     StreamConsumerConfig.AckPolicy other than explicit or empty, naming the value, where the pin accepted any
     (TestValidateHeartbeatDeliveryPolicy). SettleDelivery and SettleDeliveryWithRetry cannot see the ack policy, so
     they do not check it; their comments say the consumer must be explicit.
+    Added surface, nats-auth-933 (#933), offered to products by the transport-client spec and natsclient/README.md
+    "Logging in and TLS": WithCredentialsFile, WithNKeySeedFile, WithToken and WithTLSConfig (options.go). WithToken is
+    back with the pin's signature, and refuses an empty token; WithTLSConfig takes a *tls.Config where the pin's WithTLS
+    took three paths. NewClient refuses two ways to log in, where the pin sent all it was given
+    (TestConnectWithEachAuthentication, TestNewClientRefusesTwoAuthentications).
   dependencies_and_side_effects: >-
     metric, pkg/errs, pkg/retry, internal/resource, internal/kvwatch (in-set; no exported signature names it);
     storagereport's report consumer stops its STORAGE_REPORT watch through internal/kvwatch.Stop, which drains the
@@ -1238,6 +1244,7 @@
     watcher's own Stop returns; github.com/nats-io/nats.go v1.55.0
     and nats.go/jetstream; prometheus/client_golang; stdlib. Test-only:
     github.com/nats-io/nats-server/v2 v2.15.4 (embedded broker, client_connect_test.go:104),
+    github.com/nats-io/jwt/v2 and nkeys (credentials for authentication_test.go),
     stretchr/testify, prometheus client_model and testutil; the integration lane imports
     internal/harness/natsfixture and internal/harness/probe and no natsclient test imports
     testcontainers (task 3.7b). Dials NATS; runs the metrics poller,
@@ -3190,11 +3197,14 @@
     stream keeps its window, where the pin set it to the server's (read-zero-duplicates-as-unset, #1166). A malformed
     or repeated subject, two overlapping subjects in one stream, and two streams with overlapping subjects are refused by
     ValidateDocument and EnsureStreams before any stream is created, where the pin left them to the server, partway
-    through provisioning (refuse-unusable-stream-subjects, #1170)
+    through provisioning (refuse-unusable-stream-subjects, #1170).
+    Added surface, nats-auth-933 (#933), offered to products by the config-loading spec and config/README.md "Logging in
+    to NATS and TLS": Loader.LoadFileWithNATSOptions and LoadFromBytesWithNATSOptions, which accept four nats keys the
+    other two loads refuse and return the natsclient options that apply them (TestNATSOptionsConnectAProduct)
   dependencies_and_side_effects: >-
     model, pkg/platform, pkg/security, pkg/types, types, component, natsclient, pkg/errs, graph, graph/kvcatalog,
     internal/lifecycleguard, internal/flowgraph (all in tree), internal/kvwatch (in-set; no exported signature names it),
-    nats.go jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
+    internal/tlsutil (in-set; the client TLS loader, for nats.tls), nats.go jetstream; reads files and env vars; creates and updates JetStream streams in EnsureStreams; Manager creates and
     writes the configuration bucket semengine_config_<org>_<stem> and watches it, with watch goroutines joined in
     Stop; Manager stops each watch through internal/kvwatch.Stop, which drains the watch's updates until nats.go closes the channel, for at most kvwatch.DrainBudget (5 s) counted from when the watcher's own Stop returns
   known_risks: >-
@@ -6505,8 +6515,9 @@
   destination: composition/cli
   contract: >-
     the composition-validation spec (port-919-composition-cli change): Main serves catalog (composition.Catalog as
-    JSON), validate (the composition.Result of the file config.NewLoader().LoadFile reads, as JSON) and graph (the
-    projection as JSON, or composition.Mermaid with --mermaid after the verb); IsVerb answers true for those three
+    JSON), validate (the composition.Result of the file config.NewLoader().LoadFileWithNATSOptions reads, as JSON) and
+    graph (the projection as JSON, or composition.Mermaid with --mermaid after the verb), both with one stderr line when
+    that load returns an option (nats-auth-933, #933); IsVerb answers true for those three
     words only; exit 1 only from validate with an error finding; exit 2 with a stderr diagnostic and no stdout for a
     bad verb, a missing or extra path, an unknown graph word, a file that does not load, or a nil registry; exit 2
     with a stderr diagnostic for output that could not be written, stdout then holding any prefix the writer took;
@@ -6522,7 +6533,8 @@
     the configuration loads with the SEMENGINE_ environment overrides and config's refusals, as boot loads it
   proving_tests: >-
     composition/cli/main_test.go (TestCLIValidateExitsNonZeroOnErrorFindings, TestCLICatalogPrintsEveryRegisteredFactory,
-    TestCLIGraphMermaidRendersEveryEdge, TestCLIExitCodes with a writer that takes a prefix then fails, TestIsVerb);
+    TestCLIGraphMermaidRendersEveryEdge, TestCLIExitCodes with a writer that takes a prefix then fails, TestIsVerb,
+    TestCLIAcceptsNATSSettingsWithOneReminder);
     the change's notes record the mutation checks
   owner: port-919-composition-cli developer
   disposition: adapt

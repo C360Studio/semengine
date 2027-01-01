@@ -1,9 +1,14 @@
 package natsclient
 
 import (
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+
+	"github.com/nats-io/nats.go"
 
 	"github.com/c360studio/semengine/metric"
 )
@@ -71,6 +76,91 @@ func WithCredentials(username, password string) ClientOption {
 	return func(c *Client) error {
 		c.username = username
 		c.password = password
+		return nil
+	}
+}
+
+// WithCredentialsFile logs in with the user JWT and the key in a credentials
+// file (the .creds file nsc writes). NewClient refuses a file it cannot read or
+// that lacks either part. The file is read again for each login, so a file
+// renewed while the client runs is used at its next reconnect
+// (TestRenewedCredentialsFileIsUsedOnReconnect).
+//
+// A client logs in one way: NewClient refuses this option together with
+// WithNKeySeedFile, WithToken, WithCredentials or a login in a server URL.
+func WithCredentialsFile(path string) ClientOption {
+	return func(c *Client) error {
+		if path == "" {
+			return errors.New("the path of the credentials file is empty")
+		}
+		login := nats.UserCredentials(path)
+		if err := checkCredentials(login); err != nil {
+			return fmt.Errorf("credentials file %s: %w", path, err)
+		}
+		c.setLogin("a credentials file", login)
+		return nil
+	}
+}
+
+// checkCredentials reads the file behind login, a nats.UserCredentials option,
+// as a login would. The form of the JWT is checked because nats.go takes the
+// whole file for the JWT when it finds none, and would send a file that holds
+// only a seed to the server.
+func checkCredentials(login nats.Option) error {
+	var options nats.Options
+	if err := login(&options); err != nil {
+		return err
+	}
+	userJWT, err := options.UserJWT()
+	if err != nil {
+		return err
+	}
+	if strings.Count(userJWT, ".") != 2 {
+		return errors.New("no user JWT found")
+	}
+	_, err = options.SignatureCB(nil)
+	return err
+}
+
+// WithNKeySeedFile logs in with the user NKey whose seed is in a file. NewClient
+// refuses a file it cannot read or that holds no user seed. Like
+// WithCredentialsFile, it is the only login a client may have.
+func WithNKeySeedFile(path string) ClientOption {
+	return func(c *Client) error {
+		if path == "" {
+			return errors.New("the path of the NKey seed file is empty")
+		}
+		login, err := nats.NkeyOptionFromSeed(path)
+		if err != nil {
+			return fmt.Errorf("NKey seed file %s: %w", path, err)
+		}
+		c.setLogin("an NKey seed file", login)
+		return nil
+	}
+}
+
+// WithToken logs in with a token. Like WithCredentialsFile, it is the only login
+// a client may have.
+func WithToken(token string) ClientOption {
+	return func(c *Client) error {
+		if token == "" {
+			return errors.New("the token is empty")
+		}
+		c.setLogin("a token", nats.Token(token))
+		return nil
+	}
+}
+
+// WithTLSConfig connects over TLS with a copy of config, which can hold the CAs
+// to trust and a client certificate. Connect then fails on a server that offers
+// no TLS (TestTLSConfigIsNotDowngraded). It goes with any login, and with none
+// for a server that knows its users by their certificates.
+func WithTLSConfig(config *tls.Config) ClientOption {
+	return func(c *Client) error {
+		if config == nil {
+			return errors.New("the TLS configuration is nil")
+		}
+		c.tlsConfig = config.Clone()
 		return nil
 	}
 }

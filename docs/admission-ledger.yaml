@@ -747,7 +747,8 @@
     (deferred until a consumer needs ACME, #9 comment 6797029453); until then both loaders refuse a mode other than empty or "manual" and
     acme.enabled true with an invalid error naming the key, LoadServerTLSConfig only when server TLS
     is enabled (owner question 1, #274); (5) LoadServerTLSConfig refuses, with an invalid error naming client_ca_files,
-    mTLS with no client CA unless client certificates are optional and no AllowedClientCNs is set
+    mTLS with no client CA unless client certificates are optional and no AllowedClientCNs is set; (6) LoadClientTLSConfig names
+    both files when the client certificate and key do not load
   dependencies_and_side_effects: >-
     pkg/errs, pkg/security (in-set); stdlib; reads certificate and key files; no goroutine
   known_risks: >-

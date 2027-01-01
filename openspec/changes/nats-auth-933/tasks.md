@@ -15,7 +15,8 @@ One pull request, #1240 (`Closes #933`). Line numbers are at `1873a7ff`. No task
   hold no login and no TLS. `task mutate:check` with each option's line removed in turn.
 - [x] 2.2 `NewClient` refuses an empty value, an unusable file, and two ways to log in (`client.go:327`). Check:
   `TestNewClientRefusesTwoAuthentications` covers every pair, the error naming both, with the URL login on the first and
-  on a later server of the list; a URL login with `WithCredentials` still connects; TLS with each login is accepted.
+  on a later server of the list; a URL login with `WithCredentials` still connects; `TestTLSGoesWithEachLogin`
+  connects with TLS and each login in turn.
 - [x] 2.3 No secret in a log line or an error. Check: `TestAuthenticationSecretsAreNotShown` puts a marker in each
   secret and looks for it in the log at Debug and in the errors of `NewClient` and a refused `Connect`.
 - [x] 2.4 A credentials file is read again at a reconnect. Check: `TestRenewedCredentialsFileIsUsedOnReconnect`.

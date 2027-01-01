@@ -499,7 +499,8 @@ func (m *Client) WaitForConnection(ctx context.Context) error {
 	}
 }
 
-// buildConnectionOptions builds NATS connection options from client configuration
+// buildConnectionOptions builds NATS connection options from client
+// configuration. The caller holds mu, under which Close clears the logins.
 func (m *Client) buildConnectionOptions() []nats.Option {
 	opts := []nats.Option{
 		nats.MaxReconnects(m.maxReconnects),
@@ -600,6 +601,11 @@ func (m *Client) Connect(ctx context.Context) error {
 	if m.conn == nil {
 		m.setStatus(StatusConnecting)
 	}
+	// Close clears the logins and the TLS configuration under mu. Options built
+	// after mu is released could lack them, and the dial would then reach a
+	// server without the TLS the caller required
+	// (TestCloseBeforeTheDialKeepsItsOptions).
+	opts := m.buildConnectionOptions()
 	m.mu.Unlock()
 	servers, readable := serverNames(m.urls)
 	m.logger.Info("Connecting to NATS", slog.String("urls", servers))
@@ -614,7 +620,7 @@ func (m *Client) Connect(ctx context.Context) error {
 	// the dialer, whose net.Dialer resolves it under the same cut
 	// (TestConnectEndsWithItsContext).
 	socket := newSocketDialer(m.timeout, m.netDial)
-	opts := append(m.buildConnectionOptions(), nats.SetCustomDialer(socket), nats.SkipHostLookup())
+	opts = append(opts, nats.SetCustomDialer(socket), nats.SkipHostLookup())
 	stopCut := socket.cutWhenDone(ctx)
 	conn, err := nats.Connect(m.urls, opts...)
 	stopCut()

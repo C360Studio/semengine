@@ -35,11 +35,14 @@
 //     carries the decoder's message);
 //   - sets platform.instance_id, which was removed (ADR-102);
 //   - sets a NATS setting nothing in SemEngine applies yet: nats.username,
-//     nats.password, nats.token, nats.tls, nats.max_reconnects,
+//     nats.password, nats.token, nats.max_reconnects,
 //     nats.reconnect_wait, nats.jetstream.domain,
 //     nats.jetstream.retention_policy or nats.jetstream.replication_factor.
 //     These are refused when present, whatever their value and in any letter
 //     case, so a setting an operator wrote is never silently ignored;
+//   - sets nats.credentials_file, nats.nkey_seed_file, nats.token_file or
+//     nats.tls, unless the load is one that returns the options for them (see
+//     "Logging in to NATS and TLS");
 //   - has a key that differs from a declared key only in letter case, such as
 //     "NATS" or nats "URLs": the error names the key as written and as
 //     declared, for example "config key nats.URLs must be written nats.urls".

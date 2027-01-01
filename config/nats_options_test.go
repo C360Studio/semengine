@@ -87,6 +87,14 @@ func TestLoadWithNATSOptions_RefusesUnusableSettings(t *testing.T) {
 		{`{"token_file":""}`, "nats.token_file is empty"},
 		{`{"token_file":null}`, "nats.token_file is empty"},
 		{`{"tls":null}`, "nats.tls is empty"},
+		{`{"tls":{"ca_files":null}}`, "nats.tls.ca_files is empty"},
+		{`{"tls":{"ca_files":["/ca.pem",""]}}`, "nats.tls.ca_files[1] is empty"},
+		{`{"tls":{"ca_files":[null]}}`, "nats.tls.ca_files[0] is empty"},
+		{`{"tls":{"mtls":null}}`, "nats.tls.mtls is empty"},
+		{`{"tls":{"mtls":{"enabled":true,"cert_file":"","key_file":"/k"}}}`, "nats.tls.mtls.cert_file is empty"},
+		{`{"tls":{"mtls":{"enabled":true,"cert_file":"/c","key_file":null}}}`, "nats.tls.mtls.key_file is empty"},
+		{`{"tls":{"mtls":{"enabled":true,"cert_file":"/c"}}}`, "set nats.tls.mtls.cert_file and nats.tls.mtls.key_file"},
+		{`{"tls":{"mtls":{"enabled":true,"key_file":"/k"}}}`, "set nats.tls.mtls.cert_file and nats.tls.mtls.key_file"},
 		{`{"tls":{"insecure_skip_verify":true}}`, "nats.tls.insecure_skip_verify"},
 		{`{"tls":{"ca_file":"/ca.pem"}}`, "config keys not declared: nats.tls.ca_file."},
 		{`{"tls":{"mtls":{"cert":"/c.pem"}}}`, "config keys not declared: nats.tls.mtls.cert."},
@@ -330,6 +338,85 @@ func TestNATSOptionsConflictWithAnOverriddenURL(t *testing.T) {
 	for _, secret := range []string{"zquser", "zqpassword", "zqtoken"} {
 		require.NotContains(t, err.Error(), secret)
 	}
+}
+
+func TestNATSOptionsNameBothFilesOfAnUnusablePair(t *testing.T) {
+	const marker = "ZQMARKER"
+	ca := issue(t, nil)
+	one, other := issue(t, &ca), issue(t, &ca)
+	badCertificate, badKey := writeSecret(t, []byte(marker)), writeSecret(t, []byte(marker))
+	badPEM := writeSecret(t, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte(marker)}))
+	for name, pair := range map[string][2]string{
+		"neither is PEM":                    {badCertificate, badKey},
+		"the key is not PEM":                {one.certFile, badKey},
+		"the key is PEM that holds no key":  {one.certFile, badPEM},
+		"the key is another certificate's":  {one.certFile, other.keyFile},
+		"the certificate and key are mixed": {one.keyFile, one.certFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			section, err := json.Marshal(map[string]any{"urls": []string{"nats://a.invalid:1"}, "tls": map[string]any{
+				"mtls": map[string]any{"enabled": true, "cert_file": pair[0], "key_file": pair[1]},
+			}})
+			require.NoError(t, err)
+			err = boot(t, natsDocument(string(section)), passed)
+			require.ErrorContains(t, err, "config key nats.tls")
+			require.ErrorContains(t, err, pair[0])
+			require.ErrorContains(t, err, pair[1])
+			require.NotContains(t, err.Error(), marker)
+			require.True(t, errs.IsInvalid(err), "class of %v", err)
+			for _, path := range pair {
+				content, readErr := os.ReadFile(path)
+				require.NoError(t, readErr)
+				for line := range strings.Lines(string(content)) {
+					require.NotContains(t, err.Error(), strings.TrimSpace(line), "the error holds a line of %s", path)
+				}
+			}
+		})
+	}
+}
+
+// FuzzLoadFromBytesWithNATSOptions holds the two kinds of load to each other: a document the older
+// load accepts gives the same Config and no option, one only the newer load accepts has at least one
+// option, and a refusal by either returns nothing to go on with.
+func FuzzLoadFromBytesWithNATSOptions(f *testing.F) {
+	for _, section := range []string{
+		`{}`, `null`, `[]`, `"x"`, `{"urls":["nats://a.invalid:1"]}`, `{"urls":"nats://a.invalid:1"}`,
+		`{"credentials_file":"/c"}`, `{"nkey_seed_file":"/n"}`, `{"token_file":"/t"}`, `{"token_file":"/t","credentials_file":"/c"}`,
+		`{"token_file":""}`, `{"token_file":null}`, `{"token_file":5}`, `{"token_file":["/t"]}`, `{"Token_File":"/t"}`,
+		`{"token_file":"/t","token_file":""}`, `{"token_file":"/t","token":"x"}`, `{"tokenfile":"/t"}`,
+		`{"tls":{}}`, `{"tls":null}`, `{"tls":true}`, `{"tls":[]}`, `{"TLS":{}}`, `{"tls":{"CA_files":[]}}`,
+		`{"tls":{"ca_files":["/ca.pem"],"min_version":"1.3"}}`, `{"tls":{"ca_files":[""]}}`, `{"tls":{"ca_files":[null]}}`,
+		`{"tls":{"ca_files":[{}]}}`, `{"tls":{"ca_file":"/ca.pem"}}`, `{"tls":{"insecure_skip_verify":true}}`,
+		`{"tls":{"mtls":{"enabled":true,"cert_file":"/c","key_file":"/k"}}}`, `{"tls":{"mtls":{"enabled":true}}}`,
+		`{"tls":{"mtls":{"enabled":"yes"}}}`, `{"tls":{"acme":{"enabled":true,"domains":["a"]}}}`,
+	} {
+		f.Add([]byte(natsDocument(section)))
+	}
+	f.Add([]byte(`{"platform":{"org":"acme","id":"p1"},"NATS":{"tls":{}}}`))
+	f.Add([]byte(`{"platform":{"org":"acme","id":"p1"},"nats":{},"NATS":{"token_file":"/t"}}`))
+	f.Add([]byte(`{"nats":{"tls":{}}} {}`))
+	f.Add([]byte(`{"nats":{"tls":`))
+	f.Fuzz(func(t *testing.T, document []byte) {
+		want, wantErr := NewLoader().LoadFromBytes(document)
+		cfg, options, err := NewLoader().LoadFromBytesWithNATSOptions(document)
+		switch {
+		case err != nil:
+			if cfg != nil || options != nil {
+				t.Fatalf("refused with %v, but returned %v and %d options", err, cfg, len(options))
+			}
+			if wantErr == nil {
+				t.Fatalf("refused with %v what LoadFromBytes accepts", err)
+			}
+		case cfg == nil:
+			t.Fatal("accepted, but returned no Config")
+		case wantErr == nil:
+			if len(options) != 0 || !reflect.DeepEqual(cfg, want) {
+				t.Fatalf("%d options and %+v, want none and LoadFromBytes's %+v", len(options), cfg, want)
+			}
+		case len(options) == 0:
+			t.Fatalf("accepted with no option what LoadFromBytes refuses: %v", wantErr)
+		}
+	})
 }
 
 func TestNATSOptionsNameTheKeyAndTheFile(t *testing.T) {

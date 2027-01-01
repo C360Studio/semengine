@@ -126,13 +126,13 @@ Loading fails, and returns no `Config`, when:
 - A value does not fit its field: for example `"urls": "nats://a:4222"` (a string where a list is expected), a
   fraction in `max_memory`, or an unknown key inside a `services` entry. The error carries the decoder's message.
 - The document sets a NATS setting that nothing in SemEngine applies yet. These keys are refused when present,
-  whatever their value and in any letter case: `nats.username`, `nats.password`, `nats.token`, `nats.tls`,
+  whatever their value and in any letter case: `nats.username`, `nats.password`, `nats.token`,
   `nats.max_reconnects`, `nats.reconnect_wait`, `nats.jetstream.domain`, `nats.jetstream.retention_policy` and
   `nats.jetstream.replication_factor`. Each comes back when the code that connects to NATS uses it.
 - `SEMENGINE_NATS_USERNAME`, `SEMENGINE_NATS_PASSWORD` or `SEMENGINE_NATS_TOKEN` is set to a value that is not empty,
   for the same reason. To log in to NATS, see "Logging in to NATS and TLS" below.
-- The document sets `nats.credentials_file`, `nats.nkey_seed_file` or `nats.token_file`, or `nats.tls`, and the program
-  loads it with `LoadFile` or `LoadFromBytes`.
+- The document sets `nats.credentials_file`, `nats.nkey_seed_file`, `nats.token_file` or `nats.tls`, and the program
+  loads it with `LoadFile` or `LoadFromBytes`. The two loads in that section accept them.
 - The document sets `platform.instance_id`, in any letter case.
 - A key differs from the key `Config` declares only in letter case, such as `"NATS"` or `"Enabled"` inside a
   `services` entry (above). When the document also sets one of the refused keys above, the error names that key
@@ -191,7 +191,8 @@ client, err := natsclient.NewClient(strings.Join(cfg.NATS.URLs, ","),
   `SEMENGINE_NATS_URLS` included. TLS goes with each of them.
 - **TLS always checks the server.** `"tls": {}` trusts the machine's own CAs, and `ca_files` adds to them.
   `insecure_skip_verify: true` is refused. The client certificate under `mtls` is used only with `enabled: true`.
-- **An empty value is refused**, `null` included, so a template that filled in nothing does not turn a login off.
+- **An empty value is refused**, `null` included, anywhere inside these keys, and so is `mtls.enabled: true` without
+  both files. A template that filled in nothing then does not turn a login off, and `validate` reports it.
 - **Loading opens none of these files.** `NewClient` does, and its error names the key and the path.
 - **The settings are not in the `Config`**, in `GetConfig` or in the configuration bucket. A `nats` value in the bucket
   that sets one is refused.

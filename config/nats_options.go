@@ -107,11 +107,8 @@ func natsOptions(settings map[string]any, authType reflect.Type) ([]natsclient.C
 	if err := undeclaredKeysError(keys, levels); err != nil {
 		return nil, err
 	}
-	// A template that filled in nothing must not turn a login or TLS off.
-	for _, key := range slices.Sorted(maps.Keys(settings)) {
-		if settings[key] == nil || settings[key] == "" {
-			return nil, fmt.Errorf("config key nats.%s is empty: give it a value or remove it", key)
-		}
+	if path := emptyValue(settings, "nats"); path != "" {
+		return nil, fmt.Errorf("config key %s is empty: give it a value or remove it", path)
 	}
 	data, err := json.Marshal(settings)
 	if err != nil {
@@ -137,9 +134,39 @@ func natsOptions(settings map[string]any, authType reflect.Type) ([]natsclient.C
 			return nil, errors.New("config key nats.tls.insecure_skip_verify is not supported: the client always verifies the " +
 				"server; name the server's CA in nats.tls.ca_files")
 		}
+		if mtls := auth.TLS.MTLS; mtls.Enabled && (mtls.CertFile == "" || mtls.KeyFile == "") {
+			return nil, errors.New("config key nats.tls.mtls.enabled is true: set nats.tls.mtls.cert_file and nats.tls.mtls.key_file")
+		}
 		options = append(options, forKey("nats.tls", clientTLS(*auth.TLS)))
 	}
 	return options, nil
+}
+
+// emptyValue returns the path of the first null or empty string in value, in
+// key order, and "" when there is none. A template that filled in nothing must
+// not turn a login or TLS off, or leave a file to be missed at the next start.
+func emptyValue(value any, path string) string {
+	switch value := value.(type) {
+	case nil:
+		return path
+	case string:
+		if value == "" {
+			return path
+		}
+	case []any:
+		for i, element := range value {
+			if empty := emptyValue(element, fmt.Sprintf("%s[%d]", path, i)); empty != "" {
+				return empty
+			}
+		}
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(value)) {
+			if empty := emptyValue(value[key], path+"."+key); empty != "" {
+				return empty
+			}
+		}
+	}
+	return ""
 }
 
 // forKey is option with the configuration key that asked for it in its error.

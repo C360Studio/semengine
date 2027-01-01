@@ -1,6 +1,7 @@
 package natsclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -8,10 +9,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
+	"log/slog"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -226,6 +230,149 @@ func TestConnectWithEachAuthentication(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTLSGoesWithEachLogin(t *testing.T) {
+	user := newUserKey(t)
+	operator := newOperatorAccount(t)
+	ca := newCertificateAuthority(t)
+	trusted := WithTLSConfig(&tls.Config{RootCAs: ca.pool(), Certificates: []tls.Certificate{ca.issue(t)}})
+	password := natsserver.Options{Username: "user", Password: "password"}
+	tests := []struct {
+		name   string
+		server natsserver.Options
+		url    string
+		login  []ClientOption
+	}{
+		{"credentials file", operator.options, namedURL,
+			[]ClientOption{WithCredentialsFile(secretFile(t, "user.creds", operator.credentials(t, user)))}},
+		{"NKey seed file", natsserver.Options{Nkeys: []*natsserver.NkeyUser{{Nkey: user.public}}}, namedURL,
+			[]ClientOption{WithNKeySeedFile(secretFile(t, "user.nk", user.seed))}},
+		{"token", natsserver.Options{Authorization: testToken}, namedURL, []ClientOption{WithToken(testToken)}},
+		{"user name and password", password, namedURL, []ClientOption{WithCredentials("user", "password")}},
+		{"login in the URL", password, "nats://user:password@broker.invalid", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			secured := ca.mutualTLS(t)
+			tc.server.TLS, tc.server.TLSVerify, tc.server.TLSTimeout = secured.TLS, secured.TLSVerify, secured.TLSTimeout
+			tc.server.TLSConfig = secured.TLSConfig
+			server := authServer(t, tc.server)
+			client, err := connectOnce(t, tc.url, append(tc.login, trusted, byName(server))...)
+			require.NoError(t, err)
+			_, err = client.GetConnection().TLSConnectionState()
+			require.NoError(t, err)
+			_, err = connectOnce(t, namedURL, trusted, byName(server))
+			require.Error(t, err, "the server accepts a client without the login")
+		})
+	}
+}
+
+// connectingHandler runs atConnecting when Connect logs its line just before the dial.
+type connectingHandler struct {
+	slog.Handler
+	atConnecting func()
+}
+
+// Enabled is true because the discarding handler it wraps turns every level off.
+func (h connectingHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h connectingHandler) Handle(_ context.Context, record slog.Record) error {
+	if record.Message == "Connecting to NATS" {
+		h.atConnecting()
+	}
+	return nil
+}
+
+// sentBytes keeps what a client writes to its sockets.
+type sentBytes struct {
+	mu      sync.Mutex
+	dials   int
+	written bytes.Buffer
+}
+
+func (s *sentBytes) dial(dialer *net.Dialer, network, address string) (net.Conn, error) {
+	conn, err := dialer.Dial(network, address)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dials++
+	return sentConn{conn, s}, nil
+}
+
+type sentConn struct {
+	net.Conn
+	sent *sentBytes
+}
+
+func (c sentConn) Write(p []byte) (int, error) {
+	c.sent.mu.Lock()
+	c.sent.written.Write(p)
+	c.sent.mu.Unlock()
+	return c.Conn.Write(p)
+}
+
+// Close clears the client's logins and TLS configuration. One that runs to its end between Connect's
+// start and its dial must not take them from that dial: without TLS the client would send its
+// name and login in the open, and without the token the server would refuse it.
+func TestCloseBeforeTheDialKeepsItsOptions(t *testing.T) {
+	tests := []struct {
+		name   string
+		server natsserver.Options
+		option ClientOption
+		want   error
+	}{
+		{"TLS required of a plain server", natsserver.Options{}, WithTLSConfig(&tls.Config{}), nats.ErrSecureConnWanted},
+		{"token", natsserver.Options{Authorization: testToken}, WithToken(testToken), nats.ErrConnectionClosed},
+		{"user name and password", natsserver.Options{Username: "user", Password: "password"},
+			WithCredentials("user", "password"), nats.ErrConnectionClosed},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := authServer(t, tc.server)
+			connecting, release := make(chan struct{}), make(chan struct{})
+			client, err := NewClient(server.ClientURL(), tc.option, WithName("shutdown-test"),
+				WithLogger(slog.New(connectingHandler{slog.DiscardHandler, func() {
+					close(connecting)
+					<-release
+				}})))
+			require.NoError(t, err)
+			sent := &sentBytes{}
+			client.netDial = sent.dial
+			connected := make(chan error, 1)
+			go func() { connected <- client.Connect(t.Context()) }()
+			await(t, connecting, "Connect's line before the dial")
+			require.NoError(t, client.Close(t.Context()))
+			close(release)
+			require.ErrorIs(t, awaitErr(t, connected, "Connect"), tc.want)
+
+			// The client's name is in the first message it sends a server, in the open unless TLS has begun.
+			if errors.Is(tc.want, nats.ErrSecureConnWanted) {
+				require.Equal(t, 1, sent.dials)
+				require.NotContains(t, sent.written.String(), "shutdown-test", "sent in the open")
+			} else {
+				require.Contains(t, sent.written.String(), "shutdown-test")
+			}
+		})
+	}
+}
+
+// The race detector judges this one: Close clears what Connect builds its options from.
+func TestCloseDuringConnectSharesNoOptions(t *testing.T) {
+	server := authServer(t, natsserver.Options{Authorization: testToken})
+	connecting := make(chan struct{})
+	client, err := NewClient(server.ClientURL(), WithToken(testToken), WithTLSConfig(&tls.Config{}),
+		WithLogger(slog.New(connectingHandler{slog.DiscardHandler, func() { close(connecting) }})))
+	require.NoError(t, err)
+	closed := make(chan error, 1)
+	go func() {
+		<-connecting
+		closed <- client.Close(t.Context())
+	}()
+	require.Error(t, client.Connect(t.Context()))
+	require.NoError(t, awaitErr(t, closed, "Close"))
 }
 
 func TestTLSConfigIsNotDowngraded(t *testing.T) {

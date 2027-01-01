@@ -163,7 +163,9 @@
 // calling Start.
 //
 // PutComponentToKV and DeleteComponentFromKV change the components the next
-// boot runs. They update GetConfig before they return; a put whose key the
+// boot runs. A put first checks the whole configuration with the component in
+// it, and stores nothing when that fails; two Managers on one bucket can still
+// store components that conflict. They update GetConfig before they return; a put whose key the
 // watcher has already applied at a newer revision keeps that newer value, and
 // no watcher event is applied between a delete reaching the bucket and its
 // removal from GetConfig, so a delete never erases a later put. They

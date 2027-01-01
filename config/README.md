@@ -378,6 +378,17 @@ the bucket and its removal from `GetConfig`. They record what the next boot runs
 component in the running process. `WatchModelRegistry()` returns a channel that receives the model registry each time
 its key changes, and closes when `Stop` runs.
 
+`PutComponentToKV` checks the whole configuration with the new component in it before it writes, as the next `Start`
+does. When the check fails, the error says `refused, nothing stored`, and the bucket and `GetConfig` keep what they had.
+The fault can also lie outside the component:
+
+- It conflicts with another component. To exchange something only one of two components may have, such as a stream
+  subject, delete one, put the other, then put the first back.
+- The configuration has a fault elsewhere, such as a TLS file that is missing. Repair that, then put the component again.
+
+Component writes and bucket changes on one `Manager` wait for each other while this runs. Two `Manager`s on one bucket,
+or a program that writes to the bucket directly, can still store components that conflict, and the next `Start` fails.
+
 ### Key families
 
 A key family gives another owner its own keys, `<prefix>.<name>`, in the same bucket. The prefix is one token or several,

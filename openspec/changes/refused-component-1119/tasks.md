@@ -34,3 +34,12 @@ One pull request, #1246 (`Closes #1119`). Line numbers are at `4b5876cd`. No tas
 
 - [x] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
 - [ ] 4.2 Archive the change and sync the spec after the approving review record. Check: `task spec:check`.
+
+## 5. Review round 1
+
+- [x] 5.1 `Config.Clone` (`config/config.go:143`) copies the component map in both fallbacks, so a draft never shares
+  it. Check: `TestRefusedReplacementKeepsTheComponentInMemory` and `TestFailedPutLeavesMemoryUnchanged`, each seen to
+  fail first on a configuration that does not encode and one that does not decode.
+- [x] 5.2 The tests compare memory with component names and types they spell out, and count writes by the bucket's last
+  sequence.
+- [x] 5.3 `task mutate:check` with the copy removed from each fallback, each caught.

@@ -3264,14 +3264,16 @@
     applied them, credential included. Changed by refused-component-1119 (#1119): PutComponentToKV validates the whole
     configuration with the component in it before it writes, holding off this Manager's other component writes and watch
     applies until the in-memory apply, where the pin wrote first and a refused component stayed in the bucket and failed
-    the next Start. Two Managers on one bucket can still store components that conflict
+    the next Start. Two Managers on one bucket can still store components that conflict. Config.Clone copies the
+    component map also when the configuration does not survive JSON, where the pin shared it with the copy
   proving_tests: >-
     config/*_test.go, config/*_integration_test.go; PR 12: key_family_wait_test.go (TestKeyFamilyWaitInitialWatchLost,
     TestKeyFamilyWaitInitialHonoursItsContext) and key_family_wait_integration_test.go
     (TestKeyFamilyWaitInitialBacklogWitness, TestKeyFamilyWaitInitialStableFamily, TestKeyFamilyWaitInitialEmpty);
     key-stored-rules-by-pack: TestNewKeyFamilyPrefix, TestNestedKeyFamiliesAreSeparate, TestKeyFamilyParentNames,
     TestKeyFamilyLongestMember; #1149: nats_urls_integration_test.go; #1119: TestRefusedComponentIsNotStored,
-    TestConflictingPutsAtOnceStoreOne, TestFailedPutLeavesMemoryUnchanged
+    TestConflictingPutsAtOnceStoreOne, TestFailedPutLeavesMemoryUnchanged,
+    TestRefusedReplacementKeepsTheComponentInMemory
   owner: "setup-04a-03-boot-config-manager developer"
   disposition: adapt
 - source_path: config/stream_bounds.go

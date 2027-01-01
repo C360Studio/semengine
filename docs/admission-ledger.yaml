@@ -5457,17 +5457,21 @@
     Exactly one input per instance: a kv-watch of every ENTITY_STATES key without history (the default), read through
     one graphview.View per instance, or one core NATS subject. Over applied state a client gets a put per current
     entity, a poisoned per value that does not decode, synced with the view's revision, then changes that converge to
-    each key's latest write; before the view has caught up or while its watch is lost an upgrade is refused 503 and
-    Health is degraded; a lost watch closes clients with 1013. A subject message that is JSON goes to every client as
-    data with its payload unchanged; one that is not is dropped, counted and logged. A slow client never slows the
-    others: on a subject its 256-frame queue drops the oldest, on applied state its changes merge per key, each
-    counted (messages_dropped_total, changes_coalesced_total) and logged. A pong extends the read deadline to twice
-    ping_interval; a client that answers no ping is closed. Lifecycle on component.Lifecycle, upgrades admitted through
-    internal/httpadmission, one run context ended in Stop (ADR-113); Stop sends 1001 and returns nil once every client
-    handler and the server have returned; a cleanup error or an ended ctx keeps the rest for a later Stop. TLS through pkg/tlsutil.LoadServerTLSConfig, an acme mode refused at
-    Start. Metrics semengine_websocket_* through metric.RegisterOrGet, labelled listener. Strict configuration: ports,
-    path (default /ws) and ping_interval (default 30s); delivery_mode, ack_timeout, passthrough, a jetstream input and
-    any other key or port refused naming it; a nil NATS client refused
+    each key's latest write; before the view has caught up or while its watch is lost Health is degraded, and an
+    upgrade with no check configured or with a passing check is refused 503; a lost watch closes clients with 1013.
+    Framework API for products (#822): RegisterWithCredentialCheck registers the output with a product's
+    func(*http.Request) bool, called first for each request admitted to the upgrade path; false is answered 403 with
+    no frame, log or metric, and a nil check is refused at registration. Register keeps the open default. A subject
+    message that is JSON goes to every client as data with its payload unchanged; one that is not is dropped, counted
+    and logged. A slow client never slows the others: on a subject its 256-frame queue drops the oldest, on applied
+    state its changes merge per key, each counted (messages_dropped_total, changes_coalesced_total) and logged. A pong
+    extends the read deadline to twice ping_interval; a client that answers no ping is closed. Lifecycle on
+    component.Lifecycle, upgrades admitted through internal/httpadmission, one run context ended in Stop (ADR-113);
+    Stop sends 1001 and returns nil once every client handler and the server have returned; a cleanup error or an
+    ended ctx keeps the rest for a later Stop. TLS through pkg/tlsutil.LoadServerTLSConfig, an acme mode refused
+    at Start. Metrics semengine_websocket_* through metric.RegisterOrGet, labelled listener. Strict configuration:
+    ports, path (default /ws) and ping_interval (default 30s); delivery_mode, ack_timeout, passthrough, a jetstream
+    input and any other key or port refused naming it; a nil NATS client refused
   dependencies_and_side_effects: >-
     production: component, graph, graph/kvcatalog, internal/httpadmission, internal/kvwatch, pkg/tlsutil, metric,
     natsclient, pkg/errs, pkg/graphview, pkg/security (in-set); github.com/gorilla/websocket
@@ -5476,24 +5480,28 @@
   known_risks: >-
     class:port-refactor, tracked by #34. Subject delivery is at most once, best effort, nothing acknowledged or
     replayed; the pin's JetStream input, pending-ack ring and delivery_mode are dropped. Applied state converges and
-    does not deliver every revision (ADR-081's merge per key). No authentication, and every Origin is accepted, as at the
-    pin (#84). The view holds every entity's stored bytes in memory. What gorilla does when a write blocks past 10s is
-    not promised (ADR-112; uncovered). Consumer break, listed in the README: SemSource's /ws carries current entity
-    state, not every graph.ingest message; frames replace MessageEnvelope (id dropped, payload no longer rewritten);
-    delivery_mode fails boot. Not carried: the pin's state machine and test hooks, COMMUNITY_INDEX streaming (owner
-    decision 1), broadcast_duration_seconds, server_uptime_seconds and the subject label, the pin's tests
+    does not deliver every revision (ADR-081's merge per key). No authentication by default, and every Origin is
+    accepted, as at the pin (#84); a product's credential check (#822) runs once per request to connect, so a revoked
+    credential leaves a connected client connected. The view holds every entity's stored bytes in memory. What gorilla
+    does when a write blocks past 10s is not promised (ADR-112; uncovered). Consumer break, listed in the README:
+    SemSource's /ws carries current entity state, not every graph.ingest message; frames replace MessageEnvelope (id
+    dropped, payload no longer rewritten); delivery_mode fails boot. Not carried: the pin's state machine and test
+    hooks, COMMUNITY_INDEX streaming (owner decision 1), broadcast_duration_seconds, server_uptime_seconds and the
+    subject label, the pin's tests
   proving_tests: >-
     output/websocket config_test.go (TestConfigRefusals, TestConfigKeysAreRead, TestDefaultConfig,
-    TestRegisterDeclaresWhatTheFactoryResolves), component_test.go (TestStartFailureReleasesPort,
-    TestACMEModeRefusedAtStart, TestClientQueueDropsOldest), the integration-tagged state_integration_test.go
-    (TestAppliedStateLifecycleSuite, TestAppliedStateSnapshotThenChanges, TestAppliedStateConverges,
-    TestNotReadyRefusesUpgrade, TestPoisonedValueIsAnnounced, TestWatchLossClosesAndRecovers,
-    TestWatchLossStopsSnapshotDelivery), websocket_integration_test.go (TestWebsocketLifecycleSuite,
-    TestStartContextEndingStopsNothing, TestSubjectFanOut, TestStalledClientDoesNotSlowOthers,
-    TestQuietClientStaysConnected, TestBusyClientKeepsPings, TestSilentClientIsClosed), tls_integration_test.go
-    (TestTLSServesWSS), metrics_integration_test.go (TestMetricsCountTraffic); internal/smoke (TestSmoke_OneConfigAnswers
-    streaming ENTITY_STATES to a client, TestSmoke_BrokerRestartUnderRunningStack with seven components); notes/2.1.md,
-    3.1.md, 3.2.md, 3.3.md and 4.1.md of the change record failing-first output and mutation checks
+    TestRegisterDeclaresWhatTheFactoryResolves, TestRegisterRefusesNilCredentialCheck), component_test.go
+    (TestStartFailureReleasesPort, TestACMEModeRefusedAtStart, TestClientQueueDropsOldest), the integration-tagged
+    state_integration_test.go (TestAppliedStateLifecycleSuite, TestAppliedStateSnapshotThenChanges,
+    TestAppliedStateConverges, TestNotReadyRefusesUpgrade, TestPoisonedValueIsAnnounced,
+    TestWatchLossClosesAndRecovers, TestWatchLossStopsSnapshotDelivery), websocket_integration_test.go
+    (TestWebsocketLifecycleSuite, TestStartContextEndingStopsNothing, TestSubjectFanOut,
+    TestStalledClientDoesNotSlowOthers, TestQuietClientStaysConnected, TestBusyClientKeepsPings,
+    TestSilentClientIsClosed), tls_integration_test.go (TestTLSServesWSS), metrics_integration_test.go
+    (TestMetricsCountTraffic), credential_integration_test.go (TestCredentialCheckGuardsUpgrade,
+    TestCredentialCheckComesBeforeReadiness); internal/smoke (TestSmoke_OneConfigAnswers streaming ENTITY_STATES to a
+    client, TestSmoke_BrokerRestartUnderRunningStack with seven components); notes/2.1.md, 3.1.md, 3.2.md, 3.3.md and
+    4.1.md of the change record failing-first output and mutation checks
   owner: alpha4-output-websocket developer
   disposition: adapt
 

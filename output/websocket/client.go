@@ -108,6 +108,11 @@ func (cl *client) end(reason string) { cl.endOnce.Do(func() { cl.endReason = rea
 // serveUpgrade upgrades one admitted request and serves the client until it ends, so the
 // request's admission lasts as long as the client: cleanup's wait on requests joins it.
 func (c *output) serveUpgrade(w http.ResponseWriter, r *http.Request) {
+	// First, so a refused client does not learn whether the view is ready.
+	if c.check != nil && !c.check(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	var snapshot frames
 	var sub *stateSubscription
 	if c.settings.subject == "" {

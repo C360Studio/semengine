@@ -6,8 +6,9 @@
 
 Before it writes, `PutComponentToKV` SHALL validate the configuration `GetConfig()` holds with the new component in it.
 When validation refuses it, the call SHALL return an error that names the component and says nothing was stored, and
-SHALL change neither the bucket nor `GetConfig()`. No other component write or delete, and no watcher apply, SHALL run
-between that validation and the component's in-memory apply. A put that fails SHALL leave `GetConfig()` unchanged.
+SHALL change neither the bucket nor `GetConfig()`. On that Manager, no other component write or delete and no watcher
+apply SHALL run between that validation and the component's in-memory apply. A failed put SHALL leave `GetConfig()`
+unchanged.
 
 #### Scenario: The next start after a refusal
 

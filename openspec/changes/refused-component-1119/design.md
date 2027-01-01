@@ -41,28 +41,30 @@ other open pull request touches `config`.
 
 ## Goals / Non-Goals
 
-**Goals:** a component validation refuses is never written; a failed put still leaves memory untouched; changes inside
-one process cannot come between the check and the write.
-**Non-Goals:** values another program writes to the bucket; refused values already stored (#646); the bucket's version
-(#647); the order of a delete.
+**Goals:** a component refused by the draft check is never written. A failed put still leaves memory untouched.
+The same Manager serializes component puts, deletes and watcher applies from the check through the in-memory apply.
+**Non-Goals:** writes through another Manager or directly to the bucket or SafeConfig, refused values
+already stored (#646), the bucket's version (#647), the order of a delete.
 
 ## Decisions
 
 **D1. Check the whole configuration, as the in-memory apply does.** Take `GetConfig().Get()`'s copy, apply the encoded
 entry with `applyConfigKey`, and run `Validate`. No new exported name.
 
-- *Recommended.* It is the check that refuses the value today, and it covers size, nesting and undeclared keys. One
-  call that returns no error today is refused: an invalid component whose key another writer overwrote before the
-  in-memory apply, which skips the check (`:1063`). That component was already replaced.
+- *Recommended.* The draft check covers size, nesting and undeclared keys. Today a newer revision applied before
+  the in-memory check can cause that check to be skipped (`:1063`). A TLS file can reappear or a watcher
+  can apply a conflicting component's deletion during the put. In each case today's call can succeed where the
+  earlier check would refuse it.
 - *`ComponentConfig.Validate` alone.* Cheaper, and it misses undeclared streams and conflicts, which also stop a start.
 - *`ValidateDocument`, without the file checks.* A missing TLS file would still store the component and return an error.
   An error would then mean two different things, which is the fault this issue reports.
 
 **D2. Hold `revMu` over the check, the put and the apply.**
 
-- *Recommended.* It closes the gap inside the process with the lock the delete already holds the same way. Cost: watcher
-  changes and other component writes wait for one round trip, bounded by `KVStore`'s five-second timeout
-  (`natsclient/kv.go:40`) or the caller's context. `Stop` can wait for the same time, or return its context's error.
+- *Recommended.* Reuse the lock a delete already holds. Other component puts, deletes and watcher applies on this
+  Manager wait through validation, the write and the in-memory apply. The five-second timeout or an earlier caller
+  deadline limits the wait for a reply (`natsclient/kv.go:29,40,217`). No such bound is promised for a held write
+  (ADR-112 §1) or waiting for the lock. A blocked watcher can delay `Stop`, which can return its context's error.
 - *No lock.* Smaller by a few lines, and the table shows what it leaves.
 - *Undo the put when the apply fails.* It can erase another writer's later value, and a crash in between leaves the
   refused one.
@@ -71,8 +73,8 @@ entry with `applyConfigKey`, and run `Validate`. No new exported name.
 apply after the put keeps today's text, since the value is then stored. That is left only when something outside the
 lock changes in between: a TLS file, or code that calls `GetConfig().Mutate` itself.
 
-**Adopter seam.** A caller that never reads this gets the same error at the same call, and its next start works. One that
-ignored the error and relied on the component being stored loses it, in the three cases the proposal lists.
+**Callers.** A refusal leaves the prior entry intact or the key absent. A caller relying on a write despite an
+error must retry after the problem clears or change the order of a subject swap, as the proposal describes.
 
 ## How #646, #1119 and #647 fit
 

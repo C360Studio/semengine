@@ -500,7 +500,8 @@ func (cm *Manager) arbitrate(ctx context.Context, kvStore *natsclient.KVStore, s
 		cm.logger.Warn("File version is older than KV, using KV config",
 			"file_version", fileVersion,
 			"kv_version", kvVersion,
-			"hint", "bump file version to update KV")
+			"hint", "to apply the file, raise its version above the stored one; first copy in any stored entries you want to keep, "+
+				"because a newer file removes the stored services, components and model registry it lacks")
 		return cm.syncFromKV(ctx, kvStore)
 	default:
 		// Versions equal: sync from KV (UI may have made changes)

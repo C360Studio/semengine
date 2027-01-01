@@ -5,7 +5,7 @@ One pull request, #1245 (`Closes #646`). Line numbers are at `4b5876cd`; #1119 m
 ## 1. Approval
 
 - [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
-  `Judged-by:`. Hold: OPEN-Q proposal awaits owner approval
+  `Judged-by:`.
 
 ## 2. The push
 

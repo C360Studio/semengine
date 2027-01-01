@@ -1,6 +1,7 @@
 # Proposal: config-push-deletes-646
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:37360b782852
 
 Track: `design`. Package: `config`. Closes #646. See `design.md` for the `config-manager` changes. No gate file changes.
 

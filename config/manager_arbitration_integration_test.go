@@ -11,9 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 
 	"github.com/c360studio/semengine/internal/harness/probe"
+	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/types"
 )
 
@@ -271,6 +273,166 @@ func TestPushWritesVersionLast(t *testing.T) {
 	require.Subset(t, compared, []string{"services.s1", "services.s2", "components.c1", "components.c2", "platform"})
 }
 
+// bootOnce starts a Manager with cfg, stops it, which joins the watches that share its log, and
+// returns its effective configuration.
+func bootOnce(t *testing.T, ctx context.Context, tc *natsclient.Client, cfg *Config, logger *slog.Logger) *Config {
+	t.Helper()
+	manager, err := NewConfigManager(cfg, tc, logger)
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	stopManager(t, manager)
+	return manager.GetConfig().Get()
+}
+
+// TestNewerFileRemovesEntriesItLacks: a service, a component and the model registry taken out of the
+// file are gone from the boot that pushes it and from the next one at the same version.
+//
+// spec: config-manager / A newer file removes the stored entries it lacks
+func TestNewerFileRemovesEntriesItLacks(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := testContext(t)
+	full := arbitrationConfig("3.0.0", []string{"s1", "s2"}, []string{"a", "b"})
+	full.ModelRegistry = storedRegistry()
+	require.NotNil(t, bootOnce(t, ctx, tc, full, nil).ModelRegistry)
+
+	for _, boot := range []string{"the boot that pushes", "the next boot"} {
+		got := bootOnce(t, ctx, tc, arbitrationConfig("3.1.0", []string{"s1"}, []string{"a"}), nil)
+		require.Equal(t, []string{"s1"}, mapNames(got.Services), boot)
+		require.Equal(t, []string{"a"}, mapNames(got.Components), boot)
+		require.Nil(t, got.ModelRegistry, boot)
+	}
+}
+
+// TestNewerFileRemovesARuntimeComponent: a component added at run time and not written to the file
+// goes with the next newer file, and does not come back.
+//
+// spec: config-manager / A newer file removes the stored entries it lacks
+func TestNewerFileRemovesARuntimeComponent(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := testContext(t)
+	manager, err := NewConfigManager(arbitrationConfig("1.0.0", nil, []string{"a"}), tc, nil)
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	require.NoError(t, manager.PutComponentToKV(ctx, "runtime", types.ComponentConfig{Type: "input", Name: "udp", Enabled: true}))
+	stopManager(t, manager)
+
+	for _, boot := range []string{"the boot that pushes", "the next boot"} {
+		got := bootOnce(t, ctx, tc, arbitrationConfig("1.1.0", nil, []string{"a"}), nil)
+		require.Equal(t, []string{"a"}, mapNames(got.Components), boot)
+	}
+}
+
+// TestNewerFileKeepsKeysABootDoesNotRead: a newer file's push leaves keys that are not a service, a
+// component or the model registry to whoever wrote them, a key family no one registered among them.
+//
+// spec: config-manager / A newer file removes the stored entries it lacks
+func TestNewerFileKeepsKeysABootDoesNotRead(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := testContext(t)
+	manager, err := NewConfigManager(arbitrationConfig("1.1.0", nil, []string{"a"}), tc, nil)
+	require.NoError(t, err)
+	seedDeclaredIdentity(t, ctx, manager)
+	putConfigValue(t, ctx, manager, "version", "1.0.0")
+	store := directKVStore(t, ctx, manager)
+	revisions := make(map[string]uint64)
+	for _, key := range []string{
+		"rules.a.x", "nats.x", "model_registry.x", "components.a.b", "services.a.b", "components", "services", "unknown",
+	} {
+		revisions[key], err = store.Put(ctx, key, []byte(`{"kept":true}`))
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, manager.Start(ctx))
+	defer stopManager(t, manager)
+	for key, revision := range revisions {
+		entry, err := store.Get(ctx, key)
+		require.NoError(t, err, key)
+		require.Equal(t, revision, entry.Revision, key)
+		require.Equal(t, `{"kept":true}`, string(entry.Value), key)
+	}
+}
+
+// TestFileThatIsNotNewerRemovesNothing: a boot that selects the bucket keeps a stored component the
+// file lacks.
+//
+// spec: config-manager / A newer file removes the stored entries it lacks
+func TestFileThatIsNotNewerRemovesNothing(t *testing.T) {
+	for _, version := range []string{"1.0.0", "0.9.0"} {
+		t.Run(version, func(t *testing.T) {
+			tc := fixtureClient(t)
+			ctx := testContext(t)
+			bootOnce(t, ctx, tc, arbitrationConfig("1.0.0", nil, []string{"a", "b"}), nil)
+
+			manager, err := NewConfigManager(arbitrationConfig(version, nil, []string{"a"}), tc, nil)
+			require.NoError(t, err)
+			require.NoError(t, manager.Start(ctx))
+			defer stopManager(t, manager)
+			require.Contains(t, manager.GetConfig().Get().Components, "b")
+			require.Contains(t, bucketEntries(t, ctx, tc, manager.bucketName), "components.b")
+		})
+	}
+}
+
+// TestNewerFileNamesWhatItRemoves: the boot that removes entries logs one warning naming all of them,
+// the bucket and both versions, and none of their values, which can hold a secret. A boot that removes
+// nothing logs no such warning, whether it pushes or not.
+//
+// spec: config-manager / Removals are logged first and a failed one stops Start
+func TestNewerFileNamesWhatItRemoves(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := testContext(t)
+	full := arbitrationConfig("1.0.0", []string{"gone"}, []string{"a", "gone"})
+	full.Services["gone"] = types.ServiceConfig{Enabled: true, Config: json.RawMessage(`{"password":"secret"}`)}
+	bootOnce(t, ctx, tc, full, nil)
+
+	warnings := func(version string) []string {
+		log := &bytes.Buffer{}
+		bootOnce(t, ctx, tc, arbitrationConfig(version, nil, []string{"a"}), slog.New(slog.NewTextHandler(log, nil)))
+		require.NotContains(t, log.String(), "secret")
+		return regexp.MustCompile(`(?m)^.*level=WARN.*(?:\.gone|[Rr]emov).*$`).FindAllString(log.String(), -1)
+	}
+
+	removed := warnings("1.1.0")
+	require.Len(t, removed, 1)
+	bucket, err := BucketName("acme", "dep")
+	require.NoError(t, err)
+	for _, want := range []string{"services.gone", "components.gone", bucket, "1.0.0", "1.1.0"} {
+		require.Contains(t, removed[0], want)
+	}
+	require.Empty(t, warnings("1.1.0"), "the next boot with that file removes nothing")
+	require.Empty(t, warnings("1.2.0"), "a newer file that lacks nothing removes nothing")
+}
+
+// TestNewerFileRemovesBeforeItWritesTheVersion: in the bucket's stream a removal comes after every
+// other write of the push and before version, so a push cut short at any point leaves the old version
+// and the next boot repeats it.
+//
+// spec: config-manager / A push writes the version last
+func TestNewerFileRemovesBeforeItWritesTheVersion(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := testContext(t)
+	bootOnce(t, ctx, tc, arbitrationConfig("1.0.0", []string{"s"}, []string{"a", "gone"}), nil)
+	manager, err := NewConfigManager(arbitrationConfig("1.1.0", []string{"s"}, []string{"a"}), tc, nil)
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	defer stopManager(t, manager)
+
+	bucket := directBucket(t, ctx, manager)
+	history, err := bucket.History(ctx, "components.gone")
+	require.NoError(t, err)
+	removal := history[len(history)-1]
+	require.Equal(t, jetstream.KeyValueDelete, removal.Operation())
+	for _, key := range []string{"services.s", "components.a", "platform", "nats"} {
+		entry, err := bucket.Get(ctx, key)
+		require.NoError(t, err)
+		require.Less(t, entry.Revision(), removal.Revision(), "%s was written after the removal", key)
+	}
+	version, err := bucket.Get(ctx, "version")
+	require.NoError(t, err)
+	require.Equal(t, `"1.1.0"`, string(version.Value()))
+	require.Greater(t, version.Revision(), removal.Revision(), "version was written before the removal")
+}
+
 // TestMalformedStoredServiceFailsStart: a selected bucket holding a services.* entry that does not
 // decode fails Start, naming the key, instead of dropping the service from the effective
 // configuration. The failed Start arms no writer.
@@ -343,9 +505,9 @@ func startOverStoredValue(t *testing.T, ctx context.Context, cfg *Config, key, v
 }
 
 // storedValueRepair is the end of Start's error on a stored value it cannot apply.
-const storedValueRepair = "; correct the stored value or, if the file has this entry too and both versions are " +
-	`semantic versions, set the file's "version" higher than the bucket's to push the file's settings, ` +
-	"which can overwrite other stored settings too"
+const storedValueRepair = "; correct the stored value or, if both versions are semantic versions, " +
+	`set the file's "version" higher than the bucket's: that replaces the stored settings with the file's ` +
+	"and removes the stored services, components and model registry the file does not have"
 
 // TestStoredUndeclaredNATSKeyFailsStart: a selected bucket's nats value that sets a key a document's
 // nats section may not set fails Start, naming the key and both repairs, and changes nothing. A newer
@@ -390,9 +552,10 @@ func TestStartAppliesTheCheckedNATSValue(t *testing.T) {
 
 // TestStoredUndeclaredKeyFailsStart: a selected bucket's service, component or model registry value that sets a
 // key a document may not set there fails Start, naming the key and both repairs, and changes nothing. A
-// newer file repairs an entry it has. It leaves one it lacks in the bucket, for the next Start to refuse.
+// newer file is the second repair: it overwrites an entry it has and removes one it lacks.
 //
 // spec: config-manager / Stored service, component and model registry keys are checked
+// spec: config-manager / A stored value Start cannot apply names its repair
 func TestStoredUndeclaredKeyFailsStart(t *testing.T) {
 	file := func(version string) *Config {
 		cfg := arbitrationConfig(version, nil, nil)
@@ -430,11 +593,9 @@ func TestStoredUndeclaredKeyFailsStart(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, manager.Stop(ctx))
 
-			next, err := NewConfigManager(arbitrationConfig("1.0.1", nil, nil), manager.natsClient, nil)
-			require.NoError(t, err)
-			err = next.Start(ctx)
-			require.ErrorContains(t, err, "config keys not declared: "+key)
-			require.ErrorContains(t, err, storedValueRepair)
+			got := bootOnce(t, ctx, manager.natsClient, arbitrationConfig("1.0.1", nil, nil), nil)
+			require.Empty(t, got.Components)
+			require.Nil(t, got.ModelRegistry)
 		})
 	}
 

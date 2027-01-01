@@ -25,7 +25,7 @@ pull request):
 | Step | Result |
 | --- | --- |
 | File 3.0.0 with two services, two components and a registry; add component `runtime`; file 3.1.0 with one of each and no registry | that boot runs the file's set |
-| The same file at 3.1.0 again | all seven entries are back, `runtime` included |
+| The same file at 3.1.0 again | all six entries are back, `runtime` included |
 | Delete `components.runtime` in the bucket | reads say not found; the key's history still holds the put with its value |
 | Delete `model_registry` while a second Manager runs | its `GetConfig` has no registry and `WatchModelRegistry` delivers nil |
 | Old version stored, one entry deleted, old file started | it starts without that entry |
@@ -59,8 +59,8 @@ write (#647); checking a component before it is stored (#1119); two programs wit
 **D1. Delete in the push, between the other writes and `version`.** The order is: every put but `version`, the deletes,
 `version`.
 
-- *Recommended.* `version` stays the single last write that says the bucket matches the file, so every interruption
-  leaves the old version and the next boot repeats the step. Puts first means nothing is removed until the new values
+- *Recommended.* `version` stays the single last write that says the bucket matches the file, so an interruption before that write takes effect
+  leaves the previous version in place and a retry with the same newer file repeats the push. Puts first means nothing is removed until the new values
   are stored.
 - *One atomic batch.* It would also remove the mixed state in the middle. It needs a stream setting
   (`AllowAtomicPublish`) the bucket is not created with, and a write path `natsclient` does not offer: too much for a
@@ -113,7 +113,9 @@ raise and the log names it.
 
 ## Migration Plan
 
-None. Upgrading deletes nothing. The release note tells operators to compare the file with what runs before raising it.
+No format migration. The release note tells operators to compare the file with the stored entries before the first
+start after upgrading and before raising the file's version. A file that already compares newer can remove entries
+on that first start, including when a missing or undecodable stored version counts as `0.0.0`.
 
 ## Open Questions
 

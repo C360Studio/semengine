@@ -34,8 +34,8 @@ One pull request, #1245 (`Closes #646`). Line numbers are at `4b5876cd`; #1119 m
   comments of `DeleteComponentFromKV` (`:1012`) and `PutComponentToKV` (`:1085`). Check: `task docs:check`, and
   `git grep -n "stays in the bucket as it is\|does not delete keys"` finds nothing outside `openspec/`.
 - [ ] 3.2 The `config` row of `docs/admission-ledger.yaml`: the changed behaviour. Check: `task ledger:check`.
-- [ ] 3.3 The pull request body carries the release note: what the first raise after upgrading clears, and what
-  SemSource can remove and which of its tests will fail.
+- [ ] 3.3 The pull request body carries the release note covering the check before the first upgraded start, what
+  the first newer-file push clears, what SemSource can remove and which of its tests will fail.
 
 ## 4. Close
 

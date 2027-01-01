@@ -39,8 +39,11 @@ It first logs one warning that names each entry. A start with an equal or older 
 
 ## Who notices
 
-No Go signature, accepted setting or stored format changes. Upgrading alone removes nothing; the first raise of
-`version` after it also clears what earlier raises left. SemSource can drop its workaround; one of its tests will fail.
+No Go signature, accepted setting or stored format changes. The first start after upgrading can remove entries if the
+file already wins the version comparison. A missing stored version or one that fails to decode as a string counts as
+`0.0.0`. Before that start, and before raising the file's version, copy any stored entries you want to keep into the
+file. The first newer-file push also clears what earlier pushes left. SemSource can drop its workaround. One of its
+tests will fail.
 
 ## Decisions you are making by approving
 

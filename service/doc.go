@@ -156,8 +156,8 @@
 //
 // StartHealthListener(ctx, port) binds a second listener that serves only
 // /health, /healthz and /readyz, for container probes that want a port apart from
-// http_port. It serves plain HTTP whatever security.tls.server says. It binds every interface: http_host does not apply to it, nor to
-// the metrics server. It may be called before StartAll, so probes work while a
+// http_port. It serves plain HTTP whatever security.tls.server says. It binds every interface:
+// neither http_host nor the metrics service's host applies to it. It may be called before StartAll, so probes work while a
 // slow boot runs; port 0 does nothing, and a second call is refused. StopAll
 // stops it whether or not StartAll ran.
 //
@@ -495,7 +495,8 @@
 // # The metrics service
 //
 // Metrics serves the Prometheus endpoint. Its config keys are port (default
-// 9090) and path (default "/metrics"). Started by itself, it binds the port
+// 9090), path (default "/metrics") and host (the IP address the listener binds,
+// refused like http_host when it is not one; default every interface). Started by itself, it binds the port
 // between Start and Stop. Composed under a Manager, the Manager claims the server
 // before any service starts, serves it until StopAll, and Metrics reports healthy
 // while the server runs. A Metrics runs once: a second Start, and a Start after

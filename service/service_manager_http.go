@@ -137,7 +137,8 @@ func (m *Manager) stopMainListener(ctx context.Context) error {
 // /healthz and /readyz, for container probes that want a port apart from
 // http_port. It serves plain HTTP whatever security.tls.server says, so a probe
 // that has no client certificate can read readiness here.
-// It binds every interface; http_host does not apply to it. Port 0 does
+// It binds every interface; neither http_host nor the metrics service's host
+// applies to it. Port 0 does
 // nothing. A bind failure is returned. ctx bounds the bind only: ending it
 // after StartHealthListener returned stops nothing. A second call, and one after
 // StopAll was called, are refused. StopAll stops the listener, whether or not

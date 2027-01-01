@@ -50,4 +50,20 @@ One pull request, #1240 (`Closes #933`). Line numbers are at `1873a7ff`. No task
 ## 5. Close
 
 - [x] 5.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
-- [ ] 5.2 Archive the change and sync the specs after the approving review record. Check: `task spec:check`.
+- [x] 5.2 Archive the change and sync the specs after the approving review record. Check: `task spec:check`.
+
+## 6. Review round 1
+
+Findings: <https://github.com/C360Studio/semengine/pull/1240#issuecomment-8284733703>. Fixed in `38ea3812`.
+
+- [x] 6.1 `Close` during `Connect` cannot take the login or TLS options from the dial (`natsclient/client.go:608`).
+  Check, seen to fail with the old order: `TestCloseBeforeTheDialKeepsItsOptions` and, under `-race`,
+  `TestCloseDuringConnectSharesNoOptions`.
+- [x] 6.2 An empty or `null` value anywhere inside the four settings, and `mtls.enabled` without both files, are refused
+  at load by name; `"tls": {}` stays valid. Check: `TestLoadWithNATSOptions_RefusesUnusableSettings`.
+- [x] 6.3 A client certificate and key that do not load are both named, and none of their content is shown
+  (`internal/tlsutil/tlsutil.go:96`). Check: `TestNATSOptionsNameBothFilesOfAnUnusablePair`.
+- [x] 6.4 A fuzz target for the new settings. Check: `FuzzLoadFromBytesWithNATSOptions` replays its 38 seeds; the
+  separate exploration run is in `notes/2-3.md`.
+- [x] 6.5 The load and contract documents agree with the code, and TLS is shown with each login. Check:
+  `task docs:check`, `TestTLSGoesWithEachLogin`.

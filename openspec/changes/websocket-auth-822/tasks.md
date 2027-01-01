@@ -30,5 +30,6 @@ One pull request, #1242 (`Closes #822`). Line numbers are at `1873a7ff`. No task
 
 ## 4. Close
 
-- [ ] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+- [x] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
+  Passed at `2c0842d9` (2027-01-01), on a clean tree 0 commits behind `origin/main`.
 - [ ] 4.2 Archive the change and sync the spec after the approving review record. Check: `task spec:check`.

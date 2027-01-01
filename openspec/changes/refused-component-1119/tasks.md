@@ -9,7 +9,8 @@ One pull request, #1246 (`Closes #1119`). Line numbers are at `4b5876cd`. No tas
 
 ## 2. The check
 
-- [ ] 2.1 Merge `main` with #646 (PR #1245) in it, since it changes the same file and documents.
+- [x] 2.1 The branch has `main` merged at `4b5876cd`. #646 (PR #1245) follows this change and merges `main` with it in.
+  Check: `git merge-base --is-ancestor 4b5876cd HEAD` exits 0.
 - [x] 2.2 Write the failing tests in `config/manager_integration_test.go`, one for each scenario of the requirement. The
   put the server refuses uses a NATS user that may not publish to that key, on the test's own server. Check: each fails
   on the unchanged code for the reason its scenario gives, except "A put the server refuses", which states what stays.

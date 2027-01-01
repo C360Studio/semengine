@@ -54,8 +54,9 @@ Do steps 1 to 4 before you stop anything.
 4. **Prepare what is outside the program:** NATS permissions, clients, health probes, dashboards.
 5. **Stop every copy of the old program.** This is required if you move stored rules or purge a stored URL.
 6. **Correct the configuration bucket:** stored rules, a stored URL with a credential, and stored entries that the file
-   does not have. A higher `version` does not replace those. The first start can pass and the second one fail, so list
-   the keys now (`nats kv ls semengine_config_<org>_<stem>`), or start twice before you call the upgrade done.
+   does not have. Up to v0.1.0-beta.3 a higher `version` does not replace those. The first start can pass and the second
+   one fail, so list the keys now (`nats kv ls semengine_config_<org>_<stem>`), or start twice before you call the
+   upgrade done. Later releases remove the stored services, components and model registry among them.
 7. **Start.** If parts of the graph run as separate processes, upgrade graph-query before graph-index; otherwise every
    `relationships` request fails until graph-query follows. With `security.tls.server` set, switch the health probes and
    the API clients to `https` in the same rollout.

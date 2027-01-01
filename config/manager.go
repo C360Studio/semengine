@@ -1114,6 +1114,10 @@ func (cm *Manager) recordRevision(key string, revision uint64) {
 // the check to the in-memory apply. A second Manager on the same bucket, or a
 // program that writes to the bucket directly, does not take part: two such
 // writers can still store components that conflict, and the next Start fails.
+//
+// The component stays stored until DeleteComponentFromKV, or until a Start with
+// a newer file that does not have it. To keep it, add it to the file before
+// raising the file's version.
 func (cm *Manager) PutComponentToKV(ctx context.Context, name string, compConfig types.ComponentConfig) error {
 	key, err := sectionKey("components", name)
 	if err != nil {

@@ -298,7 +298,7 @@ no record (ADR-104).
 | At `Start` | Result |
 | --- | --- |
 | The bucket holds no configuration (first boot) | The file is written to the bucket |
-| The file's `version` is newer than the bucket's | The file is written to the bucket |
+| The file's `version` is newer than the bucket's | The file is written to the bucket, and stored entries it does not have are removed |
 | The versions are equal, or the file's is older | The bucket wins |
 | Either version is not a semantic version, including a file with no `version` | The bucket wins |
 
@@ -315,6 +315,21 @@ or `model_registry.x` and logs a warning naming it. When the file is written, `v
 short leaves the bucket's old `version`, or none. The next boot writes the file again only when the file's `version` is
 newer than that. A file with no `version`, or `0.0.0`, is not newer than a missing one, so the next boot selects the
 partly written bucket instead; raise the file's `version` to write it again.
+
+When it writes a newer file, `Start` also removes every stored `services.<name>`, `components.<name>` and
+`model_registry` the file does not have, whoever stored it. It does so after its other writes and before `version`, and
+first logs one warning that names the keys, the bucket and both versions, and no value. All other keys stay, such as
+those of a key family.
+
+**Copy the stored entries you want to keep into the file before you raise its `version`**, for example a component a
+program added with `PutComponentToKV`. Do the same before the first start with a release that removes entries, when you
+upgrade from v0.1.0-beta.3 or earlier. A file that already compares newer removes them on that start, also when the
+stored `version` is missing or does not decode and so counts as `0.0.0`.
+
+A removed value stays in the key's history, which keeps up to four earlier values, until later writes to the key push
+it out. To read it, find its revision with `nats kv history semengine_config_<org>_<stem> components.<name>`, which
+shortens the values, then run `nats kv get semengine_config_<org>_<stem> components.<name> --revision <n> --raw`. Put it
+in the file and raise `version` again. To erase a removed value that holds a secret, run `nats kv purge` on its key.
 
 ### Server URLs stay out of the bucket
 
@@ -351,13 +366,13 @@ name from `Start` on: a file component `a b` is `a_b` in `GetConfig`.
   stored entries applied is not valid (that error names the setting);
 - the value stored under `nats`, `model_registry`, `services.<name>` or `components.<name>` sets a key loading refuses
   in that section of a document (see "What loading refuses");
-- writing the file to the bucket fails;
+- writing the file to the bucket fails, or removing an entry the file does not have; the bucket then keeps its old
+  `version`, so the next boot with the same newer file does both again;
 - any watch does not open.
 
-To repair a stored entry `Start` cannot apply, correct the stored value. If the file has the same entry and both versions
-are semantic versions, you can instead set the file's `version` higher than the bucket's: the file is then written over
-the bucket, which can overwrite other stored settings too. An entry the file lacks stays in the bucket as it is, so a
-higher version lets one `Start` pass and the next one at that version fails again.
+To repair a stored entry `Start` cannot apply, correct the stored value. If both versions are semantic versions, you can
+instead set the file's `version` higher than the bucket's. That replaces the other stored settings with the file's too,
+and removes every stored service, component or model registry the file does not have, the refused one included.
 
 Before it returns, a failed `Start` rolls back what it acquired, such as a watch it opened, with a budget of five
 seconds of its own. When the rollback succeeds the `Manager` holds nothing. When it fails, its error is joined into
@@ -377,6 +392,9 @@ newer value, and a delete never erases a later put of its key: no watcher event 
 the bucket and its removal from `GetConfig`. They record what the next boot runs: they never start, stop or restart a
 component in the running process. `WatchModelRegistry()` returns a channel that receives the model registry each time
 its key changes, and closes when `Stop` runs.
+
+A component stored this way runs at every boot until it is deleted, or until a newer file without it is written (see
+"Which copy wins").
 
 `PutComponentToKV` checks the whole configuration with the new component in it before it writes, as the next `Start`
 does. When the check fails, the error says `refused, nothing stored`, and the bucket and `GetConfig` keep what they had.

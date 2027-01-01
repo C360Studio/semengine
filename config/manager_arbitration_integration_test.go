@@ -403,6 +403,33 @@ func TestNewerFileNamesWhatItRemoves(t *testing.T) {
 	require.Empty(t, warnings("1.2.0"), "a newer file that lacks nothing removes nothing")
 }
 
+// TestFailedRemovalStopsStart: a push whose second removal the server refuses fails Start, naming the
+// key, after the warning that names both, and leaves the stored version, so the next boot with the same
+// file completes the push. A denied delete ends only at the KV call's own timeout.
+//
+// spec: config-manager / Removals are logged first and a failed one stops Start
+func TestFailedRemovalStopsStart(t *testing.T) {
+	ctx := testContext(t)
+	denied, free := deniedPublishClient(t, ctx, "$KV.*.components.stuck")
+	bootOnce(t, ctx, free, arbitrationConfig("1.0.0", nil, []string{"a", "gone", "stuck"}), nil)
+	newer := func() *Config { return arbitrationConfig("1.1.0", nil, []string{"a"}) }
+
+	log := &bytes.Buffer{}
+	manager, err := NewConfigManager(newer(), denied, slog.New(slog.NewTextHandler(log, nil)))
+	require.NoError(t, err)
+	require.ErrorContains(t, manager.Start(ctx), "components.stuck", "a refused removal must fail Start")
+	require.Regexp(t, `level=WARN .*components\.gone.*components\.stuck`, log.String())
+	stored := bucketEntries(t, ctx, free, manager.bucketName)
+	require.Equal(t, `"1.0.0"`, stored["version"], "a push that did not finish must leave the stored version")
+	require.NotContains(t, stored, "components.gone", "the removal before the refused one was made")
+	require.Contains(t, stored, "components.stuck")
+
+	require.Equal(t, []string{"a"}, mapNames(bootOnce(t, ctx, free, newer(), nil).Components))
+	stored = bucketEntries(t, ctx, free, manager.bucketName)
+	require.Equal(t, `"1.1.0"`, stored["version"])
+	require.NotContains(t, stored, "components.stuck")
+}
+
 // TestNewerFileRemovesBeforeItWritesTheVersion: in the bucket's stream a removal comes after every
 // other write of the push and before version, so a push cut short at any point leaves the old version
 // and the next boot repeats it.

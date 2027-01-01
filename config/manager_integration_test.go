@@ -828,15 +828,16 @@ func TestConflictingPutsAtOnceStoreOne(t *testing.T) {
 	}
 }
 
-// deniedPublishClient returns a client of a NATS server that refuses its publishes to subject.
-func deniedPublishClient(t *testing.T, ctx context.Context, subject string) *natsclient.Client {
+// deniedPublishClient returns a client of a NATS server that refuses its publishes to subject, and
+// one of the same server that may publish anywhere.
+func deniedPublishClient(t *testing.T, ctx context.Context, subject string) (denied, free *natsclient.Client) {
 	t.Helper()
 	// Own server: denies one subject to one user, a permission natsfixture cannot set.
 	server, err := natsserver.NewServer(&natsserver.Options{
 		Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true, JetStream: true, StoreDir: t.TempDir(),
 		Users: []*natsserver.User{{Username: "edge", Password: "edge", Permissions: &natsserver.Permissions{
 			Publish: &natsserver.SubjectPermission{Allow: []string{">"}, Deny: []string{subject}},
-		}}},
+		}}, {Username: "free", Password: "free"}},
 	})
 	require.NoError(t, err)
 	server.Start()
@@ -846,14 +847,17 @@ func deniedPublishClient(t *testing.T, ctx context.Context, subject string) *nat
 		<-done
 	})
 	require.True(t, server.ReadyForConnections(time.Hour))
-	client, closeClient, err := openClient(ctx, strings.Replace(server.ClientURL(), "nats://", "nats://edge:edge@", 1))
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		require.NoError(t, closeClient(closeCtx))
-	})
-	return client
+	open := func(user string) *natsclient.Client {
+		client, closeClient, err := openClient(ctx, strings.Replace(server.ClientURL(), "nats://", "nats://"+user+":"+user+"@", 1))
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			require.NoError(t, closeClient(closeCtx))
+		})
+		return client
+	}
+	return open("edge"), open("free")
 }
 
 // TestFailedPutLeavesMemoryUnchanged: a valid component whose write the server refuses is not in
@@ -864,7 +868,7 @@ func deniedPublishClient(t *testing.T, ctx context.Context, subject string) *nat
 // spec: config-manager / A refused component is not stored
 func TestFailedPutLeavesMemoryUnchanged(t *testing.T) {
 	ctx := testContext(t)
-	client := deniedPublishClient(t, ctx, "$KV.*.components.a")
+	client, _ := deniedPublishClient(t, ctx, "$KV.*.components.a")
 	edits := map[string]func(*Config){"copies": func(*Config) {}}
 	maps.Copy(edits, uncopyableConfigs)
 	managers, failures := make(map[string]*Manager), make(map[string]chan error)

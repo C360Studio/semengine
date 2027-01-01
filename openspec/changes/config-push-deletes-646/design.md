@@ -1,25 +1,25 @@
 # Design: config-push-deletes-646
 
-Premises are at `1873a7ff`. Consumers were read only through `gh api`, at the commits named below. "Push" is `Start`
+Premises are at `4b5876cd`. Consumers were read only through `gh api`, at the commits named below. "Push" is `Start`
 writing the file's configuration to the bucket.
 
 ## Context
 
-- **When it pushes.** `arbitrate` (`config/manager.go:453`) pushes on a first boot and when the file's version is newer.
+- **When it pushes.** `arbitrate` (`config/manager.go:461`) pushes on a first boot and when the file's version is newer.
   Equal, older and incomparable versions select the bucket through `syncFromKV` (`:1627`).
 - **What it writes.** `encodePush` (`:1168`) lists one write for each service and component, `platform`, `nats`,
   `model_registry` when the file has one, and `version` last. `pushToKV` (`:1254`) puts them in that order and deletes
   nothing. The only delete in the file is `DeleteComponentFromKV`'s (`:1036`).
 - **How an entry returns.** `syncFromKV` applies every `services.<name>`, `components.<name>` and `model_registry` key
   it finds. `platform` and `nats` are in every push: `platform` is required, and `jetstream.enabled` is always encoded
-  (`config/config.go:185`). So those three kinds are all a file can leave behind.
-- **One listing exists already.** `establishPlatformIdentity` (`:1316`) lists the bucket's keys before the push, and
+  (`config/config.go:187`). So those three kinds are all a file can leave behind.
+- **One listing exists already.** `establishPlatformIdentity` (`:1327`) lists the bucket's keys before the push, and
   returns only whether any is configuration.
 - **The repair text has an exception.** `syncFromKV`'s error says a higher `version` helps only "if the file has this
   entry too"; `TestStoredUndeclaredKeyFailsStart` asserts that the next start fails again. This change ends that.
 - **Live readers.** Here, only `WatchModelRegistry` (`:285`) passes a stored change on while a program runs.
 
-**Measured on `1873a7ff`**, nats.go v1.56.0 and the pinned server image, with a throwaway integration test (output on the
+**Measured on `4b5876cd`**, nats.go v1.56.0 and the pinned server image, with a throwaway integration test (output on the
 pull request):
 
 | Step | Result |
@@ -34,26 +34,25 @@ pull request):
 
 | Consumer | Commit | Runtime component writes | Bucket |
 | --- | --- | --- | --- |
-| semsource | `0503863e47` | yes: sources added or switched off at run time, and discovery | its own |
-| semteams | `7059991057` | none found | its own; registers a `rules.<pack>` key family |
+| semsource | `e8d47aeda0` | yes: sources added or switched off at run time, and discovery | its own |
+| semteams | `b0e3e44d26` | one test, none in product code | its own; registers a `rules.<pack>` key family |
 | semboids | `b152b66d15` | none found | its own |
 | semmachina | `4812ac1d88` | none found | several Managers, each with its own `platform.id`, so its own bucket |
-| bbops | `d234e573c8` | none found | its own embedded server by default |
+| bbops | `06dbc6c39a` | none found | its own embedded server by default |
 
 semconnect still builds on SemStreams. This is a code search for the two method names; direct bucket writes would not
 show. SemSource's `pruneRetainedComponents` (`config_drift.go`) finds nothing left to remove after this change, and its
 product code needs no edit. `TestIntegrationPruneFailureDoesNotFailTheBoot` needs the leftover and will fail.
 
-**Overlap.** PR #1240 changes `config/README.md`, `config/doc.go`, `docs/boot.md` and adds a `config-manager`
-requirement; PR #1241 changes `docs/boot.md`. Neither changes `config/manager.go`. Both merge first; this one then
-merges `main`. No open issue other than #1119 and #647 names this code.
+**Overlap.** PR #1246 (#1119) changes `PutComponentToKV`, `config/README.md`, `config/doc.go` and the same ledger row,
+but not the push. It merges first; this one then merges `main`. No other open pull request changes `config`.
 
 ## Goals / Non-Goals
 
 **Goals:** after a push of a newer file, a boot at that version loads exactly the file's services, components and model
 registry, whatever was stored before; an interrupted push is completed by the next boot; each removal is in the log.
 **Non-Goals:** registered key families and any other `rules.*` key; public deletes; the bucket's version after a runtime
-write (#647); values refused after they are stored (#1119); two programs with different files on one bucket.
+write (#647); checking a component before it is stored (#1119); two programs with different files on one bucket.
 
 ## Decisions
 
@@ -94,11 +93,12 @@ raise and the log names it.
 ## How #646, #1119 and #647 fit
 
 - **This change** keeps the rule "entries first, `version` last", stores no new field and changes no signature.
-- **#1119** asks for a check in `PutComponentToKV` before it stores. This change gives a refused value that is already
-  stored its repair: a higher file `version` removes it.
-- **#647** makes a runtime write advance the stored version. It can follow the same order, entry first and version
-  after. A file then has to be raised above the runtime change before it is pushed, so the removal is always an
-  operator's act on a file they revised. How it advances is #647's decision.
+- **#1119** merges first. `PutComponentToKV` then holds `revMu` over its check, put and in-memory apply, and stores
+  nothing it refuses. The push needs no such lock: it runs in `Start`, before component writes are available (`:444`).
+  Raising a file without them removes what #1119 leaves: entries refused earlier, or a conflict stored by two Managers.
+- **#647** makes a runtime write advance the stored version. After #1119 a write is known to be accepted before its put,
+  so the version can follow the entry under the same lock: the order the push uses. A file then has to be raised above
+  the runtime change to be pushed, so a removal is always an operator's act. How it advances is #647's decision.
 
 ## Risks / Trade-offs
 
@@ -108,8 +108,8 @@ raise and the log names it.
 - The listing can leave out a key after a dropped connection (#1225). That entry stays until the next raise.
 - A program that starts during another's push can find a listed key gone, and its `Start` fails naming the key; starting
   it again works. It can already read a half-written set today.
-- Two programs pushing at once: the slower one can delete an entry the faster one added again after its start.
-  SemSource's workaround has the same limit.
+- `revMu` covers one Manager. An entry that was listed and that another program writes again during the push is still
+  deleted. SemSource's workaround has the same limit.
 
 ## Migration Plan
 

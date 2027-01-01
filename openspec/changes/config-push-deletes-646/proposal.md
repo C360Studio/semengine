@@ -23,7 +23,7 @@ It first logs one warning that names each entry. A start with an equal or older 
   takes the newer file, and returns at the next start. Nothing in the log says either.
 - **After:** it is missing from that start and stays away. To keep it, add it to the file before raising `version`.
 - **Who loses something:** a program or person who adds components this way and relied on the return. Of the consumers,
-  only SemSource calls it, and it already removes such components itself after a newer file and says so in its README.
+  only SemSource's product code calls it. It already removes such components after a newer file; its README says so.
 - **Getting it back:** the warning gives the name, and the key's history in NATS still holds the last value until later
   writes to that key push it out. Put it in the file and raise `version` again.
 

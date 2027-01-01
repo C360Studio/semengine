@@ -24,7 +24,7 @@ Terms used here:
 | Step | Call | Reads which configuration |
 | --- | --- | --- |
 | 1 | Load the file; optionally `cfg.Validate()` | the file, just loaded |
-| 2 | `natsclient.NewClient`, `Connect`, `WaitForConnection` | the file's NATS URLs |
+| 2 | `natsclient.NewClient`, `Connect`, `WaitForConnection` | the file's NATS URLs, and the options step 1 returned |
 | 3 | `config.NewConfigManager`, then `Start` | the file, compared with the bucket |
 | 4 | `effective := mgr.GetConfig().Get()` | the effective configuration, from here on |
 | 5 | `config.NewStreamsManager(client, logger).EnsureStreams(ctx, effective)` | effective |
@@ -44,10 +44,15 @@ services after `Start`, so a step that reads it runs on something the deployment
 `Start` validates as well, so calling it only moves the error earlier and makes it clearer. If you skip it, a bad
 file fails at step 3 instead.
 
-Credentials and TLS are not file keys. A file that sets `nats.username`, `password`, `token`, `tls`, `max_reconnects`
-or `reconnect_wait` is refused at load, naming the key (`rejectUnappliedNATSKeys` in `config/config.go`). You build
-those into the NATS client in step 2 with `natsclient` options. A credential written inside a server URL is accepted,
-and step 3 does not store it. A bucket written by v0.1.0-alpha.22 or earlier can still hold one:
+To let the file say how to log in to NATS, or to use TLS, load it with `LoadFileWithNATSOptions` or
+`LoadFromBytesWithNATSOptions`. They accept `nats.credentials_file`, `nats.nkey_seed_file`, `nats.token_file` and
+`nats.tls`, and return the client options that apply them; pass those options to `NewClient` in step 2. If you drop them,
+the program connects without the login and without TLS. [config/README.md](../config/README.md#logging-in-to-nats-and-tls)
+describes each key. `LoadFile` and `LoadFromBytes` refuse all four, naming the key.
+
+Every load refuses `nats.username`, `password`, `token`, `max_reconnects` and `reconnect_wait`. You build those into the
+NATS client in step 2 with `natsclient` options. A credential written inside a server URL is accepted, and step 3 does
+not store it. A bucket written by v0.1.0-alpha.22 or earlier can still hold one:
 [config/README.md](../config/README.md#server-urls-stay-out-of-the-bucket) says how to remove it.
 
 ### 2. Connect, and wait for the connection
@@ -243,8 +248,8 @@ default 8080 (`service/service_manager.go:169-170`), and metrics is on at 9090 u
 manager has no way to ask for a free port, so set the ports in the configuration.
 
 To bind the main listener to one address, set `http_host` in the `service-manager` config to an IP address, such as
-`127.0.0.1`. The metrics listener and the health listener (step 9) have no such setting and always bind every
-interface.
+`127.0.0.1`. To bind the metrics listener to one, set `host` in the `metrics` config, beside `port`. The health
+listener (step 9) has no such setting and always binds every interface.
 
 With `security.tls.server` enabled, the main listener answers over `https` only, and only clients with a certificate
 where the block requires one. `StartAll` (step 10) loads the block and fails when it cannot be applied. The health
@@ -298,7 +303,7 @@ ended; `Stop` needs one even when the run context is done.
 ## A short sketch, in the same order
 
 ```go
-cfg, err := config.NewLoader().LoadFromBytes(raw) // 1
+cfg, natsOptions, err := config.NewLoader().LoadFromBytesWithNATSOptions(raw) // 1
 if err != nil {
     return err
 }
@@ -307,8 +312,8 @@ if err := cfg.Validate(); err != nil { // 1, optional
 }
 
 registry := metric.NewMetricsRegistry() // 2; step 8 passes the same one as MetricsRegistry
-client, err := natsclient.NewClient(strings.Join(cfg.NATS.URLs, ","),
-    natsclient.WithLogger(logger), natsclient.WithMetrics(registry))
+client, err := natsclient.NewClient(strings.Join(cfg.NATS.URLs, ","), // 2; natsOptions: the file's login and TLS
+    append(natsOptions, natsclient.WithLogger(logger), natsclient.WithMetrics(registry))...)
 if err != nil {
     return err
 }
@@ -397,6 +402,7 @@ calls them `stop`.
 
 | Skipped or wrong | What you see | Found out |
 | --- | --- | --- |
+| Step 2, the options step 1 returned | the client connects without the file's login and TLS: a server that requires them refuses it, and one that does not accepts it | boot error, or nowhere |
 | Step 2, `natsclient.WithMetrics` | the client's metrics are missing from `/metrics` | nowhere |
 | Step 5, streams | graph-ingest's start fails after about 47 s | boot error |
 | Step 6, component not registered | the boot fails, naming every such component | boot error |

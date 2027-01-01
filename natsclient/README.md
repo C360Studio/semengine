@@ -171,6 +171,32 @@ err = kvStore.UpdateJSON(ctx, "service.config", func(config map[string]any) erro
 })
 ```
 
+### Logging in and TLS
+
+A client logs in one way:
+
+| The NATS server asks for | Option |
+| --- | --- |
+| a user name and password | `WithCredentials(username, password)`, or `nats://user:password@host:4222` |
+| a token | `WithToken(token)`, or `nats://token@host:4222` |
+| an NKey (a key pair used instead of a password) | `WithNKeySeedFile(path)`, the file that holds the key's seed |
+| a credentials file (a signed user token and its key, as `nsc` writes it) | `WithCredentialsFile(path)` |
+| a client certificate, its own CA, or both | `WithTLSConfig(config)`, beside any of the above or alone |
+
+- `NewClient` refuses two ways to log in and names both, because which one would be used depends on the two. A login
+  in the URL of any server in the list counts. The one pair it lets through is a login in a URL with `WithCredentials`.
+- `NewClient` also refuses an empty value, and a credentials or seed file that it cannot read or that holds no usable
+  key. No error or log line holds a secret.
+- With `WithTLSConfig`, `Connect` fails on a server that offers no TLS.
+- **Renew a credentials file before it expires.** The client reads the file again at each reconnect, so a file renewed
+  in time is picked up (`TestRenewedCredentialsFileIsUsedOnReconnect`). If it is not renewed, expect the client to stop
+  reconnecting: it then reports `StatusDisconnected`, and the program has to be restarted. When nats.go stops is not
+  promised.
+- A new token, NKey or certificate needs a restart.
+
+A program that loads its settings with [`config`](../config/README.md#logging-in-to-nats-and-tls) gets these options
+from the file.
+
 ### Tracing
 
 ```go

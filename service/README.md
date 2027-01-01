@@ -165,9 +165,9 @@ failure is returned naming the service, and the next `StopAll` runs the whole st
 joined everything returns `nil` for any non-nil context; one while another runs is refused as transient.
 
 `StartHealthListener(ctx, port)` binds a second listener that serves only `/health`, `/healthz` and `/readyz`, for
-container probes that want a port apart from `http_port`. It serves plain HTTP whatever `security.tls.server` says.
-Call it before `StartAll` and probes work while a slow boot runs. It binds every interface: `http_host` does not apply
-to it, nor to the metrics server. Port 0 does nothing, a second call is refused, and `StopAll` stops the listener
+container probes that want a port apart from `http_port`. It serves plain HTTP whatever `security.tls.server` says. Call
+it before `StartAll` and probes work while a slow boot runs. It binds every interface: neither `http_host` nor the
+metrics service's `host` applies to it. Port 0 does nothing, a second call is refused, and `StopAll` stops the listener
 whether or not `StartAll` ran.
 
 ### TLS
@@ -917,13 +917,15 @@ dependencies is accepted: the log records are then the only signal. `Stop` keeps
 
 ## The metrics service
 
-`Metrics` serves the Prometheus endpoint. Its config keys are `port` (default `9090`) and `path` (default
-`/metrics`). Started by itself, it binds the port between `Start` and `Stop`. Composed under a `Manager`, the
-`Manager` claims the server before any service starts, serves it until `StopAll`, and `Metrics` reports healthy while
-the server runs. A `Metrics` runs once: a second `Start`, and a `Start` after any `Stop`, are refused with
-`errs.ErrAlreadyStarted`, and the context given to `Start` bounds `Start` only. `RegisterAll` registers `metrics`,
-`component-manager`, `message-logger`, `storage-observability`, `heartbeat`, `metrics-forwarder`, `log-forwarder`
-and `max-delivery-observer`.
+`Metrics` serves the Prometheus endpoint. Its config keys are `port` (default `9090`), `path` (default `/metrics`) and
+`host`, the IP address the listener binds (default every interface). `host` takes and refuses the same values as the
+service manager's `http_host`. Anyone who can reach the endpoint can read it, unless `security.tls.server` requires
+client certificates, so set `host` to `127.0.0.1` where only the local machine should. Started by itself, it binds the
+port between `Start` and `Stop`. Composed under a `Manager`, the `Manager` claims the server before any service starts,
+serves it until `StopAll`, and `Metrics` reports healthy while the server runs. A `Metrics` runs once: a second `Start`,
+and a `Start` after any `Stop`, are refused with `errs.ErrAlreadyStarted`, and the context given to `Start` bounds
+`Start` only. `RegisterAll` registers `metrics`, `component-manager`, `message-logger`, `storage-observability`,
+`heartbeat`, `metrics-forwarder`, `log-forwarder` and `max-delivery-observer`.
 
 ## The profiling server
 

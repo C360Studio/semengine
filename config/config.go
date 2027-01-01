@@ -165,8 +165,10 @@ func (c *Config) Clone() *Config {
 
 // NATSConfig defines NATS connection settings. It carries only the settings
 // something reads: boot dials URLs, and VerifyJetStreamLimits reads JetStream.
-// Credentials, TLS and reconnect settings are refused at load until boot
-// applies them (unappliedNATSKeys).
+// Inline credentials and reconnect settings are refused at load
+// (unappliedNATSKeys). LoadFileWithNATSOptions and LoadFromBytesWithNATSOptions
+// return the files to log in with and the TLS settings as client options, not
+// here.
 type NATSConfig struct {
 	URLs      []string        `json:"urls,omitempty"`
 	JetStream JetStreamConfig `json:"jetstream,omitempty"`
@@ -421,9 +423,23 @@ func (l *Loader) applyEnvAndReserve(cfg *Config) (*Config, error) {
 	return cfg, nil
 }
 
-// loadRawJSONFromBytes parses JSON bytes into a configuration map. Both
-// loaders parse through it, so their rules cannot diverge.
+// loadRawJSONFromBytes parses JSON bytes into a configuration map, refusing a
+// key loading does not accept. LoadFile and LoadFromBytes parse through it, so
+// their rules cannot diverge.
 func (l *Loader) loadRawJSONFromBytes(data []byte) (map[string]any, error) {
+	rawConfig, err := parseDocument(data)
+	if err != nil {
+		return nil, err
+	}
+	if err := rejectKeys(rawConfig); err != nil {
+		return nil, err
+	}
+	return rawConfig, nil
+}
+
+// parseDocument parses a document within the size and depth limits. Its keys
+// are not checked.
+func parseDocument(data []byte) (map[string]any, error) {
 	// Validate size to prevent DoS
 	if len(data) > maxConfigSize {
 		return nil, fmt.Errorf("config data too large: %d bytes > %d", len(data), maxConfigSize)
@@ -434,19 +450,14 @@ func (l *Loader) loadRawJSONFromBytes(data []byte) (map[string]any, error) {
 		return nil, fmt.Errorf("invalid JSON structure: %w", err)
 	}
 
-	rawConfig, err := decodeObject(data)
-	if err != nil {
-		return nil, err
-	}
-	if err := rejectKeys(rawConfig); err != nil {
-		return nil, err
-	}
-	return rawConfig, nil
+	return decodeObject(data)
 }
 
 // rejectKeys refuses a document that sets a key loading does not accept. The
 // refusals with a more useful message run first: an undeclared key is the rest.
-func rejectKeys(raw map[string]any) error {
+// natsKeys are keys of the nats section the caller accepts and has removed, which
+// an undeclared key's refusal lists too.
+func rejectKeys(raw map[string]any, natsKeys ...string) error {
 	if err := rejectRemovedPlatformFields(raw); err != nil {
 		return err
 	}
@@ -456,7 +467,7 @@ func rejectKeys(raw map[string]any) error {
 	if err := rejectCaseVariantKeys(raw); err != nil {
 		return err
 	}
-	return rejectUndeclaredKeys(raw)
+	return rejectUndeclaredKeys(raw, natsKeys...)
 }
 
 // decodeObject decodes exactly one JSON value into a map, keeping each number
@@ -790,11 +801,22 @@ var closedTypes = []reflect.Type{
 }
 
 // rejectUndeclaredKeys fails when raw sets a key its closed types do not declare,
-// which the decoder would drop without a word. The error names every such key and
-// the names declared beside it. It mentions product last: a misspelt section
-// moved there would be ignored again.
-func rejectUndeclaredKeys(raw map[string]any) error {
+// which the decoder would drop without a word. natsKeys are further names the
+// caller declares in the nats section.
+func rejectUndeclaredKeys(raw map[string]any, natsKeys ...string) error {
 	keys, levels := undeclaredKeys(raw, reflect.TypeFor[Config](), "", closedTypes)
+	for i, level := range levels {
+		if level.path == "nats" {
+			levels[i].declared = slices.Sorted(slices.Values(slices.Concat(level.declared, natsKeys)))
+		}
+	}
+	return undeclaredKeysError(keys, levels)
+}
+
+// undeclaredKeysError names every key undeclaredKeys found and the names declared
+// beside it, and is nil when it found none. It mentions product last: a misspelt
+// section moved there would be ignored again.
+func undeclaredKeysError(keys []string, levels []keyLevel) error {
 	if len(keys) == 0 {
 		return nil
 	}

@@ -128,4 +128,6 @@
 //   - [github.com/c360studio/semengine/metric.NewServer]: applies TLS.Server to the
 //     metrics server
 //   - The websocket output (output/websocket) applies TLS.Server too. No exported SemEngine call applies TLS.Client yet.
+//     The nats.tls block of a configuration file has the type ClientTLSConfig, and config.Loader's
+//     LoadFileWithNATSOptions applies it to the NATS connection
 package security

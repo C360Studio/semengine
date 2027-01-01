@@ -232,7 +232,9 @@ Creates a new metrics registry with core platform metrics and Go runtime metrics
 
 `NewServer(port int, path string, registry *MetricsRegistry, security security.Config) *Server`
 
-Creates a new HTTP metrics server with default values for zero port (9090) and empty path ("/metrics").
+Creates a new HTTP metrics server with default values for zero port (9090) and empty path ("/metrics"). `Start` binds
+the port on every interface. To bind one address, such as `127.0.0.1:9090`, open the listener yourself and pass it to
+`StartWithListener`, which then owns it unless it returns an error.
 
 ## Architecture
 

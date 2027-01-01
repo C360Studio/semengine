@@ -275,13 +275,26 @@
 //
 // # Authentication and Security
 //
-// Username/password authentication:
+// A client logs in one way:
+//
+//	WithCredentials(username, password string)  // A user name and password
+//	WithToken(token string)                     // A token
+//	WithNKeySeedFile(path string)               // An NKey, whose seed is in a file
+//	WithCredentialsFile(path string)            // A user JWT and its key, in a credentials file
+//
+// or with a user name and password, or a token, inside a server URL. NewClient
+// refuses two of these, naming both. Only WithCredentials together with a login
+// in a URL is let through.
+//
+// WithTLSConfig(config *tls.Config) requires TLS, with the CAs and the client
+// certificate the configuration holds. It goes with any login:
 //
 //	client, err := natsclient.NewClient(url,
-//	    natsclient.WithCredentials("username", "password"),
+//	    natsclient.WithCredentialsFile("/etc/app/user.creds"),
+//	    natsclient.WithTLSConfig(&tls.Config{RootCAs: pool}),
 //	)
 //
-// Note: Credentials are cleared from memory when the client is closed.
+// The client drops its copy of the logins when it is closed.
 //
 // # Testing
 //

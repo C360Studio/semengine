@@ -302,11 +302,12 @@ no record (ADR-104).
 | The versions are equal, or the file's is older | The bucket wins |
 | Either version is not a semantic version, including a file with no `version` | The bucket wins |
 
-Versions are compared with `CompareVersions`. A version is three whole numbers, such as `1.10.0`, each with no sign and no
-leading zero; a `v` in front is allowed. Write a date as `2026.1.5`: `2026.01.05` is not a semantic version, so the
-bucket wins and the file's edits are not applied. `Start` then logs the warning `Failed to compare versions`, which gives
-both versions and what is wrong. When the malformed one is in the bucket, raising the file's `version` does not help: store a
-correct one there, for example with `nats kv put semengine_config_<org>_<stem> version '"2026.1.5"'`.
+Versions are compared with `CompareVersions`. A version is three whole numbers, such as `1.10.0`, each with no sign and
+no leading zero; a `v` in front is allowed. Write a date as `2026.1.5`: `2026.01.05` is not a semantic version, so the
+bucket wins and the file's edits are not applied. `Start` then logs the warning `Failed to compare versions`, which
+gives both versions and what is wrong. When the malformed one is in the bucket, raising the file's `version` does not
+help: store a correct one there, for example with
+`nats kv put semengine_config_<org>_<stem> version '"2026.1.5"'`.
 
 The bucket's `version` is stored as a JSON string. A bucket with no
 `version` key compares as `0.0.0`, and so does a stored value that fails to decode into a string, such as a number (with

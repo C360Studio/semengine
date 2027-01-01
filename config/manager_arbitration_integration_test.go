@@ -280,7 +280,7 @@ func bootOnce(t *testing.T, ctx context.Context, tc *natsclient.Client, cfg *Con
 	manager, err := NewConfigManager(cfg, tc, logger)
 	require.NoError(t, err)
 	require.NoError(t, manager.Start(ctx))
-	stopManager(t, manager)
+	require.NoError(t, manager.Stop(ctx))
 	return manager.GetConfig().Get()
 }
 
@@ -314,7 +314,7 @@ func TestNewerFileRemovesARuntimeComponent(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, manager.Start(ctx))
 	require.NoError(t, manager.PutComponentToKV(ctx, "runtime", types.ComponentConfig{Type: "input", Name: "udp", Enabled: true}))
-	stopManager(t, manager)
+	require.NoError(t, manager.Stop(ctx))
 
 	for _, boot := range []string{"the boot that pushes", "the next boot"} {
 		got := bootOnce(t, ctx, tc, arbitrationConfig("1.1.0", nil, []string{"a"}), nil)

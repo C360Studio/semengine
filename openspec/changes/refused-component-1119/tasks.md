@@ -4,29 +4,29 @@ One pull request, #1246 (`Closes #1119`). Line numbers are at `4b5876cd`. No tas
 
 ## 1. Approval
 
-- [ ] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
+- [x] 1.1 The owner approves the proposal and design (`Approved-by:`), or with `hold_my_beer` on a judge writes
   `Judged-by:`.
 
 ## 2. The check
 
 - [ ] 2.1 Merge `main` with #646 (PR #1245) in it, since it changes the same file and documents.
-- [ ] 2.2 Write the failing tests in `config/manager_integration_test.go`, one for each scenario of the requirement. The
+- [x] 2.2 Write the failing tests in `config/manager_integration_test.go`, one for each scenario of the requirement. The
   put the server refuses uses a NATS user that may not publish to that key, on the test's own server. Check: each fails
   on the unchanged code for the reason its scenario gives, except "A put the server refuses", which states what stays.
-- [ ] 2.3 `PutComponentToKV` (`config/manager.go:1096`) takes `revMu`, checks a draft, puts, and applies under the same
+- [x] 2.3 `PutComponentToKV` (`config/manager.go:1096`) takes `revMu`, checks a draft, puts, and applies under the same
   lock; `applyRevision` (`:1060`) shares its body with it. Check: 2.2 passes under `-race`, and the package's other
   tests pass unedited, `TestPutKeepsANewerRevisionTheWatcherApplied` among them.
-- [ ] 2.4 `task mutate:check` on `config/manager.go`, each caught: the check removed; `Validate` left out of it; the lock
+- [x] 2.4 `task mutate:check` on `config/manager.go`, each caught: the check removed; `Validate` left out of it; the lock
   released before the put; memory applied before the put.
-- [ ] 2.5 Record in `notes/2.md` why examples are enough: one check with one order, and the concurrent case repeats.
+- [x] 2.5 Record in `notes/2.md` why examples are enough: one check with one order, and the concurrent case repeats.
 
 ## 3. Documents
 
-- [ ] 3.1 The doc comments of `PutComponentToKV` (`:1085`) and `revMu` (`:83`), `config/doc.go` and the "Next-boot
+- [x] 3.1 The doc comments of `PutComponentToKV` (`:1085`) and `revMu` (`:83`), `config/doc.go` and the "Next-boot
   writes" section of `config/README.md` (`:372`): a refused component is not stored, what the check covers, how to trade
   a subject between two components, and that two programs on one bucket are not covered. Check: `task docs:check`.
-- [ ] 3.2 The `config` row of `docs/admission-ledger.yaml`: the changed behaviour. Check: `task ledger:check`.
-- [ ] 3.3 The pull request body carries the release note: a refused component is no longer stored, and the three cases
+- [x] 3.2 The `config` row of `docs/admission-ledger.yaml`: the changed behaviour. Check: `task ledger:check`.
+- [x] 3.3 The pull request body carries the release note: a refused component is no longer stored, and the three cases
   where a caller has to add it again.
 
 ## 4. Close

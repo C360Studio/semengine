@@ -10,8 +10,9 @@
 // that stops reading never slows another: a subject client's oldest queued frame is dropped, an
 // applied-state client's pending changes merge per key, and each is counted and logged.
 //
-// Every Origin is accepted and the output has no authentication, so it belongs behind the
-// deployment's own network boundary. TLS comes from the deployment's server TLS configuration
+// Registered with Register, the output accepts every Origin and asks for no credential, so it belongs
+// behind the deployment's own network boundary. RegisterWithCredentialCheck registers it with a
+// product's function that accepts or refuses each request to connect. TLS comes from the deployment's server TLS configuration
 // (file certificates; ACME is not supported).
 //
 // Start binds the listener and Stop is the only thing that ends it: ending Start's context

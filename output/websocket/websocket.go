@@ -44,6 +44,8 @@ type output struct {
 	metrics  *outputMetrics
 	drops    *drops
 	upgrader websocket.Upgrader
+	// check is the product's credential check; nil when it registered none.
+	check func(*http.Request) bool
 
 	// lifecycle is the lifecycle state, Health and DataFlow (component.Lifecycle, ADR-108).
 	lifecycle component.Lifecycle
@@ -115,14 +117,41 @@ func create(rawConfig json.RawMessage, deps component.Dependencies) (component.D
 		tls:        deps.Security.TLS.Server,
 		metrics:    metrics,
 		drops:      newDrops(listener, logger, metrics),
-		// Every origin is accepted: the output has no authentication.
+		// Every origin is accepted; a product that must refuse some does it in its check.
 		upgrader: websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }},
 		clients:  map[*client]struct{}{},
 	}, nil
 }
 
-// Register registers the websocket output factory with the component registry.
-func Register(registry *component.Registry) error {
+// Register registers the websocket output, which accepts every origin and asks for no credential.
+// A product that must require one calls RegisterWithCredentialCheck instead.
+func Register(registry *component.Registry) error { return registerFactory(registry, create) }
+
+// RegisterWithCredentialCheck registers the websocket output, in place of Register, with a
+// product's check of each request to an output's path: true lets the request go on to the upgrade,
+// and false answers it 403 before the client learns anything else. It covers every websocket output
+// created from registry. A nil check is refused, class invalid, and nothing is registered.
+//
+// check sees the whole request, so it can also look at Origin, which the output accepts whatever it
+// is. It is called from many requests at once, and must return promptly, because Stop waits for it.
+// It runs once per request: a client already connected stays connected when its credential is
+// revoked. The output neither logs nor counts a refusal; a product that wants that does it in check.
+func RegisterWithCredentialCheck(registry *component.Registry, check func(*http.Request) bool) error {
+	if check == nil {
+		return errs.WrapInvalid(errs.ErrInvalidConfig, key, "RegisterWithCredentialCheck",
+			"credential check is required")
+	}
+	return registerFactory(registry, func(rawConfig json.RawMessage, deps component.Dependencies) (component.Discoverable, error) {
+		built, err := create(rawConfig, deps)
+		if err != nil {
+			return nil, err
+		}
+		built.(*output).check = check
+		return built, nil
+	})
+}
+
+func registerFactory(registry *component.Registry, factory component.Factory) error {
 	return registry.Register(component.Registration{
 		Name:        key,
 		Type:        "output",
@@ -131,7 +160,7 @@ func Register(registry *component.Registry) error {
 		Description: "WebSocket server streaming applied ENTITY_STATES or a core NATS subject to clients",
 		Version:     "1.0.0",
 		Schema:      schema,
-		Factory:     create,
+		Factory:     factory,
 		Ports:       declarePorts,
 	})
 }

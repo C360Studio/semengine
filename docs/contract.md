@@ -199,7 +199,9 @@ it on, what it costs, and what to do after a cut without it.
 - The engine provides a view helper (`pkg/graphview`) that gives you a snapshot followed by a stream of changes.
 - For browsers and other remote clients, the websocket output component streams changes to stored state. It does
   not relay raw input by default: its default input is a watch of `ENTITY_STATES`; a core NATS subject is the
-  configured alternative (`output/websocket/README.md`).
+  configured alternative (`output/websocket/README.md`). It accepts every client by default. A program can require a
+  credential by registering it with `websocket.RegisterWithCredentialCheck` and its own check of each request to
+  connect.
 - For operators, the service's HTTP endpoint `GET {prefix}kv/{bucket}/watch` streams the same changes as server-sent
   events.
 

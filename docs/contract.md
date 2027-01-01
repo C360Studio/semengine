@@ -69,12 +69,13 @@ The rest of this page is about tier 0, because that is what every deployment get
 
 ### Connecting to NATS
 
-Your program makes the connection, with `natsclient`. It can log in with a user name and password, a token, an NKey or a
-credentials file, and can require TLS with its own CA and a client certificate. Two ways to log in at once are refused
-before anything is dialled. The configuration file can name the files that hold these secrets; the
-[config README](../config/README.md#logging-in-to-nats-and-tls) has the keys, and the
-[natsclient README](../natsclient/README.md#logging-in-and-tls) the options. Nothing else is supported, and the engine
-does not check who asks it for a write: NATS permissions decide what a connection may do.
+Your program makes the connection, with `natsclient`. It can log in with a user name and password, a token, an NKey or
+a credentials file, and can require TLS with its own CA and a client certificate. Two ways to log in at once are
+refused before anything is dialled, except a user name and password given both in a server URL and by option. The
+configuration file can name the files that hold these secrets; the [config
+README](../config/README.md#logging-in-to-nats-and-tls) has the keys, and the [natsclient
+README](../natsclient/README.md#logging-in-and-tls) the options. Nothing else is supported, and the engine does not
+check who asks it for a write: NATS permissions decide what a connection may do.
 
 ### Writes and their outcomes
 

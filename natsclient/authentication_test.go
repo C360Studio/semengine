@@ -114,7 +114,10 @@ func (o operatorAccount) credentials(t *testing.T, user userKey) []byte {
 	return content
 }
 
-// certificateAuthority signs certificates for the host name localhost.
+// namedURL is a server URL with the host name that certificateAuthority's certificates hold.
+const namedURL = "nats://broker.invalid"
+
+// certificateAuthority signs certificates for the host name broker.invalid.
 type certificateAuthority struct {
 	certificate *x509.Certificate
 	key         *ecdsa.PrivateKey
@@ -147,7 +150,7 @@ func (ca certificateAuthority) issue(t *testing.T) tls.Certificate {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"},
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "broker"}, DNSNames: []string{"broker.invalid"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 	}
@@ -164,12 +167,15 @@ func (ca certificateAuthority) mutualTLS(t *testing.T) natsserver.Options {
 	}}
 }
 
-// localhostURL names server by host name, which is what its certificate holds.
-func localhostURL(t *testing.T, server *natsserver.Server) string {
-	t.Helper()
-	_, port, err := net.SplitHostPort(server.Addr().String())
-	require.NoError(t, err)
-	return "nats://localhost:" + port
+// byName dials server for every address, so that a URL can name it by the host name its certificate
+// holds without a lookup.
+func byName(server *natsserver.Server) ClientOption {
+	return func(c *Client) error {
+		c.netDial = func(dialer *net.Dialer, network, _ string) (net.Conn, error) {
+			return dialer.Dial(network, server.Addr().String())
+		}
+		return nil
+	}
 }
 
 // Each server requires one way to log in, so a client without the matching option is refused.
@@ -182,40 +188,40 @@ func TestConnectWithEachAuthentication(t *testing.T) {
 	both.Authorization = testToken
 
 	tests := []struct {
-		name            string
-		server          natsserver.Options
-		with            []ClientOption
-		without         []ClientOption
-		byName, wantTLS bool
+		name           string
+		server         natsserver.Options
+		with           []ClientOption
+		without        []ClientOption
+		named, wantTLS bool
 	}{
 		{name: "credentials file", server: operator.options,
 			with: []ClientOption{WithCredentialsFile(secretFile(t, "user.creds", operator.credentials(t, user)))}},
 		{name: "NKey seed file", server: natsserver.Options{Nkeys: []*natsserver.NkeyUser{{Nkey: user.public}}},
 			with: []ClientOption{WithNKeySeedFile(secretFile(t, "user.nk", user.seed))}},
 		{name: "token", server: natsserver.Options{Authorization: testToken}, with: []ClientOption{WithToken(testToken)}},
-		{name: "client certificate", server: ca.mutualTLS(t), byName: true, wantTLS: true,
+		{name: "client certificate", server: ca.mutualTLS(t), named: true, wantTLS: true,
 			with:    []ClientOption{WithTLSConfig(trusted)},
 			without: []ClientOption{WithTLSConfig(&tls.Config{RootCAs: ca.pool()})}},
-		{name: "client certificate and token", server: both, byName: true, wantTLS: true,
+		{name: "client certificate and token", server: both, named: true, wantTLS: true,
 			with:    []ClientOption{WithTLSConfig(trusted), WithToken(testToken)},
 			without: []ClientOption{WithTLSConfig(trusted)}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			server := authServer(t, tc.server)
-			url := server.ClientURL()
-			if tc.byName {
-				url = localhostURL(t, server)
+			url, dial := server.ClientURL(), byName(server)
+			if tc.named {
+				url = namedURL
 			}
-			client, err := connectOnce(t, url, tc.with...)
+			client, err := connectOnce(t, url, append(tc.with, dial)...)
 			require.NoError(t, err)
 			_, err = client.GetConnection().TLSConnectionState()
 			require.Equal(t, tc.wantTLS, err == nil, "the connection's TLS state: %v", err)
 
-			_, err = connectOnce(t, url)
+			_, err = connectOnce(t, url, dial)
 			require.Error(t, err, "a client with no option connected")
 			if tc.without != nil {
-				_, err = connectOnce(t, url, tc.without...)
+				_, err = connectOnce(t, url, append(tc.without, dial)...)
 				require.Error(t, err, "a client without everything the server requires connected")
 			}
 		})
@@ -230,12 +236,22 @@ func TestTLSConfigIsNotDowngraded(t *testing.T) {
 	require.ErrorIs(t, err, nats.ErrSecureConnWanted)
 }
 
+func TestTLSConfigChecksTheHostName(t *testing.T) {
+	ca := newCertificateAuthority(t)
+	server := authServer(t, ca.mutualTLS(t))
+	trusted := WithTLSConfig(&tls.Config{RootCAs: ca.pool(), Certificates: []tls.Certificate{ca.issue(t)}})
+	_, err := connectOnce(t, namedURL, trusted, byName(server))
+	require.NoError(t, err)
+	_, err = connectOnce(t, "nats://another.invalid", trusted, byName(server))
+	require.ErrorAs(t, err, new(x509.HostnameError))
+}
+
 func TestTLSConfigIsCopied(t *testing.T) {
 	ca := newCertificateAuthority(t)
 	server := authServer(t, ca.mutualTLS(t))
 	config := &tls.Config{RootCAs: ca.pool(), Certificates: []tls.Certificate{ca.issue(t)}}
 	option := WithTLSConfig(config)
-	client, err := NewClient(localhostURL(t, server), option, WithMaxReconnects(0))
+	client, err := NewClient(namedURL, option, byName(server), WithMaxReconnects(0))
 	require.NoError(t, err)
 	config.Certificates = nil
 	require.NoError(t, client.Connect(t.Context()))

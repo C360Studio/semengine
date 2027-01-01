@@ -224,7 +224,7 @@ func keyPair(t *testing.T, create func() (nkeys.KeyPair, error)) (nkeys.KeyPair,
 	return pair, public, seed
 }
 
-// issued is a certificate for localhost and its key, in memory and in PEM files.
+// issued is a certificate for 127.0.0.1 and its key, in memory and in PEM files.
 type issued struct {
 	certificate       *x509.Certificate
 	key               *ecdsa.PrivateKey
@@ -237,7 +237,7 @@ func issue(t *testing.T, parent *issued) issued {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "broker"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 	}
@@ -302,9 +302,7 @@ func TestNATSOptionsConnectAProduct(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, port, err := net.SplitHostPort(authServer(t, tc.server).Addr().String())
-			require.NoError(t, err)
-			tc.settings["urls"] = []string{"nats://localhost:" + port}
+			tc.settings["urls"] = []string{authServer(t, tc.server).ClientURL()}
 			section, err := json.Marshal(tc.settings)
 			require.NoError(t, err)
 			require.NoError(t, boot(t, natsDocument(string(section)), passed))

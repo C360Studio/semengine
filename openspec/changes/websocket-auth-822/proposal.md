@@ -1,6 +1,7 @@
 # Proposal: websocket-auth-822
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:e81a9d0acb32
 
 Track: `design`: it adds one requirement to one capability, `output-websocket`, and changes another. Package:
 `output/websocket`. Closes #822. Addresses #84 in part only. Design: `design.md`. No gate file changes.

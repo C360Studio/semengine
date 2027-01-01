@@ -40,7 +40,7 @@ One pull request, #1245 (`Closes #646`). Line numbers are at `4b5876cd`; #1119 m
 ## 4. Close
 
 - [x] 4.1 `task verify` passes on a clean tree at the last code commit. Check: the commit and result in the handoff.
-- [ ] 4.2 Archive the change and sync the spec after the approving review record. Check: `task spec:check`.
+- [x] 4.2 Archive the change and sync the spec after the approving review record. Check: `task spec:check`.
 
 ## 5. Review round 1
 
@@ -50,4 +50,4 @@ One pull request, #1245 (`Closes #646`). Line numbers are at `4b5876cd`; #1119 m
 - [x] 5.2 Check which versions the consumers ship, in the repositories `docs/inventory-scope.md` lists. `notes/5.md`
   has the result.
 - [x] 5.3 The documents say that a retry repeats a push cut short before the version write, that a stored component can
-  be disabled, and that loading refuses an empty registry.
+  be disabled, and that validation refuses an empty registry.

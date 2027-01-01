@@ -6,6 +6,10 @@
 // Go's crypto/tls package. It creates properly configured tls.Config values
 // for both server and client use cases, with support for mTLS.
 //
+// A product's component receives its security settings as component.Dependencies.Security.
+// Passing the server or client block to the loader here gives the product's own server or
+// client the rules SemEngine's servers follow.
+//
 // Key features:
 //   - Server TLS configuration
 //   - Client TLS configuration (with system CA integration)
@@ -47,6 +51,15 @@
 //	server := &http.Server{
 //	    Addr:      ":443",
 //	    TLSConfig: tlsConfig,
+//	}
+//
+// With Enabled false and mTLS off, LoadServerTLSConfig returns nil and no error. A nil
+// configuration means plain HTTP, so a server that follows the operator's settings checks it:
+//
+//	if tlsConfig == nil {
+//	    err = server.Serve(listener)
+//	} else {
+//	    err = server.ServeTLS(listener, "", "")
 //	}
 //
 // Server with mTLS (require client certificates): set the MTLS block and call

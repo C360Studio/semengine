@@ -17,10 +17,10 @@ import (
 
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/internal/httpadmission"
-	"github.com/c360studio/semengine/internal/tlsutil"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
 	"github.com/c360studio/semengine/pkg/security"
+	"github.com/c360studio/semengine/pkg/tlsutil"
 )
 
 // key names the websocket output once: its registration, its logger and its metrics.

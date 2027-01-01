@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/c360studio/semengine/internal/keycase"
-	"github.com/c360studio/semengine/internal/tlsutil"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/security"
+	"github.com/c360studio/semengine/pkg/tlsutil"
 )
 
 // natsAuth is the part of a document's nats section that only the loads that

@@ -18,9 +18,9 @@ import (
 	"github.com/c360studio/semengine/component"
 	"github.com/c360studio/semengine/health"
 	"github.com/c360studio/semengine/internal/httpadmission"
-	"github.com/c360studio/semengine/internal/tlsutil"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/pkg/tlsutil"
 )
 
 // StorageObservabilityServiceName is the key this service is configured and

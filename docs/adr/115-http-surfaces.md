@@ -73,7 +73,7 @@ The `/metrics` endpoint is the monitoring contract (03B D15) and is not one of t
 
 - An application's streaming contract is the output component's documented wire format and config, versioned with
   that component. Debug routes may change shape without a migration note to applications.
-- Each output instance binds its own port and owns its own TLS through `internal/tlsutil`. ACME is deferred.
+- Each output instance binds its own port and owns its own TLS through `pkg/tlsutil`. ACME is deferred.
 - The debug SSE watch keeps its per-client watch. Converting it (#477) is optional, since it is not built for many
   watchers.
 - A future application transport (SSE, another socket protocol) is added as a wire format of an output component,

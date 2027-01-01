@@ -11,12 +11,17 @@ import (
 	"github.com/c360studio/semengine/pkg/security"
 )
 
-// LoadServerTLSConfig creates a tls.Config for the main HTTP listener, the metrics server and the
-// websocket output from platform config, applying cfg.MTLS when it is enabled. Enabling mTLS
-// while server TLS is disabled is refused with errs.ErrInvalidConfig: a plain HTTP server cannot
-// verify a client certificate, so there is no config that honours both. An enabled server asking for ACME is refused too
-// (checkManualMode), and one whose every client needs a certificate with no ClientCAFiles to
-// check it by (applyMTLSConfig).
+// LoadServerTLSConfig builds the tls.Config for a server from its security settings, applying
+// cfg.MTLS when it is enabled. SemEngine's own servers use it, and a product's server gets the
+// same rules by calling it with component.Dependencies.Security.TLS.Server.
+//
+// With server TLS and mTLS both off it returns nil and no error, which means plain HTTP: check
+// for nil before serving TLS.
+//
+// Enabling mTLS while server TLS is disabled is refused with errs.ErrInvalidConfig: a plain HTTP
+// server cannot verify a client certificate, so there is no config that honours both. An enabled
+// server asking for ACME is refused too, and one whose every client needs a certificate with no
+// ClientCAFiles to check it by.
 func LoadServerTLSConfig(cfg security.ServerTLSConfig) (*tls.Config, error) {
 	if cfg.MTLS.Enabled && !cfg.Enabled {
 		return nil, errs.WrapInvalid(errs.ErrInvalidConfig, "tlsutil", "LoadServerTLSConfig",
@@ -53,10 +58,13 @@ func LoadServerTLSConfig(cfg security.ServerTLSConfig) (*tls.Config, error) {
 	return tlsConfig, nil
 }
 
-// LoadClientTLSConfig creates a tls.Config for HTTP/WebSocket clients from platform config.
-// Always uses system CA bundle first, CAFiles are additional trusted CAs. When cfg.MTLS is
-// enabled, its key pair is the client certificate. A configuration asking for ACME is refused
-// (checkManualMode).
+// LoadClientTLSConfig builds the tls.Config for a client from its security settings. A product's
+// client calls it with component.Dependencies.Security.TLS.Client.
+//
+// The CAs in CAFiles are trusted in addition to the system's. If the system's cannot be read, only
+// those in CAFiles are trusted. When cfg.MTLS is enabled, its key pair is the client certificate.
+// A configuration asking for ACME is refused with errs.ErrInvalidConfig. The result is never nil
+// without an error.
 func LoadClientTLSConfig(cfg security.ClientTLSConfig) (*tls.Config, error) {
 	if err := checkManualMode(cfg.Mode, cfg.ACME, "LoadClientTLSConfig"); err != nil {
 		return nil, err
@@ -93,7 +101,8 @@ func LoadClientTLSConfig(cfg security.ClientTLSConfig) (*tls.Config, error) {
 	if cfg.MTLS.Enabled {
 		clientCert, err := tls.LoadX509KeyPair(cfg.MTLS.CertFile, cfg.MTLS.KeyFile)
 		if err != nil {
-			return nil, errs.WrapFatal(err, "tlsutil", "LoadClientTLSConfig", "load client certificate")
+			return nil, errs.WrapFatal(err, "tlsutil", "LoadClientTLSConfig",
+				fmt.Sprintf("load client certificate %s with key %s", cfg.MTLS.CertFile, cfg.MTLS.KeyFile))
 		}
 		tlsConfig.Certificates = []tls.Certificate{clientCert}
 	}

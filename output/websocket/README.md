@@ -99,6 +99,8 @@ effort: the component acknowledges nothing, replays nothing, and a client that w
 
 ## Readiness and closing
 
+- **Credential check first.** With a [credential check](#origins-and-authentication), a request that fails it is
+  answered `403`, whether or not the output is ready. One that passes it is treated as below.
 - **Applied state before it is ready.** Until the instance's view of `ENTITY_STATES` has caught up (a bucket that does
   not exist yet counts), and while its watch is lost, an upgrade is answered `503` with the reason and `Health` reports
   it as degraded: `applied-state view catching up` or `applied-state watch lost, reopening`. A watch lost on a running
@@ -134,21 +136,43 @@ passes is not promised.
 
 ## Origins and authentication
 
-Every `Origin` is accepted, as in the SemStreams original, and the output has no authentication. Anything that
-can reach the port can read the stream. Bind it to an interface the deployment trusts, or put a proxy in front that
-checks origin and credentials.
+Registered with `Register`, the output accepts every `Origin` and asks for no credential: anything that can reach the
+port can read the stream. Bind it to an interface the deployment trusts, put a proxy in front that checks origin and
+credentials, or give the output a check of your own.
+
+`RegisterWithCredentialCheck` registers the output, in place of `Register`, with a function that accepts or refuses each
+request to connect:
+
+```go
+err := websocket.RegisterWithCredentialCheck(registry, func(r *http.Request) bool {
+    got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+    return ok && subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+})
+```
+
+- It covers every websocket output created from that registry. The middleware given to `UseHTTPMiddleware` does not run
+  here, because the output has a listener of its own.
+- A refused request gets `403` and no frame. The output does not log or count it; do that in the function if you need it.
+- The function is called from many requests at once, and must return promptly, because `Stop` waits for it.
+- It runs once per request to connect. A client that is already connected stays connected when its credential is
+  revoked, until it disconnects or the output stops.
+- A browser cannot set an `Authorization` header on a WebSocket, so a browser client needs another way, such as a
+  cookie. If the function trusts a cookie, it must check `Origin` too: otherwise any web page the user opens can connect
+  as that user.
+- Without [TLS](#tls) the credential crosses the network unencrypted.
 
 ## One stream for every client
 
 The output is a broadcast plane: the instance's one input goes to every connected client, and a client that falls
 behind can miss frames ([Slow and silent clients](#slow-and-silent-clients)). A client cannot ask for a subset, and the
-output cannot tell clients apart, because it authenticates none of them. A product that must
-deliver a message to one recipient, such as a player who may see only their own results, runs its own socket for that.
+output cannot tell clients apart: a [credential check](#origins-and-authentication) only lets a client in or not. A
+product that must deliver a message to one recipient, such as a player who may see only their own results, runs its own
+socket for that.
 
 ## TLS
 
 TLS comes from the deployment's server TLS configuration (`security.tls.server`, which the component manager passes as
-`component.Dependencies.Security`), loaded in `Start` through `internal/tlsutil`: certificate and key files, with client
+`component.Dependencies.Security`), loaded in `Start` through `pkg/tlsutil`: certificate and key files, with client
 certificates (mTLS) applied when that configuration asks. The main HTTP listener and the metrics server apply the same
 block, so a name on `allowed_client_cns` is admitted to all three. An `acme` mode, and required client certificates with
 no `client_ca_files`, are refused at `Start` naming the key; ACME is not supported.
@@ -191,7 +215,8 @@ at construction with a line saying what replaces them: `delivery_mode`, `ack_tim
 - **At most once on a subject.** A message sent while no client is connected, or dropped from a full queue, is gone.
 - **Convergence, not history, on applied state.** Intermediate revisions can be merged away.
 - **Memory.** The instance holds every entity's stored bytes in memory, so its footprint grows with `ENTITY_STATES`.
-- **No authentication, any origin**.
+- **No authentication and any origin by default.** A product can add a
+  [credential check](#origins-and-authentication), which runs only when a client connects.
 - **No delivery to one recipient.** See [One stream for every client](#one-stream-for-every-client).
 - **`COMMUNITY_INDEX` is not streamed.** State frames carry `bucket`, so another bucket could be added without a
   wire change; none is present.
@@ -199,5 +224,5 @@ at construction with a line saying what replaces them: `delivery_mode`, `ack_tim
 ## Dependencies
 
 - Upstream: graph-ingest writes `ENTITY_STATES`; a subject input needs a NATS client.
-- Reads: `pkg/graphview` (one shared view per instance), `graph/kvcatalog`, `natsclient`, `internal/tlsutil`,
+- Reads: `pkg/graphview` (one shared view per instance), `graph/kvcatalog`, `natsclient`, `pkg/tlsutil`,
   `internal/httpadmission`, `gorilla/websocket` v1.5.3.

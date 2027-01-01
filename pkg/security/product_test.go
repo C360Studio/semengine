@@ -159,7 +159,7 @@ func get(t *testing.T, id identity, address string, certs ...tls.Certificate) (*
 // TestProductServesTLSFromDependenciesSecurity drives the security-config contract the way a
 // product does: a component factory receives the operator's security configuration as
 // Dependencies.Security and builds metric.NewServer from it. The oracle is a crypto/tls client
-// and the spec's scenarios, independent of internal/tlsutil.
+// and the spec's scenarios, independent of pkg/tlsutil.
 func TestProductServesTLSFromDependenciesSecurity(t *testing.T) {
 	t.Run("every setting arrives unchanged", func(t *testing.T) {
 		p := newProduct(t, configDocument)

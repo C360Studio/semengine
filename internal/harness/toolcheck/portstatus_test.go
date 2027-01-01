@@ -101,7 +101,7 @@ func TestPortStatusOffline(t *testing.T) {
 			t.Errorf("offline stdout must not claim local files are %q:\n%s", unwanted, r.stdout)
 		}
 	}
-	// The internal/tlsutil ledger row drops pkg/acme and its ACME loaders until a consumer needs
+	// The pkg/tlsutil ledger row drops pkg/acme and its ACME loaders until a consumer needs
 	// ACME, and the scoreboard counts pkg/acme under the first-consumer change, not against the
 	// floor. The remaining list is printed only for short lists, so the check reads each change's
 	// package total.

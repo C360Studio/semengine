@@ -127,5 +127,9 @@
 //     main HTTP listener; its health listener stays plain HTTP
 //   - [github.com/c360studio/semengine/metric.NewServer]: applies TLS.Server to the
 //     metrics server
-//   - The websocket output (output/websocket) applies TLS.Server too. No exported SemEngine call applies TLS.Client yet.
+//   - The websocket output (output/websocket) applies TLS.Server too
+//   - [github.com/c360studio/semengine/pkg/tlsutil]: builds a tls.Config from TLS.Server or
+//     TLS.Client, for a product's own server or client. No SemEngine component applies TLS.Client
+//   - The nats.tls block of a configuration file has the type ClientTLSConfig, and config.Loader's
+//     LoadFileWithNATSOptions applies it to the NATS connection
 package security

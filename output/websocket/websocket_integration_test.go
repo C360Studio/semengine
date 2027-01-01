@@ -133,17 +133,21 @@ func newOutput(t *testing.T, client *natsclient.Client, subject, interval string
 func newOutputWith(t *testing.T, subject, interval string, deps component.Dependencies) instance {
 	t.Helper()
 	port := freePort(t)
+	return newRegistered(t, Register, port, subjectConfig(t, subject, port, interval), deps)
+}
+
+// newRegistered builds an initialized, unstarted output for raw, which serves on 127.0.0.1:port,
+// from a registry that register added it to; the logger is the instance's capture.
+func newRegistered(t *testing.T, register func(*component.Registry) error, port int, raw string,
+	deps component.Dependencies) instance {
+	t.Helper()
 	o := instance{
 		listener: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
 		registry: deps.MetricsRegistry,
 		logs:     &logged{},
 	}
 	deps.Logger = slog.New(o.logs)
-	built, err := create(json.RawMessage(subjectConfig(t, subject, port, interval)), deps)
-	if err != nil {
-		t.Fatalf("factory: %v", err)
-	}
-	o.c = built.(*output)
+	o.c = buildWith(t, register, raw, deps)
 	if err := o.c.Initialize(); err != nil {
 		t.Fatalf("Initialize: %v", err)
 	}
@@ -438,7 +442,7 @@ func requireClosedByStop(t *testing.T, ws *wsClient) {
 	}
 }
 
-// TestSubjectFanOut: a JSON message reaches every client as one data frame whose payload is the
+// TestSubjectFanOut, on an output added with Register: a JSON message reaches every client as one data frame whose payload is the
 // published bytes unchanged; a message that is not JSON is sent to none, counted under not_json and
 // logged once, naming the reason, the listener, the subject and that later messages still flow. A
 // client sending any Origin is accepted (output-websocket spec, "A subject is delivered

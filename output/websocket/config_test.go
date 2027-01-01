@@ -11,6 +11,7 @@ import (
 	"github.com/c360studio/semengine/graph"
 	"github.com/c360studio/semengine/natsclient"
 	"github.com/c360studio/semengine/pkg/errs"
+	"github.com/c360studio/semengine/types"
 )
 
 // testDeps is the Dependencies a composition root would pass, with a NATS client that is never
@@ -37,6 +38,36 @@ func registration(t *testing.T) component.Registration {
 		t.Fatal("Register did not add websocket")
 	}
 	return *reg
+}
+
+// buildWith builds the output for raw the way a composition does: register adds it to a registry,
+// which then creates it.
+func buildWith(t *testing.T, register func(*component.Registry) error, raw string, deps component.Dependencies) *output {
+	t.Helper()
+	registry := component.NewRegistry()
+	if err := register(registry); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	built, err := registry.CreateComponent("websocket", types.ComponentConfig{
+		Type: "output", Name: "websocket", Enabled: true, Config: json.RawMessage(raw),
+	}, deps, nil)
+	if err != nil {
+		t.Fatalf("CreateComponent: %v", err)
+	}
+	return built.(*output)
+}
+
+// TestRegisterRefusesNilCredentialCheck: registering with no check is refused as invalid and
+// registers nothing, so a check that was asked for is never left out in silence
+// (output-websocket spec, "A product can require a credential on each upgrade").
+func TestRegisterRefusesNilCredentialCheck(t *testing.T) {
+	registry := component.NewRegistry()
+	if err := RegisterWithCredentialCheck(registry, nil); !errs.IsInvalid(err) {
+		t.Fatalf("RegisterWithCredentialCheck(nil) = %v; want an invalid-class error", err)
+	}
+	if _, ok := registry.ListFactories()["websocket"]; ok {
+		t.Fatal("a refused registration left a websocket factory")
+	}
 }
 
 // mustResolve resolves raw through the factory's own derivation and fails the test on a refusal.

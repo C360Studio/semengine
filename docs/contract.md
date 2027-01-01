@@ -67,6 +67,16 @@ The rest of this page is about tier 0, because that is what every deployment get
   template, the probability that any two of them draw the same ID is about 2.9% for 1,000 deployments and about 52.5%
   for 5,000. A collision matters only when the two deployments' graphs meet.
 
+### Connecting to NATS
+
+Your program makes the connection, with `natsclient`. It can log in with a user name and password, a token, an NKey or
+a credentials file, and can require TLS with its own CA and a client certificate. Two ways to log in at once are
+refused before anything is dialled, except that a user name and password given by option may stand beside a login in a
+server URL. The configuration file can name the files that hold these secrets; the [`config`
+README](../config/README.md#logging-in-to-nats-and-tls) has the keys, and the [`natsclient`
+README](../natsclient/README.md#logging-in-and-tls) the options. Nothing else is supported, and the engine does not
+check who asks it for a write: NATS permissions decide what a connection may do.
+
 ### Writes and their outcomes
 
 - Writes go through a typed client with three operations: create, reconcile (set an entity's facts to a given
@@ -199,7 +209,9 @@ it on, what it costs, and what to do after a cut without it.
 - The engine provides a view helper (`pkg/graphview`) that gives you a snapshot followed by a stream of changes.
 - For browsers and other remote clients, the websocket output component streams changes to stored state. It does
   not relay raw input by default: its default input is a watch of `ENTITY_STATES`; a core NATS subject is the
-  configured alternative (`output/websocket/README.md`).
+  configured alternative (`output/websocket/README.md`). It accepts every client by default. A program can require a
+  credential by registering it with `websocket.RegisterWithCredentialCheck` and its own check of each request to
+  connect.
 - For operators, the service's HTTP endpoint `GET {prefix}kv/{bucket}/watch` streams the same changes as server-sent
   events.
 

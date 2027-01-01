@@ -171,8 +171,9 @@ it on, what it costs, and what to do after a cut without it.
     `semengine_rule_starts_without_graph_ingest_total` and goes on. A graph write is lost when graph-ingest answers later.
   - When graph-ingest goes away while the rules run, a graph write it did not take waits for as long, 15 s by default for
     each outage, and is sent again; the actions before it do not run again. The rules queued behind it wait too. A write
-    is lost when graph-ingest stays away longer, when it was killed with the write in flight, or when the rules' own
-    program stops while graph-ingest is away ([the full account](../processor/rule/docs/operations.md#when-graph-ingest-goes-away-while-the-rules-run)).
+    is lost when graph-ingest stays away longer, or when the rules' own program stops while graph-ingest is away. When
+    graph-ingest was killed or hung with the write in flight, the write may or may not have been made, and it is not sent
+    again ([the full account](../processor/rule/docs/operations.md#when-graph-ingest-goes-away-while-the-rules-run)).
 - **Changing rules while running:** `Processor.ApplyRules` replaces the live rules, and a `rule.ConfigManager` applies
   one pack's rules, stored in the configuration bucket under `rules.<pack_id>.<id>`, as they change. Work already
   accepted finishes under the rules it started with.

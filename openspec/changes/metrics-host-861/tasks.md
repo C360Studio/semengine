@@ -32,6 +32,19 @@ One PR. Gate: `task verify` on a clean tree.
   Evidence: `task verify` passed on a clean tree at `5a5db624`; the integration tests it selected include `service` and
   `internal/smoke`.
 
+## 1b. First review round
+
+The review at `a78e1cc2`: <https://github.com/C360Studio/semengine/pull/1241#issuecomment-8282501153>.
+
+- [x] 1.4 A panic while the metrics server starts (`path` of `/health` or `/`) closes the listener and reaches the
+  caller. Check: `TestMetricsReleasesItsListenerWhenStartPanics` fails on `a78e1cc2` and passes after.
+  Evidence: on `a78e1cc2` all four cases, standalone and through the manager, failed with the listener still accepting;
+  they pass now. `task mutate:check` detects the close skipped on a panic, and the close skipped on a returned error.
+- [x] 1.5 `TestMetricsListenerBindsHost` scrapes only an explicitly bound loopback, binds the unrelated main listener on
+  loopback, says why it binds every interface, and no longer reads port 9090 as a missing listener. Check: the dropped
+  host and the every-bind-on-`127.0.0.1` changes are still detected.
+  Evidence: both detected. The cases with no host now open no connection, so another program on the port cannot answer.
+
 ## 2. Review and archive
 
 - [ ] 2.1 Another agent's review approves the head; its record is on the PR. Check: the record's URL.

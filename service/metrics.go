@@ -234,19 +234,28 @@ func (m *Metrics) claimManagerServer() (*metric.Server, error) {
 
 // startServer binds the configured host and port, or takes testListener when a
 // test set one, and starts server on it; the standalone and manager-owned servers
-// start the same way. A listener the server refuses is closed.
-func (m *Metrics) startServer(ctx context.Context, server *metric.Server) error {
+// start the same way. A listener the server did not take is closed, whether its
+// start returned an error or panicked.
+func (m *Metrics) startServer(ctx context.Context, server *metric.Server) (err error) {
 	listener := m.testListener
 	if listener == nil {
 		address := net.JoinHostPort(m.config.Host, strconv.Itoa(m.config.Port))
-		var err error
 		if listener, err = net.Listen("tcp", address); err != nil {
 			return errs.WrapFatal(err, "Metrics", "startServer", "bind metrics listener on "+address)
 		}
 	}
+	// Deferred, so a panic in the server's start closes the listener too: the server
+	// owns it only once StartWithListener returned nil.
+	started := false
+	defer func() {
+		if !started {
+			err = errors.Join(err, listener.Close())
+		}
+	}()
 	if err := server.StartWithListener(ctx, listener); err != nil {
-		return errors.Join(err, listener.Close())
+		return err
 	}
+	started = true
 	return nil
 }
 

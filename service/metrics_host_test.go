@@ -47,14 +47,18 @@ func configuredMetrics(t *testing.T, manager *Manager) *Metrics {
 //
 // spec: service-lifecycle / The metrics service serves on its own or through the manager
 func TestMetricsListenerBindsHost(t *testing.T) {
-	// metric.Server.Address names the bound IP, or localhost for the unspecified address.
+	// metric.Server.Address names the bound IP, or localhost for the unspecified address. Only an
+	// explicit loopback is scraped: another program's loopback listener can share a port bound on
+	// every interface and would answer for it.
 	requireBound := func(t *testing.T, server *metric.Server, want string) {
 		t.Helper()
 		address := server.Address()
 		parsed, err := url.Parse(address)
 		require.NoError(t, err)
 		require.Equal(t, want, parsed.Hostname())
-		require.NotEqual(t, "9090", parsed.Port(), "Address reports the default port, not a listener's")
+		if want == "localhost" {
+			return
+		}
 		response, err := http.Get(address)
 		require.NoError(t, err)
 		require.NoError(t, response.Body.Close())
@@ -70,6 +74,7 @@ func TestMetricsListenerBindsHost(t *testing.T) {
 			svc, err := NewMetrics(json.RawMessage(tt.config), &Dependencies{MetricsRegistry: metric.NewMetricsRegistry()})
 			require.NoError(t, err)
 			m := svc.(*Metrics)
+			// Every address: the cases with no host are about that bind.
 			m.config.Port = 0
 			require.NoError(t, m.Start(t.Context()))
 			t.Cleanup(func() {
@@ -82,7 +87,8 @@ func TestMetricsListenerBindsHost(t *testing.T) {
 		t.Run(tt.name+", through the manager", func(t *testing.T) {
 			manager, err := configureMetrics(t, tt.config)
 			require.NoError(t, err)
-			manager.config.HTTPPort = 0
+			manager.config.HTTPHost, manager.config.HTTPPort = "127.0.0.1", 0
+			// Every address: the cases with no host are about that bind.
 			configuredMetrics(t, manager).config.Port = 0
 			startTestManager(t, manager)
 			requireBound(t, manager.metricsServer, tt.want)
@@ -99,6 +105,34 @@ func TestMetricsReleasesARefusedListener(t *testing.T) {
 
 	require.ErrorContains(t, m.Start(t.Context()), "load TLS config")
 	requireListenerReleased(t, m.testListener.Addr().String())
+}
+
+// TestMetricsReleasesItsListenerWhenStartPanics: a path the server already serves, /health or /,
+// makes its route registration panic. The panic reaches the caller, and the listener is closed by
+// then, both for a Metrics started by itself and for one whose server the manager serves.
+func TestMetricsReleasesItsListenerWhenStartPanics(t *testing.T) {
+	for _, path := range []string{"/health", "/"} {
+		config := `{"path":"` + path + `"}`
+		t.Run(path+", standalone", func(t *testing.T) {
+			svc, err := NewMetrics(json.RawMessage(config), &Dependencies{MetricsRegistry: metric.NewMetricsRegistry()})
+			require.NoError(t, err)
+			m := svc.(*Metrics)
+			m.testListener = boundMetricsListener(t)
+			require.Panics(t, func() { _ = m.Start(t.Context()) })
+			requireListenerReleased(t, m.testListener.Addr().String())
+			require.NoError(t, m.Stop(t.Context()))
+		})
+		t.Run(path+", through the manager", func(t *testing.T) {
+			manager, err := configureMetrics(t, config)
+			require.NoError(t, err)
+			manager.config.HTTPHost, manager.config.HTTPPort = "127.0.0.1", 0
+			m := configuredMetrics(t, manager)
+			m.testListener = boundMetricsListener(t)
+			require.Panics(t, func() { _ = manager.StartAll(t.Context()) })
+			requireListenerReleased(t, m.testListener.Addr().String())
+			require.NoError(t, manager.StopAll(t.Context()))
+		})
+	}
 }
 
 // TestConfigureRefusesMetricsHostThatIsNotAnIPAddress: a present value that is neither an IP address

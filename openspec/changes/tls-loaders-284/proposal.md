@@ -1,6 +1,7 @@
 # Proposal: tls-loaders-284
 
 Approved-by:
+Judged-by: codex (gpt-6.3-astra, high) sha256:709d886036b9
 
 Track: `design`: it adds two requirements to one capability, `security-config`, and edits an existing one. Package:
 `internal/tlsutil`, which becomes `pkg/tlsutil`. Closes #284. Design: `design.md`. No gate file changes.

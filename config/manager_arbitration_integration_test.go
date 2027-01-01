@@ -463,6 +463,28 @@ func TestNewerFileNamesWhatItRemoves(t *testing.T) {
 	require.Empty(t, warnings("1.2.0"), "a newer file that lacks nothing removes nothing")
 }
 
+// TestOlderFileWarningSaysWhatANewerFileRemoves: an operator who reads that the file is older is told,
+// before raising its version, which stored entries the raised file would remove.
+func TestOlderFileWarningSaysWhatANewerFileRemoves(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := testContext(t)
+	bootOnce(t, ctx, tc, arbitrationConfig("1.2.0", nil, []string{"a", "stored"}), nil)
+
+	log := &bytes.Buffer{}
+	bootOnce(t, ctx, tc, arbitrationConfig("1.1.0", nil, []string{"a"}), slog.New(slog.NewTextHandler(log, nil)))
+
+	warnings := regexp.MustCompile(`(?m)^.*level=WARN.*older than KV.*$`).FindAllString(log.String(), -1)
+	require.Len(t, warnings, 1)
+	for _, want := range []string{
+		"file_version=1.1.0", "kv_version=1.2.0",
+		"raise its version above the stored one",
+		"copy in any stored entries you want to keep",
+		"removes the stored services, components and model registry it lacks",
+	} {
+		require.Contains(t, warnings[0], want)
+	}
+}
+
 // TestFailedRemovalStopsStart: a push whose second removal the server refuses fails Start, naming the
 // key, after the warning that names both, and leaves the stored version, so the next boot with the same
 // file completes the push. A denied delete ends only at the KV call's own timeout.

@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
@@ -642,6 +644,174 @@ func TestPutKeepsANewerRevisionTheWatcherApplied(t *testing.T) {
 
 	require.Equal(t, types.ComponentType("output"), manager.GetConfig().Get().Components["local"].Type,
 		"a Put must keep a newer revision of its key the watcher already applied")
+}
+
+// sharedSubjectConfig is a file configuration with two archival streams, V and W. A component's output
+// port may put a subject on either one, and two components that put the same subject on both conflict:
+// each is valid alone and the pair is not.
+func sharedSubjectConfig() *Config {
+	cfg := identityTestConfig("acme", "refused-put")
+	cfg.ArchivalStreams = ArchivalStreams{
+		"V": {Owner: "ops", Reason: "permanent record"},
+		"W": {Owner: "ops", Reason: "permanent record"},
+	}
+	return cfg
+}
+
+// bucketMessages counts the messages in the configuration bucket's stream. Every put and delete adds
+// one, so an unchanged count shows that a call wrote nothing, not even a value it then removed.
+func bucketMessages(t *testing.T, ctx context.Context, manager *Manager) uint64 {
+	t.Helper()
+	status, err := mustBucket(t, manager).Status(ctx)
+	require.NoError(t, err)
+	return status.Values()
+}
+
+// TestRefusedComponentIsNotStored: a component validation refuses reaches neither the bucket nor
+// GetConfig, whether its key is new or already holds a valid component, and whether the fault is its own
+// or a conflict with another component. The next Start with the same file then succeeds.
+//
+// spec: config-manager / A refused component is not stored
+func TestRefusedComponentIsNotStored(t *testing.T) {
+	invalid := types.ComponentConfig{Type: "bogus", Name: "udp", Enabled: true}
+	onV := subjectsComponent(t, "outputs", "V", "x")
+	onW := subjectsComponent(t, "outputs", "W", "x")
+	for _, tt := range []struct {
+		name    string
+		stored  map[string]types.ComponentConfig
+		put     string
+		refused types.ComponentConfig
+		want    string
+	}{
+		{name: "invalid", put: "b", refused: invalid, want: "invalid component type"},
+		{name: "invalid replacement", stored: map[string]types.ComponentConfig{"a": onV}, put: "a", refused: invalid, want: "invalid component type"},
+		{name: "conflicts with another", stored: map[string]types.ComponentConfig{"a": onV}, put: "b", refused: onW, want: "overlaps"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tc := fixtureClient(t)
+			ctx := testContext(t)
+			manager, err := NewConfigManager(sharedSubjectConfig(), tc, nil)
+			require.NoError(t, err)
+			require.NoError(t, manager.Start(ctx))
+			defer stopManager(t, manager)
+			for name, comp := range tt.stored {
+				require.NoError(t, manager.PutComponentToKV(ctx, name, comp))
+			}
+			entries, messages := bucketEntries(t, ctx, tc, manager.bucketName), bucketMessages(t, ctx, manager)
+			held := manager.GetConfig().Get()
+
+			err = manager.PutComponentToKV(ctx, tt.put, tt.refused)
+
+			require.ErrorContains(t, err, tt.want)
+			require.Equal(t, entries, bucketEntries(t, ctx, tc, manager.bucketName), "a refused component must not reach the bucket")
+			require.Equal(t, messages, bucketMessages(t, ctx, manager), "a refused component must add no message to the bucket")
+			require.Equal(t, held, manager.GetConfig().Get(), "a refused component must leave GetConfig unchanged")
+			require.ErrorContains(t, err, "component "+tt.put+" refused, nothing stored")
+
+			next, err := NewConfigManager(sharedSubjectConfig(), tc, nil)
+			require.NoError(t, err)
+			require.NoError(t, next.Start(ctx), "the next Start must not meet the refused component")
+			defer stopManager(t, next)
+			require.Equal(t, held.Components, next.GetConfig().Get().Components)
+		})
+	}
+}
+
+// TestConflictingPutsAtOnceStoreOne: of two components that are each valid alone and not together, put by
+// two goroutines at once, one is stored and the other refused. Each round repeats the race: a check that
+// another put can follow before the first one is applied lets both through.
+//
+// spec: config-manager / A refused component is not stored
+func TestConflictingPutsAtOnceStoreOne(t *testing.T) {
+	tc := fixtureClient(t)
+	ctx := testContext(t)
+	manager, err := NewConfigManager(sharedSubjectConfig(), tc, nil)
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	defer stopManager(t, manager)
+	puts := map[string]types.ComponentConfig{
+		"a": subjectsComponent(t, "outputs", "V", "x"),
+		"b": subjectsComponent(t, "outputs", "W", "x"),
+	}
+
+	for round := range 20 {
+		type result struct {
+			name string
+			err  error
+		}
+		start, results := make(chan struct{}), make(chan result, len(puts))
+		for name, comp := range puts {
+			go func() {
+				<-start
+				results <- result{name, manager.PutComponentToKV(ctx, name, comp)}
+			}()
+		}
+		close(start)
+		var accepted []string
+		var refusals []error
+		for range puts {
+			if got := <-results; got.err == nil {
+				accepted = append(accepted, got.name)
+			} else {
+				refusals = append(refusals, got.err)
+			}
+		}
+
+		require.Len(t, accepted, 1, "round %d: one of two conflicting puts is accepted", round)
+		entries := bucketEntries(t, ctx, tc, manager.bucketName)
+		for name := range puts {
+			_, stored := entries["components."+name]
+			require.Equal(t, name == accepted[0], stored, "round %d: components.%s stored", round, name)
+		}
+		require.ErrorContains(t, refusals[0], "nothing stored", "round %d", round)
+		require.NoError(t, manager.DeleteComponentFromKV(ctx, accepted[0]))
+	}
+}
+
+// deniedPublishClient returns a client of a NATS server that refuses its publishes to subject.
+func deniedPublishClient(t *testing.T, ctx context.Context, subject string) *natsclient.Client {
+	t.Helper()
+	// Own server: denies one subject to one user, a permission natsfixture cannot set.
+	server, err := natsserver.NewServer(&natsserver.Options{
+		Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true, JetStream: true, StoreDir: t.TempDir(),
+		Users: []*natsserver.User{{Username: "edge", Password: "edge", Permissions: &natsserver.Permissions{
+			Publish: &natsserver.SubjectPermission{Allow: []string{">"}, Deny: []string{subject}},
+		}}},
+	})
+	require.NoError(t, err)
+	server.Start()
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		go func() { server.Shutdown(); server.WaitForShutdown(); close(done) }()
+		<-done
+	})
+	require.True(t, server.ReadyForConnections(time.Hour))
+	client, closeClient, err := openClient(ctx, strings.Replace(server.ClientURL(), "nats://", "nats://edge:edge@", 1))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, closeClient(closeCtx))
+	})
+	return client
+}
+
+// TestFailedPutLeavesMemoryUnchanged: a valid component whose write the server refuses is not in
+// GetConfig, which would otherwise hold a component the next Start does not find.
+//
+// spec: config-manager / A refused component is not stored
+func TestFailedPutLeavesMemoryUnchanged(t *testing.T) {
+	ctx := testContext(t)
+	client := deniedPublishClient(t, ctx, "$KV."+mustBucketName(t, "acme", "denied-put")+".components.a")
+	manager, err := NewConfigManager(identityTestConfig("acme", "denied-put"), client, nil)
+	require.NoError(t, err)
+	require.NoError(t, manager.Start(ctx))
+	defer stopManager(t, manager)
+
+	err = manager.PutComponentToKV(ctx, "a", types.ComponentConfig{Type: "input", Name: "udp", Enabled: true})
+
+	require.ErrorContains(t, err, "put component a to KV")
+	require.NotContains(t, manager.GetConfig().Get().Components, "a", "a failed put must leave memory unchanged")
 }
 
 // TestDeleteExcludesAWatcherApplyMidTransition proves that no watcher apply

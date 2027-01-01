@@ -139,7 +139,9 @@ func (sc *SafeConfig) Mutate(fn func(*Config) error) error {
 	return nil
 }
 
-// Clone creates a deep copy of the configuration
+// Clone creates a deep copy of the configuration. One that does not survive a
+// JSON round trip is copied shallowly instead, except for its component map: a
+// draft is edited there before the edit is known to be accepted.
 func (c *Config) Clone() *Config {
 	if c == nil {
 		return &Config{}
@@ -150,6 +152,7 @@ func (c *Config) Clone() *Config {
 	if err != nil {
 		// Fallback to shallow copy if marshaling fails
 		copied := *c
+		copied.Components = maps.Clone(c.Components)
 		return &copied
 	}
 
@@ -157,6 +160,7 @@ func (c *Config) Clone() *Config {
 	if err := json.Unmarshal(data, &clone); err != nil {
 		// Fallback to shallow copy if unmarshaling fails
 		copied := *c
+		copied.Components = maps.Clone(c.Components)
 		return &copied
 	}
 

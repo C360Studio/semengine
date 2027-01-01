@@ -83,6 +83,8 @@ type Manager struct {
 	// revMu guards appliedRev and serializes applying a revisioned entry with
 	// recording it. DeleteComponentFromKV holds it across its bucket delete and
 	// in-memory removal, since the delete's revision is not returned.
+	// PutComponentToKV holds it from its check to its in-memory apply, so no other
+	// component write and no watcher event changes what the check read.
 	revMu sync.Mutex
 	// appliedRev holds, per key, the highest KV revision applied to the
 	// in-memory configuration: by the Manager's own writes (PutComponentToKV,
@@ -1060,6 +1062,11 @@ func (cm *Manager) DeleteComponentFromKV(ctx context.Context, name string) error
 func (cm *Manager) applyRevision(key string, value []byte, revision uint64) (bool, error) {
 	cm.revMu.Lock()
 	defer cm.revMu.Unlock()
+	return cm.applyRevisionLocked(key, value, revision)
+}
+
+// applyRevisionLocked is applyRevision for a caller that holds revMu.
+func (cm *Manager) applyRevisionLocked(key string, value []byte, revision uint64) (bool, error) {
 	if revision != 0 && revision <= cm.appliedRev[key] {
 		return false, nil
 	}
@@ -1086,13 +1093,26 @@ func (cm *Manager) recordRevision(key string, revision uint64) {
 // This is more efficient than a full push when only one component has changed,
 // and avoids race conditions with KV watchers when multiple operations are in flight.
 //
-// The method performs write KV → apply desired state in memory and record the
-// key's revision.
+// The method performs check → write KV → apply desired state in memory and
+// record the key's revision.
 // It records a component candidate for the next process start; it does not add
 // or restart a component in the running ComponentManager. The revision returned
 // by KV.Put lets handleUpdate skip the redundant reapply while still notifying
-// desired-state observers. KV-write is first so a failed Put leaves memory
-// untouched.
+// desired-state observers. The KV write comes before the in-memory apply so a
+// failed Put leaves memory untouched.
+//
+// The check validates the whole desired configuration with the component in it,
+// as the next Start does, so it also refuses a component that conflicts with
+// another one, and any component while the configuration has a fault elsewhere,
+// such as a missing TLS file. A refused component is not stored: what the bucket
+// and GetConfig held stays. Call again once the fault is gone. To exchange
+// something only one component may have between two components, such as a stream
+// subject, delete one of them, put the other, then put the first back.
+//
+// Component writes and watcher events on this Manager wait for each other from
+// the check to the in-memory apply. A second Manager on the same bucket, or a
+// program that writes to the bucket directly, does not take part: two such
+// writers can still store components that conflict, and the next Start fails.
 func (cm *Manager) PutComponentToKV(ctx context.Context, name string, compConfig types.ComponentConfig) error {
 	key, err := sectionKey("components", name)
 	if err != nil {
@@ -1106,6 +1126,11 @@ func (cm *Manager) PutComponentToKV(ctx context.Context, name string, compConfig
 	if err != nil {
 		return fmt.Errorf("marshal component %s: %w", name, err)
 	}
+	cm.revMu.Lock()
+	defer cm.revMu.Unlock()
+	if err := cm.checkComponent(key, data); err != nil {
+		return fmt.Errorf("component %s refused, nothing stored: %w", name, err)
+	}
 	rev, err := kvStore.Put(ctx, key, data)
 	if err != nil {
 		return fmt.Errorf("put component %s to KV: %w", name, err)
@@ -1113,10 +1138,24 @@ func (cm *Manager) PutComponentToKV(ctx context.Context, name string, compConfig
 	// Apply the next-boot desired state synchronously; the watcher can skip its
 	// redundant reapply while the current runtime remains unchanged. A newer
 	// revision of the key the watcher already applied is kept.
-	if _, err := cm.applyRevision(key, data, rev); err != nil {
+	if _, err := cm.applyRevisionLocked(key, data, rev); err != nil {
 		return fmt.Errorf("apply component %s in memory: %w", name, err)
 	}
 	cm.logger.Debug("Put component to KV", "component", name, "key", key, "revision", rev)
+	return nil
+}
+
+// checkComponent validates the desired configuration as it would be with value
+// applied at key, a components key, and changes nothing.
+func (cm *Manager) checkComponent(key string, value []byte) error {
+	draft := cm.config.Get()
+	var ignoredURLs bool // set only for the nats key
+	if err := applyConfigKey(draft, key, value, &ignoredURLs); err != nil {
+		return err
+	}
+	if err := draft.Validate(); err != nil {
+		return fmt.Errorf("config validation failed: %w", err)
+	}
 	return nil
 }
 

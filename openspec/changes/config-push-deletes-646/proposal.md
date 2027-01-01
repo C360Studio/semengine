@@ -2,8 +2,7 @@
 
 Approved-by:
 
-Track: `design`: it adds two requirements to `config-manager` and changes two. Package: `config`. Closes #646. Design:
-`design.md`. No gate file changes.
+Track: `design`. Package: `config`. Closes #646. See `design.md` for the `config-manager` changes. No gate file changes.
 
 ## Why
 
@@ -29,9 +28,8 @@ It first logs one warning that names each entry. A start with an equal or older 
 
 ## When something interrupts it, or another program shares the stored copy
 
-- **A start that stops halfway** leaves the old `version` stored, with some entries new or removed. The next start with
-  the same file repeats the whole step and ends correct. Going back to the old file instead runs the mixture, as it can
-  today, until that file's `version` is raised.
+- **A push interrupted before the version changes** can leave a mixture of entries. Starting with the same newer file
+  repeats the push and repairs it. Starting with the old file can load the mixture.
 - **A second program that is running** keeps running what it started with, while its view of the stored configuration
   loses the removed entries. Its next start follows the usual version rule.
 - **Two programs with different files on one stored copy** overwrite each other today; now the newer file also removes
@@ -49,10 +47,8 @@ tests will fail.
 
 Approving accepts the recommended option of each decision unless you name another.
 
-- **A newer file removes everything it lacks, also what was added while the program ran** (recommended). The file then
-  means what it says. One other option keeps such additions: it needs a new mark on each stored entry, and older ones
-  stay ambiguous. The other gives programs calls to remove services and the model registry, and each then repeats
-  SemSource's workaround, with its gap after an interrupted start.
+- **A newer file removes entries it lacks, including runtime additions** (recommended). New origin markers cannot
+  classify old entries. Public deletes for services and the registry leave a gap between the push and cleanup.
 - **It is always on** (recommended). The other option is a switch, off by default: programs that miss it keep the fault.
 - **Only services, components and the model registry are removed** (recommended). Stored rules, the deployment's
   identity and unknown keys stay. The other option clears unknown keys too, which could be another owner's data.

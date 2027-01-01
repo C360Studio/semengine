@@ -19,8 +19,7 @@ writing the file's configuration to the bucket.
   entry too"; `TestStoredUndeclaredKeyFailsStart` asserts that the next start fails again. This change ends that.
 - **Live readers.** Here, only `WatchModelRegistry` (`:285`) passes a stored change on while a program runs.
 
-**Measured on `4b5876cd`**, nats.go v1.56.0 and the pinned server image, with a throwaway integration test (output on the
-pull request):
+**Measured on `4b5876cd`**, nats.go v1.56.0, pinned server image (throwaway test, output on the pull request):
 
 | Step | Result |
 | --- | --- |
@@ -59,9 +58,9 @@ write (#647); checking a component before it is stored (#1119); two programs wit
 **D1. Delete in the push, between the other writes and `version`.** The order is: every put but `version`, the deletes,
 `version`.
 
-- *Recommended.* `version` stays the single last write that says the bucket matches the file, so an interruption before that write takes effect
-  leaves the previous version in place and a retry with the same newer file repeats the push. Puts first means nothing is removed until the new values
-  are stored.
+- *Recommended.* `version` stays the single last write that says the bucket matches the file, so an interruption before
+  that write takes effect leaves the previous version in place and a retry with the same newer file repeats the push.
+  Puts first means nothing is removed until the new values are stored.
 - *One atomic batch.* It would also remove the mixed state in the middle. It needs a stream setting
   (`AllowAtomicPublish`) the bucket is not created with, and a write path `natsclient` does not offer: too much for a
   state the next boot repairs.
@@ -108,8 +107,7 @@ raise and the log names it.
 - The listing can leave out a key after a dropped connection (#1225). That entry stays until the next raise.
 - A program that starts during another's push can find a listed key gone, and its `Start` fails naming the key; starting
   it again works. It can already read a half-written set today.
-- `revMu` covers one Manager. An entry that was listed and that another program writes again during the push is still
-  deleted. SemSource's workaround has the same limit.
+- A rewrite by another program between listing and deletion is lost, as with SemSource's workaround.
 
 ## Migration Plan
 

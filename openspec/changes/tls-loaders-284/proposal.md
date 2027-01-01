@@ -52,6 +52,6 @@ Approving accepts the recommended option of each decision unless you name anothe
 - **The package moves to the path it had in SemStreams** (recommended). One copy, one name. One other option folds it
   into the package that holds the settings, which today reads no files. The other keeps the internal package and adds
   a public one that calls it: two names for one thing.
-- **The functions keep their present behaviour** (recommended). With server TLS turned off, the server function
+- **The functions keep their present behaviour** (recommended). With server TLS and mTLS both off, the server function
   returns no configuration and no error, which means "serve plain HTTP". The other option is an error there, which every
   caller would have to tell apart from a real one.

@@ -13,7 +13,7 @@ One pull request, #1243 (`Closes #284`). Line numbers are at `1873a7ff`. No task
 - [ ] 2.2 Write `pkg/tlsutil/product_test.go` in package `tlsutil_test`: a component factory takes `Dependencies.Security`
   and, as a product does, serves from `LoadServerTLSConfig` and calls that server with `LoadClientTLSConfig`. It covers
   each scenario of the two added requirements. Check: seen to fail before 2.3, since the package does not exist.
-- [ ] 2.3 `git mv internal/tlsutil pkg/tlsutil` and change the imports: `metric/handler.go:17`,
+- [ ] 2.3 `git mv internal/tlsutil/*.go pkg/tlsutil/` and change the imports: `metric/handler.go:17`,
   `service/service_manager_http.go:21`, `output/websocket/websocket.go:20`, and #1240's `config/nats_options.go:14`.
   Check: `task build`, `go vet -tags integration ./...`, the moved tests unedited, 2.2 passes, and
   `git grep internal/tlsutil -- '*.go'` lists only comments for 3.1 and the pin-diff tests.

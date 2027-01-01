@@ -11,7 +11,8 @@ error, which means plain HTTP.
 #### Scenario: A product's own server
 
 - **WHEN** a product's component serves HTTP with the configuration `LoadServerTLSConfig` builds from its
-  `Dependencies.Security`, with server TLS and server mTLS enabled
+  `Dependencies.Security`, with server TLS and server mTLS enabled, a client CA configured,
+  `client_cert_optional` false and `allowed_client_cns` empty
 - **THEN** a client with no certificate is refused, and a client whose certificate the configured client CA signed is
   served
 
@@ -28,12 +29,14 @@ error, which means plain HTTP.
 ### Requirement: A product can apply the client TLS settings to its own client
 
 `pkg/tlsutil` SHALL offer products `LoadClientTLSConfig`, which builds a `*tls.Config` from a `ClientTLSConfig`. It SHALL
-trust the system's CAs and those in `ca_files`, and SHALL present the `mtls` key pair when client mTLS is enabled.
+add the CAs in `ca_files` to the system pool, starting with an empty pool if the system pool is unavailable.
+With client mTLS enabled it SHALL load the `mtls` certificate and key into the returned configuration.
 
 #### Scenario: A product's own client
 
 - **WHEN** a product connects to a server that requires a client certificate, with the configuration
-  `LoadClientTLSConfig` builds from a client block that names the server's CA and a client key pair
+  `LoadClientTLSConfig` builds from a client block with mTLS enabled, `insecure_skip_verify` false,
+  the server's CA in `ca_files` and a client key pair the server accepts
 - **THEN** the request is answered
 
 #### Scenario: A server whose CA is not named
